@@ -52,44 +52,40 @@ type detection struct {
 }
 
 func runDetect(cmd *cobra.Command, args []string) error {
-	rawURL := normalizeInputURL(args[0])
+	res, err := detectCore(cmdContext(cmd), args[0])
 	if jsonMode(cmd) {
-		res, err := detectJSON(rawURL)
 		return emitJSON(cmd, res, err)
 	}
-	w := cmd.OutOrStdout()
-
-	// Check if already supported by a registered scraper.
-	if s, err := scraper.ForURL(rawURL); err == nil {
-		_, _ = fmt.Fprintf(w, "Already supported by scraper: %s\n", s.ID())
-		_, _ = fmt.Fprintf(w, "Patterns: %s\n", strings.Join(s.Patterns(), ", "))
-		return nil
-	}
-
-	detections, err := fetchAndDetect(rawURL)
 	if err != nil {
 		return err
 	}
+	w := cmd.OutOrStdout()
 
-	if len(detections) == 0 {
+	if res.Supported {
+		_, _ = fmt.Fprintf(w, "Already supported by scraper: %s\n", res.Scraper)
+		_, _ = fmt.Fprintf(w, "Patterns: %s\n", strings.Join(res.Patterns, ", "))
+		return nil
+	}
+
+	if len(res.Platforms) == 0 {
 		_, _ = fmt.Fprintln(w, "Platform: unknown")
 		_, _ = fmt.Fprintln(w, "No known platform signals detected. Build a standalone scraper.")
 		return nil
 	}
 
-	for _, d := range detections {
-		_, _ = fmt.Fprintf(w, "Platform: %s\n", d.platform)
-		_, _ = fmt.Fprintf(w, "Package:  %s\n", d.pkg)
-		if d.detail != "" {
-			_, _ = fmt.Fprintf(w, "Detail:   %s\n", d.detail)
+	for _, d := range res.Platforms {
+		_, _ = fmt.Fprintf(w, "Platform: %s\n", d.Platform)
+		_, _ = fmt.Fprintf(w, "Package:  %s\n", d.Package)
+		if d.Detail != "" {
+			_, _ = fmt.Fprintf(w, "Detail:   %s\n", d.Detail)
 		}
 		_, _ = fmt.Fprintln(w)
 	}
 	return nil
 }
 
-func fetchAndDetect(rawURL string) ([]detection, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+func fetchAndDetect(ctx context.Context, rawURL string) ([]detection, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	client := httpx.NewClient(30 * time.Second)
@@ -109,13 +105,14 @@ func fetchAndDetect(rawURL string) ([]detection, error) {
 	return detectPlatform(string(body), resp.Cookies(), resp.Header), nil
 }
 
-func detectJSON(rawURL string) (detectResult, error) {
+func detectCore(ctx context.Context, rawURL string) (detectResult, error) {
+	rawURL = normalizeInputURL(rawURL)
 	res := detectResult{URL: rawURL, Platforms: []detectionJSON{}}
 	if s, err := scraper.ForURL(rawURL); err == nil {
 		res.Supported, res.Scraper, res.Patterns = true, s.ID(), s.Patterns()
 		return res, nil
 	}
-	ds, err := fetchAndDetect(rawURL)
+	ds, err := fetchAndDetect(ctx, rawURL)
 	if err != nil {
 		return res, withCode(codeTransport, err)
 	}

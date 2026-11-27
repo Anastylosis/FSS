@@ -41,27 +41,32 @@ func newScraperIssueURL(siteURL string) string {
 	return "https://github.com/Anastylosis/FSS/issues/new?" + q.Encode()
 }
 
-func runCheck(cmd *cobra.Command, args []string) error {
-	rawURL := normalizeInputURL(args[0])
-	w := cmd.OutOrStdout()
-
+func checkCore(rawURL string) checkResult {
+	rawURL = normalizeInputURL(rawURL)
+	res := checkResult{URL: rawURL}
 	s, err := scraper.ForURL(rawURL)
+	if err != nil {
+		res.RequestSupportURL = newScraperIssueURL(rawURL)
+		return res
+	}
+	res.Supported = true
+	res.Scraper, res.Patterns = s.ID(), s.Patterns()
+	return res
+}
+
+func runCheck(cmd *cobra.Command, args []string) error {
+	res := checkCore(args[0])
 	if jsonMode(cmd) {
-		res := checkResult{URL: rawURL, Supported: err == nil}
-		if err == nil {
-			res.Scraper, res.Patterns = s.ID(), s.Patterns()
-		} else {
-			res.RequestSupportURL = newScraperIssueURL(rawURL)
-		}
 		return emitJSON(cmd, res, nil)
 	}
-	if err != nil {
-		_, _ = fmt.Fprintf(w, "Not supported: %s\n", rawURL)
-		_, _ = fmt.Fprintf(w, "\nRequest support: %s\n", newScraperIssueURL(rawURL))
+	w := cmd.OutOrStdout()
+	if !res.Supported {
+		_, _ = fmt.Fprintf(w, "Not supported: %s\n", res.URL)
+		_, _ = fmt.Fprintf(w, "\nRequest support: %s\n", res.RequestSupportURL)
 		return nil
 	}
 
-	_, _ = fmt.Fprintf(w, "Scraper:  %s\n", s.ID())
-	_, _ = fmt.Fprintf(w, "Patterns: %s\n", strings.Join(s.Patterns(), ", "))
+	_, _ = fmt.Fprintf(w, "Scraper:  %s\n", res.Scraper)
+	_, _ = fmt.Fprintf(w, "Patterns: %s\n", strings.Join(res.Patterns, ", "))
 	return nil
 }

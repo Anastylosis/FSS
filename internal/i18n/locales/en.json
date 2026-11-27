@@ -90,6 +90,7 @@
   "milliseconds between page requests (default 500 from config; 0 = no delay)": "milliseconds between page requests (default 500 from config; 0 = no delay)",
   "only revert these fields (title,date,urls,tags,performers,studio,organized); default: all revertible": "only revert these fields (title,date,urls,tags,performers,studio,organized); default: all revertible",
   "only scrape studios not scraped within this window, e.g. 12h, 7d, 2w (needs --db)": "only scrape studios not scraped within this window, e.g. 12h, 7d, 2w (needs --db)",
+  "only scrapers for this URL or domain (contains \".\" or \"://\"), else whose ID contains the text": "only scrapers for this URL or domain (contains \".\" or \"://\"), else whose ID contains the text",
   "only update these fields (title,details,date,urls,tags,performers,studio,cover); default: all": "only update these fields (title,details,date,urls,tags,performers,studio,cover); default: all",
   "only use scenes featuring these performers (repeatable: any match)": "only use scenes featuring these performers (repeatable: any match)",
   "only use scenes from these studios — a studio URL, a studio name, or a per-scene studio/sub-brand name (repeatable: any match)": "only use scenes from these studios — a studio URL, a studio name, or a per-scene studio/sub-brand name (repeatable: any match)",

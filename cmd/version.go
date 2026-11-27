@@ -40,9 +40,18 @@ type versionResult struct {
 	UpdateCheckError string  `json:"updateCheckError,omitempty"`
 }
 
-func versionJSON() versionResult {
+// cmdContext is the command's context, or Background for tests that call a
+// runX directly without Execute.
+func cmdContext(cmd *cobra.Command) context.Context {
+	if cmd != nil && cmd.Context() != nil {
+		return cmd.Context()
+	}
+	return context.Background()
+}
+
+func versionCore(ctx context.Context) versionResult {
 	res := versionResult{Version: buildVersion, Commit: buildCommit, Date: buildDate, Channel: buildChannel}
-	latest, err := fetchLatestRelease()
+	latest, err := fetchLatestRelease(ctx)
 	if err != nil {
 		res.UpdateCheckError = err.Error()
 		return res
@@ -66,13 +75,13 @@ func versionLine(version, commit, date, channel string) string {
 
 func runVersion(cmd *cobra.Command, _ []string) error {
 	if jsonMode(cmd) {
-		return emitJSON(cmd, versionJSON(), nil)
+		return emitJSON(cmd, versionCore(cmdContext(cmd)), nil)
 	}
 	fmt.Printf("fss %s\n", versionLine(buildVersion, buildCommit, buildDate, buildChannel))
 
 	update, _ := cmd.Flags().GetBool("update")
 
-	latest, err := fetchLatestRelease()
+	latest, err := fetchLatestRelease(cmdContext(cmd))
 	if err != nil {
 		if update {
 			return fmt.Errorf("checking for updates: %w", err)
@@ -208,12 +217,15 @@ type latestRelease struct {
 	Assets  []selfupdate.Asset `json:"assets"`
 }
 
-func fetchLatestRelease() (latestRelease, error) {
+// fetchLatestRelease is a var so tests can pin the network call.
+var fetchLatestRelease = fetchLatestReleaseHTTP
+
+func fetchLatestReleaseHTTP(ctx context.Context) (latestRelease, error) {
 	// Align ctx + client timeouts at 5s — the previous 1s ctx vs 5s
 	// client mismatch meant ctx always tripped first, making the
 	// transport-level deadline dead code.
 	const timeout = 5 * time.Second
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	client := httpx.NewClient(timeout)

@@ -38,13 +38,54 @@ type doctorCheck struct {
 	Detail  string `json:"detail,omitempty"`
 }
 
+type doctorOpts struct {
+	prune bool
+	stash stashOpts
+	w     io.Writer // streamed text; io.Discard when only the result matters
+}
+
+type doctorResult struct {
+	AllOK  bool          `json:"allOk"`
+	Checks []doctorCheck `json:"checks"`
+}
+
+func doctorOptsFrom(cmd *cobra.Command) doctorOpts {
+	o := doctorOpts{stash: stashOptsFrom(cmd), w: io.Discard}
+	o.prune, _ = cmd.Flags().GetBool("prune")
+	return o
+}
+
 func runDoctor(cmd *cobra.Command, _ []string) error {
-	w := cmd.OutOrStdout()
+	o := doctorOptsFrom(cmd)
+	if !jsonMode(cmd) {
+		o.w = cmd.OutOrStdout()
+	}
+	res := doctorCore(cmdContext(cmd), cfg, o)
 	if jsonMode(cmd) {
+		var err error
+		if !res.AllOK {
+			err = errors.New("one or more doctor checks failed")
+		}
+		return emitJSON(cmd, res, err)
+	}
+	w := o.w
+	_, _ = fmt.Fprintln(w)
+	if res.AllOK {
+		_, _ = fmt.Fprintln(w, "All checks passed.")
+	} else {
+		_, _ = fmt.Fprintln(w, "Some checks failed — see above.")
+		return &exitError{code: ExitFailure, err: errors.New("one or more doctor checks failed"), reported: true}
+	}
+	return nil
+}
+
+func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResult {
+	w := o.w
+	if w == nil {
 		w = io.Discard
 	}
 	allOK := true
-	var checks []doctorCheck
+	checks := []doctorCheck{}
 	current := ""
 	section := func(name string) {
 		if current != "" {
@@ -85,8 +126,8 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 	section("Database")
 	check("SQLite", func() (string, bool) {
 		dbPath := ""
-		if cfg != nil {
-			dbPath, _ = cfg.DBSetting()
+		if c != nil {
+			dbPath, _ = c.DBSetting()
 		}
 		if dbPath == "" {
 			return "disabled (flat JSON mode)", true
@@ -105,8 +146,8 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		// database can be present and healthy while the flat store is still
 		// the one being written.
 		path, set := "", false
-		if cfg != nil {
-			path, set = cfg.DBSetting()
+		if c != nil {
+			path, set = c.DBSetting()
 		}
 		switch {
 		case !set:
@@ -118,7 +159,7 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		}
 	})
 	check("store contents", func() (string, bool) {
-		db, _, err := openConfiguredDB()
+		db, _, err := openConfiguredDB(c)
 		if err != nil || db == nil {
 			// Nothing to compare against. Not a failure: the flat store on its
 			// own is still the supported default.
@@ -127,8 +168,8 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		defer func() { _ = db.Close() }()
 
 		dir := "."
-		if cfg != nil && cfg.OutDir != "" {
-			dir = cfg.OutDir
+		if c != nil && c.OutDir != "" {
+			dir = c.OutDir
 		}
 		flat, broken, err := flatInventory(dir)
 		if err != nil {
@@ -155,7 +196,7 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		return b.String(), len(d.OnlyInFlat) == 0 && len(broken) == 0
 	})
 	check("junction foreign keys", func() (string, bool) {
-		db, _, err := openConfiguredDB()
+		db, _, err := openConfiguredDB(c)
 		if err != nil || db == nil {
 			return "no database", true
 		}
@@ -170,14 +211,12 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		return "scene_performers, scene_tags, scene_categories, scene_external_ids cascade", true
 	})
 	check("vocabulary", func() (string, bool) {
-		db, path, err := openConfiguredDB()
+		db, _, err := openConfiguredDB(c)
 		if err != nil || db == nil {
 			return "no database", true
 		}
 		defer func() { _ = db.Close() }()
-		_ = path
 
-		prune, _ := cmd.Flags().GetBool("prune")
 		counts, err := db.UnreferencedVocabulary()
 		if err != nil {
 			return err.Error(), false
@@ -189,7 +228,7 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		if total == 0 {
 			return "no unreferenced rows", true
 		}
-		if !prune {
+		if !o.prune {
 			// Reported, not fixed: deleting rows is the operator's call, and
 			// a count on its own is often the first sign of a parser that
 			// briefly wrote mangled names.
@@ -203,8 +242,8 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 	})
 	check("output directory", func() (string, bool) {
 		dir := "."
-		if cfg != nil && cfg.OutDir != "" {
-			dir = cfg.OutDir
+		if c != nil && c.OutDir != "" {
+			dir = c.OutDir
 		}
 		info, err := os.Stat(dir)
 		if err != nil {
@@ -225,14 +264,13 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 
 	section("Stash")
 	check("stash connection", func() (string, bool) {
-		u := stashURL(cmd)
+		u := stashURLFor(c, o.stash)
 		if u == "" {
 			return "not configured", true
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		c := newStashClient(cmd)
-		if err := c.Ping(ctx); err != nil {
+		if err := stashClientFor(c, o.stash).Ping(pctx); err != nil {
 			return u + " — not reachable", false
 		}
 		return u, true
@@ -249,10 +287,10 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 
 	section("Network")
 	check("HTTP egress", func() (string, bool) {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		client := &http.Client{Timeout: 10 * time.Second}
-		resp, err := httpx.Do(ctx, client, httpx.Request{
+		resp, err := httpx.Do(hctx, client, httpx.Request{
 			URL:         "https://api.github.com/zen",
 			MaxAttempts: 1,
 		})
@@ -263,27 +301,17 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		return "github.com reachable", true
 	})
 
-	if jsonMode(cmd) {
-		var err error
-		if !allOK {
-			err = errors.New("one or more doctor checks failed")
-		}
-		return emitJSON(cmd, map[string]any{"allOk": allOK, "checks": checks}, err)
-	}
-	_, _ = fmt.Fprintln(w)
-	if allOK {
-		_, _ = fmt.Fprintln(w, "All checks passed.")
-	} else {
-		_, _ = fmt.Fprintln(w, "Some checks failed — see above.")
-		return &exitError{code: ExitFailure, err: errors.New("one or more doctor checks failed"), reported: true}
-	}
-	return nil
+	return doctorResult{AllOK: allOK, Checks: checks}
 }
 
 // openConfiguredDB opens the database named in the config, or returns nil when
 // none is configured. The caller must Close a non-nil result.
-func openConfiguredDB() (*store.SQLite, string, error) {
-	path := config.ResolveDBPath(configuredDB())
+func openConfiguredDB(c *config.Config) (*store.SQLite, string, error) {
+	path := ""
+	if c != nil {
+		path, _ = c.DBSetting()
+	}
+	path = config.ResolveDBPath(path)
 	if path == "" {
 		return nil, "", nil
 	}

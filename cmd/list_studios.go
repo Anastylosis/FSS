@@ -1,11 +1,13 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/models"
 )
@@ -30,26 +32,39 @@ type studioInfo struct {
 	LastScrapedAt *time.Time `json:"lastScrapedAt"`
 }
 
+type listStudiosResult struct {
+	Count   int          `json:"count"`
+	Studios []studioInfo `json:"studios"`
+}
+
+func listStudiosOptsFrom(cmd *cobra.Command) *string { return sourceOptsFrom(cmd).db }
+
+func listStudiosCore(_ context.Context, c *config.Config, db *string) (listStudiosResult, error) {
+	res := listStudiosResult{Studios: []studioInfo{}}
+	studios, err := loadStudioList(c, db)
+	for _, s := range studios {
+		res.Studios = append(res.Studios, studioInfo{URL: s.URL, SiteID: s.SiteID, Name: s.Name, LastScrapedAt: s.LastScrapedAt})
+	}
+	res.Count = len(res.Studios)
+	return res, err
+}
+
 func runListStudios(cmd *cobra.Command, _ []string) error {
-	studios, err := loadStudioList(cmd)
+	res, err := listStudiosCore(cmdContext(cmd), cfg, listStudiosOptsFrom(cmd))
 	if jsonMode(cmd) {
-		out := make([]studioInfo, 0, len(studios))
-		for _, s := range studios {
-			out = append(out, studioInfo{URL: s.URL, SiteID: s.SiteID, Name: s.Name, LastScrapedAt: s.LastScrapedAt})
-		}
 		if err != nil {
 			return emitJSON(cmd, nil, err)
 		}
-		return emitJSON(cmd, map[string]any{"count": len(out), "studios": out}, nil)
+		return emitJSON(cmd, res, nil)
 	}
 	if err != nil {
 		return err
 	}
-	if len(studios) == 0 {
+	if res.Count == 0 {
 		fmt.Println("No studios tracked yet. Scrape a studio with --db to add it.")
 		return nil
 	}
-	for _, s := range studios {
+	for _, s := range res.Studios {
 		name := s.Name
 		if name == "" {
 			name = "(no name)"
@@ -63,8 +78,8 @@ func runListStudios(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-func loadStudioList(cmd *cobra.Command) ([]models.Studio, error) {
-	path := resolveDBPath(cmd)
+func loadStudioList(c *config.Config, dbFlag *string) ([]models.Studio, error) {
+	path := dbPathFor(c, dbFlag)
 	if path == "" {
 		return nil, withCode(codeInvalidArgs, fmt.Errorf("--db is required (pass --db for the default location, or --db /path/to/file.db)"))
 	}

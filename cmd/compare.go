@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/csv"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/creators"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/output"
@@ -164,44 +166,76 @@ func (r creatorReport) labelWidth() int {
 	return w
 }
 
+type compareOpts struct {
+	src        sourceOpts
+	top        int
+	exclusives bool
+	csv        string
+}
+
+func compareOptsFrom(cmd *cobra.Command) compareOpts {
+	o := compareOpts{src: sourceOptsFrom(cmd)}
+	o.top, _ = cmd.Flags().GetInt("top")
+	o.exclusives, _ = cmd.Flags().GetBool("exclusives")
+	o.csv, _ = cmd.Flags().GetString("csv")
+	return o
+}
+
+// compareCore builds the report. When only the CSV write fails, the result and
+// reports are still returned alongside the error.
+func compareCore(ctx context.Context, c *config.Config, o compareOpts) (compareResultJSON, []creatorReport, error) {
+	if err := ctx.Err(); err != nil {
+		return compareResultJSON{}, nil, err
+	}
+	reports, inferred, message, err := compareReports(c, o.src)
+	if err != nil {
+		return compareResultJSON{}, nil, err
+	}
+	res := buildCompareResult(reports, inferred, message, o)
+	if o.csv != "" && len(reports) > 0 {
+		if err := writeCompareCSV(o.csv, reports); err != nil {
+			return res, reports, err
+		}
+		res.CSVPath = o.csv
+	}
+	return res, reports, nil
+}
+
 func runCompare(cmd *cobra.Command, _ []string) error {
-	reports, inferred, message, err := compareReports(cmd)
+	o := compareOptsFrom(cmd)
+	res, reports, err := compareCore(cmdContext(cmd), cfg, o)
 	if jsonMode(cmd) {
-		if err != nil {
+		if reports == nil && err != nil {
 			return emitJSON(cmd, nil, err)
 		}
-		res, err := buildCompareResult(cmd, reports, inferred, message)
 		return emitJSON(cmd, res, err)
 	}
-	if err != nil {
+	if reports == nil && err != nil {
 		return err
 	}
-	if message != "" {
-		fmt.Println(message)
+	if res.Message != "" {
+		fmt.Println(res.Message)
 		return nil
 	}
 
-	if inferred && !noticesSuppressed() {
+	if len(res.Notices) > 0 {
 		for _, line := range inferredNotice {
 			fmt.Println(line)
 		}
 		fmt.Println()
 	}
 
-	top, _ := cmd.Flags().GetInt("top")
-	exclusives, _ := cmd.Flags().GetBool("exclusives")
 	for i, r := range reports {
 		if i > 0 {
 			fmt.Println()
 		}
-		printReport(r, top, exclusives)
+		printReport(r, o.top, o.exclusives)
 	}
-
-	if path, _ := cmd.Flags().GetString("csv"); path != "" {
-		if err := writeCompareCSV(path, reports); err != nil {
-			return err
-		}
-		fmt.Printf("\nShared titles written to %s\n", path)
+	if err != nil {
+		return err
+	}
+	if res.CSVPath != "" {
+		fmt.Printf("\nShared titles written to %s\n", res.CSVPath)
 	}
 	return nil
 }
@@ -213,18 +247,18 @@ var inferredNotice = []string{
 
 // compareReports loads the scenes and builds one report per creator. A
 // non-empty message means there was nothing to compare.
-func compareReports(cmd *cobra.Command) (reports []creatorReport, inferred bool, message string, err error) {
-	scenes, src, err := loadFSSScenes(cmd)
+func compareReports(c *config.Config, src sourceOpts) (reports []creatorReport, inferred bool, message string, err error) {
+	scenes, source, err := loadScenes(c, src)
 	if err != nil {
 		return nil, false, "", err
 	}
 
-	groups, inferred, err := creatorGroupings(cmd, scenes)
+	groups, inferred, err := creatorGroupings(c, src, scenes)
 	if err != nil {
 		return nil, false, "", err
 	}
 	if len(groups) == 0 {
-		return nil, inferred, fmt.Sprintf("Nothing to compare in %s: no creator has more than one storefront.", src), nil
+		return nil, inferred, fmt.Sprintf("Nothing to compare in %s: no creator has more than one storefront.", source), nil
 	}
 
 	byStudio := map[string][]models.Scene{}
@@ -240,7 +274,7 @@ func compareReports(cmd *cobra.Command) (reports []creatorReport, inferred bool,
 		}
 	}
 	if len(reports) == 0 {
-		return nil, inferred, fmt.Sprintf("Nothing to compare in %s: no creator has scenes on more than one storefront.", src), nil
+		return nil, inferred, fmt.Sprintf("Nothing to compare in %s: no creator has scenes on more than one storefront.", source), nil
 	}
 	sort.Slice(reports, func(i, j int) bool {
 		return creators.Key(reports[i].name) < creators.Key(reports[j].name)
@@ -251,8 +285,8 @@ func compareReports(cmd *cobra.Command) (reports []creatorReport, inferred bool,
 // creatorGroupings returns creator name → store URLs, from creators.d when it
 // is populated and from the clustering heuristic when it is not. The second
 // return value reports which, so the output can say so.
-func creatorGroupings(cmd *cobra.Command, scenes []models.Scene) (map[string][]string, bool, error) {
-	list, err := loadCreators(cmd)
+func creatorGroupings(c *config.Config, src sourceOpts, scenes []models.Scene) (map[string][]string, bool, error) {
+	list, err := loadCreatorsFrom(c, src.creatorsDir)
 	if err != nil {
 		return nil, false, err
 	}
@@ -261,13 +295,13 @@ func creatorGroupings(cmd *cobra.Command, scenes []models.Scene) (map[string][]s
 	// to come from the same definitions so the report is grouped, not merged.
 	if len(list) > 0 {
 		out := map[string][]string{}
-		for _, c := range list {
-			out[c.Name] = c.URLs()
+		for _, cr := range list {
+			out[cr.Name] = cr.URLs()
 		}
 		return out, false, nil
 	}
 
-	if names, _ := cmd.Flags().GetStringSlice("from-creator"); len(names) > 0 {
+	if len(src.creators) > 0 {
 		return nil, false, fmt.Errorf("--from-creator needs creator definitions — run `fss creators suggest --write` first")
 	}
 
@@ -276,15 +310,15 @@ func creatorGroupings(cmd *cobra.Command, scenes []models.Scene) (map[string][]s
 		if len(g) < 2 {
 			continue
 		}
-		c := proposalFor(g)
-		name := c.Name
+		cr := proposalFor(g)
+		name := cr.Name
 		for n := 2; ; n++ {
 			if _, taken := out[name]; !taken {
 				break
 			}
-			name = fmt.Sprintf("%s (%d)", c.Name, n)
+			name = fmt.Sprintf("%s (%d)", cr.Name, n)
 		}
-		out[name] = c.URLs()
+		out[name] = cr.URLs()
 	}
 	return out, true, nil
 }

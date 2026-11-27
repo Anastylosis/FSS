@@ -1,10 +1,6 @@
 package cmd
 
-import (
-	"sort"
-
-	"github.com/spf13/cobra"
-)
+import "sort"
 
 // The --format json result of `fss compare`; see docs/json-output.md.
 
@@ -60,23 +56,15 @@ type compareExclusiveJSON struct {
 	Titles []string `json:"titles"`
 }
 
-func buildCompareResult(cmd *cobra.Command, reports []creatorReport, inferred bool, message string) (*compareResultJSON, error) {
-	top, _ := cmd.Flags().GetInt("top")
-	exclusives, _ := cmd.Flags().GetBool("exclusives")
-	res := &compareResultJSON{Creators: []compareCreatorJSON{}, Message: message}
+func buildCompareResult(reports []creatorReport, inferred bool, message string, o compareOpts) compareResultJSON {
+	res := compareResultJSON{Creators: []compareCreatorJSON{}, Message: message}
 	for _, r := range reports {
-		res.Creators = append(res.Creators, creatorJSON(r, inferred, top, exclusives))
+		res.Creators = append(res.Creators, creatorJSON(r, inferred, o.top, o.exclusives))
 	}
 	if inferred && len(reports) > 0 && !noticesSuppressed() {
 		res.Notices = []string{inferredNoticeText()}
 	}
-	if path, _ := cmd.Flags().GetString("csv"); path != "" && len(reports) > 0 {
-		if err := writeCompareCSV(path, reports); err != nil {
-			return res, err
-		}
-		res.CSVPath = path
-	}
-	return res, nil
+	return res
 }
 
 func inferredNoticeText() string {
