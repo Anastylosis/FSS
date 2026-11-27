@@ -78,12 +78,7 @@ func resolveCreatorsDir(cmd *cobra.Command) string {
 // when the set is empty — an absent directory is the normal state before the
 // first `fss creators suggest --write`.
 func loadCreators(cmd *cobra.Command) ([]creators.Creator, error) {
-	dir := resolveCreatorsDir(cmd)
-	list, err := creators.Load(dir)
-	if err != nil {
-		return nil, err
-	}
-	return list, nil
+	return loadCreatorsFrom(cfg, resolveCreatorsDir(cmd))
 }
 
 func runCreators(cmd *cobra.Command, _ []string) error {

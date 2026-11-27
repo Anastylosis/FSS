@@ -1,0 +1,42 @@
+{
+  "formatVersion": 1,
+  "command": "list-scrapers",
+  "ok": true,
+  "result": {
+    "count": 3,
+    "scrapers": [
+      {
+        "id": "brazzers",
+        "patterns": [
+          "brazzers.com",
+          "brazzers.com/pornstar/{id}/{slug}",
+          "brazzers.com/category/{id}/{slug}",
+          "brazzers.com/site/{id}/{slug}",
+          "brazzers.com/series/{id}/{slug}"
+        ]
+      },
+      {
+        "id": "defloration",
+        "patterns": [
+          "defloration.com",
+          "defloration.com/freetour.php"
+        ],
+        "languages": [
+          "en",
+          "de",
+          "es",
+          "fr",
+          "jp",
+          "zh"
+        ]
+      },
+      {
+        "id": "manyvids",
+        "patterns": [
+          "manyvids.com/Profile/{creatorId}/{slug}/Store/Videos"
+        ]
+      }
+    ]
+  },
+  "error": null
+}

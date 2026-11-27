@@ -1,0 +1,5 @@
+Incremental scrape: https://example.com/golden-scrape
+  fetching: 1 scenes (<N>s elapsed)
+  1 new, 0 existing → 1 total
+Done: 1 scenes saved (<N>s elapsed).
+files: example-com-golden-scrape-14151ef1.json

@@ -10,8 +10,6 @@ import (
 
 	stash "github.com/Anastylosis/stash-go"
 	"github.com/spf13/cobra"
-
-	"github.com/Anastylosis/FSS/internal/httpx"
 )
 
 var stashCmd = &cobra.Command{
@@ -33,19 +31,11 @@ const stashRequestTimeout = 120 * time.Second
 // newStashClient builds the client every stash subcommand uses, on fss's
 // pooled, retrying transport rather than the library's plain default.
 func newStashClient(cmd *cobra.Command) *stash.Client {
-	return stash.NewClient(stashURL(cmd),
-		stash.WithAPIKey(stashAPIKey(cmd)),
-		stash.WithHTTPClient(httpx.NewGraphQLRetryClient(stashRequestTimeout)),
-	)
+	return stashClientFor(cfg, stashOptsFrom(cmd))
 }
 
 func stashURL(cmd *cobra.Command) string {
-	u, _ := cmd.Flags().GetString("url")
-	if u == "" {
-		u = cfg.Stash.URL
-	}
-	warnIfRemoteStash(u)
-	return u
+	return stashURLFor(cfg, stashOptsFrom(cmd))
 }
 
 var remoteStashOnce sync.Once
@@ -93,15 +83,5 @@ func isLocalOrPrivate(ip net.IP) bool {
 var apiKeyFlagOnce sync.Once
 
 func stashAPIKey(cmd *cobra.Command) string {
-	k, _ := cmd.Flags().GetString("api-key")
-	if k != "" {
-		apiKeyFlagOnce.Do(func() {
-			fmt.Fprintln(os.Stderr, "[warn] --api-key is visible in shell history and process listings; prefer FSS_STASH_API_KEY env var or stash.api_key in config.yaml")
-		})
-		return k
-	}
-	if env := os.Getenv("FSS_STASH_API_KEY"); env != "" {
-		return env
-	}
-	return cfg.Stash.APIKey
+	return stashAPIKeyFor(cfg, stashOptsFrom(cmd))
 }

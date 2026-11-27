@@ -1,0 +1,22 @@
+Config:
+  config file <volatile>
+  scrapers registered <volatile>
+
+Database:
+  SQLite                 ok  (disabled (flat JSON mode))
+  active store           ok  (flat JSON (no `db:` configured))
+  store contents         ok  (no database to compare against)
+  junction foreign keys  ok  (no database)
+  vocabulary             ok  (no database)
+  output directory <volatile>
+
+Stash:
+  stash connection <volatile>
+
+Tools:
+  ffprobe <volatile>
+
+Network:
+  HTTP egress <volatile>
+
+<verdict>

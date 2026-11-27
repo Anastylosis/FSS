@@ -1,0 +1,14 @@
+Someone — 3 scenes across 2 storefronts
+
+  store           scenes   shared  exclusive  avg price
+  a.example.com        2        1          1     $17.50
+  b.example.com        1        1          0     $10.00
+
+  Cheapest source for the 1 title carried by more than one store:
+    b.example.com      1 title, $20.00 below the dearest in total
+
+  Widest price gaps:
+    Shared One                                       $10.00 b.example.com  vs    $30.00 a.example.com  (-$20.00)
+
+  Carried by one storefront only:
+    a.example.com      1 title

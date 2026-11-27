@@ -2,14 +2,11 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/Anastylosis/FSS/internal/config"
-	"github.com/Anastylosis/FSS/internal/creators"
 	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
@@ -54,29 +51,6 @@ func dropDeleted(scenes []models.Scene) []models.Scene {
 	return out
 }
 
-// creatorStudioURLs expands --from-creator into studio URLs, which the studio
-// filter already knows how to match. A creator is a named set of studio URLs,
-// so it resolves to exactly the same thing as listing them by hand.
-func creatorStudioURLs(cmd *cobra.Command) ([]string, error) {
-	names, _ := cmd.Flags().GetStringSlice("from-creator")
-	if len(names) == 0 {
-		return nil, nil
-	}
-	list, err := loadCreators(cmd)
-	if err != nil {
-		return nil, err
-	}
-	var urls []string
-	for _, n := range names {
-		c, err := creators.Find(list, n)
-		if err != nil {
-			return nil, err
-		}
-		urls = append(urls, c.URLs()...)
-	}
-	return urls, nil
-}
-
 // resolveDBPath returns the database path for a command. An empty result means
 // no database — the flat JSON store.
 //
@@ -94,15 +68,7 @@ func creatorStudioURLs(cmd *cobra.Command) ([]string, error) {
 // flag the sentinel "default", and resolving that straight to the XDG location
 // would open a different — probably empty — database than the one in `db:`.
 func resolveDBPath(cmd *cobra.Command) string {
-	flag, _ := cmd.Flags().GetString("db")
-	if cmd.Flags().Changed("db") && flag == "" {
-		return "" // explicit opt-out
-	}
-	configured, _ := cfg.DBSetting()
-	if (flag == "" || flag == "default") && configured != "" {
-		flag = configured
-	}
-	return config.ResolveDBPath(flag)
+	return dbPathFor(cfg, sourceOptsFrom(cmd).db)
 }
 
 // loadFSSScenes resolves where scenes come from and returns them filtered.
@@ -119,67 +85,7 @@ func resolveDBPath(cmd *cobra.Command) string {
 // There is no pending switch: the flat store remains the default and SQLite is
 // a first-class opt-in. See docs/storage.md.
 func loadFSSScenes(cmd *cobra.Command) ([]models.Scene, sceneSource, error) {
-	jsonFiles, _ := cmd.Flags().GetStringSlice("json")
-	dirFlag, _ := cmd.Flags().GetString("dir")
-	dbExplicit := cmd.Flags().Changed("db")
-
-	if dbExplicit && (len(jsonFiles) > 0 || dirFlag != "") {
-		return nil, sceneSource{}, fmt.Errorf("--db cannot be combined with --json or --dir — pick one source")
-	}
-
-	var (
-		scenes      []models.Scene
-		src         sceneSource
-		studioNames map[string]string
-		err         error
-	)
-	switch {
-	case len(jsonFiles) > 0:
-		src = sceneSource{kind: "json", desc: fmt.Sprintf("%d file(s)", len(jsonFiles))}
-		scenes, err = match.LoadJSONFiles(jsonFiles)
-	case dbExplicit:
-		src = sceneSource{kind: "db", desc: resolveDBPath(cmd)}
-		scenes, studioNames, err = loadScenesFromDB(src.desc)
-	case dirFlag != "":
-		src = sceneSource{kind: "json", desc: dirFlag}
-		scenes, err = match.LoadJSONDir(dirFlag)
-	default:
-		dir := ""
-		if cfg != nil {
-			dir = cfg.OutDir
-		}
-		src = sceneSource{kind: "json", desc: dir}
-		scenes, err = match.LoadJSONDir(dir)
-	}
-	if err != nil {
-		return nil, src, fmt.Errorf("loading FSS data: %w", err)
-	}
-	if len(scenes) == 0 {
-		return nil, src, fmt.Errorf("no FSS scenes found in %s", src.desc)
-	}
-	if includeDeleted, _ := cmd.Flags().GetBool("include-deleted"); !includeDeleted {
-		kept := dropDeleted(scenes)
-		if n := len(scenes) - len(kept); n > 0 {
-			fmt.Fprintf(os.Stderr, "[notice] skipped %d soft-deleted scene(s) (--include-deleted to use them)\n", n)
-		}
-		scenes = kept
-		if len(scenes) == 0 {
-			return nil, src, fmt.Errorf("every scene in %s is marked deleted (pass --include-deleted to use them)", src.desc)
-		}
-	}
-
-	studios, _ := cmd.Flags().GetStringSlice("from-studio")
-	performers, _ := cmd.Flags().GetStringSlice("from-performer")
-	creatorURLs, err := creatorStudioURLs(cmd)
-	if err != nil {
-		return nil, src, err
-	}
-	studios = append(studios, creatorURLs...)
-	scenes, err = filterScenes(scenes, studios, performers, studioNames)
-	if err != nil {
-		return nil, src, err
-	}
-	return scenes, src, nil
+	return loadScenes(cfg, sourceOptsFrom(cmd))
 }
 
 // loadScenesFromDB reads every tracked studio out of the SQLite store. It also
@@ -236,25 +142,7 @@ func filterScenes(scenes []models.Scene, studios, performers []string, studioNam
 		return scenes, nil
 	}
 
-	studioURLs, studioKeys := resolveStudioFilters(scenes, studios, studioNames)
-	performerKeys := map[string]bool{}
-	for _, p := range performers {
-		if k := match.NormalizeName(p); k != "" {
-			performerKeys[k] = true
-		}
-	}
-
-	out := make([]models.Scene, 0, len(scenes))
-	for _, sc := range scenes {
-		if len(studios) > 0 && !sceneMatchesStudio(sc, studioURLs, studioKeys) {
-			continue
-		}
-		if len(performerKeys) > 0 && !sceneMatchesPerformer(sc, performerKeys) {
-			continue
-		}
-		out = append(out, sc)
-	}
-
+	out := matchScenes(scenes, studios, performers, studioNames)
 	if len(out) == 0 {
 		return nil, noMatchError(scenes, studios, performers, studioNames)
 	}
