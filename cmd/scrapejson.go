@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/spf13/cobra"
-
 	"github.com/Anastylosis/FSS/output"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -169,18 +167,22 @@ func buildTargetResult(r scrapeRun, tgt scrapeTarget, oc *targetOutcome, status 
 	return res
 }
 
-// scrapeReporter turns a run into JSON Lines on stdout and sends all prose to
+// scrapeReporter turns a run into events for opts.emit and sends all prose to
 // stderr. In text mode every method is a no-op or a pass-through.
 type scrapeReporter struct {
 	json     bool
-	stdout   io.Writer
+	emit     func(typ string, ok bool, result any, je *jsonError)
 	stderr   io.Writer
 	finished bool
 	sum      scrapeSummaryResult
 }
 
-func newScrapeReporter(cmd *cobra.Command) *scrapeReporter {
-	return &scrapeReporter{json: jsonMode(cmd), stdout: cmd.OutOrStdout(), stderr: cmd.ErrOrStderr()}
+func newScrapeReporter(o scrapeOpts) *scrapeReporter {
+	w := o.stderr
+	if w == nil {
+		w = os.Stderr
+	}
+	return &scrapeReporter{json: o.machine, emit: o.emit, stderr: w}
 }
 
 func (p *scrapeReporter) human() io.Writer {
@@ -198,15 +200,24 @@ func (p *scrapeReporter) bind(ctx context.Context) context.Context {
 }
 
 func (p *scrapeReporter) line(typ string, ok bool, result any, je *jsonError) {
-	env := jsonEnvelope{FormatVersion: jsonFormatVersion, Command: "scrape", Type: typ, OK: ok, Result: result, Error: je}
-	enc := json.NewEncoder(p.stdout)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(env); err != nil {
-		fmt.Fprintf(os.Stderr, "writing JSON: %v\n", err)
-		return
+	if p.emit != nil {
+		p.emit(typ, ok, result, je)
 	}
-	if f, ok := p.stdout.(interface{ Flush() error }); ok {
-		_ = f.Flush()
+}
+
+// jsonLineEmitter is the CLI's emit: one JSON envelope per line on w.
+func jsonLineEmitter(w io.Writer) func(string, bool, any, *jsonError) {
+	return func(typ string, ok bool, result any, je *jsonError) {
+		env := jsonEnvelope{FormatVersion: jsonFormatVersion, Command: "scrape", Type: typ, OK: ok, Result: result, Error: je}
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(env); err != nil {
+			fmt.Fprintf(os.Stderr, "writing JSON: %v\n", err)
+			return
+		}
+		if f, ok := w.(interface{ Flush() error }); ok {
+			_ = f.Flush()
+		}
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/creators"
 	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/output"
@@ -52,7 +53,10 @@ func (t scrapeTarget) label() string {
 func resolveScrapeTargets(cmd *cobra.Command, args []string) ([]scrapeTarget, error) {
 	named, _ := cmd.Flags().GetStringArray("creator")
 	all, _ := cmd.Flags().GetBool("all-creators")
+	return resolveTargetsFor(cfg, args, named, all, resolveCreatorsDir(cmd))
+}
 
+func resolveTargetsFor(c *config.Config, args, named []string, all bool, creatorsDir string) ([]scrapeTarget, error) {
 	if len(args) == 0 && len(named) == 0 && !all {
 		return nil, withCode(codeInvalidArgs, fmt.Errorf("nothing to scrape: pass a studio URL, --creator <name>, or --all-creators"))
 	}
@@ -84,7 +88,7 @@ func resolveScrapeTargets(cmd *cobra.Command, args []string) ([]scrapeTarget, er
 		return targets, nil
 	}
 
-	list, err := loadCreators(cmd)
+	list, err := loadCreatorsFrom(c, creatorsDir)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +106,7 @@ func resolveScrapeTargets(cmd *cobra.Command, args []string) ([]scrapeTarget, er
 	}
 	if len(chosen) == 0 {
 		return nil, fmt.Errorf("no creators defined in %s — bootstrap them with `fss creators suggest`",
-			displayCreatorsDir(cmd))
+			displayCreatorsDirFor(c, creatorsDir))
 	}
 
 	for _, c := range chosen {
@@ -127,8 +131,11 @@ func resolveScrapeTargets(cmd *cobra.Command, args []string) ([]scrapeTarget, er
 	return targets, nil
 }
 
-func displayCreatorsDir(cmd *cobra.Command) string {
-	if dir := resolveCreatorsDir(cmd); dir != "" {
+func displayCreatorsDirFor(c *config.Config, dir string) string {
+	if dir == "" {
+		dir = c.CreatorsPath()
+	}
+	if dir != "" {
 		return dir
 	}
 	return creators.DefaultDir()

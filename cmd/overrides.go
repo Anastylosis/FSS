@@ -45,31 +45,46 @@ func (o sceneOverrides) apply(s models.Scene) models.Scene {
 	return s
 }
 
-// parseOverrides reads --performer/--studio. Both accept comma-separated values
-// as well as a repeated flag, since `--performer "A, B"` is the form people
-// reach for first and silently storing that as a single two-person name would
-// be worse than splitting it.
+// parseOverrides reads --performer/--studio from a command's flags.
 func parseOverrides(cmd *cobra.Command) (sceneOverrides, error) {
-	var o sceneOverrides
+	var performers *[]string
+	var studio *string
+	if cmd.Flags().Changed("performer") {
+		raw, _ := cmd.Flags().GetStringArray("performer")
+		performers = &raw
+	}
+	if cmd.Flags().Changed("studio") {
+		s, _ := cmd.Flags().GetString("studio")
+		studio = &s
+	}
+	return overridesFor(performers, studio)
+}
 
-	raw, _ := cmd.Flags().GetStringArray("performer")
-	for _, entry := range raw {
-		for _, name := range strings.Split(entry, ",") {
-			if name = strings.TrimSpace(name); name != "" {
-				o.performers = append(o.performers, name)
+// overridesFor validates the tri-state overrides: nil means the flag was
+// absent, a non-nil value with no usable name is an error. Both accept
+// comma-separated values as well as repeats, since `--performer "A, B"` is the
+// form people reach for first and silently storing that as a single two-person
+// name would be worse than splitting it.
+func overridesFor(performers *[]string, studio *string) (sceneOverrides, error) {
+	var o sceneOverrides
+	if performers != nil {
+		for _, entry := range *performers {
+			for _, name := range strings.Split(entry, ",") {
+				if name = strings.TrimSpace(name); name != "" {
+					o.performers = append(o.performers, name)
+				}
 			}
 		}
+		if len(o.performers) == 0 {
+			return sceneOverrides{}, fmt.Errorf("--performer was given no usable name")
+		}
 	}
-	if cmd.Flags().Changed("performer") && len(o.performers) == 0 {
-		return sceneOverrides{}, fmt.Errorf("--performer was given no usable name")
+	if studio != nil {
+		o.studio = strings.TrimSpace(*studio)
+		if o.studio == "" {
+			return sceneOverrides{}, fmt.Errorf("--studio was given no usable name")
+		}
 	}
-
-	studio, _ := cmd.Flags().GetString("studio")
-	o.studio = strings.TrimSpace(studio)
-	if cmd.Flags().Changed("studio") && o.studio == "" {
-		return sceneOverrides{}, fmt.Errorf("--studio was given no usable name")
-	}
-
 	return o, nil
 }
 

@@ -68,65 +68,139 @@ func init() {
 	scrapeCmd.Flags().Lookup("format").Usage = "report format: text, or json for JSON Lines on stdout, one line per target plus a summary (unrelated to -o/--output, which picks the export files; see docs/json-output.md)"
 }
 
-func runScrape(cmd *cobra.Command, args []string) error {
-	rep := newScrapeReporter(cmd)
-	err := scrapeFlow(cmd, args, rep)
-	if err != nil && rep.json && !rep.finished {
-		return rep.fail(err)
+// scrapeOpts is everything a scrape run reads from its caller. Pointer fields
+// are tri-state: nil means the flag was absent and config decides.
+type scrapeOpts struct {
+	urls, creators                         []string
+	allCreators                            bool
+	creatorsDir                            string
+	full, refresh, force, noPreserve       bool
+	workers                                int
+	output, outDir, name, stale            string
+	db                                     *string
+	delayMS                                *int
+	contentLanguage                        *string
+	siteDelays, siteCookies, siteLanguages []string
+	performers                             *[]string
+	studio                                 *string
+	machine                                bool
+	stderr                                 io.Writer
+	emit                                   func(typ string, ok bool, result any, je *jsonError)
+}
+
+func scrapeOptsFrom(cmd *cobra.Command, args []string) scrapeOpts {
+	f := cmd.Flags()
+	o := scrapeOpts{urls: args}
+	o.creators, _ = f.GetStringArray("creator")
+	o.allCreators, _ = f.GetBool("all-creators")
+	o.creatorsDir, _ = f.GetString("creators-dir")
+	o.full, _ = f.GetBool("full")
+	o.refresh, _ = f.GetBool("refresh")
+	o.force, _ = f.GetBool("force")
+	o.noPreserve, _ = f.GetBool("no-preserve")
+	o.workers, _ = f.GetInt("workers")
+	o.output, _ = f.GetString("output")
+	o.outDir, _ = f.GetString("out-dir")
+	o.name, _ = f.GetString("name")
+	o.stale, _ = f.GetString("stale")
+	o.db = sourceOptsFrom(cmd).db
+	if f.Changed("delay") {
+		d, _ := f.GetInt("delay")
+		o.delayMS = &d
 	}
+	if f.Changed("content-language") {
+		l, _ := f.GetString("content-language")
+		o.contentLanguage = &l
+	}
+	o.siteDelays, _ = f.GetStringSlice("site-delay")
+	o.siteCookies, _ = f.GetStringSlice("site-cookie")
+	o.siteLanguages, _ = f.GetStringSlice("site-language")
+	if f.Changed("performer") {
+		p, _ := f.GetStringArray("performer")
+		o.performers = &p
+	}
+	if f.Changed("studio") {
+		s, _ := f.GetString("studio")
+		o.studio = &s
+	}
+	return o
+}
+
+func runScrape(cmd *cobra.Command, args []string) error {
+	parent := cmd.Context()
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	o := scrapeOptsFrom(cmd, args)
+	o.stderr = cmd.ErrOrStderr()
+	if jsonMode(cmd) {
+		o.machine = true
+		o.emit = jsonLineEmitter(cmd.OutOrStdout())
+	}
+	_, err := scrapeCore(ctx, cfg, o)
 	return err
 }
 
-func scrapeFlow(cmd *cobra.Command, args []string, rep *scrapeReporter) error {
-	// URLs are normalised once, inside resolveScrapeTargets: the result is what
+// scrapeCore runs a scrape for any caller. It never writes os.Stdout when
+// o.machine is set and never reads stdin.
+func scrapeCore(ctx context.Context, c *config.Config, o scrapeOpts) (scrapeSummaryResult, error) {
+	rep := newScrapeReporter(o)
+	err := scrapeFlow(ctx, c, o, rep)
+	if err != nil && rep.json && !rep.finished {
+		err = rep.fail(err)
+	}
+	return rep.sum, err
+}
+
+func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrapeReporter) error {
+	// URLs are normalised once, inside resolveTargetsFor: the result is what
 	// gets matched, fetched, and used as the store key.
-	targets, err := resolveScrapeTargets(cmd, args)
+	targets, err := resolveTargetsFor(c, o.urls, o.creators, o.allCreators, o.creatorsDir)
 	if err != nil {
 		return err
 	}
 
 	// --- resolve flags against config ---
-	full, _ := cmd.Flags().GetBool("full")
-	refresh, _ := cmd.Flags().GetBool("refresh")
-	force, _ := cmd.Flags().GetBool("force")
-	noPreserve, _ := cmd.Flags().GetBool("no-preserve")
+	full, refresh, force, noPreserve := o.full, o.refresh, o.force, o.noPreserve
 	if full && refresh {
 		return withCode(codeInvalidArgs, fmt.Errorf("--full and --refresh are mutually exclusive"))
 	}
 
-	workers, _ := cmd.Flags().GetInt("workers")
+	workers := o.workers
 	if workers <= 0 {
-		workers = cfg.Workers
+		workers = c.Workers
 	}
 
-	outputFlag, _ := cmd.Flags().GetString("output")
-	outputStr := cfg.Output
-	if outputFlag != "" {
-		outputStr = outputFlag
+	outputStr := c.Output
+	if o.output != "" {
+		outputStr = o.output
 	}
 	formats, err := parseFormats(outputStr)
 	if err != nil {
 		return withCode(codeInvalidArgs, err)
 	}
 
-	outDir, _ := cmd.Flags().GetString("out-dir")
+	outDir := o.outDir
 	if outDir == "" {
-		outDir = cfg.OutDir
+		outDir = c.OutDir
 	}
 
-	dbPath := resolveDBPath(cmd)
+	dbPath := dbPathFor(c, o.db)
 
-	name, _ := cmd.Flags().GetString("name")
+	name := o.name
 	if name != "" && len(targets) > 1 {
 		return withCode(codeInvalidArgs, fmt.Errorf("--name cannot be used when scraping multiple URLs"))
 	}
 	if name != "" && dbPath == "" {
-		fmt.Fprintln(os.Stderr, "warning: --name has no effect without --db (studio names are only stored in SQLite)")
+		_, _ = fmt.Fprintln(rep.stderr, "warning: --name has no effect without --db (studio names are only stored in SQLite)")
 	}
 
-	delayMS := cfg.Delay
-	if cmd.Flags().Changed("delay") {
-		delayMS, _ = cmd.Flags().GetInt("delay")
+	delayMS := c.Delay
+	if o.delayMS != nil {
+		delayMS = *o.delayMS
 		if delayMS < 0 {
 			return withCode(codeInvalidArgs, fmt.Errorf("--delay must not be negative, got %d", delayMS))
 		}
@@ -134,33 +208,30 @@ func scrapeFlow(cmd *cobra.Command, args []string, rep *scrapeReporter) error {
 	defaultDelay := time.Duration(delayMS) * time.Millisecond
 
 	// Per-site delay overrides: config file first, then CLI --site-delay merged on top.
-	siteDelayPairs, _ := cmd.Flags().GetStringSlice("site-delay")
-	siteDelays, err := mergeSiteDelays(cfg.SiteDelays, siteDelayPairs)
+	siteDelays, err := mergeSiteDelays(c.SiteDelays, o.siteDelays)
 	if err != nil {
 		return withCode(codeInvalidArgs, err)
 	}
 
-	if err := checkSiteIDs(cfg, cmd); err != nil {
+	if err := checkSiteIDsFor(c, o.siteDelays, o.siteCookies, o.siteLanguages); err != nil {
 		return withCode(codeInvalidArgs, err)
 	}
 
 	// Per-site cookies, resolved the same way.
-	siteCookiePairs, _ := cmd.Flags().GetStringSlice("site-cookie")
-	siteCookies, err := mergeSiteCookies(cfg.SiteCookies, siteCookiePairs)
+	siteCookies, err := mergeSiteCookies(c.SiteCookies, o.siteCookies)
 	if err != nil {
 		return withCode(codeInvalidArgs, err)
 	}
 
 	// Content language, not --lang: this one changes what is scraped.
-	defaultLanguage := cfg.ContentLanguage
-	if cmd.Flags().Changed("content-language") {
-		defaultLanguage, _ = cmd.Flags().GetString("content-language")
+	defaultLanguage := c.ContentLanguage
+	if o.contentLanguage != nil {
+		defaultLanguage = *o.contentLanguage
 	}
 	if defaultLanguage, err = scraper.NormalizeLanguage(defaultLanguage); err != nil {
 		return withCode(codeInvalidArgs, fmt.Errorf("content language: %w", err))
 	}
-	siteLanguagePairs, _ := cmd.Flags().GetStringSlice("site-language")
-	siteLanguages, err := mergeSiteLanguages(cfg.SiteLanguages, siteLanguagePairs)
+	siteLanguages, err := mergeSiteLanguages(c.SiteLanguages, o.siteLanguages)
 	if err != nil {
 		return withCode(codeInvalidArgs, err)
 	}
@@ -173,7 +244,7 @@ func scrapeFlow(cmd *cobra.Command, args []string, rep *scrapeReporter) error {
 		languages:       siteLanguages,
 	}
 
-	overrides, err := parseOverrides(cmd)
+	overrides, err := overridesFor(o.performers, o.studio)
 	if err != nil {
 		return withCode(codeInvalidArgs, err)
 	}
@@ -181,7 +252,7 @@ func scrapeFlow(cmd *cobra.Command, args []string, rep *scrapeReporter) error {
 	// Loaded for every run, not just --creator ones: naming a store's URL
 	// directly must store the same names as reaching it through its creator,
 	// or the two routes disagree about who is in a scene.
-	creatorList, err := loadCreators(cmd)
+	creatorList, err := loadCreatorsFrom(c, o.creatorsDir)
 	if err != nil {
 		return withCode(codeConfig, err)
 	}
@@ -216,8 +287,8 @@ func scrapeFlow(cmd *cobra.Command, args []string, rep *scrapeReporter) error {
 	// --stale is applied after the store is open so it can read the studios
 	// table, and before any fetching so a cron run that has nothing due exits
 	// without touching the network.
-	if staleFlag, _ := cmd.Flags().GetString("stale"); staleFlag != "" {
-		maxAge, err := parseStaleDuration(staleFlag)
+	if o.stale != "" {
+		maxAge, err := parseStaleDuration(o.stale)
 		if err != nil {
 			return withCode(codeInvalidArgs, err)
 		}
@@ -232,10 +303,13 @@ func scrapeFlow(cmd *cobra.Command, args []string, rep *scrapeReporter) error {
 		_, _ = fmt.Fprintln(rep.human())
 	}
 
-	// --- graceful shutdown on Ctrl+C ---
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	ctx = rep.bind(ctx)
+	if ctx.Err() != nil {
+		// Cancelled during setup: nothing ran, so every target is skipped.
+		run := scrapeRun{full: full, refresh: refresh}
+		rep.skipped(run, targets)
+		return rep.finish(&exitError{code: ExitInterrupted, err: errors.New("interrupted"), reported: true})
+	}
 
 	run := scrapeRun{name: name, dbPath: dbPath, outDir: outDir, formats: formats, full: full, refresh: refresh,
 		force: force, preserve: !noPreserve, workers: workers, sites: sites, ov: overrides}
@@ -745,9 +819,19 @@ func mergeSiteLanguages(fromConfig map[string]string, cliPairs []string) (map[st
 // checkSiteIDs rejects an unknown scraper ID on a --site-* flag and warns about
 // one in the config file: a typo there leaves the override silently inactive.
 func checkSiteIDs(c *config.Config, cmd *cobra.Command) error {
-	for _, flag := range []string{"site-delay", "site-cookie", "site-language"} {
-		pairs, _ := cmd.Flags().GetStringSlice(flag)
-		for _, p := range pairs {
+	d, _ := cmd.Flags().GetStringSlice("site-delay")
+	ck, _ := cmd.Flags().GetStringSlice("site-cookie")
+	l, _ := cmd.Flags().GetStringSlice("site-language")
+	return checkSiteIDsFor(c, d, ck, l)
+}
+
+func checkSiteIDsFor(c *config.Config, delays, cookies, languages []string) error {
+	for _, in := range []struct {
+		flag  string
+		pairs []string
+	}{{"site-delay", delays}, {"site-cookie", cookies}, {"site-language", languages}} {
+		flag := in.flag
+		for _, p := range in.pairs {
 			name, _, _ := strings.Cut(strings.TrimSpace(p), "=")
 			name = strings.TrimSpace(name)
 			if name == "" {
