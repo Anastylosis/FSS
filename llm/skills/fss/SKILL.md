@@ -117,6 +117,8 @@ and in general let first runs finish in one go.
 ## Where things are
 
 - Config: `fss config path` lists where fss looks. `fss config init` creates one.
-- Scrape output: the current directory, or `out_dir` from the config, or `--out-dir`.
+- Scrape output: `--out-dir` if given, else `out_dir` from the config, else the
+  current directory. Do not guess: `fss doctor --format json` names the directory
+  in use (its `output directory` check), and a scrape's `written` lists the files.
 - Full flag lists: `fss <command> --help`.
 - Every JSON shape in detail: https://github.com/Anastylosis/FSS/blob/master/docs/json-output.md
