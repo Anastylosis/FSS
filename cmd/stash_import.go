@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,6 +20,7 @@ import (
 
 	stash "github.com/Anastylosis/stash-go"
 
+	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/mediafetch"
 	"github.com/Anastylosis/FSS/match"
@@ -115,53 +117,100 @@ type importOpts struct {
 	top               int
 }
 
-func resolveImportOpts(cmd *cobra.Command) (importOpts, error) {
-	var o importOpts
+type stashImportOpts struct {
+	src               sourceOpts
+	stash             stashOpts
+	apply             bool
+	cover             bool
+	coverAllowPrivate bool
+	includeStashbox   bool
+	organized         bool
+	resolutionTags    *bool // nil: flag absent, config decides
+	tag               string
+	stashboxTag       string
+	fields            []string
+	performer         string
+	studio            string
+	filter            string
+	top               int
+	prose             io.Writer // nil discards
+	quiet             bool      // collect records only; skip the report sections
+}
+
+// stashImportOptsFrom copies flag values without validating them; prose and
+// quiet are the caller's to set.
+func stashImportOptsFrom(cmd *cobra.Command) stashImportOpts {
+	var o stashImportOpts
+	o.src = sourceOptsFrom(cmd)
+	o.stash = stashOptsFrom(cmd)
 	o.apply, _ = cmd.Flags().GetBool("apply")
-	o.setCover, _ = cmd.Flags().GetBool("cover")
+	o.cover, _ = cmd.Flags().GetBool("cover")
 	o.coverAllowPrivate, _ = cmd.Flags().GetBool("cover-allow-private")
 	o.includeStashbox, _ = cmd.Flags().GetBool("include-stashbox")
 	o.organized, _ = cmd.Flags().GetBool("organized")
-
-	o.resolutionTags, _ = cmd.Flags().GetBool("resolution-tags")
-	if !cmd.Flags().Changed("resolution-tags") {
-		o.resolutionTags = cfg.Stash.ResolutionTags
+	if cmd.Flags().Changed("resolution-tags") {
+		v, _ := cmd.Flags().GetBool("resolution-tags")
+		o.resolutionTags = &v
 	}
-
-	o.tagName, _ = cmd.Flags().GetString("tag")
-	if o.tagName == "" {
-		o.tagName = cfg.Stash.Tag
-	}
-
+	o.tag, _ = cmd.Flags().GetString("tag")
 	o.stashboxTag, _ = cmd.Flags().GetString("stashbox-tag")
-	if o.stashboxTag == "" {
-		o.stashboxTag = cfg.Stash.StashboxTag
+	o.fields, _ = cmd.Flags().GetStringSlice("fields")
+	o.performer, _ = cmd.Flags().GetString("performer")
+	o.studio, _ = cmd.Flags().GetString("studio")
+	o.filter, _ = cmd.Flags().GetString("filter")
+	o.top, _ = cmd.Flags().GetInt("top")
+	return o
+}
+
+func resolveImportOpts(cmd *cobra.Command) (importOpts, error) {
+	return resolveImportOptsFrom(cfg, stashImportOptsFrom(cmd))
+}
+
+func resolveImportOptsFrom(c *config.Config, in stashImportOpts) (importOpts, error) {
+	o := importOpts{
+		apply:             in.apply,
+		coverAllowPrivate: in.coverAllowPrivate,
+		includeStashbox:   in.includeStashbox,
+		organized:         in.organized,
+		tagName:           in.tag,
+		stashboxTag:       in.stashboxTag,
+		fieldsList:        in.fields,
+		performer:         in.performer,
+		studio:            in.studio,
+		pathFilter:        in.filter,
+		top:               in.top,
+	}
+	if in.resolutionTags != nil {
+		o.resolutionTags = *in.resolutionTags
+	} else if c != nil {
+		o.resolutionTags = c.Stash.ResolutionTags
+	}
+	if c != nil {
+		if o.tagName == "" {
+			o.tagName = c.Stash.Tag
+		}
+		if o.stashboxTag == "" {
+			o.stashboxTag = c.Stash.StashboxTag
+		}
 	}
 
-	o.fieldsList, _ = cmd.Flags().GetStringSlice("fields")
 	var err error
 	o.allowedFields, err = parseFieldsFlag(o.fieldsList)
 	if err != nil {
 		return o, err
 	}
-
-	o.setCover = resolveCoverEnabled(o.setCover, o.allowedFields)
-
-	o.performer, _ = cmd.Flags().GetString("performer")
-	o.studio, _ = cmd.Flags().GetString("studio")
-	o.pathFilter, _ = cmd.Flags().GetString("filter")
-	o.top, _ = cmd.Flags().GetInt("top")
+	o.setCover = resolveCoverEnabled(in.cover, o.allowedFields)
 	return o, nil
 }
 
-func loadFSSIndex(cmd *cobra.Command, w io.Writer) (*match.SceneIndex, error) {
+func loadFSSIndexFrom(c *config.Config, src sourceOpts, w io.Writer) (*match.SceneIndex, error) {
 	_, _ = fmt.Fprint(w, "Loading FSS scenes...")
-	scenes, src, err := loadFSSScenes(cmd)
+	scenes, source, err := loadScenes(c, src)
 	if err != nil {
 		_, _ = fmt.Fprintln(w)
 		return nil, err
 	}
-	_, _ = fmt.Fprintf(w, " from %s\n", src)
+	_, _ = fmt.Fprintf(w, " from %s\n", source)
 	_, _ = fmt.Fprintf(w, "Loaded %d FSS scenes\n", len(scenes))
 	return match.BuildIndex(scenes), nil
 }
@@ -171,11 +220,16 @@ func loadFSSIndex(cmd *cobra.Command, w io.Writer) (*match.SceneIndex, error) {
 // scenes were loaded from: with --db there is no scene directory, but the
 // changelog still needs the same stable home revert expects.
 func changelogDir(cmd *cobra.Command) string {
-	if dir, _ := cmd.Flags().GetString("dir"); dir != "" {
+	dir, _ := cmd.Flags().GetString("dir")
+	return changelogDirFor(cfg, dir)
+}
+
+func changelogDirFor(c *config.Config, dir string) string {
+	if dir != "" {
 		return dir
 	}
-	if cfg != nil {
-		return cfg.OutDir
+	if c != nil {
+		return c.OutDir
 	}
 	return "."
 }
@@ -345,7 +399,17 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 }
 
 func runStashImport(cmd *cobra.Command, _ []string) error {
-	res, err := doStashImport(cmd)
+	parent := cmd.Context()
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	o := stashImportOptsFrom(cmd)
+	o.prose = importProse(cmd)
+	o.quiet = jsonMode(cmd)
+	res, err := stashImportCore(ctx, cfg, o)
 	if !jsonMode(cmd) {
 		return err
 	}
@@ -365,23 +429,24 @@ func importProse(cmd *cobra.Command) io.Writer {
 	return os.Stdout
 }
 
-func doStashImport(cmd *cobra.Command) (*importResultJSON, error) {
-	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	w := importProse(cmd)
+func stashImportCore(ctx context.Context, c *config.Config, in stashImportOpts) (*importResultJSON, error) {
+	w := in.prose
+	if w == nil {
+		w = io.Discard
+	}
 
-	client := newStashClient(cmd)
+	client := stashClientFor(c, in.stash)
 	if err := client.Ping(ctx); err != nil {
 		return nil, withCode(codeStashUnreachable, fmt.Errorf("connecting to stash: %w", err))
 	}
 	_, _ = fmt.Fprintln(w, "Connected to Stash")
 
-	idx, err := loadFSSIndex(cmd, w)
+	idx, err := loadFSSIndexFrom(c, in.src, w)
 	if err != nil {
 		return nil, err
 	}
 
-	o, err := resolveImportOpts(cmd)
+	o, err := resolveImportOptsFrom(c, in)
 	if err != nil {
 		return nil, withCode(codeInvalidArgs, err)
 	}
@@ -408,12 +473,12 @@ func doStashImport(cmd *cobra.Command) (*importResultJSON, error) {
 		}
 	}
 
-	clw := &changelogWriter{dir: changelogDir(cmd)}
+	clw := &changelogWriter{dir: changelogDirFor(c, in.src.dir)}
 	defer func() { _ = clw.flush() }()
 	run := &importRun{
 		o: o, idx: idx, lookup: lookup, clw: clw, importTagID: importTagID,
-		stashBase: stashURL(cmd), stats: importStats{total: len(stashScenes)},
-		w: w, quiet: jsonMode(cmd),
+		stashBase: stashURLFor(c, in.stash), stats: importStats{total: len(stashScenes)},
+		w: w, quiet: in.quiet,
 	}
 
 	for _, ss := range stashScenes {
@@ -432,7 +497,7 @@ func doStashImport(cmd *cobra.Command) (*importResultJSON, error) {
 		if o.apply {
 			printFailureSummary(failures)
 		} else {
-			printWouldCreateSummary(lookup)
+			printWouldCreateSummaryTo(w, lookup)
 		}
 		printImportSummary(w, o.apply, stats)
 	}
@@ -522,7 +587,13 @@ func (r *importRun) one(ctx context.Context, ss stash.Scene) {
 	if !r.o.apply {
 		rec.Status = "wouldUpdate"
 		r.records = append(r.records, rec)
-		for field, diff := range changes {
+		fields := make([]string, 0, len(changes))
+		for field := range changes {
+			fields = append(fields, field)
+		}
+		sort.Strings(fields)
+		for _, field := range fields {
+			diff := changes[field]
 			if len(diff.Added) > 0 {
 				_, _ = fmt.Fprintf(r.w, "    %s: +%v\n", field, diff.Added)
 			} else {
@@ -530,7 +601,7 @@ func (r *importRun) one(ctx context.Context, ss stash.Scene) {
 			}
 		}
 		if !r.quiet {
-			printMergeConflicts(merged)
+			printMergeConflicts(r.w, merged)
 		}
 		if fieldAllowed(r.o.allowedFields, "tags") {
 			for _, t := range allTags {

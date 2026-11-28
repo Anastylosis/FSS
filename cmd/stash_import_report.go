@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -16,13 +17,13 @@ import (
 // printMergeConflicts reports scalar fields where the contributing sites
 // disagreed, so a dry run shows what the merge chose *against* rather than
 // presenting one site's value as if it were uncontested.
-func printMergeConflicts(merged match.MergedScene) {
+func printMergeConflicts(w io.Writer, merged match.MergedScene) {
 	for _, c := range mergeConflicts(merged) {
 		kept := c.Kept
 		if kept == "" {
 			kept = "the existing Stash value"
 		}
-		fmt.Printf("    ~ %s: kept %s, dropped %s\n",
+		_, _ = fmt.Fprintf(w, "    ~ %s: kept %s, dropped %s\n",
 			c.Field, kept, strings.Join(truncateEach(c.Dropped, 40), "; "))
 	}
 }
@@ -248,7 +249,9 @@ func (l *entityLookup) checkStudio(name string) {
 
 // printWouldCreateSummary writes a sorted, grouped list of entities that
 // would be created in Stash on `--apply`. No-op if nothing would be created.
-func printWouldCreateSummary(l *entityLookup) {
+func printWouldCreateSummary(l *entityLookup) { printWouldCreateSummaryTo(os.Stdout, l) }
+
+func printWouldCreateSummaryTo(w io.Writer, l *entityLookup) {
 	tags := wouldCreateNames(l.tags)
 	perfs := wouldCreateNames(l.performers)
 	studios := wouldCreateNames(l.studios)
@@ -257,16 +260,16 @@ func printWouldCreateSummary(l *entityLookup) {
 		return
 	}
 
-	fmt.Println()
-	fmt.Println("Would create on apply:")
+	_, _ = fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(w, "Would create on apply:")
 	for _, t := range tags {
-		fmt.Printf("  + tag       %q\n", t)
+		_, _ = fmt.Fprintf(w, "  + tag       %q\n", t)
 	}
 	for _, p := range perfs {
-		fmt.Printf("  + performer %q\n", p)
+		_, _ = fmt.Fprintf(w, "  + performer %q\n", p)
 	}
 	for _, s := range studios {
-		fmt.Printf("  + studio    %q\n", s)
+		_, _ = fmt.Fprintf(w, "  + studio    %q\n", s)
 	}
 }
 
