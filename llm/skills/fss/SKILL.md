@@ -60,8 +60,14 @@ Its layout is described by the JSON Schema at
 https://github.com/Anastylosis/FSS/blob/master/docs/schema/studio-file.schema.json.
 Only `id`, `siteId`, `title`, `url` and `scrapedAt` are always filled in;
 a missing key means unknown, not zero or false. `deletedAt` marks a scene the
-site has removed. If the user stores data in SQLite (`--db`), read it with
-`fss list-studios --db --format json` or with SQL against the database file.
+site has removed.
+
+To answer a question about stored scenes, prefer `fss scenes --format json`
+over reading files: it works on the JSON files and on SQLite alike and filters
+by `--from-studio`, `--from-performer`, `--title`, `--tag`, `--since`/`--until`
+and `--removed-since`, newest first, 50 per page (`--offset` for more). Add
+`--brief` to leave out descriptions and price history. `fss list-studios --db
+--format json` lists the studios a database tracks.
 
 **Several storefronts of one creator.** `fss compare --format json` (with
 `--from-creator "<name>"` to narrow it) reports overlap, the cheapest store

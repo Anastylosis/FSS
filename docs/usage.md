@@ -120,6 +120,7 @@ Prints all registered scrapers and the URL patterns each one handles.
 |------|------|---------|-------------|
 | `--markdown` | bool | false | Output as a markdown table (useful for docs) |
 | `--format` | string | `text` | `json` for one JSON document on stdout; cannot be combined with `--markdown`. See [json-output.md](json-output.md#list-scrapers) |
+| `--match` | string | _(none)_ | Only scrapers matching this: a URL or domain (anything with `.` or `://`) lists the scrapers that handle it, anything else is a case-insensitive substring of the scraper ID |
 
 ### `fss list-studios`
 
@@ -144,6 +145,37 @@ Proposes `creators.d` files by clustering the studios you already scrape, on sha
 | `--include-single` | bool | false | Also propose creators whose catalogue is on a single storefront |
 
 Plus the shared [scene-source flags](#scene-sources-fss-stash-import-fss-identify-fss-compare-fss-creators-suggest).
+
+### `fss scenes`
+
+Browse the scraped scenes one page at a time, from the JSON store or the SQLite database. Read-only.
+
+```
+fss scenes [source flags] [filters] [--sort KEY] [--asc] [--limit N] [--offset N] [--brief] [--format text|json]
+```
+
+| Flag | Meaning |
+|---|---|
+| `--json`, `--dir`, `--db` | Scene source (same as the other scene commands) |
+| `--from-studio`, `--from-performer`, `--from-creator`, `--creators-dir` | Restrict by studio, performer or creator |
+| `--include-deleted` | Also list scenes a `--refresh` marked as removed |
+| `--title TEXT` | Title contains TEXT (case-insensitive) |
+| `--tag TAG` | Has this tag; repeatable, any match (case-insensitive) |
+| `--site ID` | Only this site ID |
+| `--since DATE` / `--until DATE` | Release date range; scenes without a date never match |
+| `--added-since DATE` | First scraped on or after DATE (`firstSeenAt`) |
+| `--only-deleted` | Only removed scenes |
+| `--removed-since DATE` | Removed on or after DATE (implies `--only-deleted`) |
+| `--sort KEY` | `date` (default), `added`, `scraped`, `removed`, `title` |
+| `--asc` | Ascending; the default is descending |
+| `--limit N` | Page size, default 50, max 500 (more is `invalid_args`) |
+| `--offset N` | Scenes to skip |
+| `--brief` | Blank description, priceHistory, tags, categories and preview |
+| `--format text\|json` | Output format |
+
+Dates are `YYYY-MM-DD` or RFC3339; `--until` with a plain date includes that whole day. Scenes without the sort key's value (no date, not deleted for `removed`) sort last in either direction; ties break on siteId, id, studioUrl, so paging is stable on both stores. Deleted scenes are hidden unless `--include-deleted`, `--only-deleted` or `--removed-since` is given. Zero matches is success with `total: 0`.
+
+Text mode prints `date  siteId  title  url` per scene (`-` for no date) and an `N of total` footer.
 
 ### `fss compare`
 

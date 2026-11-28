@@ -11,7 +11,7 @@ to `scrape --output json`, which picks the format of the files a scrape writes.
 
 | Command | Shape |
 |---|---|
-| `check`, `detect`, `list-scrapers`, `list-studios`, `doctor`, `version`, `compare`, `stash import` | one envelope |
+| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import` | one envelope |
 | `scrape` | JSON Lines: one envelope per finished target, then a summary |
 
 For the files a scrape writes, see [schema/studio-file.schema.json](schema/studio-file.schema.json)
@@ -91,6 +91,8 @@ carries `url` and an empty `platforms`.
 
 `languages` appears only for scrapers that serve several content languages. The
 first entry is the default. `--format` cannot be combined with `--markdown`.
+With `--match`, `count` and `scrapers` cover only the matching scrapers, and no
+match is `count: 0` with `scrapers: []`.
 
 ## list-studios
 
@@ -99,6 +101,40 @@ first entry is the default. `--format` cannot be combined with `--markdown`.
 ```
 
 Needs `--db`. `lastScrapedAt` is `null` for a studio that has never finished a scrape.
+
+## scenes
+
+`fss scenes --format json` lists stored scenes one page at a time; see
+[usage.md](usage.md#fss-scenes) for the filters.
+
+```json
+{
+  "formatVersion": 1,
+  "command": "scenes",
+  "ok": true,
+  "result": {
+    "source": {"kind": "json", "path": "/home/me/fss-out"},
+    "total": 120,
+    "offset": 50,
+    "limit": 50,
+    "count": 50,
+    "hasMore": true,
+    "scenes": [
+      {"id": "123", "siteId": "example", "studioUrl": "https://example.com",
+       "title": "Some Title", "url": "https://example.com/123",
+       "date": "2025-03-10T00:00:00Z", "firstSeenAt": "2025-04-01T00:00:00Z",
+       "scrapedAt": "2025-06-01T00:00:00Z"}
+    ]
+  },
+  "error": null
+}
+```
+`source.kind` is `json` or `db`; `source.path` is the directory, `N file(s)`, or the database path.
+
+`total` counts every match, `count` the scenes on this page. Each entry in
+`scenes` has the shape the [studio-file schema](schema/studio-file.schema.json)
+describes; `--brief` leaves out `description`, `priceHistory`, `tags`,
+`categories` and `preview`. No match is `ok: true` with `total: 0`, not an error.
 
 ## doctor
 
