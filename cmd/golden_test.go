@@ -365,7 +365,7 @@ func TestGoldenStashImportDryRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkGolden(t, "stash_import.text.golden", sortChangeLines(normalizeOut(out, dir)))
+	checkGolden(t, "stash_import.text.golden", normalizeOut(out, dir))
 	out, err = runGolden(t, append(args, "--format", "json")...)
 	if err != nil {
 		t.Fatal(err)
@@ -407,23 +407,4 @@ func baseNames(paths []string) []string {
 		out[i] = filepath.Base(p)
 	}
 	return out
-}
-
-// sortChangeLines orders each run of four-space-indented lines. The per-scene
-// change list is printed in map order, which differs between runs.
-func sortChangeLines(s string) string {
-	lines := strings.Split(s, "\n")
-	for i := 0; i < len(lines); {
-		if !strings.HasPrefix(lines[i], "    ") {
-			i++
-			continue
-		}
-		j := i
-		for j < len(lines) && strings.HasPrefix(lines[j], "    ") {
-			j++
-		}
-		sort.Strings(lines[i:j])
-		i = j
-	}
-	return strings.Join(lines, "\n")
 }

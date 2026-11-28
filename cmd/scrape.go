@@ -339,7 +339,7 @@ func (r scrapeRun) all(ctx context.Context, st store.Store, targets []scrapeTarg
 		err := r.one(ctx, st, tgt, &oc)
 		if err != nil {
 			if !isReported(err) {
-				fmt.Fprintf(os.Stderr, "error scraping %s: %v\n", tgt.url, err)
+				_, _ = fmt.Fprintf(errOf(ctx), "error scraping %s: %v\n", tgt.url, err)
 			}
 			if oc.refusal != "" {
 				note(withReason(codeRefused, oc.refusal, err))
@@ -476,7 +476,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 			at = cov.stored
 		}
 		if at > 0 {
-			fmt.Fprintf(os.Stderr,
+			_, _ = fmt.Fprintf(errOf(ctx),
 				"warning: scrape returned 0 scenes but %d are already stored for %s — refusing destructive save (use --force to override)\n",
 				at, studioURL)
 			oc.refusal = refusalZeroScenes
@@ -514,7 +514,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	if dbPath != "" {
 		_, eErr := exportStudio(ctx, st, store.NewFlat(outDir, nil), studioURL, outDir, formats, nil, false, !sameDir(outDir, filepath.Dir(dbPath)))
 		if errors.Is(eErr, errExportRefused) {
-			fmt.Fprintf(os.Stderr, "warning: %v\n", eErr)
+			_, _ = fmt.Fprintf(errOf(ctx), "warning: %v\n", eErr)
 			oc.written = []string{dbPath}
 		} else if eErr != nil {
 			return eErr
@@ -533,7 +533,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		AddedAt:       now,
 		LastScrapedAt: stamp,
 	}); uErr != nil {
-		fmt.Fprintf(os.Stderr, "warning: could not update studio record: %v\n", uErr)
+		_, _ = fmt.Fprintf(errOf(ctx), "warning: could not update studio record: %v\n", uErr)
 	}
 
 	elapsed := time.Since(start).Round(time.Second)
@@ -588,13 +588,13 @@ func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, s
 	switch policy {
 	case absentDrop:
 		if tr.incomplete {
-			fmt.Fprintf(os.Stderr, "warning: traversal incomplete — preserving %d existing scene(s) and skipping destructive --full delete\n", out.carried)
+			_, _ = fmt.Fprintf(errOf(ctx), "warning: traversal incomplete — preserving %d existing scene(s) and skipping destructive --full delete\n", out.carried)
 		}
 	case absentKeep:
 		_, _ = fmt.Fprintf(w, "  %d new, %d existing → %d total\n", out.newCount, len(existing), len(out.scenes))
 	case absentSoftDelete:
 		if tr.incomplete {
-			fmt.Fprintln(os.Stderr, "warning: traversal incomplete — skipping --refresh soft-delete of unreached scenes")
+			_, _ = fmt.Fprintln(errOf(ctx), "warning: traversal incomplete — skipping --refresh soft-delete of unreached scenes")
 		}
 		if out.newlyDeleted > 0 {
 			_, _ = fmt.Fprintf(w, "  %d scenes no longer found, marked deleted\n", out.newlyDeleted)
@@ -651,7 +651,7 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 			if kind.MissingData() {
 				missing++
 			}
-			fmt.Fprintf(os.Stderr, "%swarning: %v\n", warnPre, result.Err)
+			_, _ = fmt.Fprintf(errOf(ctx), "%swarning: %v\n", warnPre, result.Err)
 			continue
 		case scraper.KindScene:
 		}
@@ -674,7 +674,7 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 		_, _ = fmt.Fprintln(w, "  stopped early at known ID — remaining scenes already stored")
 	}
 	if errCount > 0 {
-		fmt.Fprintf(os.Stderr, "  %d fetch error(s) [%s] — see warnings above\n", errCount, summarizeFailures(byKind))
+		_, _ = fmt.Fprintf(errOf(ctx), "  %d fetch error(s) [%s] — see warnings above\n", errCount, summarizeFailures(byKind))
 	}
 	if ctx.Err() != nil {
 		_, _ = fmt.Fprintf(w, "Interrupted — saving %d partial results...\n", len(scenes))
@@ -888,27 +888,27 @@ var (
 // coverage collapse. Incremental merges, so it only reports; --full/--refresh
 // hand the stored scenes to an authoritative Save and ask first.
 func proceedAfterCollapse(ctx context.Context, cov coverage, studioURL, siteID string, destructive, force bool) bool {
-	fmt.Fprintf(os.Stderr,
+	_, _ = fmt.Fprintf(errOf(ctx),
 		"\n[warn] %s: this scrape re-saw %d of %d stored scenes (%d%%) — the site or the scraper may have changed\n",
 		siteID, cov.seen, cov.stored, cov.percent())
 
 	if !destructive {
-		fmt.Fprintf(os.Stderr, "       incremental keeps the other %d, so nothing is lost; check %s if this is unexpected\n",
+		_, _ = fmt.Fprintf(errOf(ctx), "       incremental keeps the other %d, so nothing is lost; check %s if this is unexpected\n",
 			cov.stored-cov.seen, studioURL)
 		return true
 	}
 
-	fmt.Fprintf(os.Stderr, "       this is an authoritative save: --full would drop %d stored scene(s), --refresh would mark %d deleted\n", cov.dropped, cov.stored-cov.seen)
+	_, _ = fmt.Fprintf(errOf(ctx), "       this is an authoritative save: --full would drop %d stored scene(s), --refresh would mark %d deleted\n", cov.dropped, cov.stored-cov.seen)
 	if force {
-		fmt.Fprintln(os.Stderr, "       --force given, proceeding")
+		_, _ = fmt.Fprintln(errOf(ctx), "       --force given, proceeding")
 		return true
 	}
 	if jsonRun(ctx) || !stdinIsTerminal() {
-		fmt.Fprintln(os.Stderr, "       not a terminal — skipping the save (pass --force to allow it unattended)")
+		_, _ = fmt.Fprintln(errOf(ctx), "       not a terminal — skipping the save (pass --force to allow it unattended)")
 		return false
 	}
 
-	fmt.Fprint(os.Stderr, "       proceed anyway? [y/N] ")
+	_, _ = fmt.Fprint(errOf(ctx), "       proceed anyway? [y/N] ")
 	type answer struct {
 		line string
 		err  error
@@ -925,11 +925,11 @@ func proceedAfterCollapse(ctx context.Context, cov coverage, studioURL, siteID s
 	case a := <-answered:
 		line, err = a.line, a.err
 	case <-ctx.Done():
-		fmt.Fprintln(os.Stderr, "\n       interrupted — skipping the save")
+		_, _ = fmt.Fprintln(errOf(ctx), "\n       interrupted — skipping the save")
 		return false
 	}
 	if err != nil && line == "" {
-		fmt.Fprintln(os.Stderr, "       no answer — skipping the save")
+		_, _ = fmt.Fprintln(errOf(ctx), "       no answer — skipping the save")
 		return false
 	}
 	// English-only, deliberately: translating the prompt without also
@@ -938,7 +938,7 @@ func proceedAfterCollapse(ctx context.Context, cov coverage, studioURL, siteID s
 	case "y", "yes":
 		return true
 	default:
-		fmt.Fprintln(os.Stderr, "       skipping the save")
+		_, _ = fmt.Fprintln(errOf(ctx), "       skipping the save")
 		return false
 	}
 }

@@ -203,6 +203,11 @@ func scenesCore(_ context.Context, c *config.Config, o scenesOpts) (scenesResult
 		case sc.DeletedAt != nil && !o.src.includeDeleted:
 			continue
 		}
+		// A flat file written outside Save has no firstSeenAt; SQLite stamps
+		// it on write, so mirror that here to keep the stores in agreement.
+		if sc.FirstSeenAt.IsZero() {
+			sc.FirstSeenAt = sc.ScrapedAt
+		}
 		kept = append(kept, sc)
 	}
 	kept = matchScenes(kept, studios, o.src.performers, names)

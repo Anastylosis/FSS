@@ -32,13 +32,22 @@ const (
 // they write to os.Stdout, exactly as before.
 type runIO struct {
 	out  io.Writer
+	err  io.Writer
 	json bool
 }
 
 type runIOKey struct{}
 
-func withRunIO(ctx context.Context, out io.Writer, json bool) context.Context {
-	return context.WithValue(ctx, runIOKey{}, runIO{out: out, json: json})
+func withRunIO(ctx context.Context, out, errw io.Writer, json bool) context.Context {
+	return context.WithValue(ctx, runIOKey{}, runIO{out: out, err: errw, json: json})
+}
+
+// errOf is where warnings go: os.Stderr unless a run bound its own writer.
+func errOf(ctx context.Context) io.Writer {
+	if v, ok := ctx.Value(runIOKey{}).(runIO); ok && v.err != nil {
+		return v.err
+	}
+	return os.Stderr
 }
 
 func outOf(ctx context.Context) io.Writer {
@@ -196,7 +205,7 @@ func (p *scrapeReporter) bind(ctx context.Context) context.Context {
 	if !p.json {
 		return ctx
 	}
-	return withRunIO(ctx, p.stderr, true)
+	return withRunIO(ctx, p.stderr, p.stderr, true)
 }
 
 func (p *scrapeReporter) line(typ string, ok bool, result any, je *jsonError) {

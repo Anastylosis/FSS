@@ -59,12 +59,14 @@ func (p *pkgbScraper) ListScenes(ctx context.Context, u string, _ scraper.ListOp
 
 var (
 	pkgbFastSc  = &pkgbScraper{id: "pkgbfast", prefix: pkgbFast, n: 5}
+	pkgbEmptySc = &pkgbScraper{id: "pkgbempty", prefix: "https://pkgb-empty.example/"}
 	pkgbBlockSc = &pkgbScraper{id: "pkgbblock", prefix: "https://pkgb-block.example/", n: 3, block: true}
 )
 
 func init() {
 	scraper.Register(pkgbFastSc)
 	scraper.Register(pkgbBlockSc)
+	scraper.Register(pkgbEmptySc)
 }
 
 type pkgbEvent struct {
@@ -333,5 +335,53 @@ func TestScrapeCore_validationErrorIsReported(t *testing.T) {
 	var ee *exitError
 	if !errors.As(err, &ee) || !ee.reported || len(sink.ev) != 1 || sink.ev[0].typ != "summary" || sink.ev[0].ok {
 		t.Errorf("err = %v, events = %+v", err, sink.ev)
+	}
+}
+
+func TestScrapeCore_machineWarningsGoToBoundStderr(t *testing.T) {
+	dir := t.TempDir()
+	collapse, empty := pkgbFast, "https://pkgb-empty.example/"
+	for _, u := range []struct{ url, site string }{{collapse, "pkgbfast"}, {empty, "pkgbempty"}} {
+		seed := make([]models.Scene, 20)
+		for i := range seed {
+			seed[i] = models.Scene{ID: "old" + string(rune('a'+i)), SiteID: u.site, StudioURL: u.url, Title: "t", URL: "u", ScrapedAt: time.Now().UTC()}
+		}
+		if err := store.NewFlat(dir, []string{"json"}).Save(u.url, seed); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldErr := os.Stderr
+	os.Stderr = w
+	var leaked bytes.Buffer
+	done := make(chan struct{})
+	go func() { _, _ = io.Copy(&leaked, r); close(done) }()
+	defer func() { os.Stderr = oldErr }()
+
+	var buf bytes.Buffer
+	o, _ := pkgbOpts(t, dir, collapse, empty)
+	o.stderr = &buf
+	o.refresh = true
+	o.full = false
+	_, _ = scrapeCore(context.Background(), pkgbCfg(), o)
+	o2, _ := pkgbOpts(t, dir, empty)
+	o2.stderr = &buf
+	o2.full = true
+	_, _ = scrapeCore(context.Background(), pkgbCfg(), o2)
+
+	os.Stderr = oldErr
+	_ = w.Close()
+	<-done
+	if leaked.Len() != 0 {
+		t.Errorf("wrote to leaked stderr: %q", leaked.String())
+	}
+	for _, want := range []string{"re-saw 0 of 20", "scrape returned 0 scenes"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("bound stderr lacks %q:\n%s", want, buf.String())
+		}
 	}
 }

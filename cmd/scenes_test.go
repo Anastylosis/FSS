@@ -382,3 +382,60 @@ func TestScenesJSONEnvelope(t *testing.T) {
 		t.Errorf("error envelope = %s", bad)
 	}
 }
+
+func TestScenesMissingFirstSeenAtAgreesAcrossStores(t *testing.T) {
+	fixture := func() map[string][]models.Scene {
+		fx := scenesFixture()
+		for _, scs := range fx {
+			for i := range scs {
+				scs[i].FirstSeenAt = time.Time{}
+				scs[i].ScrapedAt = scDay("2025-01-01").AddDate(0, 0, i*40)
+			}
+		}
+		return fx
+	}
+	dir := t.TempDir()
+	n := 0
+	for url, sc := range fixture() {
+		n++
+		writeScenesFile(t, dir, fmt.Sprintf("m%d.json", n), url, sc)
+	}
+	fc, fs := &config.Config{OutDir: dir}, sourceOpts{dir: dir}
+
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := store.NewSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for url, sc := range fixture() {
+		if err := db.UpsertStudio(models.Studio{URL: url, SiteID: sc[0].SiteID, AddedAt: scDay("2025-01-01")}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Save(url, sc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	dc, ds := &config.Config{OutDir: t.TempDir()}, sourceOpts{db: &path}
+
+	for name, mut := range map[string]func(*scenesOpts){
+		"sort added":       func(o *scenesOpts) { o.sort = "added" },
+		"sort added asc":   func(o *scenesOpts) { o.sort, o.asc = "added", true },
+		"added-since":      func(o *scenesOpts) { o.addedSince = "2025-02-01" },
+		"added-since sort": func(o *scenesOpts) { o.addedSince, o.sort = "2025-02-01", "added" },
+	} {
+		f := runScenesCore(t, fc, fs, mut)
+		d := runScenesCore(t, dc, ds, mut)
+		if len(f.Scenes) == 0 {
+			t.Errorf("%s: empty result", name)
+		}
+		if !eqStrs(sceneKeys(f), sceneKeys(d)) {
+			t.Errorf("%s: flat %v != sqlite %v", name, sceneKeys(f), sceneKeys(d))
+		}
+		for i := range f.Scenes {
+			if !f.Scenes[i].FirstSeenAt.Equal(d.Scenes[i].FirstSeenAt) {
+				t.Errorf("%s: firstSeenAt differs for %s", name, f.Scenes[i].ID)
+			}
+		}
+	}
+}

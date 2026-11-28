@@ -29,7 +29,12 @@ type sourceOpts struct {
 	includeDeleted bool
 }
 
-type stashOpts struct{ url, apiKey string }
+// keyOnCommandLine marks a key typed as --api-key, the only case worth the
+// shell-history warning; an MCP client passes it over the protocol.
+type stashOpts struct {
+	url, apiKey      string
+	keyOnCommandLine bool
+}
 
 // sourceOptsFrom copies flag values without validating them. Lookup guards let
 // it run on commands that define only some of the flags.
@@ -55,6 +60,7 @@ func stashOptsFrom(cmd *cobra.Command) stashOpts {
 	var o stashOpts
 	o.url, _ = cmd.Flags().GetString("url")
 	o.apiKey, _ = cmd.Flags().GetString("api-key")
+	o.keyOnCommandLine = o.apiKey != ""
 	return o
 }
 
@@ -211,6 +217,9 @@ func stashURLFor(c *config.Config, o stashOpts) string {
 
 func stashAPIKeyFor(c *config.Config, o stashOpts) string {
 	if o.apiKey != "" {
+		if !o.keyOnCommandLine {
+			return o.apiKey
+		}
 		apiKeyFlagOnce.Do(func() {
 			fmt.Fprintln(os.Stderr, "[warn] --api-key is visible in shell history and process listings; prefer FSS_STASH_API_KEY env var or stash.api_key in config.yaml")
 		})
