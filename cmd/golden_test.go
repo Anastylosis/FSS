@@ -84,12 +84,21 @@ var (
 	reLoopback  = regexp.MustCompile(`127\.0\.0\.1:\d+`)
 	reElapsedTx = regexp.MustCompile(`\d+(\.\d+)?m?s elapsed`)
 	reElapsed   = regexp.MustCompile(`"elapsedSeconds":[0-9.eE+-]+`)
+	reDirPath   = regexp.MustCompile(`<DIR[A-Z]>[^\s"]*`)
 )
 
 func normalizeOut(s string, dirs ...string) string {
 	for i, d := range dirs {
-		s = strings.ReplaceAll(s, d, "<DIR"+string(rune('A'+i))+">")
+		tag := "<DIR" + string(rune('A'+i)) + ">"
+		// JSON doubles a Windows path's backslashes.
+		if q, err := json.Marshal(d); err == nil {
+			s = strings.ReplaceAll(s, string(q[1:len(q)-1]), tag)
+		}
+		s = strings.ReplaceAll(s, d, tag)
 	}
+	s = reDirPath.ReplaceAllStringFunc(s, func(m string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(m, `\\`, "/"), `\`, "/")
+	})
 	s = reTimestamp.ReplaceAllString(s, "<TS>")
 	s = reLoopback.ReplaceAllString(s, "<HOST>")
 	s = reElapsedTx.ReplaceAllString(s, "<N>s elapsed")

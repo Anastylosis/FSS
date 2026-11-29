@@ -337,7 +337,9 @@ func TestMCPReadToolsDoNotCreateMissingDB(t *testing.T) {
 	f.cfg.Stash = config.StashConfig{URL: srv.URL}
 	before := snapshotTree(t, root)
 	res := f.call(t, "list_studios", nil)
-	if !res.IsError || !strings.Contains(textOf(res), missing) || !strings.Contains(textOf(res), "no database exists yet") {
+	var jerr struct{ Message string }
+	_ = json.Unmarshal([]byte(textOf(res)), &jerr)
+	if !res.IsError || !strings.Contains(jerr.Message, missing) || !strings.Contains(jerr.Message, "no database exists yet") {
 		t.Errorf("list_studios: want missing-db error, got %s", textOf(res))
 	}
 	for _, tool := range []string{"find_scenes", "compare_creator", "stash_import_preview"} {
