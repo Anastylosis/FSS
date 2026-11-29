@@ -8,6 +8,12 @@ description: Drive the fss (FullStudioScraper) command-line tool, which scrapes 
 fss is a local command-line program. Run it in a shell and read its results.
 It never needs a browser, and it does not log in to sites.
 
+If fss tools such as `check_url`, `find_scenes` or `scrape` are available through
+MCP, prefer them over running the CLI. They return the same results as
+`--format json`, and the same safety rules apply: ask before anything that
+deletes or overwrites data, and do not retry a `refused` scrape without the user's
+say-so.
+
 ## Always ask for JSON
 
 Every command you are likely to run takes `--format json`. With it, stdout holds

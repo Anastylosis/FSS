@@ -21,5 +21,7 @@ installed ([install.md](../docs/install.md)). The skill tells it to use
 anything that deletes or overwrites data: a `--full` or `--refresh` scrape,
 `--force`, `stash import --apply`, `identify --apply`, `doctor --prune`.
 
+Clients that support local MCP servers can use `fss mcp` instead of a shell; see [../docs/mcp.md](../docs/mcp.md).
+
 A test (`TestLLMDocsNameRealCommands`) fails when a command or flag named in this
 directory stops existing, so the skill cannot silently drift from the CLI.

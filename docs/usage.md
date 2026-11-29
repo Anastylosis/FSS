@@ -177,6 +177,10 @@ Dates are `YYYY-MM-DD` or RFC3339; `--until` with a plain date includes that who
 
 Text mode prints `date  siteId  title  url` per scene (`-` for no date) and an `N of total` footer.
 
+### `fss mcp`
+
+Runs a Model Context Protocol server over stdin and stdout, for AI clients that cannot run a shell. It exposes the read-only commands as tools, plus `scrape`, which only adds or updates scenes. See [mcp.md](mcp.md) for setup and the tool list.
+
 ### `fss compare`
 
 Compares each creator's catalogue across the storefronts they sell it on: what each store holds, which titles overlap, where each shared title is cheapest, and what only one store carries. Full detail in [compare.md](compare.md).
