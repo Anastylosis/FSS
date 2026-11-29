@@ -118,17 +118,39 @@ func main() {
 }
 ```
 
-## Selective Scraper Registration
+## Cost of `scrapers/all`
 
-If you only need a few scrapers (to reduce binary size), you can blank-import individual packages from within a fork or custom build inside this repo:
+`scrapers/all` registers every scraper, and that is the only way an external
+module can register any. Measured with go1.27 on linux/amd64, built with
+`-trimpath -ldflags='-s -w'`:
+
+| Program imports | Binary | Init before `main` |
+|---|---|---|
+| `scraper` only | 1.5 MB | ~0 |
+| one site's scraper package | 5.4 MB | 0.3 ms |
+| `scrapers/all` | 10.5 MB | ~8 ms, 9.6 MiB allocated |
+
+Most of a single site's 5.4 MB is the shared HTTP client (TLS fingerprinting,
+brotli, zstd), which every scraper needs. So importing one site instead of all of
+them would save about 5 MB.
+
+Scrapers compile their regexes on first use, so a program that never calls
+`scraper.ForURL` pays only the init above. The first `ForURL` asks every scraper
+whether it matches the URL, and that compiles their URL patterns once.
+
+Per-site imports are not offered. Each would be a public package, about 567 of
+them, and sites are retired and renamed too often to promise those paths stay
+stable. If the 5 MB matters to you, open an issue. Per-site packages could be
+added without breaking anything.
+
+A fork or a build inside this module can already blank-import individual
+packages:
 
 ```go
 // Only works within the FSS module (forks, custom builds).
 _ "github.com/Anastylosis/FSS/internal/scrapers/manyvids"
 _ "github.com/Anastylosis/FSS/internal/scrapers/clips4sale"
 ```
-
-From external modules, use `_ "github.com/Anastylosis/FSS/scrapers/all"` to register all scrapers at once.
 
 ## Registry API
 
@@ -336,10 +358,7 @@ All scrapers respect `ctx.Done()` on every page fetch and channel send — cance
 The `match` package provides filename-to-title matching and cross-site scene merging — the same engine used by `fss stash import` and `fss identify`.
 
 ```go
-import (
-    "github.com/Anastylosis/FSS/match"
-    _ "github.com/Anastylosis/FSS/internal/scrapers/manyvids"
-)
+import "github.com/Anastylosis/FSS/match"
 
 // Load scenes from FSS JSON files.
 scenes, err := match.LoadJSONFiles([]string{"manyvids.json", "clips4sale.json"})
