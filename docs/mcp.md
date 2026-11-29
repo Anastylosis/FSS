@@ -1,0 +1,143 @@
+# MCP server
+
+`fss mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server
+over stdio. It is for AI clients that cannot run a shell. Clients that can run
+a shell should use the skill in [llm/](../llm/README.md) instead.
+
+- stdout carries only the protocol. Logs and diagnostics go to stderr.
+- Configuration is read once, when the server starts, as for the other commands.
+  Restart the client after changing the config file.
+
+## Setup
+
+Claude Code:
+
+```bash
+claude mcp add fss -- fss mcp
+```
+
+Claude desktop, in `claude_desktop_config.json`:
+
+```json
+{"mcpServers": {"fss": {"command": "fss", "args": ["mcp"]}}}
+```
+
+If `fss` is not on the app's `PATH`, use the full path to the binary in `command`.
+
+Cursor, in `.cursor/mcp.json` (one project) or `~/.cursor/mcp.json` (all projects):
+
+```json
+{"mcpServers": {"fss": {"command": "fss", "args": ["mcp"]}}}
+```
+
+OpenAI Codex, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.fss]
+command = "fss"
+args = ["mcp"]
+```
+
+ChatGPT desktop and Grok: support for local (stdio) MCP servers varies by client
+and by version. Check the client's own documentation.
+
+## Tools
+
+| Tool | What it does | Read-only | Network (`openWorld`) |
+|---|---|---|---|
+| `check_url` | Says whether a scraper handles a studio or store URL, and which one. Makes no request | yes | no |
+| `detect_platform` | Fetches one page and names the platform behind a URL that no scraper handles | yes | yes |
+| `list_scrapers` | Lists scrapers matching a URL, domain or ID fragment. `match` is required | yes | no |
+| `list_studios` | Lists studios in the configured SQLite database with their last scrape time. Needs `db:` in the config | yes | no |
+| `find_scenes` | Filters and pages through scenes already stored locally. Never scrapes | yes | no |
+| `compare_creator` | Compares one creator's prices and titles across their storefronts | yes | no |
+| `doctor` | Runs the self-checks. Repairs nothing | yes | yes |
+| `version` | Reports the installed version and whether a newer release exists. Never installs | yes | yes |
+| `stash_import_preview` | Dry run of a Stash import. Reads from Stash and writes nothing | yes | yes |
+| `scrape` | Scrapes URLs or creators and saves new and changed scenes | no | yes |
+
+`scrape` takes `urls`, `creators`, `workers` (0 to 16; higher values are
+reduced to 16), `content_language` and `site_languages`, which match the flags of
+`fss scrape`. The other tools take the same filters as their commands, for
+example `find_scenes` takes `title`, `tags`, `site`, `since`, `until`, `sort`
+and `limit`. `compare_creator` lists 10 titles per section unless `top` says
+otherwise, up to 100. The input schema of each tool is listed to the client when
+it connects.
+
+### What the client cannot choose
+
+No tool accepts a directory, a database path, a Stash URL or a Stash API key.
+The operator's configuration decides all of them:
+
+- `find_scenes`, `compare_creator` and `stash_import_preview` read the JSON
+  files in `out_dir`, as the CLI does without `--db`. A configured `db:` only
+  says where `scrape` writes. `list_studios` reads the configured database and
+  needs `db:` in the config.
+- `stash_import_preview` talks only to the Stash in the config, with the API key
+  from `FSS_STASH_API_KEY` or the config. A client cannot point it elsewhere.
+- `scrape` writes to the configured output directory and database.
+- The read tools never create files. If the configured database does not exist
+  yet, `list_studios` returns an `invalid_args` error naming the path. Scrape
+  first, with the database configured.
+
+### Network access of `detect_platform`
+
+`detect_platform` fetches whatever URL it is given, including addresses on your
+local network, such as `localhost`, `192.168.x.x` and internal hostnames. It
+sends one GET request and reads the page. If you do not want a client to be able
+to probe your network, do not give it this server, or approve each call by hand.
+
+### What it will not do
+
+- No `--apply`, `--full`, `--refresh`, `--force`, `--prune` or `--update`. No tool
+  deletes data, overwrites a stored studio or writes to Stash.
+- `scrape` is incremental only. It adds new scenes and updates existing ones.
+  Use the CLI for a full or refresh scrape.
+- It runs one scrape at a time per server. A second `scrape` call waits for the
+  first. Cancelling the waiting call is fine; it returns an `interrupted` error
+  and starts nothing.
+
+## Results
+
+Each tool returns the `result` object that the matching command prints with
+`--format json`, without the envelope. See [json-output.md](json-output.md):
+
+| Tool | Shape |
+|---|---|
+| `check_url` | [check](json-output.md#check) |
+| `detect_platform` | [detect](json-output.md#detect) |
+| `list_scrapers` | [list-scrapers](json-output.md#list-scrapers) |
+| `list_studios` | [list-studios](json-output.md#list-studios) |
+| `find_scenes` | [scenes](json-output.md#scenes) |
+| `compare_creator` | [compare](json-output.md#compare) |
+| `doctor` | [doctor](json-output.md#doctor) |
+| `version` | [version](json-output.md#version) |
+| `stash_import_preview` | [stash import](json-output.md#stash-import) |
+| `scrape` | `summary` and `targets`, the same fields as the [scrape](json-output.md#scrape) summary and target lines |
+
+### Errors
+
+A failed call, including a crash inside a tool (code `error`, with the tool's
+name in the message), returns a tool error (`isError`). Its text is a JSON object with
+`code`, `message` and, when the failure has them, `reason` and `httpStatus`.
+Branch on `code`. The codes are listed in the
+[error code table](json-output.md#error-codes).
+
+A `scrape` that fails after at least one target has finished also carries the
+results so far. Its error text adds `summary` and `targets` to the object. This
+is the usual case for an `interrupted` error. The partial results were saved,
+and the text says which targets finished.
+
+## Scrape progress
+
+When the client sends a progress token with the `scrape` call, the server sends
+one progress notification per finished site. The message has the form
+`<url> <status> (<n> scenes saved)`. `total` is the number of URLs, and is left
+out when creators are scraped because the number of storefronts is not known up
+front. Without a token there are no notifications, and none are sent once the
+call is cancelled or after a notification fails to send. The final result still
+lists every target.
+
+Cancelling a `scrape` call stops the site that is running. Its partial results
+are saved. The remaining sites are not started, and each one is reported with
+status `skipped`.

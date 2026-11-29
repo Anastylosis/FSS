@@ -13,4 +13,4 @@ has the skill there for Claude needs nothing more.
 **Grok on the web or mobile.** Grok can save custom skills there too, but it has
 no shell on your machine, so it cannot run fss. Paste the body of
 [`SKILL.md`](../skills/fss/SKILL.md) as a skill if you want help reading fss
-output you share with it.
+output you share with it. Clients that support local MCP servers can use `fss mcp` instead; see [../../docs/mcp.md](../../docs/mcp.md).

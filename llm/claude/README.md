@@ -17,4 +17,4 @@ and upload it under Settings → Capabilities → Skills. Claude there can only 
 fss if it has a shell on your machine, for example through Claude Code or a
 desktop extension that runs commands. In the browser sandbox alone it can read
 fss output files you upload, using the schema the skill points to, but it cannot
-scrape.
+scrape. Clients that support local MCP servers can use `fss mcp` instead; see [../../docs/mcp.md](../../docs/mcp.md).
