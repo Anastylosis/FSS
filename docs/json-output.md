@@ -68,7 +68,11 @@ saves what it found and exits 0. They appear as `failures` counts and
 ```json
 {"url":"https://brazzers.com","supported":true,"scraper":"brazzers","patterns":["brazzers.com/videos", "…"]}
 {"url":"https://example.org","supported":false,"requestSupportUrl":"https://github.com/Anastylosis/FSS/issues/new?…"}
+{"url":"https://sexunderwater.com","supported":false,"retired":{"name":"Sex Underwater","date":"2026-11-20","reason":"the site now serves only …"}}
 ```
+
+`retired` replaces `requestSupportUrl` for a site fss used to scrape. A scrape
+of such a URL fails with `unsupported_url` and says when and why it was retired.
 
 An unsupported URL is an answer, not an error: `ok` is true and the exit code is 0.
 

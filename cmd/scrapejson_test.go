@@ -130,6 +130,14 @@ func TestScrapeJSONUnsupportedURL(t *testing.T) {
 	}
 }
 
+func TestScrapeJSONRetiredSite(t *testing.T) {
+	stdout, _, _ := runScrapeCLI(t, "--format", "json", "--out-dir", t.TempDir(), "https://sexunderwater.com")
+	e := jsonLines(t, stdout)[0]["error"].(map[string]any)
+	if msg, _ := e["message"].(string); e["code"] != "unsupported_url" || !strings.Contains(msg, "Sex Underwater was retired on") {
+		t.Errorf("target error: %v", e)
+	}
+}
+
 func TestScrapeJSONNothingToScrape(t *testing.T) {
 	stdout, _, err := runScrapeCLI(t, "--format", "json")
 	if err == nil {

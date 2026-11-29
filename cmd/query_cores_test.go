@@ -33,6 +33,9 @@ func TestCheckCore(t *testing.T) {
 			t.Errorf("inconsistent: %+v", got)
 		}
 	}
+	if got := checkCore("https://sexunderwater.com"); got.Retired == nil || got.RequestSupportURL != "" || got.Retired.Date != "2026-11-20" {
+		t.Errorf("retired: %+v", got)
+	}
 	// A bare host is normalised to https before matching.
 	got := checkCore("no-such-site.invalid")
 	if got.URL != "https://no-such-site.invalid" {

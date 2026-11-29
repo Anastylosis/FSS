@@ -280,7 +280,15 @@ $ fss check https://example.com/unknown
 Not supported: https://example.com/unknown
 
 Request support: https://github.com/Anastylosis/FSS/issues/new?template=new_scraper.yml&url=...
+
+$ fss check sexunderwater.com
+Not supported: https://sexunderwater.com
+
+Sex Underwater was retired on 2026-11-20: the site now serves only "This website is now closed" and every category URL 404s.
 ```
+
+A site fss used to scrape is reported as retired, with the date and reason from
+[scrapers.md](scrapers.md), by `check` and by `scrape`.
 
 The scheme is optional — `fss check brazzers.com` and `fss check www.brazzers.com/videos` are read as `https://`. The same applies to `fss detect` and `fss scrape`. Pass `http://` explicitly for the handful of sites that are http-only.
 

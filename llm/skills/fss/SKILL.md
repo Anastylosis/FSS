@@ -37,7 +37,7 @@ Most commands print one object:
 |---|---|---|
 | `invalid_args` | Bad flag or argument | Fix the command; `fss <command> --help` lists the flags |
 | `config` | The config file did not load | Run `fss config path`, show the user the error |
-| `unsupported_url` | No scraper handles that URL | Run `fss check`, then `fss detect`; offer `result.requestSupportUrl` |
+| `unsupported_url` | No scraper handles that URL | Run `fss check`. If `result.retired` is set, report its date and reason and stop; otherwise run `fss detect` and offer `result.requestSupportUrl` |
 | `transport` | A page did not arrive. `httpStatus` may say why (429, 403, 5xx) | Wait and retry once; do not lower `--delay` |
 | `parse` | The site answered but fss could not read it, usually a redesign | Do not retry; tell the user the scraper needs fixing |
 | `refused` | fss declined to overwrite stored data. `reason` is `zero_scenes` or `coverage_collapse` | Stop and ask the user (see below) |

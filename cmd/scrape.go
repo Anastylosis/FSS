@@ -399,6 +399,9 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 
 	sc, err := scraper.ForURL(studioURL)
 	if err != nil {
+		if r := retiredFor(studioURL); r != nil {
+			err = fmt.Errorf("%s; fss no longer scrapes it", r)
+		}
 		return withCode(codeUnsupportedURL, err)
 	}
 	oc.siteID = sc.ID()
