@@ -1,0 +1,256 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/Anastylosis/FSS/internal/config"
+)
+
+func boolPtr(b bool) *bool { return &b }
+
+// readOnlyAnnotations marks a tool that never changes anything; openWorld says
+// whether it reaches the network.
+func readOnlyAnnotations(title string, openWorld bool) *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{
+		Title:           title,
+		ReadOnlyHint:    true,
+		DestructiveHint: boolPtr(false),
+		OpenWorldHint:   boolPtr(openWorld),
+	}
+}
+
+// sceneSourceInput holds only filters: where scenes come from is the
+// operator's config, never the client's choice.
+type sceneSourceInput struct {
+	FromStudio     []string `json:"from_studio,omitempty" jsonschema:"only scenes from these studios: a studio URL, a studio name or a sub-brand name (any match)"`
+	FromPerformer  []string `json:"from_performer,omitempty" jsonschema:"only scenes featuring these performers (any match)"`
+	FromCreator    []string `json:"from_creator,omitempty" jsonschema:"only scenes from these creators' storefronts, as defined in creators.d (any match)"`
+	IncludeDeleted bool     `json:"include_deleted,omitempty" jsonschema:"also include scenes marked as removed from the site"`
+}
+
+// mcpDBPath is the configured database file, or "" when none is configured.
+func mcpDBPath(c *config.Config) string {
+	v, _ := c.DBSetting()
+	return config.ResolveDBPath(v)
+}
+
+// requireExistingDB errors rather than let the store create a missing
+// database, since read tools must not touch the filesystem.
+func requireExistingDB(path string) error {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return withCode(codeInvalidArgs, fmt.Errorf("the configured database %s does not exist: no database exists yet, scrape with it configured first", path))
+	}
+	return nil
+}
+
+// opts reads what the CLI reads with no source flags: the JSON files in
+// out_dir. A configured db: only says where scrape writes (see scenesource.go).
+func (in sceneSourceInput) opts(_ *config.Config) (sourceOpts, error) {
+	return sourceOpts{
+		studios:        in.FromStudio,
+		performers:     in.FromPerformer,
+		creators:       in.FromCreator,
+		includeDeleted: in.IncludeDeleted,
+	}, nil
+}
+
+// guard turns a handler panic into a tool error so one bad call cannot take
+// the server down.
+func guard[In, Out any](name string, h func(context.Context, *mcp.CallToolRequest, In) (*mcp.CallToolResult, Out, error)) func(context.Context, *mcp.CallToolRequest, In) (*mcp.CallToolResult, Out, error) {
+	return func(ctx context.Context, req *mcp.CallToolRequest, in In) (res *mcp.CallToolResult, out Out, err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				var zero Out
+				res, out = nil, zero
+				err = mcpToolError(fmt.Errorf("tool %s panicked: %v", name, r))
+			}
+		}()
+		return h(ctx, req, in)
+	}
+}
+
+type urlInput struct {
+	URL string `json:"url" jsonschema:"a studio, store or creator page URL; a bare domain is accepted"`
+}
+
+type listScrapersInput struct {
+	Match string `json:"match" jsonschema:"a URL or domain, or a case-insensitive substring of a scraper ID; required because the full list is about 2000 entries"`
+}
+
+type findScenesInput struct {
+	sceneSourceInput
+	Title   string   `json:"title,omitempty" jsonschema:"only scenes whose title contains this text (case-insensitive)"`
+	Tags    []string `json:"tags,omitempty" jsonschema:"only scenes with any of these tags"`
+	Site    string   `json:"site,omitempty" jsonschema:"only scenes from this site ID"`
+	Since   string   `json:"since,omitempty" jsonschema:"only scenes released on or after this date (YYYY-MM-DD or RFC3339)"`
+	Until   string   `json:"until,omitempty" jsonschema:"only scenes released on or before this date; a plain date includes that whole day"`
+	Added   string   `json:"added_since,omitempty" jsonschema:"only scenes first scraped on or after this date"`
+	Removed string   `json:"removed_since,omitempty" jsonschema:"only scenes removed from the site on or after this date (implies only_deleted)"`
+	Deleted bool     `json:"only_deleted,omitempty" jsonschema:"only scenes marked as removed from the site"`
+	Sort    string   `json:"sort,omitempty" jsonschema:"sort key: date (default), added, scraped, removed or title"`
+	Asc     bool     `json:"asc,omitempty" jsonschema:"sort ascending (default is descending)"`
+	Limit   int      `json:"limit,omitempty" jsonschema:"page size, 1 to 500 (default 50)"`
+	Offset  int      `json:"offset,omitempty" jsonschema:"scenes to skip, for paging"`
+	Brief   *bool    `json:"brief,omitempty" jsonschema:"omit description, price history, tags, categories and preview (default true; pass false for full records)"`
+}
+
+type compareInput struct {
+	sceneSourceInput
+	Top        int  `json:"top,omitempty" jsonschema:"how many cheapest and widest-gap titles to list per creator (default 10, at most 100)"`
+	Exclusives bool `json:"exclusives,omitempty" jsonschema:"also list titles sold in only one store"`
+}
+
+type emptyInput struct{}
+
+type stashPreviewInput struct {
+	sceneSourceInput
+	Fields []string `json:"fields,omitempty" jsonschema:"limit the preview to these fields, for example title, date, performers, tags"`
+	Filter string   `json:"filter,omitempty" jsonschema:"only consider Stash files whose path contains this text"`
+	Top    int      `json:"top,omitempty" jsonschema:"limit the number of Stash scenes examined"`
+}
+
+// registerReadTools adds the tools that never write: the store, Stash and the
+// config are only read, and the network is touched only where annotated.
+func registerReadTools(s *mcp.Server, c *config.Config) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "check_url",
+		Description: "Check whether fss has a scraper for a studio or store URL, and which one. Use this first to decide if a URL can be scraped; it makes no network request.",
+		Annotations: readOnlyAnnotations("Check URL support", false),
+	}, guard("check_url", func(_ context.Context, _ *mcp.CallToolRequest, in urlInput) (*mcp.CallToolResult, checkResult, error) {
+		return nil, checkCore(in.URL), nil
+	}))
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "detect_platform",
+		Description: "Fetch one page and identify the platform or CMS behind a site that check_url does not support. Use it to see whether a related scraper might work; it makes a single network request.",
+		Annotations: readOnlyAnnotations("Detect site platform", true),
+	}, guard("detect_platform", func(ctx context.Context, _ *mcp.CallToolRequest, in urlInput) (*mcp.CallToolResult, detectResult, error) {
+		res, err := detectCore(ctx, in.URL)
+		if err != nil {
+			return nil, detectResult{}, mcpToolError(err)
+		}
+		return nil, res, nil
+	}))
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_scrapers",
+		Description: "Find the scrapers matching a URL, domain or ID fragment, with their URL patterns. Use it to look up what fss supports; a match is required.",
+		Annotations: readOnlyAnnotations("List scrapers", false),
+	}, guard("list_scrapers", func(_ context.Context, _ *mcp.CallToolRequest, in listScrapersInput) (*mcp.CallToolResult, listScrapersResult, error) {
+		if strings.TrimSpace(in.Match) == "" {
+			return nil, listScrapersResult{}, mcpToolError(withCode(codeInvalidArgs, errors.New("match is required: give a URL, a domain or part of a scraper ID")))
+		}
+		return nil, listScrapersCore(listScrapersOpts{match: in.Match}), nil
+	}))
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_studios",
+		Description: "List the studios already scraped into the SQLite database, with their last scrape time. Use it to see what data is available locally.",
+		Annotations: readOnlyAnnotations("List scraped studios", false),
+	}, guard("list_studios", func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, listStudiosResult, error) {
+		path := mcpDBPath(c)
+		if path == "" {
+			return nil, listStudiosResult{}, mcpToolError(withCode(codeInvalidArgs, errors.New("list_studios needs a database: set db: in the fss config")))
+		}
+		if err := requireExistingDB(path); err != nil {
+			return nil, listStudiosResult{}, mcpToolError(err)
+		}
+		db := "default"
+		res, err := listStudiosCore(ctx, c, &db)
+		if err != nil {
+			return nil, listStudiosResult{}, mcpToolError(err)
+		}
+		return nil, res, nil
+	}))
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "find_scenes",
+		Description: "Search and page through the scenes already scraped locally, filtered by studio, performer, title, tag, site or date. Use it to answer questions about collected data; it never scrapes. Results are brief by default.",
+		Annotations: readOnlyAnnotations("Find scraped scenes", false),
+	}, guard("find_scenes", func(ctx context.Context, _ *mcp.CallToolRequest, in findScenesInput) (*mcp.CallToolResult, scenesResult, error) {
+		src, err := in.opts(c)
+		if err != nil {
+			return nil, scenesResult{}, mcpToolError(err)
+		}
+		res, err := scenesCore(ctx, c, scenesOpts{
+			src:          src,
+			title:        in.Title,
+			tags:         in.Tags,
+			site:         in.Site,
+			since:        in.Since,
+			until:        in.Until,
+			addedSince:   in.Added,
+			removedSince: in.Removed,
+			onlyDeleted:  in.Deleted,
+			sort:         in.Sort,
+			asc:          in.Asc,
+			limit:        in.Limit,
+			offset:       in.Offset,
+			brief:        in.Brief == nil || *in.Brief,
+		})
+		if err != nil {
+			return nil, scenesResult{}, mcpToolError(err)
+		}
+		return nil, res, nil
+	}))
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "compare_creator",
+		Description: "Compare one creator's prices and catalogue across the stores defined for them in creators.d. Use it to find the cheapest store or titles sold in only one.",
+		Annotations: readOnlyAnnotations("Compare creator stores", false),
+	}, guard("compare_creator", func(ctx context.Context, _ *mcp.CallToolRequest, in compareInput) (*mcp.CallToolResult, compareResultJSON, error) {
+		src, err := in.opts(c)
+		if err != nil {
+			return nil, compareResultJSON{}, mcpToolError(err)
+		}
+		top := in.Top
+		if top <= 0 {
+			top = 10
+		}
+		top = min(top, 100)
+		res, _, err := compareCore(ctx, c, compareOpts{src: src, top: top, exclusives: in.Exclusives})
+		if err != nil {
+			return nil, compareResultJSON{}, mcpToolError(err)
+		}
+		return nil, res, nil
+	}))
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "doctor",
+		Description: "Run fss's self-checks: config file, scrapers, database consistency and network egress. Use it to diagnose why something is not working; it repairs nothing.",
+		Annotations: readOnlyAnnotations("Run diagnostics", true),
+	}, guard("doctor", func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, doctorResult, error) {
+		return nil, doctorCore(ctx, c, doctorOpts{w: io.Discard}), nil
+	}))
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "version",
+		Description: "Report the installed fss version and whether a newer release exists. It never installs an update.",
+		Annotations: readOnlyAnnotations("Show version", true),
+	}, guard("version", func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, versionResult, error) {
+		return nil, versionCore(ctx), nil
+	}))
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "stash_import_preview",
+		Description: "Dry-run matching scraped scenes to files in a Stash server and show what an import would change. It only reads from Stash and writes nothing; use it before telling the user to run the import themselves.",
+		Annotations: readOnlyAnnotations("Preview Stash import", true),
+	}, guard("stash_import_preview", func(ctx context.Context, _ *mcp.CallToolRequest, in stashPreviewInput) (*mcp.CallToolResult, importResultJSON, error) {
+		src, err := in.opts(c)
+		if err != nil {
+			return nil, importResultJSON{}, mcpToolError(err)
+		}
+		res, err := stashImportCore(ctx, c, stashImportOpts{
+			src:    src,
+			stash:  stashOpts{},
+			apply:  false,
+			fields: in.Fields,
+			filter: in.Filter,
+			top:    in.Top,
+			quiet:  true,
+		})
+		if err != nil {
+			return nil, importResultJSON{}, mcpToolError(err)
+		}
+		return nil, *res, nil
+	}))
+}
