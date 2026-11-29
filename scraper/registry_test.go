@@ -19,14 +19,19 @@ func (f *fakeScraper) ListScenes(_ context.Context, _ string, _ ListOpts) (<-cha
 	return nil, nil
 }
 
+func resetRegistry(t *testing.T) {
+	t.Helper()
+	old, oldIDs := registered, registeredIDs
+	registered, registeredIDs = nil, map[string]bool{}
+	t.Cleanup(func() { registered, registeredIDs = old, oldIDs })
+}
+
 func withCleanRegistry(t *testing.T, scrapers ...StudioScraper) {
 	t.Helper()
-	old := registered
-	registered = nil
+	resetRegistry(t)
 	for _, s := range scrapers {
 		Register(s)
 	}
-	t.Cleanup(func() { registered = old })
 }
 
 func TestForID(t *testing.T) {
@@ -126,9 +131,7 @@ func TestAllEmpty(t *testing.T) {
 }
 
 func TestRegisterDuplicatePanics(t *testing.T) {
-	old := registered
-	registered = nil
-	t.Cleanup(func() { registered = old })
+	resetRegistry(t)
 
 	Register(&fakeScraper{id: "dup"})
 
