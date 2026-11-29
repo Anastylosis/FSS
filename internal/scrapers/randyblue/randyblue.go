@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -50,7 +50,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?randyblue\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?randyblue\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -61,20 +61,20 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	sceneLinkRe = regexp.MustCompile(`href="(/scenes/[^"]+_vids\.html)"`)
+	sceneLinkRe = lazyre.New(`href="(/scenes/[^"]+_vids\.html)"`)
 
-	nameRe      = regexp.MustCompile(`itemprop="name"\s+content="([^"]*)"`)
-	descRe      = regexp.MustCompile(`itemprop="description"\s+content="([^"]*)"`)
-	uploadRe    = regexp.MustCompile(`itemprop="uploadDate"\s+content="([^"]*)"`)
-	thumbRe     = regexp.MustCompile(`itemprop="thumbnailUrl"\s+content="([^"]*)"`)
-	contentIDRe = regexp.MustCompile(`contentthumbs/(?:\d+/)*(\d+)[-.]`)
+	nameRe      = lazyre.New(`itemprop="name"\s+content="([^"]*)"`)
+	descRe      = lazyre.New(`itemprop="description"\s+content="([^"]*)"`)
+	uploadRe    = lazyre.New(`itemprop="uploadDate"\s+content="([^"]*)"`)
+	thumbRe     = lazyre.New(`itemprop="thumbnailUrl"\s+content="([^"]*)"`)
+	contentIDRe = lazyre.New(`contentthumbs/(?:\d+/)*(\d+)[-.]`)
 
-	modelsListRe = regexp.MustCompile(`(?s)class="scene-models-list">(.*?)</ul>`)
-	modelLinkRe  = regexp.MustCompile(`href="/models/[^"]*"[^>]*>([^<]+)</a>`)
-	tagsListRe   = regexp.MustCompile(`(?s)class="scene-tags">(.*?)</ul>`)
-	tagLinkRe    = regexp.MustCompile(`href="/categories/[^"]*"[^>]*>([^<]+)</a>`)
+	modelsListRe = lazyre.New(`(?s)class="scene-models-list">(.*?)</ul>`)
+	modelLinkRe  = lazyre.New(`href="/models/[^"]*"[^>]*>([^<]+)</a>`)
+	tagsListRe   = lazyre.New(`(?s)class="scene-tags">(.*?)</ul>`)
+	tagLinkRe    = lazyre.New(`href="/categories/[^"]*"[^>]*>([^<]+)</a>`)
 
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

@@ -9,12 +9,12 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -31,20 +31,20 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?restrainedelegance\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?restrainedelegance\.com(?:/|$)`)
 
 	entrySplit = "<td width='450' valign='top'>"
 
-	titleRe     = regexp.MustCompile(`(?s)^<h1[^>]*>(.*?)</h1>`)
-	kindRe      = regexp.MustCompile(`(?s)</h1>\s*(?:<h2>[^<]*</h2>\s*)?(\w+) \((\d+:\d+) minute video\)(.*?)<h3`)
-	castRe      = regexp.MustCompile(`<a href='/modelbio\.php\?id=[^']*'>([^<]+)</a>`)
-	addedRe     = regexp.MustCompile(`<h3>Added (\d{2}-\d{2}-\d{4})</h3>`)
-	tagsRe      = regexp.MustCompile(`Tags: ([^<]*)</p>`)
-	thumbRe     = regexp.MustCompile(`</td><td width='300'[^>]*>\s*<a href='[^']*'><img src='(/images/([^']+?)i?\.jpg)'`)
-	pageLinkRe  = regexp.MustCompile(`whatsnew\.php\?p=(\d+)`)
-	paraRe      = regexp.MustCompile(`(?s)<p>(.*?)</p>`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
-	modelPathRe = regexp.MustCompile(`^/modelbio\.php$`)
+	titleRe     = lazyre.New(`(?s)^<h1[^>]*>(.*?)</h1>`)
+	kindRe      = lazyre.New(`(?s)</h1>\s*(?:<h2>[^<]*</h2>\s*)?(\w+) \((\d+:\d+) minute video\)(.*?)<h3`)
+	castRe      = lazyre.New(`<a href='/modelbio\.php\?id=[^']*'>([^<]+)</a>`)
+	addedRe     = lazyre.New(`<h3>Added (\d{2}-\d{2}-\d{4})</h3>`)
+	tagsRe      = lazyre.New(`Tags: ([^<]*)</p>`)
+	thumbRe     = lazyre.New(`</td><td width='300'[^>]*>\s*<a href='[^']*'><img src='(/images/([^']+?)i?\.jpg)'`)
+	pageLinkRe  = lazyre.New(`whatsnew\.php\?p=(\d+)`)
+	paraRe      = lazyre.New(`(?s)<p>(.*?)</p>`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
+	modelPathRe = lazyre.New(`^/modelbio\.php$`)
 )
 
 // Scraper implements scraper.StudioScraper for restrainedelegance.com.

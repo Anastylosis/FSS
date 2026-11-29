@@ -73,6 +73,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -136,7 +137,7 @@ var (
 	//   - <td ...class="title">        (variant D — legacy table layout)
 	// Variant C: singular `thumb`. We anchor with `>` after the class
 	// to avoid matching `<div class="thumbs">` (the wrapping container).
-	cardStartRe = regexp.MustCompile(
+	cardStartRe = lazyre.New(
 		`<div(?: id="\d+")? class="(?:th|thumb)"[^>]*>` +
 			`|<td[^>]*\bclass="title"[^>]*>`,
 	)
@@ -147,26 +148,26 @@ var (
 	//   - show_trailer('123');add_click('123', …)  (variant B, C)
 	//   - id="thumb_123"                (variant B fallback)
 	//   - id="123" class="th"           (variant A-child fallback)
-	clickIDRe  = regexp.MustCompile(`(?:re_add_click(?:_old)?|add_click|show_trailer)\(['"](\d+)['"]`)
-	idThumbRe  = regexp.MustCompile(`id=["']?thumb_(\d+)`)
-	idAttrThRe = regexp.MustCompile(`<div id="(\d+)" class="th"`)
+	clickIDRe  = lazyre.New(`(?:re_add_click(?:_old)?|add_click|show_trailer)\(['"](\d+)['"]`)
+	idThumbRe  = lazyre.New(`id=["']?thumb_(\d+)`)
+	idAttrThRe = lazyre.New(`<div id="(\d+)" class="th"`)
 
 	// Title:
 	//   - <span class="caption">Title</span>            (A-parent, A-child)
 	//   - <p class="d1" …>Title</p>                     (variant B)
 	//   - <div id="title{id}" …>Title</div>             (variant B, hidden)
-	captionRe  = regexp.MustCompile(`(?s)<span class="caption">\s*([^<]+?)\s*</span>`)
-	d1Re       = regexp.MustCompile(`(?s)<p\s+class="d1"[^>]*>\s*([^<]+?)\s*</p>`)
-	titleDivRe = regexp.MustCompile(`(?s)<div id="title(\d+)"[^>]*>\s*([^<]+?)\s*</div>`)
+	captionRe  = lazyre.New(`(?s)<span class="caption">\s*([^<]+?)\s*</span>`)
+	d1Re       = lazyre.New(`(?s)<p\s+class="d1"[^>]*>\s*([^<]+?)\s*</p>`)
+	titleDivRe = lazyre.New(`(?s)<div id="title(\d+)"[^>]*>\s*([^<]+?)\s*</div>`)
 
 	// Source sub-site (parent only) — <span class="author">…</span>.
-	authorRe = regexp.MustCompile(`(?s)<span class="author">\s*([^<]+?)\s*</span>`)
+	authorRe = lazyre.New(`(?s)<span class="author">\s*([^<]+?)\s*</span>`)
 
 	// Description (variant B/C):
 	//   - <div id="desc{id}" …>Long description</div>   (variant B)
 	//   - <div class="desc">…<p …>Description</p>…      (variant C — first <p>)
-	descDivRe = regexp.MustCompile(`(?s)<div id="desc(\d+)"[^>]*>\s*([^<]+?)\s*</div>`)
-	descPRe   = regexp.MustCompile(`(?s)<div class="desc"[^>]*>.*?<p[^>]*>\s*([^<]+?)\s*[<]`)
+	descDivRe = lazyre.New(`(?s)<div id="desc(\d+)"[^>]*>\s*([^<]+?)\s*</div>`)
+	descPRe   = lazyre.New(`(?s)<div class="desc"[^>]*>.*?<p[^>]*>\s*([^<]+?)\s*[<]`)
 
 	// Duration:
 	//   - <span class="time">MM:SS</span>               (A-parent)
@@ -178,10 +179,10 @@ var (
 
 	// Thumbnail — first `<img>` inside the card pointing at the site's
 	// CDN. We tolerate either `cdn2.{site}` or any host under `*.{site}`.
-	thumbRe = regexp.MustCompile(`<img[^>]+src="(https?://[^"]+/(?:images|tour/images|pictures)/[^"]+\.(?:jpg|jpeg|png|webp))"`)
+	thumbRe = lazyre.New(`<img[^>]+src="(https?://[^"]+/(?:images|tour/images|pictures)/[^"]+\.(?:jpg|jpeg|png|webp))"`)
 
 	// Detail URL (variant B sites that expose one) — `/index.php/main/show_sets/{id}/0`.
-	detailURLRe = regexp.MustCompile(`href="(/index\.php/main/show_sets/(\d+)/\d+)"`)
+	detailURLRe = lazyre.New(`href="(/index\.php/main/show_sets/(\d+)/\d+)"`)
 
 	// Variant D — legacy table layout.
 	//   - Title is INSIDE the matched `<td ... class="title">`, captured
@@ -191,22 +192,22 @@ var (
 	//     and {n} is a 1-digit photo index. We accept any extension.
 	//   - Description (when present) is in a sibling
 	//     `<td class="description">…</td>` cell.
-	tdTitleRe = regexp.MustCompile(
+	tdTitleRe = lazyre.New(
 		`(?s)<td[^>]*\bclass="title"[^>]*>\s*([^<]+?)\s*</td>`,
 	)
-	variantDImgIDRe = regexp.MustCompile(
+	variantDImgIDRe = lazyre.New(
 		`<img[^>]+src="(?:[^"]*/)?images/(\d{1,5})-\d+\.(?:jpg|jpeg|png|webp)"`,
 	)
-	tdDescriptionRe = regexp.MustCompile(
+	tdDescriptionRe = lazyre.New(
 		`(?s)<td[^>]*\bclass="description"[^>]*>\s*([^<]+?)\s*</td>`,
 	)
 	// Variant D pagination — `<a href="indexN.htm">` (no leading slash on
 	// some sites, with on others; either form is matched).
-	indexHTMRe = regexp.MustCompile(`href="[^"]*\bindex(\d+)\.html?"`)
+	indexHTMRe = lazyre.New(`href="[^"]*\bindex(\d+)\.html?"`)
 
 	// Pagination max-page lookup — any /show_sets2/{N} or /show_sets/{N}
 	// href in the page. We take the highest.
-	pageLinkRe = regexp.MustCompile(`href="[^"]*/show_sets2?/(\d+)"`)
+	pageLinkRe = lazyre.New(`href="[^"]*/show_sets2?/(\d+)"`)
 )
 
 type sceneItem struct {

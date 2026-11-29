@@ -9,12 +9,12 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -28,16 +28,16 @@ const (
 )
 
 var (
-	matchRe     = regexp.MustCompile(`^https?://(?:www\.)?sinnistar\.com(?:[/?#]|$)`)
-	modelListRe = regexp.MustCompile(`(?s)<ul class="model nav nav-pills">(.*?)</ul>`)
-	anchorRe    = regexp.MustCompile(`(?s)<a\b[^>]*href="([^"]+\.html)"[^>]*>(.*?)</a>`)
-	h2Re        = regexp.MustCompile(`(?s)<h2>(.*?)</h2>`)
-	posterRe    = regexp.MustCompile(`poster="([^"]+)"`)
-	sourceRe    = regexp.MustCompile(`<source\s+src="([^"]+)"`)
-	notesRe     = regexp.MustCompile(`(?s)class="row notes">(.*?)</div>`)
-	paraRe      = regexp.MustCompile(`(?s)<p>(.*?)</p>`)
-	tagRe       = regexp.MustCompile(`<[^>]*>`)
-	spaceRe     = regexp.MustCompile(`\s+`)
+	matchRe     = lazyre.New(`^https?://(?:www\.)?sinnistar\.com(?:[/?#]|$)`)
+	modelListRe = lazyre.New(`(?s)<ul class="model nav nav-pills">(.*?)</ul>`)
+	anchorRe    = lazyre.New(`(?s)<a\b[^>]*href="([^"]+\.html)"[^>]*>(.*?)</a>`)
+	h2Re        = lazyre.New(`(?s)<h2>(.*?)</h2>`)
+	posterRe    = lazyre.New(`poster="([^"]+)"`)
+	sourceRe    = lazyre.New(`<source\s+src="([^"]+)"`)
+	notesRe     = lazyre.New(`(?s)class="row notes">(.*?)</div>`)
+	paraRe      = lazyre.New(`(?s)<p>(.*?)</p>`)
+	tagRe       = lazyre.New(`<[^>]*>`)
+	spaceRe     = lazyre.New(`\s+`)
 )
 
 // catalogPages are the site's own index pages: each one stands for the whole

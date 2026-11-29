@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -27,18 +27,18 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?puzzyfun\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?puzzyfun\.com(?:/|$)`)
 	// Collection links come in two forms; the /buy variant is the same scene.
-	collectionRe = regexp.MustCompile(`href="/collections/([a-z0-9][a-z0-9-]{3,})"`)
-	titleRe      = regexp.MustCompile(`<meta property="og:title" content="([^"]*)"`)
-	descRe       = regexp.MustCompile(`<meta property="og:description" content="([^"]*)"`)
-	imageRe      = regexp.MustCompile(`<meta property="og:image" content="([^"]*)"`)
-	dateRe       = regexp.MustCompile(`(\d{4}-\d{2}-\d{2})`)
-	durationRe   = regexp.MustCompile(`(\d{1,2}:\d{2}(?::\d{2})?)\s*minutes`)
-	modelRe      = regexp.MustCompile(`href="/models/([a-z0-9-]+)"[^>]*>\s*([^<]{2,40}?)\s*</a>`)
-	tagRe        = regexp.MustCompile(`/collections\?tag=([^"&]{2,40})`)
-	scriptRe     = regexp.MustCompile(`(?s)<script.*?</script>`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	collectionRe = lazyre.New(`href="/collections/([a-z0-9][a-z0-9-]{3,})"`)
+	titleRe      = lazyre.New(`<meta property="og:title" content="([^"]*)"`)
+	descRe       = lazyre.New(`<meta property="og:description" content="([^"]*)"`)
+	imageRe      = lazyre.New(`<meta property="og:image" content="([^"]*)"`)
+	dateRe       = lazyre.New(`(\d{4}-\d{2}-\d{2})`)
+	durationRe   = lazyre.New(`(\d{1,2}:\d{2}(?::\d{2})?)\s*minutes`)
+	modelRe      = lazyre.New(`href="/models/([a-z0-9-]+)"[^>]*>\s*([^<]{2,40}?)\s*</a>`)
+	tagRe        = lazyre.New(`/collections\?tag=([^"&]{2,40})`)
+	scriptRe     = lazyre.New(`(?s)<script.*?</script>`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

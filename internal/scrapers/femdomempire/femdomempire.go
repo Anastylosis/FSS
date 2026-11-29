@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -51,7 +52,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?femdomempire\.com(?:/|$)`)
+var matchRe = lazyre.New(`(?i)^https?://(?:www\.)?femdomempire\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -65,29 +66,29 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 var (
 	// cardRe isolates a single listing card.
-	cardRe = regexp.MustCompile(`(?s)<div class="item hover">.*?<!--//item-->`)
+	cardRe = lazyre.New(`(?s)<div class="item hover">.*?<!--//item-->`)
 	// cardIDRe extracts the numeric scene id from the thumbnail target.
-	cardIDRe = regexp.MustCompile(`id="set-target-(\d+)"`)
+	cardIDRe = lazyre.New(`id="set-target-(\d+)"`)
 	// cardLinkRe extracts the relative trailer path and slug from the card.
-	cardLinkRe = regexp.MustCompile(`href="https?://[^"/]+(/tour/trailers/([^"./]+)\.html)"`)
+	cardLinkRe = lazyre.New(`href="https?://[^"/]+(/tour/trailers/([^"./]+)\.html)"`)
 	// cardTitleRe pulls the card title from the trailer link's title attribute.
-	cardTitleRe = regexp.MustCompile(`href="https?://[^"]*/tour/trailers/[^"]+\.html" title="([^"]*)"`)
+	cardTitleRe = lazyre.New(`href="https?://[^"]*/tour/trailers/[^"]+\.html" title="([^"]*)"`)
 	// cardThumbRe pulls the first thumbnail (src0_1x).
-	cardThumbRe = regexp.MustCompile(`src0_1x="([^"]+)"`)
+	cardThumbRe = lazyre.New(`src0_1x="([^"]+)"`)
 	// cardModelRe pulls each featured performer name from the card.
-	cardModelRe = regexp.MustCompile(`href="https?://[^"]*/tour/models/[^"]+\.html"[^>]*>([^<]+)</a>`)
+	cardModelRe = lazyre.New(`href="https?://[^"]*/tour/models/[^"]+\.html"[^>]*>([^<]+)</a>`)
 	// cardDateRe pulls the "June 19, 2026" date text.
-	cardDateRe = regexp.MustCompile(`(?s)<span class="date">.*?</i>\s*([^<]+?)\s*</span>`)
+	cardDateRe = lazyre.New(`(?s)<span class="date">.*?</i>\s*([^<]+?)\s*</span>`)
 	// cardDurRe pulls the "11:26" duration from the time span.
-	cardDurRe = regexp.MustCompile(`(?s)<span class="time">.*?,\s*([\d:]+)\s*</span>`)
+	cardDurRe = lazyre.New(`(?s)<span class="time">.*?,\s*([\d:]+)\s*</span>`)
 
 	// detailTitleRe / detailDescRe parse the videoDetails block.
-	detailTitleRe = regexp.MustCompile(`(?s)<div class="videoDetails clear">\s*<h3>(.*?)</h3>`)
-	detailDescRe  = regexp.MustCompile(`(?s)<div class="videoDetails clear">\s*<h3>.*?</h3>\s*<p>(.*?)</p>`)
+	detailTitleRe = lazyre.New(`(?s)<div class="videoDetails clear">\s*<h3>(.*?)</h3>`)
+	detailDescRe  = lazyre.New(`(?s)<div class="videoDetails clear">\s*<h3>.*?</h3>\s*<p>(.*?)</p>`)
 	// detailCatBlockRe isolates the Categories featuring block; detailCatRe
 	// extracts each category link text within it.
-	detailCatBlockRe = regexp.MustCompile(`(?s)<li class="label">Categories:</li>(.*?)</ul>`)
-	detailCatRe      = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	detailCatBlockRe = lazyre.New(`(?s)<li class="label">Categories:</li>(.*?)</ul>`)
+	detailCatRe      = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 )
 
 const dateLayout = "January 2, 2006"

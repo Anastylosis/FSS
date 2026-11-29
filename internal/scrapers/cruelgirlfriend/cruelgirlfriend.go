@@ -7,7 +7,6 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -51,7 +51,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlRe = regexp.MustCompile(`^https?://(?:www\.)?cruelgf\.com(?:/.*)?$`)
+var urlRe = lazyre.New(`^https?://(?:www\.)?cruelgf\.com(?:/.*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return urlRe.MatchString(u) }
 
@@ -69,7 +69,7 @@ type urlset struct {
 	} `xml:"url"`
 }
 
-var clipNoRe = regexp.MustCompile(`(?i)clip_no=(\d+)`)
+var clipNoRe = lazyre.New(`(?i)clip_no=(\d+)`)
 
 // clipIDs returns every clip id the sitemap names, newest first. Clip numbers
 // rise with upload date on this site, so descending id order is date order —
@@ -190,7 +190,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	})
 }
 
-var girlRe = regexp.MustCompile(`(?i)/Girl\.php$`)
+var girlRe = lazyre.New(`(?i)/Girl\.php$`)
 
 func girlfriendOf(studioURL string) string {
 	u, err := url.Parse(studioURL)
@@ -276,14 +276,14 @@ func (s *Scraper) fetchClip(ctx context.Context, id int, studioURL string) (*mod
 // makes the block invalid JSON on any clip whose copy has a paragraph break —
 // so the structured data is missing exactly where the longest descriptions are.
 var (
-	copyRe     = regexp.MustCompile(`(?is)<div class="media-video-copy">.*?<h3>(.*?)</h3>\s*<p>(.*?)</p>`)
-	descRe     = regexp.MustCompile(`(?is)<div class="clip-description">(.*?)</div>`)
-	addedRe    = regexp.MustCompile(`(?i)Added:\s*(\d{2}-\d{2}-\d{4})`)
-	durationRe = regexp.MustCompile(`(?i)Duration:\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?`)
-	posterRe   = regexp.MustCompile(`(?is)<img[^>]*id="videoPosterOverlay"[^>]*src="([^"]+)"`)
-	categoryRe = regexp.MustCompile(`(?i)Category\.php\?category=([^"'&]+)`)
-	tagStripRe = regexp.MustCompile(`(?s)<[^>]*>`)
-	wsRe       = regexp.MustCompile(`\s+`)
+	copyRe     = lazyre.New(`(?is)<div class="media-video-copy">.*?<h3>(.*?)</h3>\s*<p>(.*?)</p>`)
+	descRe     = lazyre.New(`(?is)<div class="clip-description">(.*?)</div>`)
+	addedRe    = lazyre.New(`(?i)Added:\s*(\d{2}-\d{2}-\d{4})`)
+	durationRe = lazyre.New(`(?i)Duration:\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?`)
+	posterRe   = lazyre.New(`(?is)<img[^>]*id="videoPosterOverlay"[^>]*src="([^"]+)"`)
+	categoryRe = lazyre.New(`(?i)Category\.php\?category=([^"'&]+)`)
+	tagStripRe = lazyre.New(`(?s)<[^>]*>`)
+	wsRe       = lazyre.New(`\s+`)
 )
 
 func parseClip(body []byte, id int, clipURL, studioURL string) (*models.Scene, error) {

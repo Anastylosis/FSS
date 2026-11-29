@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -147,13 +148,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- listing ----
 
 var (
-	cardRe = regexp.MustCompile(`<div class="content-item">`)
-	idRe   = regexp.MustCompile(`id="set-target-(\d+)"`)
+	cardRe = lazyre.New(`<div class="content-item">`)
+	idRe   = lazyre.New(`id="set-target-(\d+)"`)
 	// Only the trailer filename is captured so the URL is rebuilt against the
 	// site base — cards on the mirror domain link to the canonical host.
-	linkRe = regexp.MustCompile(`<a href="[^"]*/t4/trailers/([^"/]+\.html)" title="([^"]*)"`)
+	linkRe = lazyre.New(`<a href="[^"]*/t4/trailers/([^"/]+\.html)" title="([^"]*)"`)
 	// `src` is a 1x1 placeholder; the real image is in src0_1x.
-	thumbRe = regexp.MustCompile(`src0_1x="([^"]+)"`)
+	thumbRe = lazyre.New(`src0_1x="([^"]+)"`)
 )
 
 type listItem struct {
@@ -242,13 +243,13 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	dateRe = regexp.MustCompile(`<div class="content-date"><span>Released:\s*(\d{4}-\d{2}-\d{2})\s*</span>`)
+	dateRe = lazyre.New(`<div class="content-date"><span>Released:\s*(\d{4}-\d{2}-\d{2})\s*</span>`)
 	// The player renders "0:00 / 20:28" — the first value is the playhead.
-	durationRe = regexp.MustCompile(`<div class="player-time"><span>[^<]*</span>\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
+	durationRe = lazyre.New(`<div class="player-time"><span>[^<]*</span>\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
 	// The scene's cast is the model whose profile the page links to.
-	modelRe = regexp.MustCompile(`/t4/models/([A-Za-z0-9_-]+)\.html"[^>]*class="view-btn"`)
+	modelRe = lazyre.New(`/t4/models/([A-Za-z0-9_-]+)\.html"[^>]*class="view-btn"`)
 	// Profile filenames are run-together CamelCase, e.g. "LaylaScarlett".
-	camelRe = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+	camelRe = lazyre.New(`([a-z0-9])([A-Z])`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

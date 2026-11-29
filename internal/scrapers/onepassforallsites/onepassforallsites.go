@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -161,7 +162,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	wg.Wait()
 }
 
-var childDomainRe = regexp.MustCompile(`^https?://(?:www\.)?([a-z0-9.-]+\.\w+)`)
+var childDomainRe = lazyre.New(`^https?://(?:www\.)?([a-z0-9.-]+\.\w+)`)
 
 func (s *Scraper) resolveBase(studioURL string) string {
 	m := childDomainRe.FindStringSubmatch(studioURL)
@@ -274,18 +275,18 @@ func (s *Scraper) scrapePaginated(ctx context.Context, base string, opts scraper
 }
 
 var (
-	cardRe = regexp.MustCompile(
+	cardRe = lazyre.New(
 		`(?s)<a class="tn" href="(?:https?://[^"]*)?/episode/(\d+)/([^"]+)"` +
 			`(?:\s+title="([^"]+)")?>` +
 			`(.*?)</li>`,
 	)
-	thumbRe  = regexp.MustCompile(`(?:<img src='([^']+)'|<img src="([^"]+)")`)
-	dateRe   = regexp.MustCompile(`(?:added </span>|Added:\s*<span>)([^<]+)`)
-	modelsRe = regexp.MustCompile(`<p class="tn-models"><a[^>]*>([^<]+)`)
-	perfRe   = regexp.MustCompile(`<p class="tn-title"><a[^>]*href="/model[^"]*"[^>]*>([^<]+)`)
-	titleRe  = regexp.MustCompile(`<p class="tn-title"><a[^>]*(?:\s+title="([^"]+)")?[^>]*>([^<]+)`)
-	descRe   = regexp.MustCompile(`<p class="tn-desc">([^<]+)`)
-	sourceRe = regexp.MustCompile(`<p class="tn-source"><span>from: </span><a[^>]*>([^<]+)`)
+	thumbRe  = lazyre.New(`(?:<img src='([^']+)'|<img src="([^"]+)")`)
+	dateRe   = lazyre.New(`(?:added </span>|Added:\s*<span>)([^<]+)`)
+	modelsRe = lazyre.New(`<p class="tn-models"><a[^>]*>([^<]+)`)
+	perfRe   = lazyre.New(`<p class="tn-title"><a[^>]*href="/model[^"]*"[^>]*>([^<]+)`)
+	titleRe  = lazyre.New(`<p class="tn-title"><a[^>]*(?:\s+title="([^"]+)")?[^>]*>([^<]+)`)
+	descRe   = lazyre.New(`<p class="tn-desc">([^<]+)`)
+	sourceRe = lazyre.New(`<p class="tn-source"><span>from: </span><a[^>]*>([^<]+)`)
 )
 
 func parseListingCards(body []byte, base string) []listItem {
@@ -348,7 +349,7 @@ func parseListingCards(body []byte, base string) []listItem {
 	return items
 }
 
-var maxPageRe = regexp.MustCompile(`page=(\d+)`)
+var maxPageRe = lazyre.New(`page=(\d+)`)
 
 // pageKey builds a stable signature from a page's ordered scene ids.
 func pageKey(items []listItem) string {
@@ -370,12 +371,12 @@ func parseTotalPages(body []byte) int {
 }
 
 var (
-	detailDescRe  = regexp.MustCompile(`(?s)<h\d[^>]*>Description</h\d>\s*<p[^>]*>(.*?)</p>`)
-	detailTagsRe  = regexp.MustCompile(`(?s)<p class="niches-list">(.*?)</p>`)
-	detailTagRe   = regexp.MustCompile(`>([^<]+)</a>`)
-	detailModelRe = regexp.MustCompile(`<p class="sp-info-name">.*?<a[^>]*>([^<]+)`)
-	detailPathRe  = regexp.MustCompile(`(?s)<p class="path">(.*?)</p>`)
-	detailLinkRe  = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
+	detailDescRe  = lazyre.New(`(?s)<h\d[^>]*>Description</h\d>\s*<p[^>]*>(.*?)</p>`)
+	detailTagsRe  = lazyre.New(`(?s)<p class="niches-list">(.*?)</p>`)
+	detailTagRe   = lazyre.New(`>([^<]+)</a>`)
+	detailModelRe = lazyre.New(`<p class="sp-info-name">.*?<a[^>]*>([^<]+)`)
+	detailPathRe  = lazyre.New(`(?s)<p class="path">(.*?)</p>`)
+	detailLinkRe  = lazyre.New(`<a[^>]*>([^<]+)</a>`)
 )
 
 type detailData struct {

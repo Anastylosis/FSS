@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -38,7 +38,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"bondagejunkies.com", "bondagejunkies.com/updates"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?bondagejunkies\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?bondagejunkies\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -49,15 +49,15 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	anchorRe    = regexp.MustCompile(`<a name="(\d+)"></a>`)
-	titleRe     = regexp.MustCompile(`(?s)<h1 class="updatetitle">(.*?)</h1>`)
-	tagsBlockRe = regexp.MustCompile(`(?s)<p class="titletags">(.*?)</p>`)
-	tagRe       = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
-	bylinerRe   = regexp.MustCompile(`(?s)<p class="byliner"[^>]*>(.*?)</p>`)
-	dateRe      = regexp.MustCompile(`(\d{4}-\d{2}-\d{2})`)
-	durationRe  = regexp.MustCompile(`(\d+)\s*min`)
-	descRe      = regexp.MustCompile(`(?s)<p class="updatedesc">(.*?)</p>`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	anchorRe    = lazyre.New(`<a name="(\d+)"></a>`)
+	titleRe     = lazyre.New(`(?s)<h1 class="updatetitle">(.*?)</h1>`)
+	tagsBlockRe = lazyre.New(`(?s)<p class="titletags">(.*?)</p>`)
+	tagRe       = lazyre.New(`<a[^>]*>([^<]+)</a>`)
+	bylinerRe   = lazyre.New(`(?s)<p class="byliner"[^>]*>(.*?)</p>`)
+	dateRe      = lazyre.New(`(\d{4}-\d{2}-\d{2})`)
+	durationRe  = lazyre.New(`(\d+)\s*min`)
+	descRe      = lazyre.New(`(?s)<p class="updatedesc">(.*?)</p>`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

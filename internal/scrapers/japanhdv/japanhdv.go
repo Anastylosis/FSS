@@ -12,13 +12,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -53,7 +53,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?japanhdv\.com(?:/|$)`)
+var matchRe = lazyre.New(`(?i)^https?://(?:www\.)?japanhdv\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -68,19 +68,19 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 var (
 	// cardRe isolates one scene card from the listing grid. Each card opens with
 	// the thumbnail anchor and runs up to (but not into) the next one.
-	cardRe = regexp.MustCompile(`(?s)<a title="[^"]*" href="https?://[^"]*?/[a-z0-9-]+/"\s+class="video-thumb-prev">.*?<h3 class="title_desc">.*?</h3><div class="act_list">.*?</div>`)
+	cardRe = lazyre.New(`(?s)<a title="[^"]*" href="https?://[^"]*?/[a-z0-9-]+/"\s+class="video-thumb-prev">.*?<h3 class="title_desc">.*?</h3><div class="act_list">.*?</div>`)
 	// cardLinkRe pulls the scene URL (slug) and title from the thumbnail anchor.
-	cardLinkRe  = regexp.MustCompile(`<a title="([^"]*)" href="(https?://[^"]*?/([a-z0-9-]+)/)"\s+class="video-thumb-prev">`)
-	cardThumbRe = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	cardDurRe   = regexp.MustCompile(`<span class="th_video_duration">(\d{1,2}:\d{2}(?::\d{2})?)</span>`)
-	cardPerfRe  = regexp.MustCompile(`<div class="act_list">(.*?)</div>`)
-	cardModelRe = regexp.MustCompile(`<a href="https?://[^"]*?/model/[^"]*"[^>]*>([^<]+)</a>`)
+	cardLinkRe  = lazyre.New(`<a title="([^"]*)" href="(https?://[^"]*?/([a-z0-9-]+)/)"\s+class="video-thumb-prev">`)
+	cardThumbRe = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	cardDurRe   = lazyre.New(`<span class="th_video_duration">(\d{1,2}:\d{2}(?::\d{2})?)</span>`)
+	cardPerfRe  = lazyre.New(`<div class="act_list">(.*?)</div>`)
+	cardModelRe = lazyre.New(`<a href="https?://[^"]*?/model/[^"]*"[^>]*>([^<]+)</a>`)
 
 	// pageNumRe finds the highest /japan-porn/page/N/ number in the pagination
 	// strip, used for a one-time total estimate.
-	pageNumRe = regexp.MustCompile(`/japan-porn/page/(\d+)/`)
+	pageNumRe = lazyre.New(`/japan-porn/page/(\d+)/`)
 	// nextRe detects the "Next »" pagination link.
-	nextRe = regexp.MustCompile(`class="next page-numbers"`)
+	nextRe = lazyre.New(`class="next page-numbers"`)
 )
 
 type listItem struct {
@@ -240,9 +240,9 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 var (
 	// metaBlockRe scopes parsing to the scene's own metadata block (the first
 	// occurrence), keeping the related-videos sidebar's links out.
-	actressBlockRe = regexp.MustCompile(`(?s)<strong>Actress:\s*</strong>(.*?)</(?:p|li)>`)
-	catsBlockRe    = regexp.MustCompile(`(?s)<strong>Categories:\s*</strong>(.*?)</(?:p|li)>`)
-	tagLinkRe      = regexp.MustCompile(`<a href="https?://[^"]*"[^>]*>([^<]+)</a>`)
+	actressBlockRe = lazyre.New(`(?s)<strong>Actress:\s*</strong>(.*?)</(?:p|li)>`)
+	catsBlockRe    = lazyre.New(`(?s)<strong>Categories:\s*</strong>(.*?)</(?:p|li)>`)
+	tagLinkRe      = lazyre.New(`<a href="https?://[^"]*"[^>]*>([^<]+)</a>`)
 )
 
 func parseDetail(body []byte) detailData {

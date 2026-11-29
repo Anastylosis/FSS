@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -50,7 +50,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?caribbeancom\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?caribbeancom\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -61,14 +61,14 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardRe     = regexp.MustCompile(`(?s)href="/moviepages/([0-9-]+)/index\.html">\s*(?:<div[^>]*>\s*)*<img[^>]+?itemprop="thumbnail" src="([^"]+)"`)
-	sectionRe  = regexp.MustCompile(`(?s)<div class="movie-info section">(.*?)<!-- /\.movie-info -->`)
-	nameRe     = regexp.MustCompile(`(?s)<h1 itemprop="name">(.*?)</h1>`)
-	descRe     = regexp.MustCompile(`(?s)<p itemprop="description">(.*?)</p>`)
-	actorRe    = regexp.MustCompile(`(?s)itemprop="actor".*?<span itemprop="name">(.*?)</span>`)
-	dateRe     = regexp.MustCompile(`itemprop="uploadDate"[^>]*>\s*([0-9/]+)`)
-	durationRe = regexp.MustCompile(`itemprop="duration"[^>]*>\s*([0-9:]+)`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	cardRe     = lazyre.New(`(?s)href="/moviepages/([0-9-]+)/index\.html">\s*(?:<div[^>]*>\s*)*<img[^>]+?itemprop="thumbnail" src="([^"]+)"`)
+	sectionRe  = lazyre.New(`(?s)<div class="movie-info section">(.*?)<!-- /\.movie-info -->`)
+	nameRe     = lazyre.New(`(?s)<h1 itemprop="name">(.*?)</h1>`)
+	descRe     = lazyre.New(`(?s)<p itemprop="description">(.*?)</p>`)
+	actorRe    = lazyre.New(`(?s)itemprop="actor".*?<span itemprop="name">(.*?)</span>`)
+	dateRe     = lazyre.New(`itemprop="uploadDate"[^>]*>\s*([0-9/]+)`)
+	durationRe = lazyre.New(`itemprop="duration"[^>]*>\s*([0-9:]+)`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 type listItem struct{ id, thumb string }

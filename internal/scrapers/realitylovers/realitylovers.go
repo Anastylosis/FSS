@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -140,7 +141,7 @@ func (s *Scraper) listingURL(page int) string {
 
 // sceneLinkRe matches the scene links. Both views link the same /vd/{id}/{slug}/
 // shape, so one pattern covers them and dedup collapses the duplicates.
-var sceneLinkRe = regexp.MustCompile(`/vd/(\d+)/([^/"]+)/`)
+var sceneLinkRe = lazyre.New(`/vd/(\d+)/([^/"]+)/`)
 
 type listItem struct {
 	id, slug string
@@ -208,7 +209,7 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 
 // videoDetailsRe lifts the detail page's embedded record. The site publishes no
 // JSON-LD at all, so this literal is the only structured source.
-var videoDetailsRe = regexp.MustCompile(`(?s)const videoDetails = (\{.*?\});\s*\n`)
+var videoDetailsRe = lazyre.New(`(?s)const videoDetails = (\{.*?\});\s*\n`)
 
 type namedRef struct {
 	Name string `json:"name"`

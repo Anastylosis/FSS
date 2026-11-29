@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/wputil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -63,7 +64,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?householdfantasy\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?householdfantasy\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -83,20 +84,20 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	titleSuffixRe = regexp.MustCompile(`\s*-\s*Household Fantasy$`)
+	titleSuffixRe = lazyre.New(`\s*-\s*Household Fantasy$`)
 	// Performers live in the JSON-LD "keywords" array. The site emits no
 	// article:tag meta, so wputil's Tags is always empty here.
 	keywordsRe = regexp.MustCompile(`"keywords"\s*:\s*\[([^\]]*)\]`)
 	// Theme-level fallback for performers: the same names are rendered as
 	// /tag/ anchors in the post body.
-	performerRe = regexp.MustCompile(`<a[^>]+href="[^"]*/tag/[a-z0-9-]+/"[^>]*class="[^"]*elementor-post-info__terms-list-item[^"]*"[^>]*>([^<]+)</a>`)
+	performerRe = lazyre.New(`<a[^>]+href="[^"]*/tag/[a-z0-9-]+/"[^>]*class="[^"]*elementor-post-info__terms-list-item[^"]*"[^>]*>([^<]+)</a>`)
 	// Genre categories. wputil only understands the string form
 	// ("articleSection":"X"); this site emits a JSON array, so it is parsed
 	// here rather than by changing shared behaviour for other WP sites.
 	articleSectionRe = regexp.MustCompile(`"articleSection"\s*:\s*\[([^\]]*)\]`)
 	// postid-{n} on <body> is the only stable numeric id on the page; the
 	// wp shortlink meta tag is absent.
-	postIDRe = regexp.MustCompile(`\bpostid-(\d+)\b`)
+	postIDRe = lazyre.New(`\bpostid-(\d+)\b`)
 )
 
 func parsePage(studioURL, pageURL string, body []byte, now time.Time) (models.Scene, bool, error) {
@@ -175,4 +176,4 @@ func parseJSONArray(re *regexp.Regexp, body []byte) []string {
 	return out
 }
 
-var quotedRe = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
+var quotedRe = lazyre.New(`"((?:[^"\\]|\\.)*)"`)

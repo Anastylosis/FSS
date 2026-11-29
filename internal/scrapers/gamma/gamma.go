@@ -3,9 +3,9 @@ package gamma
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/gammautil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -343,7 +343,7 @@ var sites = []siteConfig{
 type siteScraper struct {
 	gamma   *gammautil.Scraper
 	config  siteConfig
-	matchRe *regexp.Regexp
+	matchRe *lazyre.Regexp
 }
 
 var _ scraper.StudioScraper = (*siteScraper)(nil)
@@ -390,12 +390,12 @@ func (s *siteScraper) ListScenes(ctx context.Context, studioURL string, opts scr
 
 func init() {
 	for _, cfg := range sites {
-		var re *regexp.Regexp
+		var re *lazyre.Regexp
 		if cfg.MatchRe != "" {
-			re = regexp.MustCompile(cfg.MatchRe)
+			re = lazyre.New(cfg.MatchRe)
 		} else {
 			escaped := strings.ReplaceAll(cfg.Domain, ".", `\.`)
-			re = regexp.MustCompile(fmt.Sprintf(`^https?://(?:www\.)?%s(?:/|$)`, escaped))
+			re = lazyre.New(fmt.Sprintf(`^https?://(?:www\.)?%s(?:/|$)`, escaped))
 		}
 
 		siteName := cfg.SiteName

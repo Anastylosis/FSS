@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -125,7 +126,7 @@ func (s *siteScraper) run(ctx context.Context, studioURL string, opts scraper.Li
 	wg.Wait()
 }
 
-var modelPageRe = regexp.MustCompile(`/model-([a-zA-Z0-9-]+)`)
+var modelPageRe = lazyre.New(`/model-([a-zA-Z0-9-]+)`)
 
 // maxModelPages bounds the model pager walk; no performer on the network is
 // near this many pages.
@@ -143,7 +144,7 @@ func (s *siteScraper) siteBase() string {
 	return "https://www." + s.config.Domain
 }
 
-var sitemapURLRe = regexp.MustCompile(`<loc>[^<]*/(detail-(\d+)-([^<]+))</loc>`)
+var sitemapURLRe = lazyre.New(`<loc>[^<]*/(detail-(\d+)-([^<]+))</loc>`)
 
 // scrapeSitemap makes a single sitemap request and dispatches work items; the
 // per-request delay is applied by the workers in fetchDetail, not here.
@@ -198,20 +199,20 @@ func (s *siteScraper) scrapeSitemap(ctx context.Context, opts scraper.ListOpts, 
 }
 
 var (
-	cardURLRe    = regexp.MustCompile(`href="\./detail-(\d+)-([^"]+)"`)
-	cardTitleRe  = regexp.MustCompile(`<h2><a[^>]+>([^<]+)</a></h2>`)
-	cardActorsRe = regexp.MustCompile(`(?s)<div class="featuring">(.*?)</div>`)
-	cardActorRe  = regexp.MustCompile(`>([^<]+)</a>`)
-	cardDateRe   = regexp.MustCompile(`class="datum">([^<]+)<`)
-	cardTimeRe   = regexp.MustCompile(`class="cas"><span[^>]*>(\d+):(\d+)</span>`)
-	cardThumbSrc = regexp.MustCompile(`data-src="([^"]+)"`)
-	cardVideoRe  = regexp.MustCompile(`<source src="([^"]+\.mp4[^"]*)"`)
+	cardURLRe    = lazyre.New(`href="\./detail-(\d+)-([^"]+)"`)
+	cardTitleRe  = lazyre.New(`<h2><a[^>]+>([^<]+)</a></h2>`)
+	cardActorsRe = lazyre.New(`(?s)<div class="featuring">(.*?)</div>`)
+	cardActorRe  = lazyre.New(`>([^<]+)</a>`)
+	cardDateRe   = lazyre.New(`class="datum">([^<]+)<`)
+	cardTimeRe   = lazyre.New(`class="cas"><span[^>]*>(\d+):(\d+)</span>`)
+	cardThumbSrc = lazyre.New(`data-src="([^"]+)"`)
+	cardVideoRe  = lazyre.New(`<source src="([^"]+\.mp4[^"]*)"`)
 )
 
 // modelNextRe finds the model pager's "next" link. The pager is an item offset
 // (`?&next=19`), not a page number, so the link is followed rather than
 // computed. A model whose scenes fit on one page renders no pager at all.
-var modelNextRe = regexp.MustCompile(`class="next" href="\./([^"]+)"`)
+var modelNextRe = lazyre.New(`class="next" href="\./([^"]+)"`)
 
 // scrapeModelPage walks a model's listing. It used to fetch exactly one page:
 // live, Alexis Crystal's 41 scenes on czechvrnetwork arrive 24 then 17, so 41%
@@ -349,7 +350,7 @@ func (s *siteScraper) parseListingCards(page string) []workItem {
 	return items
 }
 
-var postAnchorRe = regexp.MustCompile(`<a name="post\d+"></a>`)
+var postAnchorRe = lazyre.New(`<a name="post\d+"></a>`)
 
 func findPostBlocks(page string) []string {
 	locs := postAnchorRe.FindAllStringIndex(page, -1)
@@ -372,16 +373,16 @@ func findPostBlocks(page string) []string {
 }
 
 var (
-	detailTitleRe   = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
-	detailDateRe    = regexp.MustCompile(`<div class="datum">([^<]+)</div>`)
-	detailTimeRe    = regexp.MustCompile(`<div class="cas">(\d+):(\d+)</div>`)
-	detailDescRe    = regexp.MustCompile(`(?s)<div class="text">\s*(.*?)\s*</div>`)
-	detailActorsRe  = regexp.MustCompile(`(?s)<div class="modelky">(.*?)<div class="cistic">\s*</div>\s*</div>`)
-	detailActorRe   = regexp.MustCompile(`<span>([^<]+)</span>`)
-	detailTagsRe    = regexp.MustCompile(`(?s)<div id="Tagy"[^>]*>(.*?)<div class="cistic">`)
-	detailTagRe     = regexp.MustCompile(`>([^<]+)</a></div>`)
-	detailPosterRe  = regexp.MustCompile(`poster="([^"]+)"`)
-	detailPreviewRe = regexp.MustCompile(`<source src="(https://preview\.[^"]+\.mp4[^"]*)"`)
+	detailTitleRe   = lazyre.New(`(?s)<h1>(.*?)</h1>`)
+	detailDateRe    = lazyre.New(`<div class="datum">([^<]+)</div>`)
+	detailTimeRe    = lazyre.New(`<div class="cas">(\d+):(\d+)</div>`)
+	detailDescRe    = lazyre.New(`(?s)<div class="text">\s*(.*?)\s*</div>`)
+	detailActorsRe  = lazyre.New(`(?s)<div class="modelky">(.*?)<div class="cistic">\s*</div>\s*</div>`)
+	detailActorRe   = lazyre.New(`<span>([^<]+)</span>`)
+	detailTagsRe    = lazyre.New(`(?s)<div id="Tagy"[^>]*>(.*?)<div class="cistic">`)
+	detailTagRe     = lazyre.New(`>([^<]+)</a></div>`)
+	detailPosterRe  = lazyre.New(`poster="([^"]+)"`)
+	detailPreviewRe = lazyre.New(`<source src="(https://preview\.[^"]+\.mp4[^"]*)"`)
 )
 
 func (s *siteScraper) fetchDetail(ctx context.Context, item workItem, studioURL string, delay time.Duration) (models.Scene, error) {
@@ -485,7 +486,7 @@ func (s *siteScraper) fetchPage(ctx context.Context, pageURL string) (string, er
 	return string(body), nil
 }
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func stripTags(s string) string {
 	return strings.TrimSpace(tagStripRe.ReplaceAllString(s, ""))

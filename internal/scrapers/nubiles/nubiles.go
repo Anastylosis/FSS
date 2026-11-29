@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -89,7 +89,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:` +
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:` +
 	`nubiles-porn\.com|nubiles\.net|nubiles-casting\.com|` +
 	`momsteachsex\.com|stepsiblingscaught\.com|myfamilypies\.com|` +
 	`princesscum\.com|badteenspunished\.com|nubileset\.com|` +
@@ -136,8 +136,8 @@ type filter struct {
 }
 
 var (
-	modelRe    = regexp.MustCompile(`/model/profile/(\d+)/([^/?#]+)`)
-	categoryRe = regexp.MustCompile(`/video/category/(\d+)/([^/?#]+)`)
+	modelRe    = lazyre.New(`/model/profile/(\d+)/([^/?#]+)`)
+	categoryRe = lazyre.New(`/video/category/(\d+)/([^/?#]+)`)
 )
 
 func parseFilter(rawURL string) filter {
@@ -150,7 +150,7 @@ func parseFilter(rawURL string) filter {
 	return filter{mode: filterAll}
 }
 
-var baseURLRe = regexp.MustCompile(`^(https?://[^/]+)`)
+var baseURLRe = lazyre.New(`^(https?://[^/]+)`)
 
 func baseURL(rawURL string) string {
 	m := baseURLRe.FindString(rawURL)
@@ -344,16 +344,16 @@ func (s *Scraper) runPaginated(ctx context.Context, base string, f filter, opts 
 }
 
 var (
-	gridItemRe   = regexp.MustCompile(`(?s)<figure\b[^>]*>.*?</figcaption>\s*</figure>`)
-	watchLinkRe  = regexp.MustCompile(`/video/watch/(\d+)/([^"]+)`)
-	imgSrcsetRe  = regexp.MustCompile(`data-srcset="([^"]+)"`)
-	imgSrcRe     = regexp.MustCompile(`data-src="([^"]+)"`)
-	previewSrcRe = regexp.MustCompile(`data-preview-src="([^"]+)"`)
-	titleRe      = regexp.MustCompile(`(?s)<span class="title">\s*<a[^>]*>\s*(.*?)\s*</a>`)
-	modelLinkRe  = regexp.MustCompile(`class="model"[^>]*>([^<]+)</a>`)
-	siteLinkRe   = regexp.MustCompile(`class="site-link"[^>]*>([^<]+)</a>`)
-	dateRe       = regexp.MustCompile(`class="date">([^<]+)</span>`)
-	paginationRe = regexp.MustCompile(`(\d+)\s+of\s+(\d+)`)
+	gridItemRe   = lazyre.New(`(?s)<figure\b[^>]*>.*?</figcaption>\s*</figure>`)
+	watchLinkRe  = lazyre.New(`/video/watch/(\d+)/([^"]+)`)
+	imgSrcsetRe  = lazyre.New(`data-srcset="([^"]+)"`)
+	imgSrcRe     = lazyre.New(`data-src="([^"]+)"`)
+	previewSrcRe = lazyre.New(`data-preview-src="([^"]+)"`)
+	titleRe      = lazyre.New(`(?s)<span class="title">\s*<a[^>]*>\s*(.*?)\s*</a>`)
+	modelLinkRe  = lazyre.New(`class="model"[^>]*>([^<]+)</a>`)
+	siteLinkRe   = lazyre.New(`class="site-link"[^>]*>([^<]+)</a>`)
+	dateRe       = lazyre.New(`class="date">([^<]+)</span>`)
+	paginationRe = lazyre.New(`(\d+)\s+of\s+(\d+)`)
 )
 
 func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listEntry, int, error) {
@@ -441,8 +441,8 @@ func bestSrcset(srcset string) string {
 }
 
 var (
-	metaDescRe     = regexp.MustCompile(`<meta\s+name="description"\s+content="([^"]*)"`)
-	metaKeywordsRe = regexp.MustCompile(`<meta\s+name="keywords"\s+content="([^"]*)"`)
+	metaDescRe     = lazyre.New(`<meta\s+name="description"\s+content="([^"]*)"`)
+	metaKeywordsRe = lazyre.New(`<meta\s+name="keywords"\s+content="([^"]*)"`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, entry listEntry) (models.Scene, error) {

@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -138,23 +139,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- listing ----
 
 var (
-	cardRe = regexp.MustCompile(`<div class="updateItem"`)
+	cardRe = lazyre.New(`<div class="updateItem"`)
 	// Only the update filename is captured so the URL is rebuilt against the
 	// site base — cards link absolutely.
-	linkRe = regexp.MustCompile(`href="[^"]*/updates/([^"/]+\.html)"`)
+	linkRe = lazyre.New(`href="[^"]*/updates/([^"/]+\.html)"`)
 	// The title is the anchor inside the details block; the card's first anchor
 	// wraps the thumbnail and has no text.
-	titleRe   = regexp.MustCompile(`(?s)<h4>.*?<a[^>]*>\s*(.*?)\s*</a>`)
-	detailsRe = regexp.MustCompile(`(?s)<div class="updateDetails">(.*)`)
-	modelsRe  = regexp.MustCompile(`(?s)<span class="tour_update_models">(.*?)</span>`)
-	modelRe   = regexp.MustCompile(`/models/[^"]*\.html">([^<]+)</a>`)
-	thumbRe   = regexp.MustCompile(`src0_1x="([^"]+)"`)
+	titleRe   = lazyre.New(`(?s)<h4>.*?<a[^>]*>\s*(.*?)\s*</a>`)
+	detailsRe = lazyre.New(`(?s)<div class="updateDetails">(.*)`)
+	modelsRe  = lazyre.New(`(?s)<span class="tour_update_models">(.*?)</span>`)
+	modelRe   = lazyre.New(`/models/[^"]*\.html">([^<]+)</a>`)
+	thumbRe   = lazyre.New(`src0_1x="([^"]+)"`)
 	// Dates are matched by shape, never by trusting a container to hold one.
-	dateRe = regexp.MustCompile(`(\d{2}/\d{2}/\d{4})`)
+	dateRe = lazyre.New(`(\d{2}/\d{2}/\d{4})`)
 	// Two id shapes: a numeric stem under contentthumbs/, or the content
 	// directory name.
-	thumbNumIDRe = regexp.MustCompile(`contentthumbs/(?:\d+/)*(\d+)-\d+x\.`)
-	thumbDirIDRe = regexp.MustCompile(`content/([^/]+)/[^/]+$`)
+	thumbNumIDRe = lazyre.New(`contentthumbs/(?:\d+/)*(\d+)-\d+x\.`)
+	thumbDirIDRe = lazyre.New(`content/([^/]+)/[^/]+$`)
 )
 
 type listItem struct {
@@ -273,14 +274,14 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	updateTitleRe = regexp.MustCompile(`(?s)<span class="update_title">(.*?)</span>`)
+	updateTitleRe = lazyre.New(`(?s)<span class="update_title">(.*?)</span>`)
 	// The availdate span is empty on She Seduced Me — its template leaves the
 	// element commented out — so the date is matched by shape inside it.
-	availDateRe = regexp.MustCompile(`(?s)<span class="availdate">(.*?)</span>`)
-	descRe      = regexp.MustCompile(`(?s)<span class="latest_update_description">(.*?)</span>`)
-	tagsBlockRe = regexp.MustCompile(`(?s)<span class="update_tags">(.*?)</span>`)
-	tagRe       = regexp.MustCompile(`/categories/[^"]*\.html">([^<]+)</a>`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	availDateRe = lazyre.New(`(?s)<span class="availdate">(.*?)</span>`)
+	descRe      = lazyre.New(`(?s)<span class="latest_update_description">(.*?)</span>`)
+	tagsBlockRe = lazyre.New(`(?s)<span class="update_tags">(.*?)</span>`)
+	tagRe       = lazyre.New(`/categories/[^"]*\.html">([^<]+)</a>`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

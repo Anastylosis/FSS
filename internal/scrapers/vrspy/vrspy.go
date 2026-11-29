@@ -20,12 +20,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -60,8 +60,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?vrspy\.com(?:/|$)`)
-	starRe  = regexp.MustCompile(`/star/([a-z0-9-]+)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?vrspy\.com(?:/|$)`)
+	starRe  = lazyre.New(`/star/([a-z0-9-]+)`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -354,8 +354,8 @@ func resolution(raw string) string {
 }
 
 var (
-	tagRe   = regexp.MustCompile(`<[^>]*>`)
-	blankRe = regexp.MustCompile(`\n{3,}`)
+	tagRe   = lazyre.New(`<[^>]*>`)
+	blankRe = lazyre.New(`\n{3,}`)
 )
 
 // cleanDescription strips the HTML the API returns (headings, paragraphs and

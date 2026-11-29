@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -46,7 +46,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?javdatabase\.com/(?:studios|movies|uncensored|genres|series|idols)/`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?javdatabase\.com/(?:studios|movies|uncensored|genres|series|idols)/`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -194,7 +194,7 @@ func buildPageURL(studioURL string, page int) string {
 	return base + "/page/" + strconv.Itoa(page) + "/"
 }
 
-var slugRe = regexp.MustCompile(`/(?:movies|uncensored)/([^/]+)`)
+var slugRe = lazyre.New(`/(?:movies|uncensored)/([^/]+)`)
 
 func extractSlug(u string) string {
 	if m := slugRe.FindStringSubmatch(u); m != nil {
@@ -230,13 +230,13 @@ type listingItem struct {
 }
 
 var (
-	pcardRe         = regexp.MustCompile(`(?s)<p class="display-6 pcard">\s*<a\s+href="([^"]+)"[^>]*>(.*?)</a>`)
-	cardThumbRe     = regexp.MustCompile(`(?s)movie-cover-thumb.*?<img[^>]+src="([^"]+)"`)
-	cardTitleDateRe = regexp.MustCompile(`(?s)mt-auto[^>]*>.*?<a[^>]*>\s*(.*?)\s*</a>\s*(\d{4}-\d{2}-\d{2})`)
-	cardStudioRe    = regexp.MustCompile(`(?s)btn-primary btn-sm[^>]*>\s*<a[^>]+>\s*([^<]+?)\s*</a>`)
-	lastPageRe      = regexp.MustCompile(`href="[^"]*?/page/(\d+)/?"[^>]*aria-label="Last Page"`)
-	totalRe         = regexp.MustCompile(`name="twitter:data1"\s+content="([\d,]+)"`)
-	paginationRe    = regexp.MustCompile(`aria-label="Last Page"`)
+	pcardRe         = lazyre.New(`(?s)<p class="display-6 pcard">\s*<a\s+href="([^"]+)"[^>]*>(.*?)</a>`)
+	cardThumbRe     = lazyre.New(`(?s)movie-cover-thumb.*?<img[^>]+src="([^"]+)"`)
+	cardTitleDateRe = lazyre.New(`(?s)mt-auto[^>]*>.*?<a[^>]*>\s*(.*?)\s*</a>\s*(\d{4}-\d{2}-\d{2})`)
+	cardStudioRe    = lazyre.New(`(?s)btn-primary btn-sm[^>]*>\s*<a[^>]+>\s*([^<]+?)\s*</a>`)
+	lastPageRe      = lazyre.New(`href="[^"]*?/page/(\d+)/?"[^>]*aria-label="Last Page"`)
+	totalRe         = lazyre.New(`name="twitter:data1"\s+content="([\d,]+)"`)
+	paginationRe    = lazyre.New(`aria-label="Last Page"`)
 )
 
 func parseListingPage(body []byte) []listingItem {
@@ -330,12 +330,12 @@ type detailInfo struct {
 }
 
 var (
-	detailFieldRe = regexp.MustCompile(`(?s)<p class="mb-1"><b>([^<]+?):\s*</b>\s*(.*?)</p>`)
-	tableRowRe    = regexp.MustCompile(`(?s)<td class="tablelabel"><b>([^<]+?):?\s*</b></td>\s*<td class="tablevalue"[^>]*>(.*?)</td>`)
-	linkTextRe    = regexp.MustCompile(`>\s*([^<]+?)\s*</a>`)
-	runtimeRe     = regexp.MustCompile(`(\d+)\s*min`)
-	idolLinkRe    = regexp.MustCompile(`href="/idols/[^"]+/?"[^>]*>\s*([^<]+?)\s*</a>`)
-	tagRe         = regexp.MustCompile(`<[^>]+>`)
+	detailFieldRe = lazyre.New(`(?s)<p class="mb-1"><b>([^<]+?):\s*</b>\s*(.*?)</p>`)
+	tableRowRe    = lazyre.New(`(?s)<td class="tablelabel"><b>([^<]+?):?\s*</b></td>\s*<td class="tablevalue"[^>]*>(.*?)</td>`)
+	linkTextRe    = lazyre.New(`>\s*([^<]+?)\s*</a>`)
+	runtimeRe     = lazyre.New(`(\d+)\s*min`)
+	idolLinkRe    = lazyre.New(`href="/idols/[^"]+/?"[^>]*>\s*([^<]+?)\s*</a>`)
+	tagRe         = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, item listingItem, studioURL string, delay time.Duration) (models.Scene, error) {

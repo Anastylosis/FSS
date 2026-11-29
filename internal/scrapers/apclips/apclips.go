@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -45,7 +45,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?apclips\.com/([a-zA-Z0-9_-]+)(?:/videos)?/?(?:\?.*)?$`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?apclips\.com/([a-zA-Z0-9_-]+)(?:/videos)?/?(?:\?.*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -156,17 +156,17 @@ func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {
 }
 
 var (
-	cardBlockRe    = regexp.MustCompile(`(?s)class="card thumb-block[^"]*"`)
-	contentCodeRe  = regexp.MustCompile(`data-content-code="([^"]+)"`)
-	contentPriceRe = regexp.MustCompile(`data-content-price="([^"]+)"`)
-	hrefRe         = regexp.MustCompile(`href="(/[^"]+)"`)
-	dataSrcRe      = regexp.MustCompile(`data-src="([^"]+)"`)
-	dataPreviewRe  = regexp.MustCompile(`data-preview="([^"]+)"`)
-	durationRe     = regexp.MustCompile(`class="item-details">\s*([^<]+)`)
-	titleRe        = regexp.MustCompile(`class="item-title[^"]*">\s*([^<]+)`)
-	descRe         = regexp.MustCompile(`class="item-desc[^"]*">\s*([^<]+)`)
-	altRe          = regexp.MustCompile(`alt="[^"]*video from ([^"]+)"`)
-	totalRe        = regexp.MustCompile(`of (\d+) Results`)
+	cardBlockRe    = lazyre.New(`(?s)class="card thumb-block[^"]*"`)
+	contentCodeRe  = lazyre.New(`data-content-code="([^"]+)"`)
+	contentPriceRe = lazyre.New(`data-content-price="([^"]+)"`)
+	hrefRe         = lazyre.New(`href="(/[^"]+)"`)
+	dataSrcRe      = lazyre.New(`data-src="([^"]+)"`)
+	dataPreviewRe  = lazyre.New(`data-preview="([^"]+)"`)
+	durationRe     = lazyre.New(`class="item-details">\s*([^<]+)`)
+	titleRe        = lazyre.New(`class="item-title[^"]*">\s*([^<]+)`)
+	descRe         = lazyre.New(`class="item-desc[^"]*">\s*([^<]+)`)
+	altRe          = lazyre.New(`alt="[^"]*video from ([^"]+)"`)
+	totalRe        = lazyre.New(`of (\d+) Results`)
 )
 
 func parseListingPage(body []byte) ([]card, int) {
@@ -226,9 +226,9 @@ func parseListingPage(body []byte) ([]card, int) {
 }
 
 var (
-	dateRe     = regexp.MustCompile(`<time datetime="([^"]+)"`)
-	tagCloudRe = regexp.MustCompile(`(?s)class="tag-cloud">(.*?)</div>`)
-	tagLinkRe  = regexp.MustCompile(`class="tag-link"[^>]*>([^<]+)`)
+	dateRe     = lazyre.New(`<time datetime="([^"]+)"`)
+	tagCloudRe = lazyre.New(`(?s)class="tag-cloud">(.*?)</div>`)
+	tagLinkRe  = lazyre.New(`class="tag-link"[^>]*>([^<]+)`)
 )
 
 func parseDetailPage(body []byte) (time.Time, []string) {

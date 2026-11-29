@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -51,7 +51,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?boyfun\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?boyfun\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -62,20 +62,20 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="item(?: tour-content-card)?">`)
-	cardHrefRe  = regexp.MustCompile(`href="([^"]*/video/[^"]+-(\d+)\.html)"`)
-	cardTitleRe = regexp.MustCompile(`<span class="title">([^<]*)</span>`)
-	cardDateRe  = regexp.MustCompile(`<span class="date">([^<]*)</span>`)
-	cardLazyRe  = regexp.MustCompile(`<img[^>]*\sdata-src="([^"]+)"`)
-	cardThumbRe = regexp.MustCompile(`<img[^>]*\ssrc="([^"]+)"`)
+	cardSplitRe = lazyre.New(`<div class="item(?: tour-content-card)?">`)
+	cardHrefRe  = lazyre.New(`href="([^"]*/video/[^"]+-(\d+)\.html)"`)
+	cardTitleRe = lazyre.New(`<span class="title">([^<]*)</span>`)
+	cardDateRe  = lazyre.New(`<span class="date">([^<]*)</span>`)
+	cardLazyRe  = lazyre.New(`<img[^>]*\sdata-src="([^"]+)"`)
+	cardThumbRe = lazyre.New(`<img[^>]*\ssrc="([^"]+)"`)
 
-	modelsRe     = regexp.MustCompile(`(?s)<span class="models">.*?<span class="content">(.*?)</span>`)
-	modelLinkRe  = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
-	detailDateRe = regexp.MustCompile(`(?s)<span class="date">.*?<span class="content">([^<]+)</span>`)
-	descRe       = regexp.MustCompile(`(?s)<div class="tour-detail-description-body">(.*?)</div>`)
-	legacyDescRe = regexp.MustCompile(`(?s)<div class="content-information-description">.*?<p>(.*?)</p>`)
-	posterRe     = regexp.MustCompile(`(?s)<div class="video-poster">\s*<img src="([^"]+)"`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	modelsRe     = lazyre.New(`(?s)<span class="models">.*?<span class="content">(.*?)</span>`)
+	modelLinkRe  = lazyre.New(`<a[^>]*>([^<]+)</a>`)
+	detailDateRe = lazyre.New(`(?s)<span class="date">.*?<span class="content">([^<]+)</span>`)
+	descRe       = lazyre.New(`(?s)<div class="tour-detail-description-body">(.*?)</div>`)
+	legacyDescRe = lazyre.New(`(?s)<div class="content-information-description">.*?<p>(.*?)</p>`)
+	posterRe     = lazyre.New(`(?s)<div class="video-poster">\s*<img src="([^"]+)"`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

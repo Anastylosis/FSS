@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -67,10 +67,10 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	catalogueRe = regexp.MustCompile(`^https?://(?:www\.)?nanairo\.co(?:/[a-z]{2}(?:-[a-z]+)?(?:/videos)?)?/?(?:\?.*)?$`)
-	searchRe    = regexp.MustCompile(`^https?://(?:www\.)?nanairo\.co/[a-z]{2}(?:-[a-z]+)?/search\?(?:.*&)?text=[^&]+`)
-	scuteRe     = regexp.MustCompile(`^https?://(?:www\.)?s-cute\.com/?$`)
-	performerRe = regexp.MustCompile(`^(.+?)\s*#\d`)
+	catalogueRe = lazyre.New(`^https?://(?:www\.)?nanairo\.co(?:/[a-z]{2}(?:-[a-z]+)?(?:/videos)?)?/?(?:\?.*)?$`)
+	searchRe    = lazyre.New(`^https?://(?:www\.)?nanairo\.co/[a-z]{2}(?:-[a-z]+)?/search\?(?:.*&)?text=[^&]+`)
+	scuteRe     = lazyre.New(`^https?://(?:www\.)?s-cute\.com/?$`)
+	performerRe = lazyre.New(`^(.+?)\s*#\d`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool {

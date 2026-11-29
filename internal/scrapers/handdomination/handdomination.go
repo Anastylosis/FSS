@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -29,22 +29,22 @@ const (
 )
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:www\.)?handdomination\.com(?:/|$)`)
-	modelIDRe = regexp.MustCompile(`model_bio\.php\?model_id=(\d+)`)
+	matchRe   = lazyre.New(`^https?://(?:www\.)?handdomination\.com(?:/|$)`)
+	modelIDRe = lazyre.New(`model_bio\.php\?model_id=(\d+)`)
 
-	cardSplitRe = regexp.MustCompile(`<div class="browse_updates">`)
-	cardVideoRe = regexp.MustCompile(`(?s)<a href="video\.php\?video_id=(\d+)">\s*<img[^>]+src="([^"]+)"`)
-	cardTitleRe = regexp.MustCompile(`(?s)</a></li>\s*<li>(.*?)</li>`)
-	cardModelRe = regexp.MustCompile(`(?s)<a href="model_bio\.php\?model_id=(\d+)\s*">(.*?)</a>`)
-	cardDateRe  = regexp.MustCompile(`date:\s*([^<]+?)\s*</`)
-	cardDurRe   = regexp.MustCompile(`duration:\s*(\d+:\d+(?::\d+)?)`)
+	cardSplitRe = lazyre.New(`<div class="browse_updates">`)
+	cardVideoRe = lazyre.New(`(?s)<a href="video\.php\?video_id=(\d+)">\s*<img[^>]+src="([^"]+)"`)
+	cardTitleRe = lazyre.New(`(?s)</a></li>\s*<li>(.*?)</li>`)
+	cardModelRe = lazyre.New(`(?s)<a href="model_bio\.php\?model_id=(\d+)\s*">(.*?)</a>`)
+	cardDateRe  = lazyre.New(`date:\s*([^<]+?)\s*</`)
+	cardDurRe   = lazyre.New(`duration:\s*(\d+:\d+(?::\d+)?)`)
 
-	detailTitleRe  = regexp.MustCompile(`(?s)<h3 class="videoTitle">(.*?)</h3>`)
-	detailCatsRe   = regexp.MustCompile(`(?s)<li class="videoCategories">(.*?)</li>`)
-	detailDescRe   = regexp.MustCompile(`(?s)<li class="videoDescription"><p>(.*?)</p>`)
-	detailPosterRe = regexp.MustCompile(`poster="([^"]+)"`)
-	anchorTextRe   = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe     = regexp.MustCompile(`<[^>]+>`)
+	detailTitleRe  = lazyre.New(`(?s)<h3 class="videoTitle">(.*?)</h3>`)
+	detailCatsRe   = lazyre.New(`(?s)<li class="videoCategories">(.*?)</li>`)
+	detailDescRe   = lazyre.New(`(?s)<li class="videoDescription"><p>(.*?)</p>`)
+	detailPosterRe = lazyre.New(`poster="([^"]+)"`)
+	anchorTextRe   = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe     = lazyre.New(`<[^>]+>`)
 )
 
 // dateLayouts covers the listing's "Jun 17, 2019", whose day is zero-padded on

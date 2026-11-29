@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -57,12 +58,12 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardRe     = regexp.MustCompile(`(?s)data-videoid="bVid(\d+)"\s+data-videoposter="([^"]+)".*?<a href="([^"]+)" title="([^"]+)"`)
-	runtimeRe  = regexp.MustCompile(`Runtime:\s*<span>\s*([0-9:]+)\s*</span>`)
-	descRe     = regexp.MustCompile(`(?s)<div class="content">\s*<p>(.*?)</p>`)
-	tagRe      = regexp.MustCompile(`categories/([A-Za-z0-9_]+)_1_d\.html`)
-	handleRe   = regexp.MustCompile(`@([A-Za-z0-9_]+)`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	cardRe     = lazyre.New(`(?s)data-videoid="bVid(\d+)"\s+data-videoposter="([^"]+)".*?<a href="([^"]+)" title="([^"]+)"`)
+	runtimeRe  = lazyre.New(`Runtime:\s*<span>\s*([0-9:]+)\s*</span>`)
+	descRe     = lazyre.New(`(?s)<div class="content">\s*<p>(.*?)</p>`)
+	tagRe      = lazyre.New(`categories/([A-Za-z0-9_]+)_1_d\.html`)
+	handleRe   = lazyre.New(`@([A-Za-z0-9_]+)`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

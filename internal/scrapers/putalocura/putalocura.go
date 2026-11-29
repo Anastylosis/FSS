@@ -15,13 +15,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -53,7 +53,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?putalocura\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?putalocura\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -64,15 +64,15 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	locRe       = regexp.MustCompile(`<loc>\s*([^<]+?)\s*</loc>`)
-	dwwwRe      = regexp.MustCompile(`://www\.www\.`)
-	titleRe     = regexp.MustCompile(`(?s)<span class="model-name">(.*?)</span>\s*<span class="dash">.*?</span>\s*<span class="site-name">(.*?)</span>`)
-	releasedRe  = regexp.MustCompile(`(?s)released-views[^>]*>\s*<span>([^<]+)</span>\s*-\s*<span>([^<]+)</span>`)
-	trailerRe   = regexp.MustCompile(`<source src="(https://sd\.putalocura\.com/trailers/[^"]+)"`)
-	descRe      = regexp.MustCompile(`(?s)<p class="desc">(.*?)</div>`)
-	durHMRe     = regexp.MustCompile(`(?:(\d+)\s*h)?\s*(?:(\d+)\s*min)?`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
-	wsCollapseR = regexp.MustCompile(`\s+`)
+	locRe       = lazyre.New(`<loc>\s*([^<]+?)\s*</loc>`)
+	dwwwRe      = lazyre.New(`://www\.www\.`)
+	titleRe     = lazyre.New(`(?s)<span class="model-name">(.*?)</span>\s*<span class="dash">.*?</span>\s*<span class="site-name">(.*?)</span>`)
+	releasedRe  = lazyre.New(`(?s)released-views[^>]*>\s*<span>([^<]+)</span>\s*-\s*<span>([^<]+)</span>`)
+	trailerRe   = lazyre.New(`<source src="(https://sd\.putalocura\.com/trailers/[^"]+)"`)
+	descRe      = lazyre.New(`(?s)<p class="desc">(.*?)</div>`)
+	durHMRe     = lazyre.New(`(?:(\d+)\s*h)?\s*(?:(\d+)\s*min)?`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
+	wsCollapseR = lazyre.New(`\s+`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

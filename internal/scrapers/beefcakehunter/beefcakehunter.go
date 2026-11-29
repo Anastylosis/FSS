@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -52,8 +52,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?beefcakehunter\.com(?:[/?#]|$)`)
-	categoryRe = regexp.MustCompile(`^https?://(?:www\.)?beefcakehunter\.com/(video-category/(?:keywords/)?[a-z0-9-]+)/?`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?beefcakehunter\.com(?:[/?#]|$)`)
+	categoryRe = lazyre.New(`^https?://(?:www\.)?beefcakehunter\.com/(video-category/(?:keywords/)?[a-z0-9-]+)/?`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -161,15 +161,15 @@ type listItem struct {
 }
 
 var (
-	cardSplitRe   = regexp.MustCompile(`<div class="t7-video t7-video-loop `)
-	cardClassRe   = regexp.MustCompile(`^post-(\d+)([^"]*)"`)
-	cardTitleRe   = regexp.MustCompile(`(?s)<h3 class="t7-video-title"><a href="([^"]+)">(.*?)</a>`)
-	cardDateRe    = regexp.MustCompile(`<span class="t7-video-date">([^<]*)</span>`)
-	cardThumbRe   = regexp.MustCompile(`(?s)class="t7-video-thumbnail".*?<img[^>]+src="([^"]+)"`)
-	cardExcerptRe = regexp.MustCompile(`(?s)<div class="t7-video-excerpt">(.*?)</div>`)
-	readMoreRe    = regexp.MustCompile(`(?s)<a class="t7-post-readmore".*?</a>`)
-	categorySlug  = regexp.MustCompile(`\bvideo-category-([a-z0-9-]+)`)
-	nextPageRe    = regexp.MustCompile(`class="next page-numbers"`)
+	cardSplitRe   = lazyre.New(`<div class="t7-video t7-video-loop `)
+	cardClassRe   = lazyre.New(`^post-(\d+)([^"]*)"`)
+	cardTitleRe   = lazyre.New(`(?s)<h3 class="t7-video-title"><a href="([^"]+)">(.*?)</a>`)
+	cardDateRe    = lazyre.New(`<span class="t7-video-date">([^<]*)</span>`)
+	cardThumbRe   = lazyre.New(`(?s)class="t7-video-thumbnail".*?<img[^>]+src="([^"]+)"`)
+	cardExcerptRe = lazyre.New(`(?s)<div class="t7-video-excerpt">(.*?)</div>`)
+	readMoreRe    = lazyre.New(`(?s)<a class="t7-post-readmore".*?</a>`)
+	categorySlug  = lazyre.New(`\bvideo-category-([a-z0-9-]+)`)
+	nextPageRe    = lazyre.New(`class="next page-numbers"`)
 )
 
 // parseListing extracts the archive cards. WordPress's the_date() prints a
@@ -276,11 +276,11 @@ func slugToName(slug string) string {
 // ---- detail ----
 
 var (
-	detailTitleRe = regexp.MustCompile(`(?s)<h2 class="sunday-funday-video-title">(.*?)</h2>`)
-	detailDateRe  = regexp.MustCompile(`(?s)<span class="video-ui-date">\s*(\d{2}/\d{2}/\d{4})`)
-	posterRe      = regexp.MustCompile(`<video class="wp-video-shortcode"[^>]*\sposter="([^"]+)"`)
-	previewRe     = regexp.MustCompile(`<source type="video/mp4" src="([^"?]+)`)
-	contentRe     = regexp.MustCompile(`(?s)<div class="t7-video-content">(.*?)</div>\s*</div>\s*</div>\s*</div>`)
+	detailTitleRe = lazyre.New(`(?s)<h2 class="sunday-funday-video-title">(.*?)</h2>`)
+	detailDateRe  = lazyre.New(`(?s)<span class="video-ui-date">\s*(\d{2}/\d{2}/\d{4})`)
+	posterRe      = lazyre.New(`<video class="wp-video-shortcode"[^>]*\sposter="([^"]+)"`)
+	previewRe     = lazyre.New(`<source type="video/mp4" src="([^"?]+)`)
+	contentRe     = lazyre.New(`(?s)<div class="t7-video-content">(.*?)</div>\s*</div>\s*</div>\s*</div>`)
 )
 
 func applyDetail(sc *models.Scene, body string) {
@@ -310,10 +310,10 @@ func applyDetail(sc *models.Scene, body string) {
 // ---- text ----
 
 var (
-	breakRe = regexp.MustCompile(`(?i)<br\s*/?>|</p>`)
-	tagRe   = regexp.MustCompile(`<[^>]+>`)
-	spaceRe = regexp.MustCompile(`[ \t\r\f]+`)
-	nlRe    = regexp.MustCompile(`\s*\n\s*`)
+	breakRe = lazyre.New(`(?i)<br\s*/?>|</p>`)
+	tagRe   = lazyre.New(`<[^>]+>`)
+	spaceRe = lazyre.New(`[ \t\r\f]+`)
+	nlRe    = lazyre.New(`\s*\n\s*`)
 )
 
 func cleanText(s string) string {

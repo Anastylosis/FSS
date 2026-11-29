@@ -10,11 +10,11 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -29,10 +29,10 @@ const (
 var siteBase = "https://www.rocksboys.com"
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?rocksboys\.com(?:/|$)`)
-	formRe  = regexp.MustCompile(`(?is)<form[^>]*action="([^"]*age-gate[^"]*)"[^>]*>(.*?)</form>`)
-	inputRe = regexp.MustCompile(`(?is)<input\b[^>]*>`)
-	attrRe  = regexp.MustCompile(`(?i)\b(name|value)="([^"]*)"`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?rocksboys\.com(?:/|$)`)
+	formRe  = lazyre.New(`(?is)<form[^>]*action="([^"]*age-gate[^"]*)"[^>]*>(.*?)</form>`)
+	inputRe = lazyre.New(`(?is)<input\b[^>]*>`)
+	attrRe  = lazyre.New(`(?i)\b(name|value)="([^"]*)"`)
 )
 
 type Scraper struct {

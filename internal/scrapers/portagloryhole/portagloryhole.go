@@ -8,12 +8,12 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -40,7 +40,7 @@ func New() *Scraper {
 
 func init() { scraper.Register(New()) }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?portagloryhole\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?portagloryhole\.com(?:/|$)`)
 
 func (s *Scraper) ID() string         { return "portagloryhole" }
 func (s *Scraper) Patterns() []string { return []string{"portagloryhole.com/"} }
@@ -185,13 +185,13 @@ func (c listingCard) toScene(studioURL string, now time.Time) models.Scene {
 }
 
 var (
-	postIDRe    = regexp.MustCompile(`data-post-id="(\d+)"`)
-	titleRe     = regexp.MustCompile(`<h1>\s*<a[^>]*title="([^"]*)"`)
-	performerRe = regexp.MustCompile(`<h2>\s*<a[^>]*title="([^"]*)"`)
-	dateRe      = regexp.MustCompile(`class="posted_on">([^<]+)`)
-	durationRe  = regexp.MustCompile(`fa-video"></i>\s*(\d+:\d+)`)
-	thumbRe     = regexp.MustCompile(`data-media-poster="([^"]+)"`)
-	lastPageRe  = regexp.MustCompile(`data-page="(\d+)"[^>]*title="last"`)
+	postIDRe    = lazyre.New(`data-post-id="(\d+)"`)
+	titleRe     = lazyre.New(`<h1>\s*<a[^>]*title="([^"]*)"`)
+	performerRe = lazyre.New(`<h2>\s*<a[^>]*title="([^"]*)"`)
+	dateRe      = lazyre.New(`class="posted_on">([^<]+)`)
+	durationRe  = lazyre.New(`fa-video"></i>\s*(\d+:\d+)`)
+	thumbRe     = lazyre.New(`data-media-poster="([^"]+)"`)
+	lastPageRe  = lazyre.New(`data-page="(\d+)"[^>]*title="last"`)
 	cardSep     = []byte(`<div class="post_item video"`)
 )
 

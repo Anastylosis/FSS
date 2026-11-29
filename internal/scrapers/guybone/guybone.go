@@ -7,13 +7,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -28,14 +28,14 @@ const (
 var siteBase = "https://guybone.com"
 
 var (
-	matchRe  = regexp.MustCompile(`^https?://(?:www\.)?guybone\.com(?:/|$)`)
-	cardRe   = regexp.MustCompile(`(?s)<a href="/video/([^"]+)">\s*<div class="image fit captioned">\s*<img src="([^"]*)"\s*/?>\s*<h4>([^<]*)</h4>`)
-	headRe   = regexp.MustCompile(`(?s)<header class="major">\s*<h2>(.*?)</h2>\s*<p>([^<]*)</p>`)
-	posterRe = regexp.MustCompile(`#hlsjsvod\s*\{[^}]*background-image:\s*url\(([^)]+)\)`)
-	modelRe  = regexp.MustCompile(`<h4><a href="/model/[^"]+">([^<]+)</a></h4>`)
-	descRe   = regexp.MustCompile(`(?is)<!-- Scene Description -->.*?<h2>.*?</h2>(.*?)</div>`)
-	dateRe   = regexp.MustCompile(`^(\d{1,2})-(\d{1,2})-(\d{4})$`)
-	stripRe  = regexp.MustCompile(`<[^>]+>`)
+	matchRe  = lazyre.New(`^https?://(?:www\.)?guybone\.com(?:/|$)`)
+	cardRe   = lazyre.New(`(?s)<a href="/video/([^"]+)">\s*<div class="image fit captioned">\s*<img src="([^"]*)"\s*/?>\s*<h4>([^<]*)</h4>`)
+	headRe   = lazyre.New(`(?s)<header class="major">\s*<h2>(.*?)</h2>\s*<p>([^<]*)</p>`)
+	posterRe = lazyre.New(`#hlsjsvod\s*\{[^}]*background-image:\s*url\(([^)]+)\)`)
+	modelRe  = lazyre.New(`<h4><a href="/model/[^"]+">([^<]+)</a></h4>`)
+	descRe   = lazyre.New(`(?is)<!-- Scene Description -->.*?<h2>.*?</h2>(.*?)</div>`)
+	dateRe   = lazyre.New(`^(\d{1,2})-(\d{1,2})-(\d{4})$`)
+	stripRe  = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

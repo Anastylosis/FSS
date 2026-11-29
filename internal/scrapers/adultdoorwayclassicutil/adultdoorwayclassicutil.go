@@ -55,6 +55,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -124,34 +125,34 @@ var (
 	// card at all there. The href may carry trailing whitespace inside the
 	// attribute (Brand New Amateurs writes `…​.html "`), which is why the
 	// closing quote is reached through `\s*`.
-	cardRe       = regexp.MustCompile(`(?s)<div class="item-thumb"[^>]*>\s*<a\s+href="([^"]*/trailers/([A-Za-z0-9][A-Za-z0-9_-]*)\.html)\s*"[^>]*title="([^"]*)"`)
-	thumbRe      = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	pageLinkRe   = regexp.MustCompile(`(?:/tour)?/categories/movies/(\d+)/latest/?`)
-	categorySlug = regexp.MustCompile(`(?:/tour)?/categories/([^/]+)/\d+/latest/?`)
+	cardRe       = lazyre.New(`(?s)<div class="item-thumb"[^>]*>\s*<a\s+href="([^"]*/trailers/([A-Za-z0-9][A-Za-z0-9_-]*)\.html)\s*"[^>]*title="([^"]*)"`)
+	thumbRe      = lazyre.New(`src0_1x="([^"]+)"`)
+	pageLinkRe   = lazyre.New(`(?:/tour)?/categories/movies/(\d+)/latest/?`)
+	categorySlug = lazyre.New(`(?:/tour)?/categories/([^/]+)/\d+/latest/?`)
 )
 
 // Detail regexes.
 var (
-	detailH1Re   = regexp.MustCompile(`<h1[^>]*>([^<]+)</h1>`)
-	detailDescRe = regexp.MustCompile(`(?s)<h1[^>]*>[^<]+</h1>\s*(?:<br\s*/?>\s*)?<p>(.+?)</p>`)
-	videoInfoRe  = regexp.MustCompile(`(?s)<div class="videoInfo[^"]*"[^>]*>(.*?)</div>`)
+	detailH1Re   = lazyre.New(`<h1[^>]*>([^<]+)</h1>`)
+	detailDescRe = lazyre.New(`(?s)<h1[^>]*>[^<]+</h1>\s*(?:<br\s*/?>\s*)?<p>(.+?)</p>`)
+	videoInfoRe  = lazyre.New(`(?s)<div class="videoInfo[^"]*"[^>]*>(.*?)</div>`)
 	// The separators between the number and the words are any mix of spaces
 	// and &nbsp; entities — Adult Doorway prints "57&nbsp;min&nbsp;of&nbsp;video",
 	// Dreamnet prints "48&nbsp;min&nbsp;of video". Writing the entity as
 	// `&nbsp;?` made the entity itself mandatory (only its semicolon optional),
 	// so a plain space anywhere in the phrase lost the duration.
-	durationMinsRe  = regexp.MustCompile(`(\d+)(?:\s|&nbsp;)*min(?:\s|&nbsp;)*of(?:\s|&nbsp;)*video`)
-	durationColonRe = regexp.MustCompile(`(\d{1,2}:\d{2}(?::\d{2})?)`)
-	featuringRe     = regexp.MustCompile(`(?s)<div class="featuring[^"]*"[^>]*>(.*?)</div>`)
+	durationMinsRe  = lazyre.New(`(\d+)(?:\s|&nbsp;)*min(?:\s|&nbsp;)*of(?:\s|&nbsp;)*video`)
+	durationColonRe = lazyre.New(`(\d{1,2}:\d{2}(?::\d{2})?)`)
+	featuringRe     = lazyre.New(`(?s)<div class="featuring[^"]*"[^>]*>(.*?)</div>`)
 	// Dreamnet's build of the template puts the title and description in a
 	// `videoDetails` block under an <h3> instead of the bare <h1>/<p> the
 	// Adult Doorway sites use.
-	detailH3Re     = regexp.MustCompile(`(?s)<div class="videoDetails[^"]*"[^>]*>\s*<h3[^>]*>([^<]+)</h3>`)
-	detailH3DescRe = regexp.MustCompile(`(?s)<div class="videoDetails[^"]*"[^>]*>\s*<h3[^>]*>[^<]*</h3>\s*<p>(.+?)</p>`)
+	detailH3Re     = lazyre.New(`(?s)<div class="videoDetails[^"]*"[^>]*>\s*<h3[^>]*>([^<]+)</h3>`)
+	detailH3DescRe = lazyre.New(`(?s)<div class="videoDetails[^"]*"[^>]*>\s*<h3[^>]*>[^<]*</h3>\s*<p>(.+?)</p>`)
 	// The same build prints the publication date in the videoInfo strip. The
 	// Adult Doorway sites print none at all.
-	detailDateRe = regexp.MustCompile(`(?i)Date Added:\s*</span>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
-	tagItemRe    = regexp.MustCompile(`<a[^>]+href="[^"]*(?:/tour)?/categories/[^"]+"[^>]*>([^<]+)</a>`)
+	detailDateRe = lazyre.New(`(?i)Date Added:\s*</span>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	tagItemRe    = lazyre.New(`<a[^>]+href="[^"]*(?:/tour)?/categories/[^"]+"[^>]*>([^<]+)</a>`)
 )
 
 type sceneItem struct {
@@ -516,7 +517,7 @@ func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {
 // check a site-side outage reads as a page with no scenes on it — every
 // listing parses to zero results and the run looks like an empty catalogue
 // rather than a failure.
-var dbErrorRe = regexp.MustCompile(`(?i)Error</B></span> connecting to database server|PDO Error Message`)
+var dbErrorRe = lazyre.New(`(?i)Error</B></span> connecting to database server|PDO Error Message`)
 
 func checkCMSError(body []byte) error {
 	if dbErrorRe.Match(body) {

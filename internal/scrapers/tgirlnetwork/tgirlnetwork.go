@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -81,9 +82,9 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	hostRe       = regexp.MustCompile(`^https?://(?:www\.)?([^/?#:]+)`)
-	modelPathRe  = regexp.MustCompile(`^https?://(?:www\.)?tgirl-network\.com/tour/([a-z0-9-]+)/?(?:[?#]|$)`)
-	modelParamRe = regexp.MustCompile(`[?&]model=([A-Za-z0-9_-]+)`)
+	hostRe       = lazyre.New(`^https?://(?:www\.)?([^/?#:]+)`)
+	modelPathRe  = lazyre.New(`^https?://(?:www\.)?tgirl-network\.com/tour/([a-z0-9-]+)/?(?:[?#]|$)`)
+	modelParamRe = lazyre.New(`[?&]model=([A-Za-z0-9_-]+)`)
 )
 
 // reservedPaths are tour sections, not model pages.
@@ -353,9 +354,9 @@ type card struct {
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="uthumb-item">`)
-	videoLinkRe = regexp.MustCompile(`show_video\.php\?galid=(\d+)&(?:amp;)?section=(\d+)`)
-	galLinkRe   = regexp.MustCompile(`show_gal\.php\?galid=\d+`)
+	cardSplitRe = lazyre.New(`<div class="uthumb-item">`)
+	videoLinkRe = lazyre.New(`show_video\.php\?galid=(\d+)&(?:amp;)?section=(\d+)`)
+	galLinkRe   = lazyre.New(`show_gal\.php\?galid=\d+`)
 	cardAltRe   = regexp.MustCompile(`<img[^>]+alt="([^"]*)"`)
 	cardTextRe  = regexp.MustCompile(`(?s)<div class="title-date">.*?<a[^>]*>(.*?)</a>`)
 	cardThumbRe = regexp.MustCompile(`background:\s*url\(([^)]+)\)`)
@@ -436,7 +437,7 @@ func parseDetail(body string) detail {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

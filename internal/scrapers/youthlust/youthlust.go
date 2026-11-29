@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -156,7 +156,7 @@ func stripHTML(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-var htmlTagRe = regexp.MustCompile(`<[^>]+>`)
+var htmlTagRe = lazyre.New(`<[^>]+>`)
 
 // parseShopifyTime parses Shopify's RFC3339 timestamps (e.g.
 // "2026-06-25T20:52:34-06:00") to UTC.

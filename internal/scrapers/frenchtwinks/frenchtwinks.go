@@ -26,12 +26,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -68,7 +68,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?french-twinks\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?french-twinks\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -108,7 +108,7 @@ type sitemapItem struct {
 // sceneIDRe pulls the numeric scene id out of the thumbnail path
 // (".../video-gay_946-1.jpg"), which is the only place it appears in the
 // sitemap.
-var sceneIDRe = regexp.MustCompile(`video-gay_(\d+)-\d+\.jpg`)
+var sceneIDRe = lazyre.New(`video-gay_(\d+)-\d+\.jpg`)
 
 func (s *Scraper) fetchSitemap(ctx context.Context) ([]sitemapItem, error) {
 	resp, err := httpx.Do(ctx, s.Client, httpx.Request{
@@ -229,8 +229,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- detail ----
 
 var (
-	ldRe       = regexp.MustCompile(`(?s)<script type="application/ld\+json"[^>]*>(.*?)</script>`)
-	durationRe = regexp.MustCompile(`<strong>(\d+)\s*minutes?</strong>`)
+	ldRe       = lazyre.New(`(?s)<script type="application/ld\+json"[^>]*>(.*?)</script>`)
+	durationRe = lazyre.New(`<strong>(\d+)\s*minutes?</strong>`)
 )
 
 type videoObject struct {

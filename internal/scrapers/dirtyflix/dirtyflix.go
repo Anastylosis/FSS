@@ -48,6 +48,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -123,13 +124,13 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // ---- VariantThumbsItem (parent portal) ----
 
 var (
-	thumbsItemCardStartRe = regexp.MustCompile(`<div class="thumbs-item"\s*>`)
-	thumbsItemClickIDRe   = regexp.MustCompile(`re_add_click_old\(\s*['"](\d+)['"]`)
-	thumbsItemTitleRe     = regexp.MustCompile(`<a[^>]+class="title"[^>]*>\s*([^<]+?)\s*</a>`)
-	thumbsItemSiteLinkRe  = regexp.MustCompile(`<a[^>]+class="link"[^>]*>\s*([^<]+?)\s*</a>`)
-	thumbsItemDurationRe  = regexp.MustCompile(`<span class="duration[^"]*">\s*(\d{1,2}):(\d{2})\s*</span>`)
-	thumbsItemResRe       = regexp.MustCompile(`<span class="resolution[^"]*">\s*([^<]+?)\s*</span>`)
-	thumbsItemThumbRe     = regexp.MustCompile(`<img class="im0"[^>]+src="([^"]+)"`)
+	thumbsItemCardStartRe = lazyre.New(`<div class="thumbs-item"\s*>`)
+	thumbsItemClickIDRe   = lazyre.New(`re_add_click_old\(\s*['"](\d+)['"]`)
+	thumbsItemTitleRe     = lazyre.New(`<a[^>]+class="title"[^>]*>\s*([^<]+?)\s*</a>`)
+	thumbsItemSiteLinkRe  = lazyre.New(`<a[^>]+class="link"[^>]*>\s*([^<]+?)\s*</a>`)
+	thumbsItemDurationRe  = lazyre.New(`<span class="duration[^"]*">\s*(\d{1,2}):(\d{2})\s*</span>`)
+	thumbsItemResRe       = lazyre.New(`<span class="resolution[^"]*">\s*([^<]+?)\s*</span>`)
+	thumbsItemThumbRe     = lazyre.New(`<img class="im0"[^>]+src="([^"]+)"`)
 )
 
 // ---- VariantBrutalX ----
@@ -137,26 +138,26 @@ var (
 var (
 	// Card start: `<div id="N"` + class containing "th" (matches both
 	// brutalx's `class="th"` and spypov's `class="th thumb_item"`).
-	brutalXCardStartRe = regexp.MustCompile(`<div id="(\d+)"[^>]+class="th[^"]*"[^>]*>`)
+	brutalXCardStartRe = lazyre.New(`<div id="(\d+)"[^>]+class="th[^"]*"[^>]*>`)
 	// Title: `<h3 class="title_thumb">` (brutalx, massage-x) OR
 	// `<span class="title_thumb">` (spypov).
-	brutalXTitleRe = regexp.MustCompile(`<(?:h3|span) class="title_thumb"[^>]*>\s*([^<]+?)\s*</(?:h3|span)>`)
+	brutalXTitleRe = lazyre.New(`<(?:h3|span) class="title_thumb"[^>]*>\s*([^<]+?)\s*</(?:h3|span)>`)
 	// Duration is in `<span class="duration"><em>MM:SS</em></span>`.
-	brutalXDurationRe = regexp.MustCompile(`<span class="duration"[^>]*>\s*<em>\s*(\d{1,2}):(\d{2})\s*</em>`)
-	brutalXResRe      = regexp.MustCompile(`<span class="size">\s*([^<]+?)\s*</span>`)
+	brutalXDurationRe = lazyre.New(`<span class="duration"[^>]*>\s*<em>\s*(\d{1,2}):(\d{2})\s*</em>`)
+	brutalXResRe      = lazyre.New(`<span class="size">\s*([^<]+?)\s*</span>`)
 	// Thumb is the `<img>` inside `<span class="thumb_img">`. Brutalx has
 	// a spacer img first; massage-x/spypov go straight to the real thumb.
 	// The `class="thumb-img"` variant covers brutalx; the bare-src variant
 	// covers massage-x/spypov.
-	brutalXThumbClassRe = regexp.MustCompile(`<img[^>]+src="([^"]+)"[^>]+class="thumb-img"`)
-	brutalXThumbImgRe   = regexp.MustCompile(`<span class="thumb_img"[^>]*>\s*<img[^>]+src="([^"]+)"`)
+	brutalXThumbClassRe = lazyre.New(`<img[^>]+src="([^"]+)"[^>]+class="thumb-img"`)
+	brutalXThumbImgRe   = lazyre.New(`<span class="thumb_img"[^>]*>\s*<img[^>]+src="([^"]+)"`)
 )
 
 // ---- VariantThumbWrap ----
 
 var (
-	thumbWrapCardStartRe = regexp.MustCompile(`<a\s+class="thumb_wrap"[^>]*>`)
-	thumbWrapClickIDRe   = regexp.MustCompile(`re_add_click\(\s*['"](\d+)['"]`)
+	thumbWrapCardStartRe = lazyre.New(`<a\s+class="thumb_wrap"[^>]*>`)
+	thumbWrapClickIDRe   = lazyre.New(`re_add_click\(\s*['"](\d+)['"]`)
 	// Title comes in two flavours: a bare text caption (kinkyfamily,
 	// privatecasting-x) or a caption-wrapped <h3> (x-sensual). The
 	// caption-h3 form is tried first because the h3 capture is more
@@ -166,36 +167,36 @@ var (
 	// `(?s)` lets `.` match newlines so we can skip arbitrary nested
 	// content (like a `<span class="duration">…</span>` sibling) between
 	// the caption opener and the h3.
-	thumbWrapTitleH3Re   = regexp.MustCompile(`(?s)<span class="caption"[^>]*>.*?<h3[^>]*>\s*([^<]+?)\s*</h3>`)
-	thumbWrapTitleTextRe = regexp.MustCompile(`<span class="caption"[^>]*>\s*([^<][^<]*?)\s*</span>`)
+	thumbWrapTitleH3Re   = lazyre.New(`(?s)<span class="caption"[^>]*>.*?<h3[^>]*>\s*([^<]+?)\s*</h3>`)
+	thumbWrapTitleTextRe = lazyre.New(`<span class="caption"[^>]*>\s*([^<][^<]*?)\s*</span>`)
 	// Duration: either bare `<span class="duration">MM:SS</span>` (x-sensual)
 	// or `<span class="item_box"><em>MM:SS</em></span>` (kinkyfamily).
-	thumbWrapDurationSpanRe = regexp.MustCompile(`<span class="duration">\s*(\d{1,2}):(\d{2})\s*</span>`)
-	thumbWrapDurationEmRe   = regexp.MustCompile(`<span class="item_box"[^>]*><i[^>]+icon-clock[^>]*></i>\s*<em>\s*(\d{1,2}):(\d{2})\s*</em>`)
+	thumbWrapDurationSpanRe = lazyre.New(`<span class="duration">\s*(\d{1,2}):(\d{2})\s*</span>`)
+	thumbWrapDurationEmRe   = lazyre.New(`<span class="item_box"[^>]*><i[^>]+icon-clock[^>]*></i>\s*<em>\s*(\d{1,2}):(\d{2})\s*</em>`)
 	// Thumb — first `<img>` inside `<span class="wrap_image">` or
 	// `<span class="thumbnail-img">`.
-	thumbWrapImgRe = regexp.MustCompile(`<span class="(?:wrap_image|thumbnail-img)"[^>]*>\s*<img[^>]+src="([^"]+)"`)
+	thumbWrapImgRe = lazyre.New(`<span class="(?:wrap_image|thumbnail-img)"[^>]*>\s*<img[^>]+src="([^"]+)"`)
 	// We then skip past the spacer placeholder (.../spacer.gif or spacer2/3.gif).
-	thumbWrapImg2Re = regexp.MustCompile(`<img[^>]+src="([^"]+)"[^>]+class="thumb-img"`)
+	thumbWrapImg2Re = lazyre.New(`<img[^>]+src="([^"]+)"[^>]+class="thumb-img"`)
 	// Resolution badge — `<span class="hd">4k</span>` or
 	// `<span class="k4">4k</span>`. Capture is text-only, so nested
 	// markup variants (`<span class="quality"><span>4k</span></span>`)
 	// safely no-match here — that's fine, resolution is best-effort.
-	thumbWrapResRe = regexp.MustCompile(`<span class="(?:hd|k4)">\s*([^<]+?)\s*</span>`)
+	thumbWrapResRe = lazyre.New(`<span class="(?:hd|k4)">\s*([^<]+?)\s*</span>`)
 )
 
 // ---- VariantFuckingGlasses ----
 
 var (
-	fgCardStartRe = regexp.MustCompile(`<a class="th"\s+onclick="re_add_click_old\(\s*['"]?(\d+)['"]?\s*\)"`)
-	fgTitleRe     = regexp.MustCompile(`<span class="desc">\s*([^<]+?)\s*</span>`)
+	fgCardStartRe = lazyre.New(`<a class="th"\s+onclick="re_add_click_old\(\s*['"]?(\d+)['"]?\s*\)"`)
+	fgTitleRe     = lazyre.New(`<span class="desc">\s*([^<]+?)\s*</span>`)
 	// Duration: `<i class="icon-clock"></i> <span>23:40</span>` inside
 	// `<span class="item">`.
-	fgDurationRe = regexp.MustCompile(`(?s)<i class="icon-clock"[^>]*></i>\s*<span>\s*(\d{1,2}):(\d{2})\s*</span>`)
-	fgThumbRe    = regexp.MustCompile(`<span class="wrap_image">\s*<img[^>]+src="([^"]+)"`)
+	fgDurationRe = lazyre.New(`(?s)<i class="icon-clock"[^>]*></i>\s*<span>\s*(\d{1,2}):(\d{2})\s*</span>`)
+	fgThumbRe    = lazyre.New(`<span class="wrap_image">\s*<img[^>]+src="([^"]+)"`)
 	// Quality: `<span class="quality"><span>4k</span></span>` — capture
 	// the inner span's text.
-	fgQualityRe = regexp.MustCompile(`<span class="quality">\s*<span>\s*([^<]+?)\s*</span>`)
+	fgQualityRe = lazyre.New(`<span class="quality">\s*<span>\s*([^<]+?)\s*</span>`)
 )
 
 // ---- VariantMovieBlock (makehimcuckold cluster) ----
@@ -205,56 +206,56 @@ var (
 	// older makehimcuckold/trickyourgf form with no extra attributes and
 	// the newer sheisnerdy/momspassions/trickyagent form with
 	// `id="movie_N" data-movie="N"`).
-	movieBlockCardStartRe = regexp.MustCompile(`<div class="movie-block"[^>]*>`)
+	movieBlockCardStartRe = lazyre.New(`<div class="movie-block"[^>]*>`)
 	// ID — preferred form is `data-movie="N"` (newer sites); fall back to
 	// the CDN folder slug `tour_thumbs/{prefix}{N}/` for makehimcuckold
 	// and trickyourgf where no data-movie attribute is emitted.
-	movieBlockDataMovieRe  = regexp.MustCompile(`data-movie="(\d+)"`)
-	movieBlockIDFallbackRe = regexp.MustCompile(`/tour_thumbs/([a-z]+\d+)/`)
+	movieBlockDataMovieRe  = lazyre.New(`data-movie="(\d+)"`)
+	movieBlockIDFallbackRe = lazyre.New(`/tour_thumbs/([a-z]+\d+)/`)
 	// Title — `<a class="…link[^"]*">Title</a>` (makehimcuckold,
 	// sheisnerdy, momspassions, trickyourgf). Fallback: `<h3>Title</h3>`
 	// inside `<div class="title">` (trickyagent uses that form).
-	movieBlockTitleRe    = regexp.MustCompile(`<a[^>]+class="[^"]*\blink\b[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
-	movieBlockTitleH3Re  = regexp.MustCompile(`(?s)<div class="title[^"]*">\s*<h3[^>]*>\s*([^<]+?)\s*</h3>`)
-	movieBlockDurationRe = regexp.MustCompile(`<span class="time">\s*(\d{1,2}):(\d{2})\s*</span>`)
+	movieBlockTitleRe    = lazyre.New(`<a[^>]+class="[^"]*\blink\b[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
+	movieBlockTitleH3Re  = lazyre.New(`(?s)<div class="title[^"]*">\s*<h3[^>]*>\s*([^<]+?)\s*</h3>`)
+	movieBlockDurationRe = lazyre.New(`<span class="time">\s*(\d{1,2}):(\d{2})\s*</span>`)
 	movieBlockDescRe     = regexp.MustCompile(`(?s)<div class="description">\s*([^<]+?)\s*</div>`)
-	movieBlockThumbRe    = regexp.MustCompile(`<img\s+src="(https?://[^"]*/tour_thumbs/[^"]+\.(?:jpg|jpeg|png|webp))"`)
+	movieBlockThumbRe    = lazyre.New(`<img\s+src="(https?://[^"]*/tour_thumbs/[^"]+\.(?:jpg|jpeg|png|webp))"`)
 )
 
 // ---- VariantYoungCourtesans ----
 
 var (
-	ycCardStartRe = regexp.MustCompile(`<div class="thumb" id="th\d+"\s*>`)
-	ycClickIDRe   = regexp.MustCompile(`re_add_click\(\s*['"](\d+)['"]`)
-	ycTitleRe     = regexp.MustCompile(`<span class="thumb-title">\s*([^<]+?)\s*</span>`)
-	ycDurationRe  = regexp.MustCompile(`<span class="thumb-time">\s*(\d{1,2}):(\d{2})\s*</span>`)
-	ycQualityRe   = regexp.MustCompile(`<span class="quality">\s*([^<]+?)\s*</span>`)
-	ycThumbRe     = regexp.MustCompile(`<img[^>]+src="([^"]+)"[^>]+class="thumb-img"`)
+	ycCardStartRe = lazyre.New(`<div class="thumb" id="th\d+"\s*>`)
+	ycClickIDRe   = lazyre.New(`re_add_click\(\s*['"](\d+)['"]`)
+	ycTitleRe     = lazyre.New(`<span class="thumb-title">\s*([^<]+?)\s*</span>`)
+	ycDurationRe  = lazyre.New(`<span class="thumb-time">\s*(\d{1,2}):(\d{2})\s*</span>`)
+	ycQualityRe   = lazyre.New(`<span class="quality">\s*([^<]+?)\s*</span>`)
+	ycThumbRe     = lazyre.New(`<img[^>]+src="([^"]+)"[^>]+class="thumb-img"`)
 )
 
 // ---- VariantDebtsex ----
 
 var (
-	debtsexCardStartRe = regexp.MustCompile(`<div class="thumb thumb\d+" id="th\d+"`)
-	debtsexClickIDRe   = regexp.MustCompile(`re_add_click\(\s*['"](\d+)['"]`)
-	debtsexTitleRe     = regexp.MustCompile(`(?s)<div class="thumb-desc--title"><a[^>]*>\s*([^<]+?)\s*</a></div>`)
+	debtsexCardStartRe = lazyre.New(`<div class="thumb thumb\d+" id="th\d+"`)
+	debtsexClickIDRe   = lazyre.New(`re_add_click\(\s*['"](\d+)['"]`)
+	debtsexTitleRe     = lazyre.New(`(?s)<div class="thumb-desc--title"><a[^>]*>\s*([^<]+?)\s*</a></div>`)
 	// Duration is bare `<i>34:46</i>` inside the thumb-img anchor.
-	debtsexDurationRe  = regexp.MustCompile(`<i>\s*(\d{1,2}):(\d{2})\s*</i>`)
+	debtsexDurationRe  = lazyre.New(`<i>\s*(\d{1,2}):(\d{2})\s*</i>`)
 	debtsexPerformerRe = regexp.MustCompile(`<a[^>]+class="model-from"[^>]*>\s*([^<]+?)\s*</a>`)
 	debtsexDateRe      = regexp.MustCompile(`<span>\s*(\d{4}-\d{2}-\d{2})\s*</span>`)
-	debtsexThumbRe     = regexp.MustCompile(`<div class="thumb-img">\s*<a[^>]*>\s*<img[^>]+src="([^"]+)"`)
+	debtsexThumbRe     = lazyre.New(`<div class="thumb-img">\s*<a[^>]*>\s*<img[^>]+src="([^"]+)"`)
 )
 
 // ---- VariantDisgrace ----
 
 var (
-	disgraceCardStartRe = regexp.MustCompile(`<div\s+id="(\d+)"\s+class="thumb"\s+onclick="add_click\('?\d+`)
-	disgraceTitleRe     = regexp.MustCompile(`<a[^>]+class="th-link"[^>]*>\s*([^<]+?)\s*</a>`)
-	disgraceThumbRe     = regexp.MustCompile(`<div class="t">\s*<img[^>]+src="([^"]+)"`)
+	disgraceCardStartRe = lazyre.New(`<div\s+id="(\d+)"\s+class="thumb"\s+onclick="add_click\('?\d+`)
+	disgraceTitleRe     = lazyre.New(`<a[^>]+class="th-link"[^>]*>\s*([^<]+?)\s*</a>`)
+	disgraceThumbRe     = lazyre.New(`<div class="t">\s*<img[^>]+src="([^"]+)"`)
 )
 
 // Pagination — any show_sets2/{N} or show_sets/{N} href.
-var pageLinkRe = regexp.MustCompile(`href="[^"]*/show_sets2?/(\d+)"`)
+var pageLinkRe = lazyre.New(`href="[^"]*/show_sets2?/(\d+)"`)
 
 type sceneItem struct {
 	id         string

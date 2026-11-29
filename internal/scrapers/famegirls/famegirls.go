@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -27,15 +27,15 @@ const (
 )
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?famegirls\.net(?:/|$)`)
-	sceneRe    = regexp.MustCompile(`/videos/(\d+)/([a-z0-9-]+)/`)
-	modelRe    = regexp.MustCompile(`/models/([a-z][a-z0-9-]*)/`)
-	titleRe    = regexp.MustCompile(`<meta property="og:title" content="([^"]*)"`)
-	descRe     = regexp.MustCompile(`<meta property="og:description" content="([^"]*)"`)
-	imageRe    = regexp.MustCompile(`<meta property="og:image" content="([^"]*)"`)
-	releaseRe  = regexp.MustCompile(`<meta property="video:release_date" content="([^"]*)"`)
-	durationRe = regexp.MustCompile(`<meta property="video:duration" content="(\d+)"`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?famegirls\.net(?:/|$)`)
+	sceneRe    = lazyre.New(`/videos/(\d+)/([a-z0-9-]+)/`)
+	modelRe    = lazyre.New(`/models/([a-z][a-z0-9-]*)/`)
+	titleRe    = lazyre.New(`<meta property="og:title" content="([^"]*)"`)
+	descRe     = lazyre.New(`<meta property="og:description" content="([^"]*)"`)
+	imageRe    = lazyre.New(`<meta property="og:image" content="([^"]*)"`)
+	releaseRe  = lazyre.New(`<meta property="video:release_date" content="([^"]*)"`)
+	durationRe = lazyre.New(`<meta property="video:duration" content="(\d+)"`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

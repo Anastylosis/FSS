@@ -2,10 +2,10 @@ package digitaljmediautil
 
 import (
 	"html"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 )
@@ -32,11 +32,11 @@ func thumb(cfg SiteConfig, seg, id, file string) string {
 // followed by a player carrying preview/{id}/sample.mp4.
 
 var (
-	fjGirlRe = regexp.MustCompile(`<h2><a href="girl/[^"]*">([^<]+)</a></h2>`)
-	fjDataRe = regexp.MustCompile(`<div class="data silver">(.*?)</div>`)
-	fjDurRe  = regexp.MustCompile(`(\d{1,2}:\d{2}(?::\d{2})?)`)
-	fjTagRe  = regexp.MustCompile(`<a href="tag/[^"]*">([^<]+)</a>`)
-	fjIDRe   = regexp.MustCompile(`preview/([^/"]+)/sample\.mp4`)
+	fjGirlRe = lazyre.New(`<h2><a href="girl/[^"]*">([^<]+)</a></h2>`)
+	fjDataRe = lazyre.New(`<div class="data silver">(.*?)</div>`)
+	fjDurRe  = lazyre.New(`(\d{1,2}:\d{2}(?::\d{2})?)`)
+	fjTagRe  = lazyre.New(`<a href="tag/[^"]*">([^<]+)</a>`)
+	fjIDRe   = lazyre.New(`preview/([^/"]+)/sample\.mp4`)
 )
 
 func parseFellatio(cfg SiteConfig, body, studioURL string, now time.Time) []models.Scene {
@@ -73,11 +73,11 @@ func parseFellatio(cfg SiteConfig, body, studioURL string, now time.Time) []mode
 // ---- Cospuri / Cute Butts share the "scene-thumb" grid CMS ----
 
 var (
-	cpIDRe      = regexp.MustCompile(`preview/([^/"]+)/scene-med`)
-	cpModelRe   = regexp.MustCompile(`<a href="/model/[^"]*">([^<]+)</a>`)
-	cpChannelRe = regexp.MustCompile(`<a class="channel" href="[^"]*">([^<]+)</a>`)
-	cpLenRe     = regexp.MustCompile(`<div class="length"><strong>(\d+)</strong>`)
-	cpTagRe     = regexp.MustCompile(`<a class="tag" href="[^"]*">([^<]+)</a>`)
+	cpIDRe      = lazyre.New(`preview/([^/"]+)/scene-med`)
+	cpModelRe   = lazyre.New(`<a href="/model/[^"]*">([^<]+)</a>`)
+	cpChannelRe = lazyre.New(`<a class="channel" href="[^"]*">([^<]+)</a>`)
+	cpLenRe     = lazyre.New(`<div class="length"><strong>(\d+)</strong>`)
+	cpTagRe     = lazyre.New(`<a class="tag" href="[^"]*">([^<]+)</a>`)
 )
 
 func parseCospuri(cfg SiteConfig, body, studioURL string, now time.Time) []models.Scene {
@@ -122,13 +122,13 @@ func parseCospuri(cfg SiteConfig, body, studioURL string, now time.Time) []model
 // tag-box, <h3 class="title">, <h4 class="model">. Detail page adds Runtime.
 
 var (
-	cbIDRe    = regexp.MustCompile(`preview/([^/"]+)/scene-med`)
-	cbDateRe  = regexp.MustCompile(`<div class="date tag">([^<]+)</div>`)
-	cbURLRe   = regexp.MustCompile(`<a class="id" href="([^"]+)">`)
-	cbTitleRe = regexp.MustCompile(`<h3 class="title"><a [^>]*>([^<]+)</a>`)
-	cbModelRe = regexp.MustCompile(`<a href="/model/[^"]*">([^<]+)</a>`)
-	cbTagRe   = regexp.MustCompile(`<a class="tag" href="[^"]*">([^<]+)</a>`)
-	cbRunRe   = regexp.MustCompile(`<strong>Runtime:</strong>\s*(\d+)\s*min`)
+	cbIDRe    = lazyre.New(`preview/([^/"]+)/scene-med`)
+	cbDateRe  = lazyre.New(`<div class="date tag">([^<]+)</div>`)
+	cbURLRe   = lazyre.New(`<a class="id" href="([^"]+)">`)
+	cbTitleRe = lazyre.New(`<h3 class="title"><a [^>]*>([^<]+)</a>`)
+	cbModelRe = lazyre.New(`<a href="/model/[^"]*">([^<]+)</a>`)
+	cbTagRe   = lazyre.New(`<a class="tag" href="[^"]*">([^<]+)</a>`)
+	cbRunRe   = lazyre.New(`<strong>Runtime:</strong>\s*(\d+)\s*min`)
 )
 
 func parseCuteButts(cfg SiteConfig, body, studioURL string, now time.Time) []models.Scene {
@@ -177,13 +177,13 @@ func cuteButtsDetail(scene *models.Scene, body string) {
 // model-name, date "Jan 12, 2024". Detail page adds tags.
 
 var (
-	bufIDRe    = regexp.MustCompile(`preview/([^/"]+)/scene-sm`)
-	bufURLRe   = regexp.MustCompile(`<a href="(/sample/[^"]+)"`)
-	bufTitleRe = regexp.MustCompile(`class="video-link">([^<]+)</a>`)
-	bufModelRe = regexp.MustCompile(`<div class="model-name">(.*?)</div>`)
-	bufNameRe  = regexp.MustCompile(`<a href="[^"]*">([^<]+)</a>`)
-	bufDateRe  = regexp.MustCompile(`<div class="date">([^<]+)</div>`)
-	bufTagRe   = regexp.MustCompile(`<a href="[^"]*" class="tag">([^<]+)</a>`)
+	bufIDRe    = lazyre.New(`preview/([^/"]+)/scene-sm`)
+	bufURLRe   = lazyre.New(`<a href="(/sample/[^"]+)"`)
+	bufTitleRe = lazyre.New(`class="video-link">([^<]+)</a>`)
+	bufModelRe = lazyre.New(`<div class="model-name">(.*?)</div>`)
+	bufNameRe  = lazyre.New(`<a href="[^"]*">([^<]+)</a>`)
+	bufDateRe  = lazyre.New(`<div class="date">([^<]+)</div>`)
+	bufTagRe   = lazyre.New(`<a href="[^"]*" class="tag">([^<]+)</a>`)
 )
 
 func parseCumBuffet(cfg SiteConfig, body, studioURL string, now time.Time) []models.Scene {
@@ -235,11 +235,11 @@ func cumBuffetDetail(scene *models.Scene, body string) {
 // length:<strong>, photos:<strong>, tags.
 
 var (
-	ljIDRe    = regexp.MustCompile(`samples/([^/"]+)/sample\.mp4`)
-	ljModelRe = regexp.MustCompile(`<a href="girl/[^"]*"><h1>([^<]+)</h1>`)
-	ljTitleRe = regexp.MustCompile(`<h3><strong>([^<]+)</strong></h3>`)
-	ljLenRe   = regexp.MustCompile(`length:<strong>([0-9:]+)</strong>`)
-	ljTagRe   = regexp.MustCompile(`<a href="/en/tag/[^"]*">([^<]+)</a>`)
+	ljIDRe    = lazyre.New(`samples/([^/"]+)/sample\.mp4`)
+	ljModelRe = lazyre.New(`<a href="girl/[^"]*"><h1>([^<]+)</h1>`)
+	ljTitleRe = lazyre.New(`<h3><strong>([^<]+)</strong></h3>`)
+	ljLenRe   = lazyre.New(`length:<strong>([0-9:]+)</strong>`)
+	ljTagRe   = lazyre.New(`<a href="/en/tag/[^"]*">([^<]+)</a>`)
 )
 
 func parseLegsJapan(cfg SiteConfig, body, studioURL string, now time.Time) []models.Scene {
@@ -280,9 +280,9 @@ func parseLegsJapan(cfg SiteConfig, body, studioURL string, now time.Time) []mod
 // infotxt description.
 
 var (
-	tffIDRe    = regexp.MustCompile(`preview/([^/"]+)/sample\.mp4`)
-	tffModelRe = regexp.MustCompile(`<div class="info">\s*<h1>([^<]+)</h1>`)
-	tffDescRe  = regexp.MustCompile(`(?s)<div class="infotxt[^"]*">.*?<p>(.*?)</p>`)
+	tffIDRe    = lazyre.New(`preview/([^/"]+)/sample\.mp4`)
+	tffModelRe = lazyre.New(`<div class="info">\s*<h1>([^<]+)</h1>`)
+	tffDescRe  = lazyre.New(`(?s)<div class="infotxt[^"]*">.*?<p>(.*?)</p>`)
 )
 
 func parseTokyoFaceFuck(cfg SiteConfig, body, studioURL string, now time.Time) []models.Scene {
@@ -314,9 +314,9 @@ func parseTokyoFaceFuck(cfg SiteConfig, body, studioURL string, now time.Time) [
 // Scene Length / Scene Photos, then player preview/{id}/sample.mp4.
 
 var (
-	hjIDRe    = regexp.MustCompile(`preview/([^/"]+)/sample\.mp4`)
-	hjModelRe = regexp.MustCompile(`<div class="item-ltitle"><h1>([^<]*)<span`)
-	hjLenRe   = regexp.MustCompile(`Scene Length <strong>([0-9:]+)</strong>`)
+	hjIDRe    = lazyre.New(`preview/([^/"]+)/sample\.mp4`)
+	hjModelRe = lazyre.New(`<div class="item-ltitle"><h1>([^<]*)<span`)
+	hjLenRe   = lazyre.New(`Scene Length <strong>([0-9:]+)</strong>`)
 )
 
 func parseHandjobJapan(cfg SiteConfig, body, studioURL string, now time.Time) []models.Scene {
@@ -347,11 +347,11 @@ func parseHandjobJapan(cfg SiteConfig, body, studioURL string, now time.Time) []
 // preview/{id}/sample.mp4, then sample-info Runtime / Type tag.
 
 var (
-	smIDRe    = regexp.MustCompile(`preview/([^/"]+)/sample\.mp4`)
-	smTitleRe = regexp.MustCompile(`(?s)<div class="sample-title[^"]*">(.*?)</div>`)
-	smActorRe = regexp.MustCompile(`<a href="actress/[^"]*">([^<]+)</a>`)
-	smRunRe   = regexp.MustCompile(`Runtime <strong>([0-9:]+)</strong>`)
-	smTypeRe  = regexp.MustCompile(`Type <strong><a href="type/[^"]*">([^<]+)</a>`)
+	smIDRe    = lazyre.New(`preview/([^/"]+)/sample\.mp4`)
+	smTitleRe = lazyre.New(`(?s)<div class="sample-title[^"]*">(.*?)</div>`)
+	smActorRe = lazyre.New(`<a href="actress/[^"]*">([^<]+)</a>`)
+	smRunRe   = lazyre.New(`Runtime <strong>([0-9:]+)</strong>`)
+	smTypeRe  = lazyre.New(`Type <strong><a href="type/[^"]*">([^<]+)</a>`)
 )
 
 func parseSpermMania(cfg SiteConfig, body, studioURL string, now time.Time) []models.Scene {
@@ -389,9 +389,9 @@ func parseSpermMania(cfg SiteConfig, body, studioURL string, now time.Time) []mo
 // in <strong>N</strong> photos", followed by player tour/{id}/sample.mp4.
 
 var (
-	txIDRe    = regexp.MustCompile(`tour/([0-9a-z]+)/sample\.mp4`)
-	txTitleRe = regexp.MustCompile(`<h1>([^<]+)</h1>`)
-	txModelRe = regexp.MustCompile(`featuring <a [^>]*><strong>([^<]+)</strong>`)
+	txIDRe    = lazyre.New(`tour/([0-9a-z]+)/sample\.mp4`)
+	txTitleRe = lazyre.New(`<h1>([^<]+)</h1>`)
+	txModelRe = lazyre.New(`featuring <a [^>]*><strong>([^<]+)</strong>`)
 )
 
 func parseTransexJapan(cfg SiteConfig, body, studioURL string, now time.Time) []models.Scene {
@@ -421,10 +421,10 @@ func parseTransexJapan(cfg SiteConfig, body, studioURL string, now time.Time) []
 // ("1H16"), tour-datum Photos.
 
 var (
-	ulIDRe    = regexp.MustCompile(`tour/(\d+)/sample\.mp4`)
-	ulH1Re    = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
-	ulModelRe = regexp.MustCompile(`<a href="model/[^"]*">([^<]+)</a>`)
-	ulRunRe   = regexp.MustCompile(`Runtime <strong>([0-9HM:]+)</strong>`)
+	ulIDRe    = lazyre.New(`tour/(\d+)/sample\.mp4`)
+	ulH1Re    = lazyre.New(`(?s)<h1>(.*?)</h1>`)
+	ulModelRe = lazyre.New(`<a href="model/[^"]*">([^<]+)</a>`)
+	ulRunRe   = lazyre.New(`Runtime <strong>([0-9HM:]+)</strong>`)
 )
 
 func parseUraLesbian(cfg SiteConfig, body, studioURL string, now time.Time) []models.Scene {

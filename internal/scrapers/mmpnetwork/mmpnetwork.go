@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -259,27 +260,27 @@ type listItem struct {
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="scene">`)
+	cardStartRe = lazyre.New(`<div class="scene">`)
 	// The scene path carries the numeric id the site keys on; the slug is
 	// derived from the title. Fake Shooting writes protocol-relative hrefs
 	// (`//fakeshooting.com/video/21/…`) where the others write a bare path, so
 	// the host is optional and only the path is captured.
-	cardLinkRe  = regexp.MustCompile(`href="(?:https?:)?(?://[^/"]+)?(/video/(\d+)/[^"]*)"`)
-	cardTitleRe = regexp.MustCompile(`(?s)<div class="sceneInfo[^"]*">\s*<h3>(.*?)</h3>`)
-	cardThumbRe = regexp.MustCompile(`<img[^>]+src="(https?://[^"?\s]+)`)
-	cardModelRe = regexp.MustCompile(`(?s)<div class="sceneModels"[^>]*>(.*?)</div>`)
-	pagerRe     = regexp.MustCompile(`(?s)<div class="pagination">(.*?)</div>`)
-	pagerNumRe  = regexp.MustCompile(`[?&]p=(\d+)`)
+	cardLinkRe  = lazyre.New(`href="(?:https?:)?(?://[^/"]+)?(/video/(\d+)/[^"]*)"`)
+	cardTitleRe = lazyre.New(`(?s)<div class="sceneInfo[^"]*">\s*<h3>(.*?)</h3>`)
+	cardThumbRe = lazyre.New(`<img[^>]+src="(https?://[^"?\s]+)`)
+	cardModelRe = lazyre.New(`(?s)<div class="sceneModels"[^>]*>(.*?)</div>`)
+	pagerRe     = lazyre.New(`(?s)<div class="pagination">(.*?)</div>`)
+	pagerNumRe  = lazyre.New(`[?&]p=(\d+)`)
 
-	detailTitleRe = regexp.MustCompile(`(?s)<h2 class="videoTitle">(.*?)</h2>`)
-	detailDateRe  = regexp.MustCompile(`(?s)<div class="videoDate">\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
-	detailModelRe = regexp.MustCompile(`(?s)<div class="videoDate">(.*?)</div>`)
-	detailDescRe  = regexp.MustCompile(`(?s)<div class="videoDescription">(.*?)</div>`)
-	detailTagsRe  = regexp.MustCompile(`(?s)<div class="videoTags">(.*?)</div>`)
-	detailLenRe   = regexp.MustCompile(`(?s)<div class="videoLength">.*?</span>\s*([\d:]+)`)
-	detailQualRe  = regexp.MustCompile(`(?s)<div class="videoQuality">.*?</span>\s*([^<]+)`)
-	anchorRe      = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe    = regexp.MustCompile(`<[^>]*>`)
+	detailTitleRe = lazyre.New(`(?s)<h2 class="videoTitle">(.*?)</h2>`)
+	detailDateRe  = lazyre.New(`(?s)<div class="videoDate">\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	detailModelRe = lazyre.New(`(?s)<div class="videoDate">(.*?)</div>`)
+	detailDescRe  = lazyre.New(`(?s)<div class="videoDescription">(.*?)</div>`)
+	detailTagsRe  = lazyre.New(`(?s)<div class="videoTags">(.*?)</div>`)
+	detailLenRe   = lazyre.New(`(?s)<div class="videoLength">.*?</span>\s*([\d:]+)`)
+	detailQualRe  = lazyre.New(`(?s)<div class="videoQuality">.*?</span>\s*([^<]+)`)
+	anchorRe      = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe    = lazyre.New(`<[^>]*>`)
 )
 
 func parseListing(body []byte) []listItem {

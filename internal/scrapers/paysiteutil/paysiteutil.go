@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -261,8 +262,8 @@ type modelData struct {
 }
 
 var (
-	nextRe  = regexp.MustCompile(`(?s)<script\s+id="__NEXT_DATA__"\s+type="application/json">(.*?)</script>`)
-	modelRe = regexp.MustCompile(`/models/([\w-]+)`)
+	nextRe  = lazyre.New(`(?s)<script\s+id="__NEXT_DATA__"\s+type="application/json">(.*?)</script>`)
+	modelRe = lazyre.New(`/models/([\w-]+)`)
 )
 
 // --- runner ---

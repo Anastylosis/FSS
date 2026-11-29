@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -201,9 +202,9 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 // ---- listing parsing ----
 
 var (
-	vodCardRe   = regexp.MustCompile(`(?s)<div class="vid-list-thumb">\s*<a href="[^"]*[?&]contentId=([^"&]+)"[^>]*>\s*<img src="([^"]+)"`)
-	vodTotalRe  = regexp.MustCompile(`VIDEOS:\s*<span>\s*\d+\s*-\s*\d+\s+of\s+(\d+)`)
-	dirCardRe   = regexp.MustCompile(`(?s)<div class="videobox2">.*?<a href="([^"]*/ms/video/([^"/?#]+))"[^>]*>\s*<img src="([^"]+)".*?fa-clock-o"></i>\s*([0-9/]+)`)
+	vodCardRe   = lazyre.New(`(?s)<div class="vid-list-thumb">\s*<a href="[^"]*[?&]contentId=([^"&]+)"[^>]*>\s*<img src="([^"]+)"`)
+	vodTotalRe  = lazyre.New(`VIDEOS:\s*<span>\s*\d+\s*-\s*\d+\s+of\s+(\d+)`)
+	dirCardRe   = lazyre.New(`(?s)<div class="videobox2">.*?<a href="([^"]*/ms/video/([^"/?#]+))"[^>]*>\s*<img src="([^"]+)".*?fa-clock-o"></i>\s*([0-9/]+)`)
 	dirNextTmpl = `trailers?p=%d"`
 )
 
@@ -265,9 +266,9 @@ var (
 	dirTitleRe   = regexp.MustCompile(`<h2 class="heading">([^<]*)</h2>`)
 	dirDateRe    = regexp.MustCompile(`Released:\s*<small>\s*([0-9/]+)`)
 	dirDescRe    = regexp.MustCompile(`(?s)<div class="description-wrapper">\s*<h5>Description</h5>(.*?)</div>`)
-	tagRe        = regexp.MustCompile(`<[^>]*>`)
-	spaceRe      = regexp.MustCompile(`\s+`)
-	teaserSuffix = regexp.MustCompile(`(?i)\s+teaser\s*$`)
+	tagRe        = lazyre.New(`<[^>]*>`)
+	spaceRe      = lazyre.New(`\s+`)
+	teaserSuffix = lazyre.New(`(?i)\s+teaser\s*$`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, it listItem, now time.Time) (models.Scene, error) {

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -57,14 +58,14 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	modelLinkRe = regexp.MustCompile(`href="([^"]*/tour/models/([^"/]+)\.html)"`)
-	trailerRe   = regexp.MustCompile(`href="([^"]*/tour/trailers/([^"/]+)\.html)"`)
-	updatedRe   = regexp.MustCompile(`(?is)class="updatedScenes"[^>]*>\s*([A-Za-z]{3,}\.?\s+\d{1,2},\s*\d{4})`)
-	vpTitleRe   = regexp.MustCompile(`(?is)class="vpTitle"[^>]*>\s*<h1>(.*?)</h1>`)
-	descRe      = regexp.MustCompile(`(?is)class="descriptionR".*?<p>(.*?)</p>`)
-	thumbIDRe   = regexp.MustCompile(`src0_1x="([^"]*?/(\d+)-1x\.jpg)"`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
-	looseDateRe = regexp.MustCompile(`[A-Za-z]{3,}\.?\s+\d{1,2},\s*\d{4}`)
+	modelLinkRe = lazyre.New(`href="([^"]*/tour/models/([^"/]+)\.html)"`)
+	trailerRe   = lazyre.New(`href="([^"]*/tour/trailers/([^"/]+)\.html)"`)
+	updatedRe   = lazyre.New(`(?is)class="updatedScenes"[^>]*>\s*([A-Za-z]{3,}\.?\s+\d{1,2},\s*\d{4})`)
+	vpTitleRe   = lazyre.New(`(?is)class="vpTitle"[^>]*>\s*<h1>(.*?)</h1>`)
+	descRe      = lazyre.New(`(?is)class="descriptionR".*?<p>(.*?)</p>`)
+	thumbIDRe   = lazyre.New(`src0_1x="([^"]*?/(\d+)-1x\.jpg)"`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
+	looseDateRe = lazyre.New(`[A-Za-z]{3,}\.?\s+\d{1,2},\s*\d{4}`)
 )
 
 var dateLayouts = []string{"Jan 2, 2006", "Jan. 2, 2006", "January 2, 2006"}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -46,17 +47,17 @@ func init() {
 }
 
 var (
-	cardSplit = regexp.MustCompile(`<div id="[^"]*" class="movie `)
-	idRe      = regexp.MustCompile(`<a href="movie\.php\?id=(\d+)`)
-	imgRe     = regexp.MustCompile(`<a href="movie\.php[^"]*"><img src="([^"]+)"`)
-	titleRe   = regexp.MustCompile(`<h3>([^<]*)</h3>`)
-	strikeRe  = regexp.MustCompile(`<strike><strong>\s*([\d.]+)\s*</strong></strike>`)
-	priceRe   = regexp.MustCompile(`<strong[^>]*>\s*([\d.]+)\s*EUR\s*</strong>`)
-	castRe    = regexp.MustCompile(`<span>(?:Mistress(?:es)?|Models?|Dominas?):\s*</span>\s*([^<]*)`)
-	detailsRe = regexp.MustCompile(`<span>Details:\s*</span>\s*([^<]*)`)
-	hoursRe   = regexp.MustCompile(`(\d+)\s*hours?`)
-	minsRe    = regexp.MustCompile(`(\d+)\s*min`)
-	splitRe   = regexp.MustCompile(`\s*(?:,|&|\band\b)\s*`)
+	cardSplit = lazyre.New(`<div id="[^"]*" class="movie `)
+	idRe      = lazyre.New(`<a href="movie\.php\?id=(\d+)`)
+	imgRe     = lazyre.New(`<a href="movie\.php[^"]*"><img src="([^"]+)"`)
+	titleRe   = lazyre.New(`<h3>([^<]*)</h3>`)
+	strikeRe  = lazyre.New(`<strike><strong>\s*([\d.]+)\s*</strong></strike>`)
+	priceRe   = lazyre.New(`<strong[^>]*>\s*([\d.]+)\s*EUR\s*</strong>`)
+	castRe    = lazyre.New(`<span>(?:Mistress(?:es)?|Models?|Dominas?):\s*</span>\s*([^<]*)`)
+	detailsRe = lazyre.New(`<span>Details:\s*</span>\s*([^<]*)`)
+	hoursRe   = lazyre.New(`(\d+)\s*hours?`)
+	minsRe    = lazyre.New(`(\d+)\s*min`)
+	splitRe   = lazyre.New(`\s*(?:,|&|\band\b)\s*`)
 )
 
 type Scraper struct {

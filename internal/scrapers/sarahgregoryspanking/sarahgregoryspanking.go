@@ -8,11 +8,11 @@ import (
 	"html"
 	"net/http"
 	"path"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -24,15 +24,15 @@ const (
 )
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:www\.)?sarahgregoryspanking\.com(?:/|$)`)
-	episodeRe = regexp.MustCompile(`(?s)<div class="episode">(.*?)<!--EPISODE FINISH HERE-->`)
-	titleRe   = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
-	descRe    = regexp.MustCompile(`(?s)<p>(.*?)</p>`)
-	posterRe  = regexp.MustCompile(`poster="([^"]+)"`)
-	imgRe     = regexp.MustCompile(`<img src="(/new_updates/[^"]+)"`)
-	tagRe     = regexp.MustCompile(`<[^>]+>`)
-	suffixRe  = regexp.MustCompile(`-(?:bg|new\d+|\d+)$`)
-	slugRe    = regexp.MustCompile(`[^a-z0-9]+`)
+	matchRe   = lazyre.New(`^https?://(?:www\.)?sarahgregoryspanking\.com(?:/|$)`)
+	episodeRe = lazyre.New(`(?s)<div class="episode">(.*?)<!--EPISODE FINISH HERE-->`)
+	titleRe   = lazyre.New(`(?s)<h1>(.*?)</h1>`)
+	descRe    = lazyre.New(`(?s)<p>(.*?)</p>`)
+	posterRe  = lazyre.New(`poster="([^"]+)"`)
+	imgRe     = lazyre.New(`<img src="(/new_updates/[^"]+)"`)
+	tagRe     = lazyre.New(`<[^>]+>`)
+	suffixRe  = lazyre.New(`-(?:bg|new\d+|\d+)$`)
+	slugRe    = lazyre.New(`[^a-z0-9]+`)
 )
 
 type Scraper struct {

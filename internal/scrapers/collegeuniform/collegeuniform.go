@@ -25,12 +25,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -59,7 +59,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"college-uniform.com", "college-uniform.com/categories/updates_{N}_d.html"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?college-uniform\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?college-uniform\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -70,22 +70,22 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="update_details" data-setid="(\d+)"`)
-	updateURLRe = regexp.MustCompile(`href="([^"]*/updates/[A-Za-z0-9_-]+\.html)"`)
-	slugRe      = regexp.MustCompile(`/updates/([A-Za-z0-9_-]+)\.html`)
+	cardStartRe = lazyre.New(`<div class="update_details" data-setid="(\d+)"`)
+	updateURLRe = lazyre.New(`href="([^"]*/updates/[A-Za-z0-9_-]+\.html)"`)
+	slugRe      = lazyre.New(`/updates/([A-Za-z0-9_-]+)\.html`)
 	// Title: the second `<a>` in the card (not the thumb-wrapping anchor —
 	// that contains an `<img>`). We capture all text-anchor candidates and
 	// pick the first one without an img child.
-	textAnchorRe = regexp.MustCompile(`(?s)<a\s+href="[^"]*/updates/[^"]+"[^>]*>\s*([^<][^<]*?)\s*</a>`)
-	thumbRe      = regexp.MustCompile(`src0_1x="([^"]+)"`)
+	textAnchorRe = lazyre.New(`(?s)<a\s+href="[^"]*/updates/[^"]+"[^>]*>\s*([^<][^<]*?)\s*</a>`)
+	thumbRe      = lazyre.New(`src0_1x="([^"]+)"`)
 	// Performers from `<span class="update_models">`.
-	performerSectionRe = regexp.MustCompile(`(?s)<span class="update_models">(.*?)</span>`)
-	performerAnchorRe  = regexp.MustCompile(`<a[^>]+href="[^"]*/models/[^"]+"[^>]*>([^<]+)</a>`)
+	performerSectionRe = lazyre.New(`(?s)<span class="update_models">(.*?)</span>`)
+	performerAnchorRe  = lazyre.New(`<a[^>]+href="[^"]*/models/[^"]+"[^>]*>([^<]+)</a>`)
 	// Duration "21&nbsp;min&nbsp;of video".
-	durationRe = regexp.MustCompile(`(\d+)\s*(?:&nbsp;|\s)+min\s*(?:&nbsp;|\s)+of\s*(?:&nbsp;|\s)*video`)
+	durationRe = lazyre.New(`(\d+)\s*(?:&nbsp;|\s)+min\s*(?:&nbsp;|\s)+of\s*(?:&nbsp;|\s)*video`)
 	// Date in `<div class="cell update_date">MM/DD/YYYY</div>`.
-	dateRe    = regexp.MustCompile(`(?s)update_date">\s*(\d{2}/\d{2}/\d{4})`)
-	maxPageRe = regexp.MustCompile(`updates_(\d+)_d\.html`)
+	dateRe    = lazyre.New(`(?s)update_date">\s*(\d{2}/\d{2}/\d{4})`)
+	maxPageRe = lazyre.New(`updates_(\d+)_d\.html`)
 )
 
 type sceneItem struct {

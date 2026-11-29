@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -127,12 +128,12 @@ var (
 	// The rendered grid is a placeholder skeleton; `layout=false` returns the
 	// real cards, which is the same partial the page's infinite scroll asks
 	// for.
-	cardSplitRe = regexp.MustCompile(`<div id="album-`)
-	slugRe      = regexp.MustCompile(`data-slug="([^"]+)"`)
-	typeRe      = regexp.MustCompile(`(?is)<album-box-piece[^>]*data-type="([^"]+)"`)
-	titleRe     = regexp.MustCompile(`(?is)<span class="title">(.*?)</span>`)
-	thumbRe     = regexp.MustCompile(`(?is)<img[^>]*class="default-thumbnail"[^>]*\ssrc="([^"]+)"`)
-	durationRe  = regexp.MustCompile(`(?is)<i class="icon-play"></i>\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
+	cardSplitRe = lazyre.New(`<div id="album-`)
+	slugRe      = lazyre.New(`data-slug="([^"]+)"`)
+	typeRe      = lazyre.New(`(?is)<album-box-piece[^>]*data-type="([^"]+)"`)
+	titleRe     = lazyre.New(`(?is)<span class="title">(.*?)</span>`)
+	thumbRe     = lazyre.New(`(?is)<img[^>]*class="default-thumbnail"[^>]*\ssrc="([^"]+)"`)
+	durationRe  = lazyre.New(`(?is)<i class="icon-play"></i>\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
 )
 
 type albumCard struct {
@@ -262,8 +263,8 @@ func (s *Scraper) baseScene(c albumCard, studioURL string) models.Scene {
 }
 
 var (
-	tagStripRe = regexp.MustCompile(`(?s)<[^>]*>`)
-	wsRe       = regexp.MustCompile(`\s+`)
+	tagStripRe = lazyre.New(`(?s)<[^>]*>`)
+	wsRe       = lazyre.New(`\s+`)
 )
 
 func cleanText(s string) string {

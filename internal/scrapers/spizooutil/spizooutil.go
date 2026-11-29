@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -59,22 +59,22 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	thumbBlockRe = regexp.MustCompile(`(?s)<div class="thumb-pic">.*?</div>\s*</div>\s*</div>`)
-	sceneURLRe   = regexp.MustCompile(`href="(https?://[^"]+/updates/[^"]+\.html)"`)
-	thumbImgRe   = regexp.MustCompile(`<img[^>]+src="([^"]+)"[^>]+class="[^"]*thumbs[^"]*"`)
-	listTitleRe  = regexp.MustCompile(`(?s)<div class="title-label">\s*<a[^>]*>\s*([^<]+?)\s*</a>`)
-	listPerfRe   = regexp.MustCompile(`(?s)<span class="tour_update_models">\s*<a[^>]+title="([^"]+)"`)
-	maxPageRe    = regexp.MustCompile(`movies_(\d+)_d\.html`)
-	pageOfRe     = regexp.MustCompile(`Page\s+\d+\s+of\s+(\d+)`)
+	thumbBlockRe = lazyre.New(`(?s)<div class="thumb-pic">.*?</div>\s*</div>\s*</div>`)
+	sceneURLRe   = lazyre.New(`href="(https?://[^"]+/updates/[^"]+\.html)"`)
+	thumbImgRe   = lazyre.New(`<img[^>]+src="([^"]+)"[^>]+class="[^"]*thumbs[^"]*"`)
+	listTitleRe  = lazyre.New(`(?s)<div class="title-label">\s*<a[^>]*>\s*([^<]+?)\s*</a>`)
+	listPerfRe   = lazyre.New(`(?s)<span class="tour_update_models">\s*<a[^>]+title="([^"]+)"`)
+	maxPageRe    = lazyre.New(`movies_(\d+)_d\.html`)
+	pageOfRe     = lazyre.New(`Page\s+\d+\s+of\s+(\d+)`)
 
-	detailDateRe = regexp.MustCompile(`class="date">(\d{4}-\d{2}-\d{2})`)
-	detailDurRe  = regexp.MustCompile(`(?s)Length:\s*</h4>\s*<p>\s*(\d+:\d{2})`)
-	detailPerfRe = regexp.MustCompile(`(?s)Pornstars:\s*</h3>(.*?)</div>`)
-	perfLinkRe   = regexp.MustCompile(`title="([^"]+)"`)
-	detailDescRe = regexp.MustCompile(`name="description"\s+content="([^"]+)"`)
-	detailTagRe  = regexp.MustCompile(`title="([^"]+)"\s+class="\s*category-tag"`)
+	detailDateRe = lazyre.New(`class="date">(\d{4}-\d{2}-\d{2})`)
+	detailDurRe  = lazyre.New(`(?s)Length:\s*</h4>\s*<p>\s*(\d+:\d{2})`)
+	detailPerfRe = lazyre.New(`(?s)Pornstars:\s*</h3>(.*?)</div>`)
+	perfLinkRe   = lazyre.New(`title="([^"]+)"`)
+	detailDescRe = lazyre.New(`name="description"\s+content="([^"]+)"`)
+	detailTagRe  = lazyre.New(`title="([^"]+)"\s+class="\s*category-tag"`)
 
-	modelSlugRe = regexp.MustCompile(`/models/[^/]+\.html`)
+	modelSlugRe = lazyre.New(`/models/[^/]+\.html`)
 )
 
 type listItem struct {
@@ -139,7 +139,7 @@ func parseListItem(block []byte) (listItem, bool) {
 	return it, true
 }
 
-var slugRe = regexp.MustCompile(`/updates/([^/.]+)\.html`)
+var slugRe = lazyre.New(`/updates/([^/.]+)\.html`)
 
 func extractSlug(rawURL string) string {
 	m := slugRe.FindStringSubmatch(rawURL)

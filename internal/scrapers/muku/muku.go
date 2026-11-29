@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -30,17 +30,17 @@ const (
 var kanaIndexes = []string{"a", "ka", "sa", "ta", "na", "ha", "ma", "ya", "ra", "wa"}
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?muku\.tv(?:/|$)`)
-	workRe     = regexp.MustCompile(`/works/detail/([A-Z0-9]+)`)
-	actressRe  = regexp.MustCompile(`/actress/detail/(\d+)`)
-	titleRe    = regexp.MustCompile(`<title>\s*(.*?)\s*(?:\||</title>)`)
-	rowHeadRe  = regexp.MustCompile(`<div class="th">([^<]+)</div>`)
-	linkTextRe = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	minutesRe  = regexp.MustCompile(`(\d+)\s*分`)
-	dateRe     = regexp.MustCompile(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
-	ogImageRe  = regexp.MustCompile(`<meta property="og:image" content="([^"]*)"`)
-	descRe     = regexp.MustCompile(`<meta name="description" content="([^"]*)"`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?muku\.tv(?:/|$)`)
+	workRe     = lazyre.New(`/works/detail/([A-Z0-9]+)`)
+	actressRe  = lazyre.New(`/actress/detail/(\d+)`)
+	titleRe    = lazyre.New(`<title>\s*(.*?)\s*(?:\||</title>)`)
+	rowHeadRe  = lazyre.New(`<div class="th">([^<]+)</div>`)
+	linkTextRe = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	minutesRe  = lazyre.New(`(\d+)\s*分`)
+	dateRe     = lazyre.New(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	ogImageRe  = lazyre.New(`<meta property="og:image" content="([^"]*)"`)
+	descRe     = lazyre.New(`<meta name="description" content="([^"]*)"`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

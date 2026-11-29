@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -72,24 +73,24 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	categoryRe = regexp.MustCompile(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
+	categoryRe = lazyre.New(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
 
-	cardRe    = regexp.MustCompile(`<div class="mpp-playlist-item"`)
-	linkRe    = regexp.MustCompile(`data-link="([^"]+)"`)
-	titleRe   = regexp.MustCompile(`data-title="([^"]*)"`)
-	thumbRe   = regexp.MustCompile(`(?s)data-thumb='(.*?)'\s`)
-	imgSrcRe  = regexp.MustCompile(`\ssrc="([^"]+)"`)
-	imgAltRe  = regexp.MustCompile(`\salt="([^"]+)"`)
-	hoverRe   = regexp.MustCompile(`data-hover-path='([^']+)'`)
-	modelsRe  = regexp.MustCompile(`(?s)data-models='(.*?)'>`)
-	anchorRe  = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	spanRe    = regexp.MustCompile(`(?s)<span>(.*?)</span>`)
-	dateRe    = regexp.MustCompile(`<span>since</span>\s*(\d{2}/\d{2}/\d{4})`)
-	minutesRe = regexp.MustCompile(`icon-time"></i>\s*(\d+)(?:&nbsp;|\s)*min`)
-	descRe    = regexp.MustCompile(`(?s)<div class="set-desc">(.*?)</div>`)
-	tagsRe    = regexp.MustCompile(`(?s)<div class="content tag">(.*?)</div>`)
-	tagStrip  = regexp.MustCompile(`<[^>]*>`)
-	slugRe    = regexp.MustCompile(`/([^/]+)\.html`)
+	cardRe    = lazyre.New(`<div class="mpp-playlist-item"`)
+	linkRe    = lazyre.New(`data-link="([^"]+)"`)
+	titleRe   = lazyre.New(`data-title="([^"]*)"`)
+	thumbRe   = lazyre.New(`(?s)data-thumb='(.*?)'\s`)
+	imgSrcRe  = lazyre.New(`\ssrc="([^"]+)"`)
+	imgAltRe  = lazyre.New(`\salt="([^"]+)"`)
+	hoverRe   = lazyre.New(`data-hover-path='([^']+)'`)
+	modelsRe  = lazyre.New(`(?s)data-models='(.*?)'>`)
+	anchorRe  = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	spanRe    = lazyre.New(`(?s)<span>(.*?)</span>`)
+	dateRe    = lazyre.New(`<span>since</span>\s*(\d{2}/\d{2}/\d{4})`)
+	minutesRe = lazyre.New(`icon-time"></i>\s*(\d+)(?:&nbsp;|\s)*min`)
+	descRe    = lazyre.New(`(?s)<div class="set-desc">(.*?)</div>`)
+	tagsRe    = lazyre.New(`(?s)<div class="content tag">(.*?)</div>`)
+	tagStrip  = lazyre.New(`<[^>]*>`)
+	slugRe    = lazyre.New(`/([^/]+)\.html`)
 )
 
 func category(u string) string {

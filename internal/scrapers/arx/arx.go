@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -123,7 +124,7 @@ type urlset struct {
 
 // sceneURLRe matches the scene entries in the sitemap; the sitemap also lists
 // model and category pages.
-var sceneURLRe = regexp.MustCompile(`/scenes/(\d+)/([^/?#]+)`)
+var sceneURLRe = lazyre.New(`/scenes/(\d+)/([^/?#]+)`)
 
 type sceneRef struct {
 	id, url string
@@ -225,13 +226,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- detail ----
 
 var (
-	ogTitleRe = regexp.MustCompile(`property="og:title"\s+content="([^"]*)"`)
-	ogDescRe  = regexp.MustCompile(`property="og:description"\s+content="([^"]*)"`)
-	ogImageRe = regexp.MustCompile(`property="og:image"\s+content="([^"]*)"`)
+	ogTitleRe = lazyre.New(`property="og:title"\s+content="([^"]*)"`)
+	ogDescRe  = lazyre.New(`property="og:description"\s+content="([^"]*)"`)
+	ogImageRe = lazyre.New(`property="og:image"\s+content="([^"]*)"`)
 	// The scene's own header carries its date; related cards further down carry
 	// theirs, so the search starts at the <h1>.
-	h1Re   = regexp.MustCompile(`<h1 class="tracking-tight`)
-	dateRe = regexp.MustCompile(`>([A-Z][a-z]{2} \d{1,2}, \d{4})<`)
+	h1Re   = lazyre.New(`<h1 class="tracking-tight`)
+	dateRe = lazyre.New(`>([A-Z][a-z]{2} \d{1,2}, \d{4})<`)
 	// Cast and categories live in labelled blocks. Scoping to them is what
 	// keeps the related-scenes rail out of the scene's own metadata.
 	modelsLabelRe = regexp.MustCompile(`>Models:</span>`)

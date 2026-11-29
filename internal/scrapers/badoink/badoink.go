@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -139,11 +140,11 @@ var (
 	cardTitleRe = regexp.MustCompile(`title="([^"]*)"`)
 
 	// detailDurRe reads the ISO-8601 duration from the schema.org itemprop.
-	detailDurRe = regexp.MustCompile(`itemprop="duration"\s+content="(PT[^"]+)"`)
+	detailDurRe = lazyre.New(`itemprop="duration"\s+content="(PT[^"]+)"`)
 	// detailTagRe pulls scene category links rendered as video-tag chips.
-	detailTagRe = regexp.MustCompile(`href="[^"]*/category/[^"]+"\s+class="video-tag">([^<]+)</a>`)
+	detailTagRe = lazyre.New(`href="[^"]*/category/[^"]+"\s+class="video-tag">([^<]+)</a>`)
 	// detailActorRe pulls performer links flagged with itemprop="actor".
-	detailActorRe = regexp.MustCompile(`href="[^"]*/vr-pornstar/[^"]+"[^>]*itemprop="actor">([^<]+)</a>`)
+	detailActorRe = lazyre.New(`href="[^"]*/vr-pornstar/[^"]+"[^>]*itemprop="actor">([^<]+)</a>`)
 )
 
 func (s *Scraper) parseListing(body []byte) []listItem {
@@ -390,7 +391,7 @@ func cleanDescription(s string) string {
 	return strings.TrimSpace(s)
 }
 
-var stripTagsRe = regexp.MustCompile(`<[^>]+>`)
+var stripTagsRe = lazyre.New(`<[^>]+>`)
 
 func cleanAll(in []string) []string {
 	if len(in) == 0 {

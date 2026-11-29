@@ -6,12 +6,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -44,7 +44,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?bang\.com/(?:originals?(?:/\d+/[\w-]+)?|studio/\d+/[\w-]+|pornstar/[\w-]+/[\w-]+|videos\?)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?bang\.com/(?:originals?(?:/\d+/[\w-]+)?|studio/\d+/[\w-]+|pornstar/[\w-]+/[\w-]+|videos\?)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -57,9 +57,9 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	originalsRe = regexp.MustCompile(`/originals?/(\d+)/([\w-]+)`)
-	studioRe    = regexp.MustCompile(`/studio/(\d+)/([\w-]+)`)
-	pornstarRe  = regexp.MustCompile(`/pornstar/([\w-]+)/([\w-]+)`)
+	originalsRe = lazyre.New(`/originals?/(\d+)/([\w-]+)`)
+	studioRe    = lazyre.New(`/studio/(\d+)/([\w-]+)`)
+	pornstarRe  = lazyre.New(`/pornstar/([\w-]+)/([\w-]+)`)
 )
 
 type urlMode int
@@ -178,17 +178,17 @@ type item struct {
 }
 
 var (
-	containerRe = regexp.MustCompile(`(?s)<div class="video_container[^"]*"[^>]*>.*?</div>\s*</div>\s*</div>`)
-	idRe        = regexp.MustCompile(`data-videopreview-id-value="([a-f0-9]{24})"`)
-	durationRe  = regexp.MustCompile(`data-videopreview-duration-value="(\d+)"`)
-	hrefRe      = regexp.MustCompile(`href="(/video/[^"]+)"`)
-	titleRe     = regexp.MustCompile(`(?s)<span class="block text-xs lg:text-sm text-foreground font-semibold truncate[^"]*">([^<]+)</span>`)
-	thumbRe     = regexp.MustCompile(`<img[^>]+data-videopreview-target="image"[^>]+src="([^"]+)"`)
-	dateRe      = regexp.MustCompile(`<span class="mx-1 lg:mx-2">.*?</span>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
-	viewsRe     = regexp.MustCompile(`(?s)<svg[^>]*viewBox="0 0 576 512"[^>]*>.*?</svg>\s*\n\s*(\d[\d.]*K?)`)
-	performerRe = regexp.MustCompile(`<a[^>]+class="scrollup text-ring font-medium capitalize[^"]*"[^>]+href="/pornstar/[^"]*">([^<]+)</a>`)
-	totalRe     = regexp.MustCompile(`(?s)<p[^>]+id="resultsCount"[^>]*>\s*([\d,]+)\s*results`)
-	nextRe      = regexp.MustCompile(`<link rel="next"`)
+	containerRe = lazyre.New(`(?s)<div class="video_container[^"]*"[^>]*>.*?</div>\s*</div>\s*</div>`)
+	idRe        = lazyre.New(`data-videopreview-id-value="([a-f0-9]{24})"`)
+	durationRe  = lazyre.New(`data-videopreview-duration-value="(\d+)"`)
+	hrefRe      = lazyre.New(`href="(/video/[^"]+)"`)
+	titleRe     = lazyre.New(`(?s)<span class="block text-xs lg:text-sm text-foreground font-semibold truncate[^"]*">([^<]+)</span>`)
+	thumbRe     = lazyre.New(`<img[^>]+data-videopreview-target="image"[^>]+src="([^"]+)"`)
+	dateRe      = lazyre.New(`<span class="mx-1 lg:mx-2">.*?</span>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	viewsRe     = lazyre.New(`(?s)<svg[^>]*viewBox="0 0 576 512"[^>]*>.*?</svg>\s*\n\s*(\d[\d.]*K?)`)
+	performerRe = lazyre.New(`<a[^>]+class="scrollup text-ring font-medium capitalize[^"]*"[^>]+href="/pornstar/[^"]*">([^<]+)</a>`)
+	totalRe     = lazyre.New(`(?s)<p[^>]+id="resultsCount"[^>]*>\s*([\d,]+)\s*results`)
+	nextRe      = lazyre.New(`<link rel="next"`)
 )
 
 func (s *Scraper) fetchPage(ctx context.Context, rawURL string) ([]item, int, bool, error) {

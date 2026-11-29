@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -47,8 +48,8 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?tripforfuck\.com(?:/|$)`)
-	sceneRe = regexp.MustCompile(`/member/movie/([0-9]+-[0-9]+)/`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?tripforfuck\.com(?:/|$)`)
+	sceneRe = lazyre.New(`/member/movie/([0-9]+-[0-9]+)/`)
 )
 
 func (s *Scraper) ID() string { return siteID }
@@ -284,7 +285,7 @@ type listEntry struct {
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="movie-list__item">`)
+	cardSplitRe = lazyre.New(`<div class="movie-list__item">`)
 	cardIDRe    = regexp.MustCompile(`href="[^"]*/member/movie/([0-9]+-[0-9]+)/index\.html"`)
 	cardTitleRe = regexp.MustCompile(`(?s)<p class="mb-1 movie-list__title">\s*<a[^>]*>(.*?)</a>`)
 	// The poster is behind a lazyload placeholder; the real path is on
@@ -327,17 +328,17 @@ type detail struct {
 }
 
 var (
-	scriptRe    = regexp.MustCompile(`(?s)<script.*?</script>`)
-	styleRe     = regexp.MustCompile(`(?s)<style.*?</style>`)
+	scriptRe    = lazyre.New(`(?s)<script.*?</script>`)
+	styleRe     = lazyre.New(`(?s)<style.*?</style>`)
 	detailH1Re  = regexp.MustCompile(`(?s)<h1 class="h3[^"]*">(.*?)</h1>`)
-	actorLinkRe = regexp.MustCompile(`(?s)<a[^>]+href="[^"]*/member/actor/[^"]*"[^>]*>(.*?)</a>`)
+	actorLinkRe = lazyre.New(`(?s)<a[^>]+href="[^"]*/member/actor/[^"]*"[^>]*>(.*?)</a>`)
 	// The cast is one <p class="mb-0"> immediately after the h1. Matching
 	// actor links across the whole page instead swept in the site navigation
 	// ("Models") and a related-performers rail, so a two-woman scene came back
 	// with a dozen names.
 	castParaRe = regexp.MustCompile(`(?s)<p class="mb-0">(.*?)</p>`)
 	tagBlockRe = regexp.MustCompile(`(?s)<div class="search-tags[^"]*">(.*?)</div>`)
-	anchorRe   = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	anchorRe   = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 	// The synopsis is the paragraph between the cast block and the tag list.
 	descRe = regexp.MustCompile(`(?s)</div>\s*<p>(.*?)</p>\s*<div class="search-tags`)
 )
@@ -370,8 +371,8 @@ func parseDetail(body string) detail {
 // ---- helpers ----
 
 var (
-	tagStripRe = regexp.MustCompile(`<[^>]*>`)
-	brRe       = regexp.MustCompile(`(?i)<br\s*/?>`)
+	tagStripRe = lazyre.New(`<[^>]*>`)
+	brRe       = lazyre.New(`(?i)<br\s*/?>`)
 )
 
 func cleanText(s string) string {

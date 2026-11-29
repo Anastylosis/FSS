@@ -12,13 +12,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -56,7 +56,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?jacquieetmicheltv\.net(?:/|$)`)
+var matchRe = lazyre.New(`(?i)^https?://(?:www\.)?jacquieetmicheltv\.net(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -68,11 +68,11 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 // contentHrefRe matches the root-relative detail links on listing pages:
 // /fr/content/{24-hex-id}/{slug}. The id is the scene ID.
-var contentHrefRe = regexp.MustCompile(`href="(/fr/content/([a-f0-9]{24})/[^"]+)"`)
+var contentHrefRe = lazyre.New(`href="(/fr/content/([a-f0-9]{24})/[^"]+)"`)
 
 // pageNumRe pulls page numbers from the ?page=N pagination links so the
 // total scene count can be estimated for progress display.
-var pageNumRe = regexp.MustCompile(`[?&]page=(\d+)`)
+var pageNumRe = lazyre.New(`[?&]page=(\d+)`)
 
 func (s *Scraper) run(ctx context.Context, _ string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -277,7 +277,7 @@ func (v *graphVideoObject) actors() []string {
 	return names
 }
 
-var jsonLDBlockRe = regexp.MustCompile(`(?s)<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>`)
+var jsonLDBlockRe = lazyre.New(`(?s)<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>`)
 
 // extractGraphVideoObject finds the first VideoObject inside an @graph
 // JSON-LD block. Returns nil if none is found.

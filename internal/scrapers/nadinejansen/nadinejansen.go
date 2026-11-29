@@ -23,11 +23,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -68,7 +68,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?nadine-j\.de(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?nadine-j\.de(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -132,18 +132,18 @@ func listingURL(path string, page int) string {
 
 var (
 	// The two catalogues use different card markup, so both are recognised.
-	cardRe = regexp.MustCompile(`<div class="video-teaser"|<a href="/member/video/\d+" class="item"`)
-	idRe   = regexp.MustCompile(`/member/video/(\d+)`)
-	dateRe = regexp.MustCompile(`<(?:div|span) class="(?:text-right text-medium|date)">\s*([A-Z][a-z]{2} \d{1,2}, \d{4})\s*<`)
+	cardRe = lazyre.New(`<div class="video-teaser"|<a href="/member/video/\d+" class="item"`)
+	idRe   = lazyre.New(`/member/video/(\d+)`)
+	dateRe = lazyre.New(`<(?:div|span) class="(?:text-right text-medium|date)">\s*([A-Z][a-z]{2} \d{1,2}, \d{4})\s*<`)
 	// The model catalogue puts performers in the first h2 and the title in the
 	// second; Nadine's own catalogue has only an h3 title.
-	performerRe = regexp.MustCompile(`<h2 class="text-dark">([^<]*)</h2>`)
-	titleRe     = regexp.MustCompile(`<h2 class="mt0 text-sans-serif text-light">([^<]*)</h2>`)
-	altTitleRe  = regexp.MustCompile(`<h3 class="theme">([^<]*)</h3>`)
-	descRe      = regexp.MustCompile(`(?s)<p class="text-medium mt20">(.*?)<a class="btn`)
-	durationRe  = regexp.MustCompile(`See the (\d{1,2}:\d{2}(?::\d{2})?) min`)
-	thumbRe     = regexp.MustCompile(`src="(/open/videos/previews/\d+/[^"]+)"`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	performerRe = lazyre.New(`<h2 class="text-dark">([^<]*)</h2>`)
+	titleRe     = lazyre.New(`<h2 class="mt0 text-sans-serif text-light">([^<]*)</h2>`)
+	altTitleRe  = lazyre.New(`<h3 class="theme">([^<]*)</h3>`)
+	descRe      = lazyre.New(`(?s)<p class="text-medium mt20">(.*?)<a class="btn`)
+	durationRe  = lazyre.New(`See the (\d{1,2}:\d{2}(?::\d{2})?) min`)
+	thumbRe     = lazyre.New(`src="(/open/videos/previews/\d+/[^"]+)"`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 type listItem struct {

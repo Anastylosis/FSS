@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -53,8 +54,8 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?hungyoungbrit\.com(?:/|$)`)
-	sceneRe = regexp.MustCompile(`/tour/updates/([^/?#]+)\.html`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?hungyoungbrit\.com(?:/|$)`)
+	sceneRe = lazyre.New(`/tour/updates/([^/?#]+)\.html`)
 )
 
 func (s *Scraper) ID() string { return siteID }
@@ -292,7 +293,7 @@ type listEntry struct {
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="[^"]*video-thumb"[^>]*data-setid="(\d+)"`)
+	cardSplitRe = lazyre.New(`<div class="[^"]*video-thumb"[^>]*data-setid="(\d+)"`)
 	cardHrefRe  = regexp.MustCompile(`href="[^"]*/tour/updates/([^"/?#]+)\.html"`)
 	cardTitleRe = regexp.MustCompile(`(?s)<h3 class="scene-title">(.*?)</h3>`)
 	cardThumbRe = regexp.MustCompile(`src0_1x="([^"]+)"`)
@@ -337,16 +338,16 @@ var (
 	// The tour ships a second, commented-out copy of the whole scene panel.
 	// Stripping comments first is what keeps the parser off markup that is not
 	// really on the page — the commented copy even carries a fuller synopsis.
-	commentRe  = regexp.MustCompile(`(?s)<!--.*?-->`)
-	scriptRe   = regexp.MustCompile(`(?s)<script.*?</script>`)
+	commentRe  = lazyre.New(`(?s)<!--.*?-->`)
+	scriptRe   = lazyre.New(`(?s)<script.*?</script>`)
 	titleRe    = regexp.MustCompile(`(?s)<h3 class=['"]titleHYB['"]>(.*?)</h3>`)
 	modelsRe   = regexp.MustCompile(`(?s)<span class="update_models">(.*?)</span>`)
-	anchorRe   = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	anchorRe   = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 	lengthRe   = regexp.MustCompile(`Scene Length:\s*(\d+)`)
 	releaseRe  = regexp.MustCompile(`Release Date:\s*(\d{4}-\d{2}-\d{2})`)
 	ogDescRe   = regexp.MustCompile(`<meta property="og:description" content="([^"]*)"`)
 	contentRe  = regexp.MustCompile(`src="([^"]*/tour/content/[^"]+)"`)
-	setPathRe  = regexp.MustCompile(`/tour/content/(?:contentthumbs/)?(?:\d+/\d+/)?(\d+)-\d+x\.jpg`)
+	setPathRe  = lazyre.New(`/tour/content/(?:contentthumbs/)?(?:\d+/\d+/)?(\d+)-\d+x\.jpg`)
 	sceneTitle = regexp.MustCompile(`<meta property="og:title" content="([^"]*)"`)
 )
 
@@ -390,7 +391,7 @@ func parseDetail(body string) detail {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

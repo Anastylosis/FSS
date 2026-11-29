@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -33,8 +34,8 @@ const (
 )
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?woodmanfilms\.com(?:/|$)`)
-	pornstarRe = regexp.MustCompile(`/pornstar/([\w-]+_\d+)`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?woodmanfilms\.com(?:/|$)`)
+	pornstarRe = lazyre.New(`/pornstar/([\w-]+_\d+)`)
 )
 
 type Scraper struct {
@@ -359,16 +360,16 @@ func splitCast(raw string) []string {
 }
 
 var (
-	blockStartRe = regexp.MustCompile(`<div class="block_960_item">`)
-	hrefRe       = regexp.MustCompile(`<a href="(/scene/[^"]+)"`)
-	itemTitRe    = regexp.MustCompile(`<div class="item_title">([^<]+)</div>`)
-	itemImgRe    = regexp.MustCompile(`<img src="([^"]+)"`)
-	infoH3Re     = regexp.MustCompile(`(?s)<h3>([^<]+)</h3>`)
-	lengthRe     = regexp.MustCompile(`Length\s*:\s*([^<\n]+)`)
-	castingRe    = regexp.MustCompile(`Casting\s*:\s*([^<\n]+)`)
-	sceneIDRe    = regexp.MustCompile(`_(\d+)(?:\.html)?$`)
-	lastPageRe   = regexp.MustCompile(`<a href="/scene\?page=(\d+)"[^>]*class="item last"`)
-	pageNumRe    = regexp.MustCompile(`page=(\d+)`)
+	blockStartRe = lazyre.New(`<div class="block_960_item">`)
+	hrefRe       = lazyre.New(`<a href="(/scene/[^"]+)"`)
+	itemTitRe    = lazyre.New(`<div class="item_title">([^<]+)</div>`)
+	itemImgRe    = lazyre.New(`<img src="([^"]+)"`)
+	infoH3Re     = lazyre.New(`(?s)<h3>([^<]+)</h3>`)
+	lengthRe     = lazyre.New(`Length\s*:\s*([^<\n]+)`)
+	castingRe    = lazyre.New(`Casting\s*:\s*([^<\n]+)`)
+	sceneIDRe    = lazyre.New(`_(\d+)(?:\.html)?$`)
+	lastPageRe   = lazyre.New(`<a href="/scene\?page=(\d+)"[^>]*class="item last"`)
+	pageNumRe    = lazyre.New(`page=(\d+)`)
 )
 
 func parseListingPage(body []byte, base string) []listingScene {
@@ -479,11 +480,11 @@ type detailData struct {
 }
 
 var (
-	detTitleRe = regexp.MustCompile(`<span class="scene_title">([^<]+)</span>`)
-	detDurRe   = regexp.MustCompile(`(?s)<span class="label_info">Length</span>\s*:\s*<span class="yellow">([^<]+)</span>`)
-	detStarRe  = regexp.MustCompile(`(?s)<a href="/pornstar/[^"]*">\s*<h3>([^<]+)</h3>`)
-	detMovieRe = regexp.MustCompile(`(?s)<div class="movie_infos">(.*?)</div>`)
-	movieDescR = regexp.MustCompile(`(?s)<label>Description\s*:</label>\s*([^<]+)`)
+	detTitleRe = lazyre.New(`<span class="scene_title">([^<]+)</span>`)
+	detDurRe   = lazyre.New(`(?s)<span class="label_info">Length</span>\s*:\s*<span class="yellow">([^<]+)</span>`)
+	detStarRe  = lazyre.New(`(?s)<a href="/pornstar/[^"]*">\s*<h3>([^<]+)</h3>`)
+	detMovieRe = lazyre.New(`(?s)<div class="movie_infos">(.*?)</div>`)
+	movieDescR = lazyre.New(`(?s)<label>Description\s*:</label>\s*([^<]+)`)
 )
 
 func parseDetailPage(body []byte) detailData {

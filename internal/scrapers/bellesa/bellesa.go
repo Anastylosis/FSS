@@ -7,12 +7,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -46,7 +46,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var channelPathRe = regexp.MustCompile(`^/channels/([^/]+)/?$`)
+var channelPathRe = lazyre.New(`^/channels/([^/]+)/?$`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return providerHandle(u) != ""
@@ -184,7 +184,7 @@ func (s *Scraper) run(ctx context.Context, studioURL, handle string, opts scrape
 
 // initialDataRe locates the server-rendered state the listing page carries. The
 // page is a React app: the video list is in this blob, not in the markup.
-var initialDataRe = regexp.MustCompile(`window\.__INITIAL_DATA__\s*=\s*`)
+var initialDataRe = lazyre.New(`window\.__INITIAL_DATA__\s*=\s*`)
 
 func (s *Scraper) fetchPage(ctx context.Context, pageURL string) (*initialData, error) {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{
@@ -306,7 +306,7 @@ func sceneURL(id int, title string) string {
 	return fmt.Sprintf("https://www.bellesa.co/videos/%d/%s", id, slug)
 }
 
-var nonSlugRe = regexp.MustCompile(`[^a-z0-9]+`)
+var nonSlugRe = lazyre.New(`[^a-z0-9]+`)
 
 func slugify(title string) string {
 	t := strings.ToLower(title)

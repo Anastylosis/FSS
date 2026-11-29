@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -24,15 +24,15 @@ const siteID = "a1c"
 var siteBase = "https://www.a1c.jp"
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:www\.)?a1c\.jp/(~[^/?#]+|brandpage/[^/?#]+)`)
-	commentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
-	itemRe    = regexp.MustCompile(`(?s)<li>\s*<a href="(?:\./)?product/([^"/]+)\.html">(.*?)</li>`)
-	imgRe     = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	imgTagRe  = regexp.MustCompile(`<img[^>]*>`)
-	dateRe    = regexp.MustCompile(`(\d{4})/(\d{1,2})(?:/(\d{1,2}))?\s*Release`)
-	titleRe   = regexp.MustCompile(`(?s)<title>(.*?)</title>`)
-	brRe      = regexp.MustCompile(`(?i)<br\s*/?>`)
-	stripRe   = regexp.MustCompile(`<[^>]+>`)
+	matchRe   = lazyre.New(`^https?://(?:www\.)?a1c\.jp/(~[^/?#]+|brandpage/[^/?#]+)`)
+	commentRe = lazyre.New(`(?s)<!--.*?-->`)
+	itemRe    = lazyre.New(`(?s)<li>\s*<a href="(?:\./)?product/([^"/]+)\.html">(.*?)</li>`)
+	imgRe     = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	imgTagRe  = lazyre.New(`<img[^>]*>`)
+	dateRe    = lazyre.New(`(\d{4})/(\d{1,2})(?:/(\d{1,2}))?\s*Release`)
+	titleRe   = lazyre.New(`(?s)<title>(.*?)</title>`)
+	brRe      = lazyre.New(`(?i)<br\s*/?>`)
+	stripRe   = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

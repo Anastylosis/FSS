@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -57,23 +57,23 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardRe        = regexp.MustCompile(`<div class="episode-card">`)
-	titleRe       = regexp.MustCompile(`<h3>([^<]+)</h3>`)
-	thumbRe       = regexp.MustCompile(`<img src="([^"]+)"[^>]*alt="([^"]*)"`)
-	epNumRe       = regexp.MustCompile(`<div class="ep-num">([^<]+)</div>`)
-	descRe        = regexp.MustCompile(`(?s)<div class="ep-desc">(.*?)</div>`)
-	watchURLRe    = regexp.MustCompile(`<a href="([^"]+/trailers/[^"]+\.html)"`)
-	starringRe    = regexp.MustCompile(`(?i)Starring:\s*(.+)`)
-	trailerSlugRe = regexp.MustCompile(`/trailers/([^/]+)\.html`)
+	cardRe        = lazyre.New(`<div class="episode-card">`)
+	titleRe       = lazyre.New(`<h3>([^<]+)</h3>`)
+	thumbRe       = lazyre.New(`<img src="([^"]+)"[^>]*alt="([^"]*)"`)
+	epNumRe       = lazyre.New(`<div class="ep-num">([^<]+)</div>`)
+	descRe        = lazyre.New(`(?s)<div class="ep-desc">(.*?)</div>`)
+	watchURLRe    = lazyre.New(`<a href="([^"]+/trailers/[^"]+\.html)"`)
+	starringRe    = lazyre.New(`(?i)Starring:\s*(.+)`)
+	trailerSlugRe = lazyre.New(`/trailers/([^/]+)\.html`)
 
-	detailDateRe    = regexp.MustCompile(`Added:\s*(\w+ \d{1,2}, \d{4})`)
-	detailRuntimeRe = regexp.MustCompile(`Runtime:\s*(?:\d+[^,]*,\s*)?(\d+:\d{2}(?::\d{2})?)`)
-	detailTagsRe    = regexp.MustCompile(`(?s)<ul class="tags">(.*?)</ul>`)
-	detailTagRe     = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
-	detailDescRe    = regexp.MustCompile(`(?s)<div class="description">\s*<h3>[^<]*</h3>\s*<p>(.*?)</p>`)
+	detailDateRe    = lazyre.New(`Added:\s*(\w+ \d{1,2}, \d{4})`)
+	detailRuntimeRe = lazyre.New(`Runtime:\s*(?:\d+[^,]*,\s*)?(\d+:\d{2}(?::\d{2})?)`)
+	detailTagsRe    = lazyre.New(`(?s)<ul class="tags">(.*?)</ul>`)
+	detailTagRe     = lazyre.New(`<a[^>]*>([^<]+)</a>`)
+	detailDescRe    = lazyre.New(`(?s)<div class="description">\s*<h3>[^<]*</h3>\s*<p>(.*?)</p>`)
 
-	brTagRe    = regexp.MustCompile(`<br\s*/?\s*>`)
-	stripTagRe = regexp.MustCompile(`<[^>]+>`)
+	brTagRe    = lazyre.New(`<br\s*/?\s*>`)
+	stripTagRe = lazyre.New(`<[^>]+>`)
 )
 
 type episode struct {

@@ -20,12 +20,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -64,8 +64,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe     = regexp.MustCompile(`^https?://(?:www\.)?mplstudios\.com(?:/|$)`)
-	portfolioRe = regexp.MustCompile(`/portfolio/(\d+)-([^/]+)`)
+	matchRe     = lazyre.New(`^https?://(?:www\.)?mplstudios\.com(?:/|$)`)
+	portfolioRe = lazyre.New(`/portfolio/(\d+)-([^/]+)`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -140,22 +140,22 @@ var (
 	// scriptRe strips <script> blocks before parsing. The page embeds a JS
 	// template that reproduces the card markup verbatim for infinite scroll;
 	// left in place it would parse as a bogus card.
-	scriptRe = regexp.MustCompile(`(?s)<script\b.*?</script>`)
+	scriptRe = lazyre.New(`(?s)<script\b.*?</script>`)
 	// gridRe locates the results container — "updateGrid" on listing pages,
 	// "modelGrid" on portfolios — so navigation and footer markup is excluded.
-	gridRe = regexp.MustCompile(`id="(?:updateGrid|modelGrid)"`)
+	gridRe = lazyre.New(`id="(?:updateGrid|modelGrid)"`)
 	// cardStartRe matches one grid card's opening tag. Listing pages use
 	// `class="text-center mb-3 box1"`; portfolio pages append the
 	// `updatePhoto`/`updateVideo` filter class, captured in group 1.
-	cardStartRe = regexp.MustCompile(`<div class="text-center mb-3 box1([^"]*)"`)
-	updateRe    = regexp.MustCompile(`href="/update/([^/"]+)/"`)
-	coverRe     = regexp.MustCompile(`class="stdCover[^"]*"\s+src="([^"]+)"`)
-	dateRe      = regexp.MustCompile(`<span class="ellipsis">([A-Z][a-z]{2} \d{1,2}, \d{4})</span>`)
-	modelRe     = regexp.MustCompile(`href="/portfolio/\d+-[^"]*"[^>]*>([^<]+)</a>`)
-	titleRe     = regexp.MustCompile(`<span class="ellipsis" title="([^"]*)"`)
-	photogRe    = regexp.MustCompile(`href="/photographers/\d+-[^"]*"[^>]*>([^<]+)</a>`)
-	lengthRe    = regexp.MustCompile(`Movie Length:\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
-	slugTrail   = regexp.MustCompile(`^([0-9]+[a-z]*[0-9]*)-(.*)$`)
+	cardStartRe = lazyre.New(`<div class="text-center mb-3 box1([^"]*)"`)
+	updateRe    = lazyre.New(`href="/update/([^/"]+)/"`)
+	coverRe     = lazyre.New(`class="stdCover[^"]*"\s+src="([^"]+)"`)
+	dateRe      = lazyre.New(`<span class="ellipsis">([A-Z][a-z]{2} \d{1,2}, \d{4})</span>`)
+	modelRe     = lazyre.New(`href="/portfolio/\d+-[^"]*"[^>]*>([^<]+)</a>`)
+	titleRe     = lazyre.New(`<span class="ellipsis" title="([^"]*)"`)
+	photogRe    = lazyre.New(`href="/photographers/\d+-[^"]*"[^>]*>([^<]+)</a>`)
+	lengthRe    = lazyre.New(`Movie Length:\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
+	slugTrail   = lazyre.New(`^([0-9]+[a-z]*[0-9]*)-(.*)$`)
 )
 
 type card struct {

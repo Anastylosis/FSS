@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -73,11 +74,11 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	categoryRe = regexp.MustCompile(`^/videos/([^/?#]+)`)
-	pageNumRe  = regexp.MustCompile(`^\d+$`)
-	durationRe = regexp.MustCompile(`(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
-	pagerRe    = regexp.MustCompile(`href='[^']*/videos/(?:[^/']+/)?(\d+)'\s+class="page-link"`)
+	categoryRe = lazyre.New(`^/videos/([^/?#]+)`)
+	pageNumRe  = lazyre.New(`^\d+$`)
+	durationRe = lazyre.New(`(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
+	pagerRe    = lazyre.New(`href='[^']*/videos/(?:[^/']+/)?(\d+)'\s+class="page-link"`)
 )
 
 // category extracts the category slug from an operator URL, or "" for the

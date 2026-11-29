@@ -9,13 +9,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -30,7 +30,7 @@ const (
 
 var siteBase = "https://ibicella.com"
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?ibicella\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?ibicella\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -146,17 +146,17 @@ type card struct {
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`data-product-mini-parent`)
-	cardLinkRe  = regexp.MustCompile(`(?s)<h3 class="h6 mb-0">\s*<a href="[^"]*/shop/([^"/]+)">(.*?)</a>`)
-	cardPriceRe = regexp.MustCompile(`<span class="me-2">\s*([\d.,]+)\s*€`)
-	cardDurRe   = regexp.MustCompile(`badge">\s*([\d:]+)\s*<`)
-	tagRe       = regexp.MustCompile(`<[^>]*>`)
-	metaRe      = regexp.MustCompile(`<meta\s+(?:property|name)="([^"]+)"\s+content="([^"]*)"`)
-	dateRe      = regexp.MustCompile(`itemprop="datePublished"\s+dateTime="([^"]+)"`)
-	durRe       = regexp.MustCompile(`(?s)Durée:\s*<span[^>]*>\s*([\d:]+)\s*</span>`)
-	descRe      = regexp.MustCompile(`(?s)<h2 class="h3 mb-sm-4">.*?</h2>\s*<p[^>]*>(.*?)</p>\s*(?:</p>)?\s*</div>`)
-	hashtagRe   = regexp.MustCompile(`(?s)href="[^"]*\?s=[^"]*"[^>]*>\s*<span[^>]*>#</span>(.*?)</a>`)
-	crumbRe     = regexp.MustCompile(`(?s)<li class="breadcrumb-item[^"]*"[^>]*>\s*<a href="https?://[^/"]+/[^/"]+/[^"]+">(.*?)</a>`)
+	cardSplitRe = lazyre.New(`data-product-mini-parent`)
+	cardLinkRe  = lazyre.New(`(?s)<h3 class="h6 mb-0">\s*<a href="[^"]*/shop/([^"/]+)">(.*?)</a>`)
+	cardPriceRe = lazyre.New(`<span class="me-2">\s*([\d.,]+)\s*€`)
+	cardDurRe   = lazyre.New(`badge">\s*([\d:]+)\s*<`)
+	tagRe       = lazyre.New(`<[^>]*>`)
+	metaRe      = lazyre.New(`<meta\s+(?:property|name)="([^"]+)"\s+content="([^"]*)"`)
+	dateRe      = lazyre.New(`itemprop="datePublished"\s+dateTime="([^"]+)"`)
+	durRe       = lazyre.New(`(?s)Durée:\s*<span[^>]*>\s*([\d:]+)\s*</span>`)
+	descRe      = lazyre.New(`(?s)<h2 class="h3 mb-sm-4">.*?</h2>\s*<p[^>]*>(.*?)</p>\s*(?:</p>)?\s*</div>`)
+	hashtagRe   = lazyre.New(`(?s)href="[^"]*\?s=[^"]*"[^>]*>\s*<span[^>]*>#</span>(.*?)</a>`)
+	crumbRe     = lazyre.New(`(?s)<li class="breadcrumb-item[^"]*"[^>]*>\s*<a href="https?://[^/"]+/[^/"]+/[^"]+">(.*?)</a>`)
 )
 
 func parseList(body string) []card {

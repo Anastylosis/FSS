@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -57,18 +58,18 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe   = regexp.MustCompile(`<div class="updateDetails">`)
-	hrefRe        = regexp.MustCompile(`<a\s+href="([^"]+)"`)
-	posterRe      = regexp.MustCompile(`poster="([^"]+)"`)
-	imgThumbRe    = regexp.MustCompile(`src="([^"]+contentthumbs[^"]+)"`)
-	contentIDRe   = regexp.MustCompile(`/contentthumbs/\d+/\d+/(\d+)`)
-	titleRe       = regexp.MustCompile(`<h4>\s*([^<]+?)\s*</h4>`)
-	modelsBlockRe = regexp.MustCompile(`(?s)<span class="tour_update_models">(.*?)</span>`)
-	modelLinkRe   = regexp.MustCompile(`>([^<]+)</a>`)
-	availDateRe   = regexp.MustCompile(`class="availdate"[^>]*>\s*([^<]+?)\s*</span>`)
-	durationRe    = regexp.MustCompile(`(\d{1,2}:\d{2})\s*min`)
+	cardSplitRe   = lazyre.New(`<div class="updateDetails">`)
+	hrefRe        = lazyre.New(`<a\s+href="([^"]+)"`)
+	posterRe      = lazyre.New(`poster="([^"]+)"`)
+	imgThumbRe    = lazyre.New(`src="([^"]+contentthumbs[^"]+)"`)
+	contentIDRe   = lazyre.New(`/contentthumbs/\d+/\d+/(\d+)`)
+	titleRe       = lazyre.New(`<h4>\s*([^<]+?)\s*</h4>`)
+	modelsBlockRe = lazyre.New(`(?s)<span class="tour_update_models">(.*?)</span>`)
+	modelLinkRe   = lazyre.New(`>([^<]+)</a>`)
+	availDateRe   = lazyre.New(`class="availdate"[^>]*>\s*([^<]+?)\s*</span>`)
+	durationRe    = lazyre.New(`(\d{1,2}:\d{2})\s*min`)
 	// listing/category URL the operator may pass directly
-	listingURLRe = regexp.MustCompile(`/categories/([A-Za-z0-9_-]+?)_\d+_[a-z]\.html`)
+	listingURLRe = lazyre.New(`/categories/([A-Za-z0-9_-]+?)_\d+_[a-z]\.html`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

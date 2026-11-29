@@ -11,11 +11,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -51,7 +51,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?dezyred\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?dezyred\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -174,7 +174,7 @@ func (s *Scraper) fetchModels(ctx context.Context) (map[int]string, error) {
 	return out, nil
 }
 
-var tagStripRe = regexp.MustCompile(`<[^>]+>`)
+var tagStripRe = lazyre.New(`<[^>]+>`)
 
 func toScene(studioURL string, g game, modelNames map[int]string, now time.Time) models.Scene {
 	id := strings.TrimSpace(g.ID)

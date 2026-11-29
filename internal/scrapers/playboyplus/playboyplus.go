@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -29,9 +29,9 @@ const (
 )
 
 var (
-	siteRe   = regexp.MustCompile(`^https?://(?:www\.)?playboyplus\.com(?:/|$)`)
-	modelRe  = regexp.MustCompile(`/model/view/[^/]+/(\d+)`)
-	apiKeyRe = regexp.MustCompile(`"algolia"\s*:\s*\{[^}]*"apiKey"\s*:\s*"([^"]+)"`)
+	siteRe   = lazyre.New(`^https?://(?:www\.)?playboyplus\.com(?:/|$)`)
+	modelRe  = lazyre.New(`/model/view/[^/]+/(\d+)`)
+	apiKeyRe = lazyre.New(`"algolia"\s*:\s*\{[^}]*"apiKey"\s*:\s*"([^"]+)"`)
 )
 
 type Scraper struct {

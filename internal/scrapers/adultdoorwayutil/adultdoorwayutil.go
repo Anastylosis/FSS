@@ -51,6 +51,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -102,37 +103,37 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // the `item-video` subclass (Cherry Pimps does) because some Adult Doorway
 // sites use the plain-thumbnail variant `item-thumb` without `videothumb`.
 var (
-	cardStartRe = regexp.MustCompile(`<div class="item-update[^"]*"`)
-	titleRe     = regexp.MustCompile(`(?s)<div class="item-title">\s*<a[^>]+title="([^"]+)"`)
-	sceneURLRe  = regexp.MustCompile(`(?s)<div class="item-title">\s*<a\s+href="([^"]+)"`)
-	posterRe    = regexp.MustCompile(`data-videoposter="([^"]+)"`)
-	imgThumbRe  = regexp.MustCompile(`<img[^>]+class="[^"]*stdimage[^"]*"[^>]+src="([^"]+)"`)
-	imgThumbAlt = regexp.MustCompile(`<img[^>]+src="([^"]+)"[^>]+class="[^"]*stdimage[^"]*"`)
-	durationRe  = regexp.MustCompile(`Runtime:\s*([0-9:]+)`)
+	cardStartRe = lazyre.New(`<div class="item-update[^"]*"`)
+	titleRe     = lazyre.New(`(?s)<div class="item-title">\s*<a[^>]+title="([^"]+)"`)
+	sceneURLRe  = lazyre.New(`(?s)<div class="item-title">\s*<a\s+href="([^"]+)"`)
+	posterRe    = lazyre.New(`data-videoposter="([^"]+)"`)
+	imgThumbRe  = lazyre.New(`<img[^>]+class="[^"]*stdimage[^"]*"[^>]+src="([^"]+)"`)
+	imgThumbAlt = lazyre.New(`<img[^>]+src="([^"]+)"[^>]+class="[^"]*stdimage[^"]*"`)
+	durationRe  = lazyre.New(`Runtime:\s*([0-9:]+)`)
 	// Not every site on this template labels the runtime. himeros.tv writes the
 	// item-date row as "August 17, 2026 | 22:44 | 1,780 views", so a bare
 	// HH:MM(:SS) between pipes is the fallback — only consulted when the
 	// labelled form is absent, so the labelled sites are unaffected.
-	itemDateRowRe = regexp.MustCompile(`(?s)<div class="item-date">(.*?)</div>`)
-	bareRuntimeRe = regexp.MustCompile(`(?:^|\|)\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*(?:\||$)`)
+	itemDateRowRe = lazyre.New(`(?s)<div class="item-date">(.*?)</div>`)
+	bareRuntimeRe = lazyre.New(`(?:^|\|)\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*(?:\||$)`)
 	// Case-insensitive: Adult Doorway's own sites slug in lowercase, but the
 	// same template is used with mixed-case slugs (himeros.tv publishes
 	// `/tour/trailers/The-Good-Boys.html`), and a lowercase-only pattern
 	// matched none of them — the listing parsed to zero scenes.
-	slugFromURL  = regexp.MustCompile(`/trailers/([A-Za-z0-9][A-Za-z0-9-]*)\.html`)
-	categorySlug = regexp.MustCompile(`/categories/([^_/.]+)`)
-	maxPageRe    = regexp.MustCompile(`movies_(\d+)_d\.html`)
+	slugFromURL  = lazyre.New(`/trailers/([A-Za-z0-9][A-Za-z0-9-]*)\.html`)
+	categorySlug = lazyre.New(`/categories/([^_/.]+)`)
+	maxPageRe    = lazyre.New(`movies_(\d+)_d\.html`)
 )
 
 const cardEnd = "<!--//item-update-->"
 
 // Detail-page regexes.
 var (
-	detailTitleRe = regexp.MustCompile(`<h1 class="highlight"[^>]*>([^<]+)</h1>`)
-	detailMetaRe  = regexp.MustCompile(`<strong>Added:</strong>\s*([A-Z][a-z]+ \d{1,2}, \d{4})(?:\s*\|\s*Runtime:\s*([0-9:]+))?`)
-	infoBlockRe   = regexp.MustCompile(`(?s)<div class="update-info-block"[^>]*>(.*?)</div>`)
-	tagListRe     = regexp.MustCompile(`(?s)<ul class="tags">(.*?)</ul>`)
-	tagItemRe     = regexp.MustCompile(`<a[^>]+href="[^"]*/categories/[^"]+"[^>]*>([^<]+)</a>`)
+	detailTitleRe = lazyre.New(`<h1 class="highlight"[^>]*>([^<]+)</h1>`)
+	detailMetaRe  = lazyre.New(`<strong>Added:</strong>\s*([A-Z][a-z]+ \d{1,2}, \d{4})(?:\s*\|\s*Runtime:\s*([0-9:]+))?`)
+	infoBlockRe   = lazyre.New(`(?s)<div class="update-info-block"[^>]*>(.*?)</div>`)
+	tagListRe     = lazyre.New(`(?s)<ul class="tags">(.*?)</ul>`)
+	tagItemRe     = lazyre.New(`<a[^>]+href="[^"]*/categories/[^"]+"[^>]*>([^<]+)</a>`)
 )
 
 type sceneItem struct {
@@ -500,7 +501,7 @@ func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {
 // check a site-side outage reads as a page with no scenes on it — every
 // listing parses to zero results and the run looks like an empty catalogue
 // rather than a failure.
-var dbErrorRe = regexp.MustCompile(`(?i)Error</B></span> connecting to database server|PDO Error Message`)
+var dbErrorRe = lazyre.New(`(?i)Error</B></span> connecting to database server|PDO Error Message`)
 
 func checkCMSError(body []byte) error {
 	if dbErrorRe.Match(body) {

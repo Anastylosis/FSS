@@ -11,12 +11,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -29,18 +29,18 @@ const (
 )
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?buddhabangxxx\.com(?:/|$)`)
-	categoryRe = regexp.MustCompile(`^/video-category/([^/]+)`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?buddhabangxxx\.com(?:/|$)`)
+	categoryRe = lazyre.New(`^/video-category/([^/]+)`)
 
-	articleRe   = regexp.MustCompile(`<article id="post-(\d+)" class="([^"]*)"`)
-	titleLinkRe = regexp.MustCompile(`class="post-listing-title" href="([^"]+)" title="([^"]*)"`)
-	imgRe       = regexp.MustCompile(`<img[^>]*class="blog-img"[^>]*>`)
-	srcRe       = regexp.MustCompile(`\ssrc="([^"]+)"`)
-	srcsetRe    = regexp.MustCompile(`srcset="([^"]+)"`)
-	catClassRe  = regexp.MustCompile(`vidmov_video_category-([a-z0-9-]+)`)
-	totalRe     = regexp.MustCompile(`data-append-id="#beeteam368_main-archive-page"\s+data-total-pages="(\d+)"`)
-	tagRe       = regexp.MustCompile(`<[^>]+>`)
-	spaceRe     = regexp.MustCompile(`\s+`)
+	articleRe   = lazyre.New(`<article id="post-(\d+)" class="([^"]*)"`)
+	titleLinkRe = lazyre.New(`class="post-listing-title" href="([^"]+)" title="([^"]*)"`)
+	imgRe       = lazyre.New(`<img[^>]*class="blog-img"[^>]*>`)
+	srcRe       = lazyre.New(`\ssrc="([^"]+)"`)
+	srcsetRe    = lazyre.New(`srcset="([^"]+)"`)
+	catClassRe  = lazyre.New(`vidmov_video_category-([a-z0-9-]+)`)
+	totalRe     = lazyre.New(`data-append-id="#beeteam368_main-archive-page"\s+data-total-pages="(\d+)"`)
+	tagRe       = lazyre.New(`<[^>]+>`)
+	spaceRe     = lazyre.New(`\s+`)
 )
 
 // Scraper implements scraper.StudioScraper for buddhabangxxx.com.

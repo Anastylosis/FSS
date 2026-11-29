@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -58,7 +59,7 @@ func (s *Scraper) Patterns() []string {
 // Scoped to /vod/ on purpose: the bare host belongs to the `thelisaann`
 // marketing scraper, and both answering for it would make which one runs an
 // accident of registration order.
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?thelisaann\.com/vod(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?thelisaann\.com/vod(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -81,7 +82,7 @@ func (s *Scraper) base(studioURL string) string {
 	return defaultBase
 }
 
-var modelURLRe = regexp.MustCompile(`/vod/models/([^/?#]+)\.html`)
+var modelURLRe = lazyre.New(`/vod/models/([^/?#]+)\.html`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -280,13 +281,13 @@ type listCard struct {
 }
 
 var (
-	cardSplitRe  = regexp.MustCompile(`<div class="update_details"`)
+	cardSplitRe  = lazyre.New(`<div class="update_details"`)
 	setIDRe      = regexp.MustCompile(`data-setid="(\d+)"`)
 	scenePathRe  = regexp.MustCompile(`href="(?:https?://[^"]*?)?(/vod/scenes/[^"?#]+_vids\.html)"`)
 	cardTitleRe  = regexp.MustCompile(`data-title="([^"]*)"`)
 	cardThumbRe  = regexp.MustCompile(`src0_4x="([^"]+)"`)
 	cardThumb1Re = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	packagesRe   = regexp.MustCompile(`(?s)<div id="packageinfo_\d+"[^>]*>\s*(\{.*?\})\s*</div>`)
+	packagesRe   = lazyre.New(`(?s)<div id="packageinfo_\d+"[^>]*>\s*(\{.*?\})\s*</div>`)
 )
 
 type vodPackage struct {
@@ -367,7 +368,7 @@ var (
 	descRe       = regexp.MustCompile(`(?s)<span class="update_description">(.*?)</span>`)
 	modelsRe     = regexp.MustCompile(`(?s)<span class="update_models">(.*?)</span>`)
 	tagsRe       = regexp.MustCompile(`(?s)<span class="update_tags">(.*?)</span>`)
-	anchorTextRe = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	anchorTextRe = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 )
 
 func parseDetail(body string) detail {
@@ -387,7 +388,7 @@ func parseDetail(body string) detail {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

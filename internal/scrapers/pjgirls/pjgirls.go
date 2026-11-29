@@ -13,12 +13,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -55,7 +55,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?pjgirls\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?pjgirls\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -66,14 +66,14 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	locRe = regexp.MustCompile(`<loc>\s*([^<]+?)\s*</loc>`)
-	idRe  = regexp.MustCompile(`/video/(\d+)-`)
+	locRe = lazyre.New(`<loc>\s*([^<]+?)\s*</loc>`)
+	idRe  = lazyre.New(`/video/(\d+)-`)
 	// titleRe pulls the clean title and bracketed date out of the page <title>,
 	// e.g. "Joy of pee - porn video [January 5, 2013] | PJGirls".
-	titleRe  = regexp.MustCompile(`(?s)<title>\s*(.*?)\s*-\s*porn video\s*\[([^\]]+)\]`)
-	infoRe   = regexp.MustCompile(`(?s)<div class="info">(.*?)</div>`)
-	modelRe  = regexp.MustCompile(`<a href="/[^"]*/model/[^"]*"\s+title="([^"]*)"`)
-	lengthRe = regexp.MustCompile(`LENGTH:\s*([0-9:]+)`)
+	titleRe  = lazyre.New(`(?s)<title>\s*(.*?)\s*-\s*porn video\s*\[([^\]]+)\]`)
+	infoRe   = lazyre.New(`(?s)<div class="info">(.*?)</div>`)
+	modelRe  = lazyre.New(`<a href="/[^"]*/model/[^"]*"\s+title="([^"]*)"`)
+	lengthRe = lazyre.New(`LENGTH:\s*([0-9:]+)`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -256,8 +256,8 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 }
 
 var (
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
-	wsCollapseR = regexp.MustCompile(`\s+`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
+	wsCollapseR = lazyre.New(`\s+`)
 )
 
 func cleanText(s string) string {

@@ -25,12 +25,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -71,7 +71,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?lustreality\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?lustreality\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -196,9 +196,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 var errNoVideoObject = errors.New("no VideoObject JSON-LD on the page")
 
 var (
-	ldRe = regexp.MustCompile(`(?s)<script type="application/ld\+json"[^>]*>(.*?)</script>`)
+	ldRe = lazyre.New(`(?s)<script type="application/ld\+json"[^>]*>(.*?)</script>`)
 	// The scene's stable id is the stream UUID on the listing/detail markup.
-	uuidRe = regexp.MustCompile(`stream-lr\.ndevs\.eu/(?:trailer|thumbnail)/([0-9a-f-]{36})`)
+	uuidRe = lazyre.New(`stream-lr\.ndevs\.eu/(?:trailer|thumbnail)/([0-9a-f-]{36})`)
 )
 
 type person struct {

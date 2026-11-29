@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -27,9 +28,9 @@ type Scraper struct {
 	cfg        SiteConfig
 	client     *http.Client
 	base       string
-	hrefRe     *regexp.Regexp
-	pageLinkRe *regexp.Regexp
-	matchRe    *regexp.Regexp
+	hrefRe     *lazyre.Regexp
+	pageLinkRe *lazyre.Regexp
+	matchRe    *lazyre.Regexp
 }
 
 func New(cfg SiteConfig) *Scraper {
@@ -69,10 +70,10 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-func BuildMatchRe(domain, prefix string) *regexp.Regexp {
+func BuildMatchRe(domain, prefix string) *lazyre.Regexp {
 	escaped := strings.ReplaceAll(domain, ".", `\.`)
 	pattern := `^https?://(?:www\.)?` + escaped + `(?:/(?:sd3\.php\?show=recent_video_updates|` + prefix + `(?:/page/\d+)?))?/?$`
-	return regexp.MustCompile(pattern)
+	return lazyre.New(pattern)
 }
 
 func (s *Scraper) MatchesURL(u string) bool {
@@ -177,37 +178,37 @@ type ListItem struct {
 
 var (
 	// Title: <h3> or <h4 class="video-title"> or <p class="member-block_content__title">
-	titleH3Re    = regexp.MustCompile(`<h3[^>]*>\s*(?:<a[^>]*>)?\s*([^<]+?)\s*(?:</a>)?\s*</h3>`)
-	titleH4Re    = regexp.MustCompile(`<h4[^>]*class="video-title"[^>]*>([^<]+)</h4>`)
-	titleBlockRe = regexp.MustCompile(`(?s)<p class="member-block_content__title">\s*(.+?)\s*</p>`)
+	titleH3Re    = lazyre.New(`<h3[^>]*>\s*(?:<a[^>]*>)?\s*([^<]+?)\s*(?:</a>)?\s*</h3>`)
+	titleH4Re    = lazyre.New(`<h4[^>]*class="video-title"[^>]*>([^<]+)</h4>`)
+	titleBlockRe = lazyre.New(`(?s)<p class="member-block_content__title">\s*(.+?)\s*</p>`)
 
 	// Date: ordinal date in various containers
-	dateRe = regexp.MustCompile(`(?:Date:|Posted|class="date"|class="posted"|class="added-date").*?([A-Z][a-z]+\s+\d+\w*\s+\d{4})`)
+	dateRe = lazyre.New(`(?:Date:|Posted|class="date"|class="posted"|class="added-date").*?([A-Z][a-z]+\s+\d+\w*\s+\d{4})`)
 	// Fallback: bare ordinal date
-	dateFallbackRe = regexp.MustCompile(`([A-Z][a-z]+\s+\d{1,2}(?:st|nd|rd|th)\s+\d{4})`)
+	dateFallbackRe = lazyre.New(`([A-Z][a-z]+\s+\d{1,2}(?:st|nd|rd|th)\s+\d{4})`)
 
 	// Section/Category
-	sectionRe = regexp.MustCompile(`Section[:\s]*(?:<[^>]*>)*\s*([^<]+?)(?:</|<br|\s+l\s)`)
+	sectionRe = lazyre.New(`Section[:\s]*(?:<[^>]*>)*\s*([^<]+?)(?:</|<br|\s+l\s)`)
 
 	// Performers
-	perfRe = regexp.MustCompile(`(?:Featuring|Starring|Stars Appearing|Models)[:\s]*(?:<[^>]*>)*\s*([^<]+)`)
+	perfRe = lazyre.New(`(?:Featuring|Starring|Stars Appearing|Models)[:\s]*(?:<[^>]*>)*\s*([^<]+)`)
 
 	// Description: longest <p> that contains 30+ chars of text
-	descRe = regexp.MustCompile(`<p[^>]*>([^<]{30,}?)(?:</p>|<br>|<br\s*/>)`)
+	descRe = lazyre.New(`<p[^>]*>([^<]{30,}?)(?:</p>|<br>|<br\s*/>)`)
 	// Fallback for some templates where desc is not in <p> but after <span>The Story:</span>
-	descStoryRe = regexp.MustCompile(`(?s)The Story:</span>\s*(.+?)(?:<br>|<span)`)
+	descStoryRe = lazyre.New(`(?s)The Story:</span>\s*(.+?)(?:<br>|<span)`)
 
 	// Price
-	priceRe = regexp.MustCompile(`Download this clip for \$(\d+\.\d+)`)
+	priceRe = lazyre.New(`Download this clip for \$(\d+\.\d+)`)
 
 	// Thumbnail
-	thumbRe = regexp.MustCompile(`<img[^>]*src="(sd3\.php\?show=file&path=/videos/\d+/thumb_1\.jpg)"`)
+	thumbRe = lazyre.New(`<img[^>]*src="(sd3\.php\?show=file&path=/videos/\d+/thumb_1\.jpg)"`)
 
 	// Inline tags (Template C only)
-	inlineTagsRe = regexp.MustCompile(`<p>Tags:\s*([^<]+)</p>`)
+	inlineTagsRe = lazyre.New(`<p>Tags:\s*([^<]+)</p>`)
 
 	// Inline duration
-	inlineDurRe = regexp.MustCompile(`Duration:\s*<strong>(\d{2}:\d{2}:\d{2})</strong>`)
+	inlineDurRe = lazyre.New(`Duration:\s*<strong>(\d{2}:\d{2}:\d{2})</strong>`)
 )
 
 func hasInlineTagsOrDuration(body []byte) bool {
@@ -222,7 +223,7 @@ func ParseListing(body []byte, videoPrefix string) []ListItem {
 	return parseListingWithRe(body, buildHrefRe(videoPrefix))
 }
 
-func parseListingWithRe(body []byte, hrefRe *regexp.Regexp) []ListItem {
+func parseListingWithRe(body []byte, hrefRe *lazyre.Regexp) []ListItem {
 	page := string(body)
 
 	allMatches := hrefRe.FindAllStringSubmatchIndex(page, -1)
@@ -363,19 +364,19 @@ func extractDescription(block string) string {
 	return best
 }
 
-func buildHrefRe(prefix string) *regexp.Regexp {
-	return regexp.MustCompile(`href="(` + regexp.QuoteMeta(prefix) + `/(\d+)/[^"#]+)`)
+func buildHrefRe(prefix string) *lazyre.Regexp {
+	return lazyre.New(`href="(` + regexp.QuoteMeta(prefix) + `/(\d+)/[^"#]+)`)
 }
 
 // --- detail page ---
 
 var (
-	detailTagsRe       = regexp.MustCompile(`<h4[^>]*class="customhcolor"[^>]*>([^<]+)</h4>`)
-	detailPerformersRe = regexp.MustCompile(`<h3[^>]*class="customhcolor"[^>]*>([^<]*)</h3>`)
-	detailDescRe       = regexp.MustCompile(`(?s)class="customhcolor2"[^>]*>(.*?)<h[34][^>]*class="customhcolor"`)
-	detailDescFallRe   = regexp.MustCompile(`(?s)class="customhcolor2"[^>]*>(.*?)</(?:div|h2)>`)
-	detailDurationRe   = regexp.MustCompile(`video duration <strong>(\d{2}:\d{2}:\d{2})</strong>`)
-	tagRe              = regexp.MustCompile(`<[^>]*>`)
+	detailTagsRe       = lazyre.New(`<h4[^>]*class="customhcolor"[^>]*>([^<]+)</h4>`)
+	detailPerformersRe = lazyre.New(`<h3[^>]*class="customhcolor"[^>]*>([^<]*)</h3>`)
+	detailDescRe       = lazyre.New(`(?s)class="customhcolor2"[^>]*>(.*?)<h[34][^>]*class="customhcolor"`)
+	detailDescFallRe   = lazyre.New(`(?s)class="customhcolor2"[^>]*>(.*?)</(?:div|h2)>`)
+	detailDurationRe   = lazyre.New(`video duration <strong>(\d{2}:\d{2}:\d{2})</strong>`)
+	tagRe              = lazyre.New(`<[^>]*>`)
 )
 
 type DetailData struct {
@@ -431,13 +432,13 @@ func ParseDetail(body []byte) *DetailData {
 
 // --- pagination ---
 
-var pageNavRe = regexp.MustCompile(`(?s)<div class='pagenav'>(.*?)</div>`)
+var pageNavRe = lazyre.New(`(?s)<div class='pagenav'>(.*?)</div>`)
 
-func buildPageLinkRe(prefix string) *regexp.Regexp {
-	return regexp.MustCompile(regexp.QuoteMeta(prefix) + `/page/(\d+)`)
+func buildPageLinkRe(prefix string) *lazyre.Regexp {
+	return lazyre.New(regexp.QuoteMeta(prefix) + `/page/(\d+)`)
 }
 
-func maxPageFromNavWithRe(body []byte, pageLinkRe *regexp.Regexp) int {
+func maxPageFromNavWithRe(body []byte, pageLinkRe *lazyre.Regexp) int {
 	pm := pageNavRe.FindSubmatch(body)
 	if pm == nil {
 		return 0
@@ -550,7 +551,7 @@ var monthsMap = map[string]time.Month{
 	"october": time.October, "november": time.November, "december": time.December,
 }
 
-var dateParseRe = regexp.MustCompile(`(?i)(\w+)\s+(\d+)\w*\s+(\d{4})`)
+var dateParseRe = lazyre.New(`(?i)(\w+)\s+(\d+)\w*\s+(\d{4})`)
 
 func ParseDate(s string) time.Time {
 	m := dateParseRe.FindStringSubmatch(s)

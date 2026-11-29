@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -215,7 +216,7 @@ func (s *Scraper) listURL(page int) string {
 
 // listingCardRe captures href, title and thumbnail src from a legacy-template
 // card anchor.
-var listingCardRe = regexp.MustCompile(`<a class="link-photo-home" href="([^"]+)" title="([^"]*)">\s*<img[^>]*?\bsrc="([^"]+)"`)
+var listingCardRe = lazyre.New(`<a class="link-photo-home" href="([^"]+)" title="([^"]*)">\s*<img[^>]*?\bsrc="([^"]+)"`)
 
 // modernCardIDRe extracts the numeric scene ID from a modern-template href,
 // regardless of which sub-brand "line" path segment precedes it
@@ -223,14 +224,14 @@ var listingCardRe = regexp.MustCompile(`<a class="link-photo-home" href="([^"]+)
 var modernCardIDRe = regexp.MustCompile(`^(?:/[a-z]{2})?/[a-z0-9-]+/(\d+)-`)
 
 // modernArticleRe isolates one listing card block.
-var modernArticleRe = regexp.MustCompile(`(?s)<article class="card">(.*?)</article>`)
+var modernArticleRe = lazyre.New(`(?s)<article class="card">(.*?)</article>`)
 
 // modernHrefRe, modernThumbRe and modernTitleRe pull the fields out of one
 // modern-template card block.
 var (
-	modernHrefRe  = regexp.MustCompile(`<a href="([^"]+)"`)
-	modernThumbRe = regexp.MustCompile(`<img src="(https://img\.pinkocdn\.com/[^"]+)"`)
-	modernTitleRe = regexp.MustCompile(`<h3 class="card__title">([^<]*)</h3>`)
+	modernHrefRe  = lazyre.New(`<a href="([^"]+)"`)
+	modernThumbRe = lazyre.New(`<img src="(https://img\.pinkocdn\.com/[^"]+)"`)
+	modernTitleRe = lazyre.New(`<h3 class="card__title">([^<]*)</h3>`)
 )
 
 // parseListing extracts the ID, detail URL, title and thumbnail from each
@@ -312,9 +313,9 @@ var (
 	// titoloH4Re isolates the cast <h4> inside the scene's title block so
 	// performer links are scoped to the scene cast (not page chrome). Legacy
 	// template only (Pinko TGirls).
-	titoloH4Re = regexp.MustCompile(`(?s)<div class="titolo-video">.*?<h4>(.*?)</h4>`)
+	titoloH4Re = lazyre.New(`(?s)<div class="titolo-video">.*?<h4>(.*?)</h4>`)
 	// performerRe matches legacy-template cast anchors: /trans-star/.
-	performerRe = regexp.MustCompile(`<a href="/trans-star/[^"]+"[^>]*>([^<]+)</a>`)
+	performerRe = lazyre.New(`<a href="/trans-star/[^"]+"[^>]*>([^<]+)</a>`)
 )
 
 // parseDetail dispatches to the legacy or modern detail-page parser.
@@ -350,23 +351,23 @@ var (
 	// modernTitleH1Re is the authoritative scene title on the modern
 	// template. og:title on this template appends " | Pinko Club" and is
 	// used only as a fallback.
-	modernTitleH1Re = regexp.MustCompile(`<h1 class="video-title">([^<]*)</h1>`)
+	modernTitleH1Re = lazyre.New(`<h1 class="video-title">([^<]*)</h1>`)
 	// modernDescFullRe holds the full per-scene description; og:description
 	// on this template is generic boilerplate marketing copy and is
 	// intentionally ignored.
-	modernDescFullRe = regexp.MustCompile(`(?s)<span class="video-desc__full">(.*?)</span>`)
+	modernDescFullRe = lazyre.New(`(?s)<span class="video-desc__full">(.*?)</span>`)
 	// modernMetaBlockRe isolates the .video-meta block (views/date/duration/
 	// likes) so date and duration extraction can't false-match elsewhere on
 	// the page.
-	modernMetaBlockRe = regexp.MustCompile(`(?s)<div class="video-meta">(.*?)</div>`)
+	modernMetaBlockRe = lazyre.New(`(?s)<div class="video-meta">(.*?)</div>`)
 	// modernDateRe pulls the publish date, formatted DD/MM/YYYY.
-	modernDateRe = regexp.MustCompile(`(\d{2}/\d{2}/\d{4})`)
+	modernDateRe = lazyre.New(`(\d{2}/\d{2}/\d{4})`)
 	// modernDurationRe pulls the whole-minutes duration, e.g. "42 min".
-	modernDurationRe = regexp.MustCompile(`(\d+)\s*min\b`)
+	modernDurationRe = lazyre.New(`(\d+)\s*min\b`)
 	// modernPerformerRe matches modern-template cast entries: the performer
 	// name immediately followed by its /pornostar/{slug}.php "View profile"
 	// link.
-	modernPerformerRe = regexp.MustCompile(`<strong>([^<]+)</strong>\s*<a href="/pornostar/[^"]+\.php">View profile`)
+	modernPerformerRe = lazyre.New(`<strong>([^<]+)</strong>\s*<a href="/pornostar/[^"]+\.php">View profile`)
 )
 
 // parseDetailModern pulls title/description from the modern template's own

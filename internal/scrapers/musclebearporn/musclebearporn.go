@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -28,29 +28,29 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?musclebearporn\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?musclebearporn\.com(?:/|$)`)
 	// categoryRe reads the slug out of a category listing URL, with or without
 	// the page suffix the pager appends.
-	categoryRe = regexp.MustCompile(`/tour/categories/([a-zA-Z0-9-]+?)(?:_(\d+)_d)?\.html`)
+	categoryRe = lazyre.New(`/tour/categories/([a-zA-Z0-9-]+?)(?:_(\d+)_d)?\.html`)
 
 	// Cards are sliced between their opening markers; the grid shares its
 	// closing tags.
-	cardSplitRe = regexp.MustCompile(`data-setid="(\d+)"`)
-	cardLinkRe  = regexp.MustCompile(`<a title="([^"]*)" href="[^"]*(/tour/updates/[^"?#]+\.html)"`)
-	cardImgRe   = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
+	cardSplitRe = lazyre.New(`data-setid="(\d+)"`)
+	cardLinkRe  = lazyre.New(`<a title="([^"]*)" href="[^"]*(/tour/updates/[^"?#]+\.html)"`)
+	cardImgRe   = lazyre.New(`<img[^>]+src="([^"]+)"`)
 
 	// The theme hides the scene's metadata block in HTML comments rather than
 	// dropping it, so these spans are read out of the comment.
-	titleRe  = regexp.MustCompile(`(?s)<span class="update_title">(.*?)</span>`)
-	dateRe   = regexp.MustCompile(`<span class="update_date">\s*(\d{2}/\d{2}/\d{4})`)
-	descRe   = regexp.MustCompile(`(?s)<span class="latest_update_description">(.*?)</span>`)
-	modelsRe = regexp.MustCompile(`(?s)<span class="tour_update_models">(.*?)</span>`)
-	tagsRe   = regexp.MustCompile(`(?s)<span class="tour_update_tags">(.*?)</span>`)
+	titleRe  = lazyre.New(`(?s)<span class="update_title">(.*?)</span>`)
+	dateRe   = lazyre.New(`<span class="update_date">\s*(\d{2}/\d{2}/\d{4})`)
+	descRe   = lazyre.New(`(?s)<span class="latest_update_description">(.*?)</span>`)
+	modelsRe = lazyre.New(`(?s)<span class="tour_update_models">(.*?)</span>`)
+	tagsRe   = lazyre.New(`(?s)<span class="tour_update_tags">(.*?)</span>`)
 
-	posterRe     = regexp.MustCompile(`<video[^>]+poster="([^"]+)"`)
-	trailerRe    = regexp.MustCompile(`<source src="([^"]+\.mp4)"`)
-	anchorTextRe = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	posterRe     = lazyre.New(`<video[^>]+poster="([^"]+)"`)
+	trailerRe    = lazyre.New(`<source src="([^"]+\.mp4)"`)
+	anchorTextRe = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 // dateLayout matches the tour's MM/DD/YYYY.

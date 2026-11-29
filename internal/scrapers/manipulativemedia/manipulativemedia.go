@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -288,7 +289,7 @@ func bestPoster(rel release) string {
 	return ""
 }
 
-var slugCleanRe = regexp.MustCompile(`[^a-z0-9]+`)
+var slugCleanRe = lazyre.New(`[^a-z0-9]+`)
 
 // slugify converts a title into the hyphenated slug used in canonical /video URLs.
 func slugify(title string) string {

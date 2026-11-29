@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -62,13 +63,13 @@ var (
 	// the older "video-card" theme (publichandjobs). tugcasting/publichandjobs
 	// still serve the asset under /tour_pics/{id}-…, but strokies.com dropped
 	// the "_pics" suffix (now /tour/{id}-…) — match both.
-	cardRe  = regexp.MustCompile(`(?s)<a[^>]+href="([^"]*/video/[^"]+)"[^>]*>\s*<img[^>]+src="([^"]*tour(?:_pics)?/(\d+)-[^"]*)"`)
-	titleRe = regexp.MustCompile(`<h1 class="video-title">([^<]*)</h1>`)
-	descRe  = regexp.MustCompile(`(?s)<div class="video-description"[^>]*>(.*?)</div>`)
-	perfRe  = regexp.MustCompile(`<a href="/model/[^"]+/">([^<]+)</a>`)
-	tagRe   = regexp.MustCompile(`<a href="/search/[^"]+/tag">([^<]+)</a>`)
+	cardRe  = lazyre.New(`(?s)<a[^>]+href="([^"]*/video/[^"]+)"[^>]*>\s*<img[^>]+src="([^"]*tour(?:_pics)?/(\d+)-[^"]*)"`)
+	titleRe = lazyre.New(`<h1 class="video-title">([^<]*)</h1>`)
+	descRe  = lazyre.New(`(?s)<div class="video-description"[^>]*>(.*?)</div>`)
+	perfRe  = lazyre.New(`<a href="/model/[^"]+/">([^<]+)</a>`)
+	tagRe   = lazyre.New(`<a href="/search/[^"]+/tag">([^<]+)</a>`)
 
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

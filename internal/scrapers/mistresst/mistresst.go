@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -57,7 +57,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?mistresst\.net(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?mistresst\.net(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -69,7 +69,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 // ---- runner ----
 
-var locRe = regexp.MustCompile(`<loc>\s*([^<]+?)\s*</loc>`)
+var locRe = lazyre.New(`<loc>\s*([^<]+?)\s*</loc>`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -168,12 +168,12 @@ func sceneURLs(body []byte) []string {
 // ---- detail parsing ----
 
 var (
-	titleRe    = regexp.MustCompile(`(?s)<title>\s*(.*?)\s*(?:\|\s*Mistress T)?\s*</title>`)
-	postDateRe = regexp.MustCompile(`(?s)field-name-post-date.*?<div class="field-item even">\s*([^<]+?)\s*</div>`)
-	categoryRe = regexp.MustCompile(`(?s)field-name-field-video-category.*?<a [^>]*>\s*([^<]+?)\s*</a>`)
-	tagsBlock  = regexp.MustCompile(`(?s)field-name-field-tags.*?</div></div></div>`)
-	tagsAnchor = regexp.MustCompile(`<a href="/tags/[^"]*">\s*([^<]+?)\s*</a>`)
-	posterRe   = regexp.MustCompile(`(?s)field-name-field-video-poster.*?<img [^>]*src="([^"]+)"`)
+	titleRe    = lazyre.New(`(?s)<title>\s*(.*?)\s*(?:\|\s*Mistress T)?\s*</title>`)
+	postDateRe = lazyre.New(`(?s)field-name-post-date.*?<div class="field-item even">\s*([^<]+?)\s*</div>`)
+	categoryRe = lazyre.New(`(?s)field-name-field-video-category.*?<a [^>]*>\s*([^<]+?)\s*</a>`)
+	tagsBlock  = lazyre.New(`(?s)field-name-field-tags.*?</div></div></div>`)
+	tagsAnchor = lazyre.New(`<a href="/tags/[^"]*">\s*([^<]+?)\s*</a>`)
+	posterRe   = lazyre.New(`(?s)field-name-field-video-poster.*?<img [^>]*src="([^"]+)"`)
 )
 
 func (s *Scraper) fetchScene(ctx context.Context, studioURL, pageURL string, now time.Time) (models.Scene, error) {

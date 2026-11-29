@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -167,7 +168,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 }
 
-var modelURLRe = regexp.MustCompile(`^https?://[^/]+/models/(\d+)(?:[-/?#]|$)`)
+var modelURLRe = lazyre.New(`^https?://[^/]+/models/(\d+)(?:[-/?#]|$)`)
 
 func modelIDOf(studioURL string) string {
 	if m := modelURLRe.FindStringSubmatch(studioURL); m != nil {
@@ -377,19 +378,19 @@ func (d detail) features(modelID string) bool {
 }
 
 var (
-	tagStripRe = regexp.MustCompile(`(?s)<[^>]*>`)
-	anchorRe   = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe = lazyre.New(`(?s)<[^>]*>`)
+	anchorRe   = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 )
 
 // Liverpool (ManPuppy). The page publishes no date; the sitemap supplies it.
 // A scene without a trailer shows a still where the player would be.
 var (
-	lpTitleRe  = regexp.MustCompile(`(?s)<div class="row item">.*?<h1>(.*?)</h1>`)
-	lpTagsRe   = regexp.MustCompile(`(?s)<div class="tags">(.*?)</div>`)
-	lpDescRe   = regexp.MustCompile(`(?s)<strong>\s*SCENE INFORMATION:\s*</strong>(.*?)</div>`)
-	lpCastRe   = regexp.MustCompile(`(?s)href="[^"]*/models/(\d+)-[^"]*">\s*<span class="name">(.*?)</span>`)
-	lpPosterRe = regexp.MustCompile(`<video[^>]*\sposter="([^"]+)"`)
-	lpStillRe  = regexp.MustCompile(`(?s)<main>\s*<div class="row">\s*<img src="([^"]+)"`)
+	lpTitleRe  = lazyre.New(`(?s)<div class="row item">.*?<h1>(.*?)</h1>`)
+	lpTagsRe   = lazyre.New(`(?s)<div class="tags">(.*?)</div>`)
+	lpDescRe   = lazyre.New(`(?s)<strong>\s*SCENE INFORMATION:\s*</strong>(.*?)</div>`)
+	lpCastRe   = lazyre.New(`(?s)href="[^"]*/models/(\d+)-[^"]*">\s*<span class="name">(.*?)</span>`)
+	lpPosterRe = lazyre.New(`<video[^>]*\sposter="([^"]+)"`)
+	lpStillRe  = lazyre.New(`(?s)<main>\s*<div class="row">\s*<img src="([^"]+)"`)
 )
 
 func parseLiverpool(body []byte) detail {
@@ -416,14 +417,14 @@ func parseLiverpool(body []byte) detail {
 // Eastwood (VRAllure). The heading is "<cast> : <title>"; the page carries its
 // own date, and a runtime in seconds inside a commented-out block.
 var (
-	ewTitleRe = regexp.MustCompile(`(?s)<h1 class="latest-scene-title">(.*?)</h1>`)
-	ewCastRe  = regexp.MustCompile(`(?s)<p class="model-name">(.*?)</p>`)
-	ewModelRe = regexp.MustCompile(`(?s)href="[^"]*/models/(\d+)-[^"]*">(.*?)</a>`)
-	ewDateRe  = regexp.MustCompile(`(?s)<p class="publish-date">.*?>\s*([A-Z][a-z]{2} \d{1,2}, \d{4})`)
-	ewDurRe   = regexp.MustCompile(`(?s)alt="Duration">\s*(\d+(?:\.\d+)?)\s*<`)
-	ewDescRe  = regexp.MustCompile(`(?s)<p class="desc">\s*<span>(.*?)</span>`)
-	ewTagRe   = regexp.MustCompile(`(?s)class="label label-tag"[^>]*>(.*?)</a>`)
-	ewCoverRe = regexp.MustCompile(`coverimage="([^"]+)"`)
+	ewTitleRe = lazyre.New(`(?s)<h1 class="latest-scene-title">(.*?)</h1>`)
+	ewCastRe  = lazyre.New(`(?s)<p class="model-name">(.*?)</p>`)
+	ewModelRe = lazyre.New(`(?s)href="[^"]*/models/(\d+)-[^"]*">(.*?)</a>`)
+	ewDateRe  = lazyre.New(`(?s)<p class="publish-date">.*?>\s*([A-Z][a-z]{2} \d{1,2}, \d{4})`)
+	ewDurRe   = lazyre.New(`(?s)alt="Duration">\s*(\d+(?:\.\d+)?)\s*<`)
+	ewDescRe  = lazyre.New(`(?s)<p class="desc">\s*<span>(.*?)</span>`)
+	ewTagRe   = lazyre.New(`(?s)class="label label-tag"[^>]*>(.*?)</a>`)
+	ewCoverRe = lazyre.New(`coverimage="([^"]+)"`)
 )
 
 func parseEastwood(body []byte) detail {

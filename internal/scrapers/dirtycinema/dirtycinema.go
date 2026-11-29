@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -50,7 +51,7 @@ var sites = []siteConfig{
 	},
 }
 
-var stripRe = regexp.MustCompile(`<[^>]+>`)
+var stripRe = lazyre.New(`<[^>]+>`)
 
 type Scraper struct {
 	Client *http.Client

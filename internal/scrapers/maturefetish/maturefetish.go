@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -49,7 +50,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?maturefetish\.com/en/(updates|model/\d+|niche/\d+)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?maturefetish\.com/en/(updates|model/\d+|niche/\d+)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -73,8 +74,8 @@ const (
 )
 
 var (
-	modelURLRe = regexp.MustCompile(`/en/model/(\d+)`)
-	nicheURLRe = regexp.MustCompile(`/en/niche/(\d+)`)
+	modelURLRe = lazyre.New(`/en/model/(\d+)`)
+	nicheURLRe = lazyre.New(`/en/niche/(\d+)`)
 )
 
 func classifyURL(u string) (urlKind, string) {
@@ -215,7 +216,7 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 // carries the page number *between* them — `/en/model/{id}/{page}/{slug}` — so
 // an operator's URL names page 1 and later pages have to be built, not
 // followed: the page the site renders links only to itself.
-var modelPagePathRe = regexp.MustCompile(`/en/model/(\d+)(?:/(\d+))?(?:/([^/?#]+))?`)
+var modelPagePathRe = lazyre.New(`/en/model/(\d+)(?:/(\d+))?(?:/([^/?#]+))?`)
 
 // modelPageURL rebuilds a model URL for a given page, or returns "" when the
 // URL is not a model page.
@@ -393,7 +394,7 @@ func (s *Scraper) fetchDetailScene(ctx context.Context, studioURL string, update
 
 // --- Listing page parsing ---
 
-var updateIDRe = regexp.MustCompile(`/en/update/(\d+)`)
+var updateIDRe = lazyre.New(`/en/update/(\d+)`)
 
 func parseListingIDs(body []byte) []string {
 	matches := updateIDRe.FindAllSubmatch(body, -1)
@@ -449,19 +450,19 @@ type detailPage struct {
 }
 
 var (
-	titleRe   = regexp.MustCompile(`<h1[^>]*>([^<]+)</h1>`)
-	posterRe  = regexp.MustCompile(`poster="(https?://[^"]*)"`)
-	trailerRe = regexp.MustCompile(`(https?://l\.cdn\.mature\.nl/[^"]*?trailer[^"]*\.mp4[^"]*)`)
+	titleRe   = lazyre.New(`<h1[^>]*>([^<]+)</h1>`)
+	posterRe  = lazyre.New(`poster="(https?://[^"]*)"`)
+	trailerRe = lazyre.New(`(https?://l\.cdn\.mature\.nl/[^"]*?trailer[^"]*\.mp4[^"]*)`)
 	// The date, runtime and photo count share one info line under the title.
 	// Both values are read out of that block rather than the whole page: a
 	// bare d-m-Y or m:ss pattern also matches sidebar promos and the player's
 	// own markup, and whichever came first would win.
-	infoLineRe  = regexp.MustCompile(`(?s)<div class="text-page-text-alt[^"]*">(.*?)</div>`)
-	dateRe      = regexp.MustCompile(`(\d{1,2}-\d{1,2}-\d{4})`)
-	durationRe  = regexp.MustCompile(`(\d{1,2}:\d{2}(?::\d{2})?)`)
-	modelLinkRe = regexp.MustCompile(`href="/en/model/\d+[^"]*">([^<]+)</a>`)
-	nicheTagRe  = regexp.MustCompile(`href="/en/niche/[^"]*"[^>]*>([^<]+)</a>`)
-	metaDescRe  = regexp.MustCompile(`<meta\s+name="description"\s+content="([^"]*)"`)
+	infoLineRe  = lazyre.New(`(?s)<div class="text-page-text-alt[^"]*">(.*?)</div>`)
+	dateRe      = lazyre.New(`(\d{1,2}-\d{1,2}-\d{4})`)
+	durationRe  = lazyre.New(`(\d{1,2}:\d{2}(?::\d{2})?)`)
+	modelLinkRe = lazyre.New(`href="/en/model/\d+[^"]*">([^<]+)</a>`)
+	nicheTagRe  = lazyre.New(`href="/en/niche/[^"]*"[^>]*>([^<]+)</a>`)
+	metaDescRe  = lazyre.New(`<meta\s+name="description"\s+content="([^"]*)"`)
 )
 
 func parseDetailPage(body []byte) detailPage {

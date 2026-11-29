@@ -8,11 +8,11 @@ import (
 	"errors"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -26,10 +26,10 @@ const (
 var siteBase = "https://www.latinsandra.com"
 
 var (
-	matchRe  = regexp.MustCompile(`^https?://(?:www\.)?latinsandra\.com(?:/|$)`)
-	cardRe   = regexp.MustCompile(`(?s)<div class="col-md-3 name-scort">.*?<p>([^<]*)</p>`)
-	sourceRe = regexp.MustCompile(`<source src="([^"]+)"`)
-	slugRe   = regexp.MustCompile(`[^a-z0-9]+`)
+	matchRe  = lazyre.New(`^https?://(?:www\.)?latinsandra\.com(?:/|$)`)
+	cardRe   = lazyre.New(`(?s)<div class="col-md-3 name-scort">.*?<p>([^<]*)</p>`)
+	sourceRe = lazyre.New(`<source src="([^"]+)"`)
+	slugRe   = lazyre.New(`[^a-z0-9]+`)
 )
 
 type Scraper struct {

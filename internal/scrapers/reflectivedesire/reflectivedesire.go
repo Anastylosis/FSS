@@ -13,12 +13,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -53,7 +53,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"reflectivedesire.com", "reflectivedesire.com/videos/{slug}/"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?reflectivedesire\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?reflectivedesire\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -64,9 +64,9 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	locRe       = regexp.MustCompile(`<loc>\s*([^<]+?)\s*</loc>`)
-	videoSlugRe = regexp.MustCompile(`/videos/([^/]+)/?$`)
-	jsonLDRe    = regexp.MustCompile(`(?s)<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>`)
+	locRe       = lazyre.New(`<loc>\s*([^<]+?)\s*</loc>`)
+	videoSlugRe = lazyre.New(`/videos/([^/]+)/?$`)
+	jsonLDRe    = lazyre.New(`(?s)<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>`)
 )
 
 // rdVideo is the subset of the schema.org VideoObject we consume. A local
@@ -294,7 +294,7 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 	return httpx.ReadBody(resp.Body)
 }
 
-var tagStripRe = regexp.MustCompile(`<[^>]+>`)
+var tagStripRe = lazyre.New(`<[^>]+>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, "")

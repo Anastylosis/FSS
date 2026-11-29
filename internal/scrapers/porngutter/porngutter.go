@@ -58,12 +58,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -116,7 +116,7 @@ func (s *Scraper) Patterns() []string {
 
 // matchRe accepts every sister domain in the Porn Gutter network. Keep this
 // list in sync with Patterns() — the registry test confirms a 1:1 match.
-var matchRe = regexp.MustCompile(
+var matchRe = lazyre.New(
 	`^https?://(?:www\.|home2\.)?(?:` +
 		`porngutter\.com|` +
 		`smutpuppet\.com|` +
@@ -181,39 +181,39 @@ func resolveListingPath(rawPath string) (string, error) {
 }
 
 var (
-	bonusSitePathRe = regexp.MustCompile(`^/bonus_site/[A-Za-z0-9][A-Za-z0-9-]*/?$`)
-	detailPathRe    = regexp.MustCompile(`^/update/\d+/`)
+	bonusSitePathRe = lazyre.New(`^/bonus_site/[A-Za-z0-9][A-Za-z0-9-]*/?$`)
+	detailPathRe    = lazyre.New(`^/update/\d+/`)
 
 	// Card parsing.
-	cardStartRe  = regexp.MustCompile(`<div class="video-item grid-item">`)
-	thumbIDRe    = regexp.MustCompile(`id="thumb-(\d+)"`)
-	thumbImgRe   = regexp.MustCompile(`<img[^>]+id="thumb-\d+"[^>]+src="([^"]+)"`)
-	previewSrcRe = regexp.MustCompile(`(?s)<video[^>]+class="preview-video"[^>]*>.*?<source[^>]+src="([^"]+)"`)
+	cardStartRe  = lazyre.New(`<div class="video-item grid-item">`)
+	thumbIDRe    = lazyre.New(`id="thumb-(\d+)"`)
+	thumbImgRe   = lazyre.New(`<img[^>]+id="thumb-\d+"[^>]+src="([^"]+)"`)
+	previewSrcRe = lazyre.New(`(?s)<video[^>]+class="preview-video"[^>]*>.*?<source[^>]+src="([^"]+)"`)
 	// Title: the second /update/{id}/ anchor in the card. The first /update/
 	// anchor wraps the item-thumb image (so its inner content starts with
 	// `<img …>`); the title anchor wraps plain text. Constraining the capture
 	// group to text-only (`[^<]+?`) is enough to skip the image wrapper —
 	// Go's RE2 engine has no lookahead.
-	titleAnchorRe = regexp.MustCompile(
+	titleAnchorRe = lazyre.New(
 		`(?s)<a\s+href="/update/\d+/[^"]*"[^>]*>\s*([^<][^<]*?)\s*</a>`,
 	)
 	// Performer anchor — `<a href="/models/N/" class="item-talent…">Name</a>`.
-	performerRe = regexp.MustCompile(
+	performerRe = lazyre.New(
 		`<a[^>]+href="/models/\d+/?[^"]*"[^>]+class="item-talent[^"]*"[^>]*>\s*([^<]+?)\s*</a>`,
 	)
 	// Bonus-site label (the per-scene branding chip).
-	bonusSiteAnchorRe = regexp.MustCompile(
+	bonusSiteAnchorRe = lazyre.New(
 		`<a[^>]+href="/bonus_site/([A-Za-z0-9-]+)/[^"]*"[^>]+class="[^"]*quick-tag[^"]*"[^>]*>\s*([^<]+?)\s*</a>`,
 	)
 	// Date "May 28, 2026" sitting in a free <p> block alongside the
 	// quick-tag anchor.
-	dateRe = regexp.MustCompile(
+	dateRe = lazyre.New(
 		`(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4}`,
 	)
 	// Last page link: `<a class="page-link" href="?page=216&…">…</a>` — we
 	// take the largest page number anywhere in the pagination block so a
 	// missing `last-page` class on small catalogs doesn't matter.
-	pageLinkRe = regexp.MustCompile(`\?page=(\d+)`)
+	pageLinkRe = lazyre.New(`\?page=(\d+)`)
 )
 
 type sceneItem struct {

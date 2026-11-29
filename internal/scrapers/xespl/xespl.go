@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -21,7 +21,7 @@ const (
 	siteID      = "xespl"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?xes\.pl(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?xes\.pl(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -182,12 +182,12 @@ type listingScene struct {
 }
 
 var (
-	cardStartRe  = regexp.MustCompile(`class="videoCatalogCard"`)
-	epLinkRe     = regexp.MustCompile(`href="(epizod,(\d+),[^"]+\.html)"`)
-	listTitleRe  = regexp.MustCompile(`(?s)<h2><a[^>]*>(.*?)</a></h2>`)
-	listThumbRe  = regexp.MustCompile(`<img src="([^"]+/slider(?:_org)?\.jpg)"`)
-	paginationRe = regexp.MustCompile(`(?s)<ul class="pagination">(.*?)</ul>`)
-	pageNumRe    = regexp.MustCompile(`>(\d+)</a>`)
+	cardStartRe  = lazyre.New(`class="videoCatalogCard"`)
+	epLinkRe     = lazyre.New(`href="(epizod,(\d+),[^"]+\.html)"`)
+	listTitleRe  = lazyre.New(`(?s)<h2><a[^>]*>(.*?)</a></h2>`)
+	listThumbRe  = lazyre.New(`<img src="([^"]+/slider(?:_org)?\.jpg)"`)
+	paginationRe = lazyre.New(`(?s)<ul class="pagination">(.*?)</ul>`)
+	pageNumRe    = lazyre.New(`>(\d+)</a>`)
 )
 
 func parseListingPage(body []byte, base string) []listingScene {
@@ -251,18 +251,18 @@ func parseMaxPage(body []byte) int {
 }
 
 var (
-	detTitleRe   = regexp.MustCompile(`(?s)<h1 class="arrow">(.*?)</h1>`)
-	titleSpanRe  = regexp.MustCompile(`(?s)<span>.*?</span>`)
-	descRe       = regexp.MustCompile(`(?s)<p class="padding10">(.*?)</p>`)
-	durationRe   = regexp.MustCompile(`Duration:</td>\s*<td>(\d{2}):(\d{2}):(\d{2})</td>`)
-	dateRe       = regexp.MustCompile(`Add date:</td>\s*<td>(\d{4}-\d{2}-\d{2})</td>`)
-	producerRe   = regexp.MustCompile(`class="producerLink"[^>]*>([^<]+)</a>`)
-	catBlockRe   = regexp.MustCompile(`(?s)Categories:</td>\s*<td>(.*?)</td>`)
-	actorBlockRe = regexp.MustCompile(`(?s)Actors:</td>\s*<td>(.*?)</td>`)
-	linkTextRe   = regexp.MustCompile(`>([^<]+)</a>`)
-	priceRe      = regexp.MustCompile(`class="price">(\d+)\s*pts</span>`)
-	viewsRe      = regexp.MustCompile(`Views:</td>\s*<td>(\d+)</td>`)
-	resolutionRe = regexp.MustCompile(`Resolution:</td>\s*<td>(\d+x\d+)</td>`)
+	detTitleRe   = lazyre.New(`(?s)<h1 class="arrow">(.*?)</h1>`)
+	titleSpanRe  = lazyre.New(`(?s)<span>.*?</span>`)
+	descRe       = lazyre.New(`(?s)<p class="padding10">(.*?)</p>`)
+	durationRe   = lazyre.New(`Duration:</td>\s*<td>(\d{2}):(\d{2}):(\d{2})</td>`)
+	dateRe       = lazyre.New(`Add date:</td>\s*<td>(\d{4}-\d{2}-\d{2})</td>`)
+	producerRe   = lazyre.New(`class="producerLink"[^>]*>([^<]+)</a>`)
+	catBlockRe   = lazyre.New(`(?s)Categories:</td>\s*<td>(.*?)</td>`)
+	actorBlockRe = lazyre.New(`(?s)Actors:</td>\s*<td>(.*?)</td>`)
+	linkTextRe   = lazyre.New(`>([^<]+)</a>`)
+	priceRe      = lazyre.New(`class="price">(\d+)\s*pts</span>`)
+	viewsRe      = lazyre.New(`Views:</td>\s*<td>(\d+)</td>`)
+	resolutionRe = lazyre.New(`Resolution:</td>\s*<td>(\d+x\d+)</td>`)
 )
 
 type detailData struct {

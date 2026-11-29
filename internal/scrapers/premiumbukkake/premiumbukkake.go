@@ -17,12 +17,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -61,7 +61,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?premiumbukkake\.com(?:/|$)`)
+var matchRe = lazyre.New(`(?i)^https?://(?:www\.)?premiumbukkake\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -76,23 +76,23 @@ var (
 	// its js-copy "data-url" attribute. The slug (group 1) is the scene ID. The
 	// host is intentionally not anchored so the matcher works against any base
 	// (live site or a test server).
-	dataURLRe = regexp.MustCompile(`data-url="[^"]*/tour2/updates/([^"/]+)\.html"`)
+	dataURLRe = lazyre.New(`data-url="[^"]*/tour2/updates/([^"/]+)\.html"`)
 
 	// nextPageRe matches the "more"/next-page link (page_{N}.html) that is only
 	// present while more pages exist; the last page omits it.
-	nextPageRe = regexp.MustCompile(`href="[^"]*/tour2/updates/page_\d+\.html"`)
+	nextPageRe = lazyre.New(`href="[^"]*/tour2/updates/page_\d+\.html"`)
 
 	// detail-page field extractors. The first slide on a detail page is the
 	// scene itself; related videos follow, so the "first match" extractors below
 	// must be anchored to that first block.
-	slideTitleRe = regexp.MustCompile(`<h2 class="slide_title">([^<]+)</h2>`)
-	largeThumbRe = regexp.MustCompile(`data-src="([^"]+)"[^>]*class="large_update_thumb`)
-	trailerRe    = regexp.MustCompile(`tload\('([^']+)'\)`)
-	categoryRe   = regexp.MustCompile(`<a href="[^"]*/tour2/categories/[^"]+">([^<]+)</a>`)
-	postedRe     = regexp.MustCompile(`Posted\s+([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	slideTitleRe = lazyre.New(`<h2 class="slide_title">([^<]+)</h2>`)
+	largeThumbRe = lazyre.New(`data-src="([^"]+)"[^>]*class="large_update_thumb`)
+	trailerRe    = lazyre.New(`tload\('([^']+)'\)`)
+	categoryRe   = lazyre.New(`<a href="[^"]*/tour2/categories/[^"]+">([^<]+)</a>`)
+	postedRe     = lazyre.New(`Posted\s+([A-Z][a-z]+ \d{1,2}, \d{4})`)
 
 	// performerRe pulls the model name from a title like "Cintia Lara #1 - ...".
-	performerRe = regexp.MustCompile(`^(.+?)\s+#\d+`)
+	performerRe = lazyre.New(`^(.+?)\s+#\d+`)
 )
 
 func (s *Scraper) run(ctx context.Context, _ string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -58,7 +58,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?sexbabesvr\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?sexbabesvr\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -71,8 +71,8 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // ---- runner ----
 
 var (
-	locRe       = regexp.MustCompile(`<loc>\s*([^<]+?)\s*</loc>`)
-	videoSlugRe = regexp.MustCompile(`/video/([^/]+)/?$`)
+	locRe       = lazyre.New(`<loc>\s*([^<]+?)\s*</loc>`)
+	videoSlugRe = lazyre.New(`/video/([^/]+)/?$`)
 )
 
 type sitemapItem struct {

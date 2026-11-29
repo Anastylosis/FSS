@@ -29,13 +29,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -82,7 +82,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?vintageflash\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?vintageflash\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -183,12 +183,12 @@ func (s *Scraper) fetchBatch(ctx context.Context, studioURL string, start, end i
 
 var (
 	// "Vintage Flash: Chloe Toy - A Vintage Classic"
-	titleRe = regexp.MustCompile(`<title>\s*Vintage Flash:\s*([^<]*?)\s*</title>`)
-	descRe  = regexp.MustCompile(`<meta name="description" content="([^"]*)"`)
+	titleRe = lazyre.New(`<title>\s*Vintage Flash:\s*([^<]*?)\s*</title>`)
+	descRe  = lazyre.New(`<meta name="description" content="([^"]*)"`)
 	// "161 images and 12:31 video"
-	durationRe = regexp.MustCompile(`images and\s*<span[^>]*>(\d{1,2}:\d{2}(?::\d{2})?)</span>\s*video`)
-	dateRe     = regexp.MustCompile(`\b(\d{1,2}(?:st|nd|rd|th)?\s+[A-Z][a-z]+\s+\d{4})\b`)
-	thumbRe    = regexp.MustCompile(`(https?://[^"'\s]*/awizicon/\d+_\d+\.jpg)`)
+	durationRe = lazyre.New(`images and\s*<span[^>]*>(\d{1,2}:\d{2}(?::\d{2})?)</span>\s*video`)
+	dateRe     = lazyre.New(`\b(\d{1,2}(?:st|nd|rd|th)?\s+[A-Z][a-z]+\s+\d{4})\b`)
+	thumbRe    = lazyre.New(`(https?://[^"'\s]*/awizicon/\d+_\d+\.jpg)`)
 )
 
 // fetchScene probes one id. A missing id answers HTTP 500, which httpx surfaces

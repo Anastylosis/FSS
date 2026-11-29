@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -116,24 +117,24 @@ var (
 	// groupId,title,slug,type adjacency uniquely identifies a scene (category
 	// records lack groupId), so this reliably yields scene slugs in newest-first
 	// order regardless of whether the page server-rendered its HTML cards.
-	payloadItemRe = regexp.MustCompile(`\\"groupId\\":\\"[0-9a-f]+\\",\\"title\\":\\"((?:[^"\\]|\\.)*?)\\",\\"slug\\":\\"([a-zA-Z0-9][^"\\]*?)\\",(?:\\"slugPhoto\\":\\"[^"\\]*\\",)?\\"type\\":`)
+	payloadItemRe = lazyre.New(`\\"groupId\\":\\"[0-9a-f]+\\",\\"title\\":\\"((?:[^"\\]|\\.)*?)\\",\\"slug\\":\\"([a-zA-Z0-9][^"\\]*?)\\",(?:\\"slugPhoto\\":\\"[^"\\]*\\",)?\\"type\\":`)
 
 	// countRe pulls the total scene count from the listing query payload.
-	countRe = regexp.MustCompile(`\\"count\\":(\d+),\\"items\\":\[`)
+	countRe = lazyre.New(`\\"count\\":(\d+),\\"items\\":\[`)
 
 	// detailFeatBlockRe isolates the "Featuring:" performer list on a detail
 	// page; detailModelAltRe pulls each performer name from a model link's img
 	// alt within that block.
-	detailFeatBlockRe = regexp.MustCompile(`(?s)Featuring:</h2>.*?</ul>`)
-	detailModelAltRe  = regexp.MustCompile(`(?s)href="/tour/models/[^"]+"[^>]*>.*?alt="([^"]+)"`)
+	detailFeatBlockRe = lazyre.New(`(?s)Featuring:</h2>.*?</ul>`)
+	detailModelAltRe  = lazyre.New(`(?s)href="/tour/models/[^"]+"[^>]*>.*?alt="([^"]+)"`)
 
 	// detailTagBlockRe isolates the "Tags:" category list; detailTagRe pulls
 	// each tag's display text.
-	detailTagBlockRe = regexp.MustCompile(`(?s)Tags:</h2>.*?</ul>`)
-	detailTagRe      = regexp.MustCompile(`(?s)href="/tour/categories/[^"]+"[^>]*>.*?>([^<]+)</p>`)
+	detailTagBlockRe = lazyre.New(`(?s)Tags:</h2>.*?</ul>`)
+	detailTagRe      = lazyre.New(`(?s)href="/tour/categories/[^"]+"[^>]*>.*?>([^<]+)</p>`)
 
 	// detailDurRe matches the visible HH:MM:SS runtime in the player area.
-	detailDurRe = regexp.MustCompile(`>(\d{1,2}:\d{2}:\d{2})<`)
+	detailDurRe = lazyre.New(`>(\d{1,2}:\d{2}:\d{2})<`)
 )
 
 type listItem struct {

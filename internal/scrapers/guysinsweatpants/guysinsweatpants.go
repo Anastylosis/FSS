@@ -13,12 +13,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -58,7 +58,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?guysinsweatpants\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?guysinsweatpants\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -107,20 +107,20 @@ func listingURL(page int) string {
 // ---- listing ----
 
 var (
-	cardRe = regexp.MustCompile(`<div class="item item-video`)
+	cardRe = lazyre.New(`<div class="item item-video`)
 	// set-target carries the scene id; the same number appears in the
 	// item-video-thumb class and data-videoid.
-	idRe = regexp.MustCompile(`id="set-target-(\d+)"`)
+	idRe = lazyre.New(`id="set-target-(\d+)"`)
 	// Only the trailer filename is captured so the URL is rebuilt against
 	// siteBase — cards link absolutely.
-	trailerRe = regexp.MustCompile(`href="[^"]*/tour/trailers/([^"/]+\.html)"[^>]*title="([^"]*)"`)
-	modelsRe  = regexp.MustCompile(`(?s)class="item-models-list[^"]*">(.*?)</div>`)
-	modelRe   = regexp.MustCompile(`/tour/models/[^"]*\.html">([^<]+)</a>`)
-	dateRe    = regexp.MustCompile(`class="item-meta-date">.*?</i>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	trailerRe = lazyre.New(`href="[^"]*/tour/trailers/([^"/]+\.html)"[^>]*title="([^"]*)"`)
+	modelsRe  = lazyre.New(`(?s)class="item-models-list[^"]*">(.*?)</div>`)
+	modelRe   = lazyre.New(`/tour/models/[^"]*\.html">([^<]+)</a>`)
+	dateRe    = lazyre.New(`class="item-meta-date">.*?</i>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
 	// The duration block also carries a photo count, so only the clock value
 	// is taken.
-	durationRe = regexp.MustCompile(`(?s)class="item-meta-duration">.*?(\d{1,2}:\d{2}(?::\d{2})?)`)
-	thumbRe    = regexp.MustCompile(`class="video_placeholder stdimage"\s+src="([^"]+)"`)
+	durationRe = lazyre.New(`(?s)class="item-meta-duration">.*?(\d{1,2}:\d{2}(?::\d{2})?)`)
+	thumbRe    = lazyre.New(`class="video_placeholder stdimage"\s+src="([^"]+)"`)
 )
 
 type listItem struct {
@@ -222,8 +222,8 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	descRe     = regexp.MustCompile(`(?s)<div class="update-info-block text-larger">\s*<p>(.*?)</p>`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	descRe     = lazyre.New(`(?s)<div class="update-info-block text-larger">\s*<p>(.*?)</p>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

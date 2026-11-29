@@ -11,12 +11,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -108,16 +108,16 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="item item-video`)
-	idRe        = regexp.MustCompile(`id="set-target-(\d+)"`)
-	linkRe      = regexp.MustCompile(`<h3><a href="([^"]+/trailers/[^"]+)" title="([^"]*)"`)
-	modelsRe    = regexp.MustCompile(`(?s)<div class="item-models-list">(.*?)</div>`)
-	thumbRe     = regexp.MustCompile(`class="video_placeholder stdimage" src="([^"]+)"`)
+	cardSplitRe = lazyre.New(`<div class="item item-video`)
+	idRe        = lazyre.New(`id="set-target-(\d+)"`)
+	linkRe      = lazyre.New(`<h3><a href="([^"]+/trailers/[^"]+)" title="([^"]*)"`)
+	modelsRe    = lazyre.New(`(?s)<div class="item-models-list">(.*?)</div>`)
+	thumbRe     = lazyre.New(`class="video_placeholder stdimage" src="([^"]+)"`)
 
-	infoRe    = regexp.MustCompile(`(?s)<span class="update-info-title">([^<]+)</span>\s*<span class="update-info-value">([^<]*)</span>`)
-	descRe    = regexp.MustCompile(`(?s)<span class="flex-full">\s*(.*?)</span>`)
-	channelRe = regexp.MustCompile(`(?s)video-page-channel">\s*<a [^>]*><img [^>]*alt="([^"]+)"`)
-	stripRe   = regexp.MustCompile(`<[^>]+>`)
+	infoRe    = lazyre.New(`(?s)<span class="update-info-title">([^<]+)</span>\s*<span class="update-info-value">([^<]*)</span>`)
+	descRe    = lazyre.New(`(?s)<span class="flex-full">\s*(.*?)</span>`)
+	channelRe = lazyre.New(`(?s)video-page-channel">\s*<a [^>]*><img [^>]*alt="([^"]+)"`)
+	stripRe   = lazyre.New(`<[^>]+>`)
 )
 
 type card struct {

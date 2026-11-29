@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -23,8 +23,8 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?wakeupnfuck\.com(?:/|$)`)
-	actorRe = regexp.MustCompile(`/actor/([\w-]+_\d+)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?wakeupnfuck\.com(?:/|$)`)
+	actorRe = lazyre.New(`/actor/([\w-]+_\d+)`)
 )
 
 type Scraper struct {
@@ -290,18 +290,18 @@ type listingScene struct {
 }
 
 var (
-	sceneEntryRe = regexp.MustCompile(`(?s)<a href="(/scene/[^"]+)" class="scene item[^"]*"[^>]*>(.*?)</a>`)
+	sceneEntryRe = lazyre.New(`(?s)<a href="(/scene/[^"]+)" class="scene item[^"]*"[^>]*>(.*?)</a>`)
 	// The closing tag is deliberately not required. Scene cards on the main
 	// listing close their <h3>; cards on an actor page do not — they run
 	// straight into the next <p> ("<h3>Dido Angel - WUNF 3    <p>0/5</p>").
 	// Demanding </h3> matched nothing there, so every scene scraped from an
 	// actor page came back with an empty Title. `[^<]+` stops at the next tag
 	// either way, so this parses both templates identically.
-	titleH3Re = regexp.MustCompile(`(?s)<h3>([^<]+)`)
-	subRe     = regexp.MustCompile(`<p class="sub">([^<]+)</p>`)
-	timerRe   = regexp.MustCompile(`<p class="timer">([^<]+)</p>`)
-	imgRe     = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	sceneIDRe = regexp.MustCompile(`_(\d+)$`)
+	titleH3Re = lazyre.New(`(?s)<h3>([^<]+)`)
+	subRe     = lazyre.New(`<p class="sub">([^<]+)</p>`)
+	timerRe   = lazyre.New(`<p class="timer">([^<]+)</p>`)
+	imgRe     = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	sceneIDRe = lazyre.New(`_(\d+)$`)
 )
 
 // parseListingPage returns the scenes on a listing page and the number of
@@ -367,13 +367,13 @@ type detailData struct {
 }
 
 var (
-	detTitleRe = regexp.MustCompile(`(?s)<h2>([^<]+)</h2>`)
-	detDescRe  = regexp.MustCompile(`(?s)<div class="description">(.*?)</div>`)
-	detDateRe  = regexp.MustCompile(`Publish Date\s*:\s*(\d{1,2}\s+\w+\s+\d{4})`)
-	detLenRe   = regexp.MustCompile(`Length\s*:\s*([\d:]+)`)
-	detTagRe   = regexp.MustCompile(`<li><a href="/tag/[^"]*">([^<]+)</a></li>`)
-	detActorRe = regexp.MustCompile(`(?s)<div class="starring">.*?</div>`)
-	actorNameR = regexp.MustCompile(`(?s)<div class="informations">\s*<p>([^<]+)</p>`)
+	detTitleRe = lazyre.New(`(?s)<h2>([^<]+)</h2>`)
+	detDescRe  = lazyre.New(`(?s)<div class="description">(.*?)</div>`)
+	detDateRe  = lazyre.New(`Publish Date\s*:\s*(\d{1,2}\s+\w+\s+\d{4})`)
+	detLenRe   = lazyre.New(`Length\s*:\s*([\d:]+)`)
+	detTagRe   = lazyre.New(`<li><a href="/tag/[^"]*">([^<]+)</a></li>`)
+	detActorRe = lazyre.New(`(?s)<div class="starring">.*?</div>`)
+	actorNameR = lazyre.New(`(?s)<div class="informations">\s*<p>([^<]+)</p>`)
 )
 
 func parseDetailPage(body []byte) detailData {
@@ -428,9 +428,9 @@ func titleCase(s string) string {
 // ---- actor page parsing ----
 
 var (
-	actorNamePageRe = regexp.MustCompile(`<h1>([^<]+)</h1>`)
-	actorSceneRe    = regexp.MustCompile(`(?s)<a href="(/scene/[^"]+)" class="scene item[^"]*">(.*?)</a>`)
-	actorDateRe     = regexp.MustCompile(`(\d{4}-\d{2}-\d{2})\s*\d{2}:\d{2}:\d{2}`)
+	actorNamePageRe = lazyre.New(`<h1>([^<]+)</h1>`)
+	actorSceneRe    = lazyre.New(`(?s)<a href="(/scene/[^"]+)" class="scene item[^"]*">(.*?)</a>`)
+	actorDateRe     = lazyre.New(`(\d{4}-\d{2}-\d{2})\s*\d{2}:\d{2}:\d{2}`)
 )
 
 func parseActorPage(body []byte, base string) (string, []listingScene) {

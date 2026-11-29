@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -49,7 +50,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlRe = regexp.MustCompile(`^https?://(?:www\.)?meninosonline\.net(?:/.*)?$`)
+var urlRe = lazyre.New(`^https?://(?:www\.)?meninosonline\.net(?:/.*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return urlRe.MatchString(u) }
 
@@ -74,16 +75,16 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 // ---- parsing ----
 
 var (
-	cardRe   = regexp.MustCompile(`(?is)<div class="pnl-mini">\s*<a[^>]+href="(/en/player/[^"]+)"[^>]*>\s*<figure>(.*?)</figure>`)
-	figCapRe = regexp.MustCompile(`(?is)<figcaption>(.*?)</figcaption>`)
-	figImgRe = regexp.MustCompile(`(?is)<img[^>]+src="([^"]+)"`)
-	pagerRe  = regexp.MustCompile(`/en/movies\?page=(\d+)`)
+	cardRe   = lazyre.New(`(?is)<div class="pnl-mini">\s*<a[^>]+href="(/en/player/[^"]+)"[^>]*>\s*<figure>(.*?)</figure>`)
+	figCapRe = lazyre.New(`(?is)<figcaption>(.*?)</figcaption>`)
+	figImgRe = lazyre.New(`(?is)<img[^>]+src="([^"]+)"`)
+	pagerRe  = lazyre.New(`/en/movies\?page=(\d+)`)
 	// The scene's cast is the set of performers the page groups its "related
 	// scenes" under; the count in brackets is that performer's catalogue size.
-	castRe     = regexp.MustCompile(`(?is)<h4 class="d-1">\s*(.*?)\s*(?:\(\d+\))?\s*</h4>`)
-	coverRe    = regexp.MustCompile(`(?is)<img[^>]+src="(https://[^"]*/videos/images/[^"]+)"`)
-	tagStripRe = regexp.MustCompile(`(?s)<[^>]*>`)
-	wsRe       = regexp.MustCompile(`\s+`)
+	castRe     = lazyre.New(`(?is)<h4 class="d-1">\s*(.*?)\s*(?:\(\d+\))?\s*</h4>`)
+	coverRe    = lazyre.New(`(?is)<img[^>]+src="(https://[^"]*/videos/images/[^"]+)"`)
+	tagStripRe = lazyre.New(`(?s)<[^>]*>`)
+	wsRe       = lazyre.New(`\s+`)
 )
 
 type listItem struct {

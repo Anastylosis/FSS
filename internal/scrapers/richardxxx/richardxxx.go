@@ -9,13 +9,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -28,21 +28,21 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?richard\.xxx(?:/|$|\?)`)
-	siteRe  = regexp.MustCompile(`^/site/([^/?#]+)`)
-	starRe  = regexp.MustCompile(`^/pornstar/([^/?#]+)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?richard\.xxx(?:/|$|\?)`)
+	siteRe  = lazyre.New(`^/site/([^/?#]+)`)
+	starRe  = lazyre.New(`^/pornstar/([^/?#]+)`)
 
-	cardSplitRe = regexp.MustCompile(`<div class="col-[^"]*\bscene"`)
-	sceneHref   = regexp.MustCompile(`href="([^"]*/scene/[^"?#]*-(\d+))(?:\?[^"]*)?"`)
-	thumbRe     = regexp.MustCompile(`<img src="([^"]+)"`)
-	durationRe  = regexp.MustCompile(`class="duration">\s*(\d+)\s*min`)
-	actorsRe    = regexp.MustCompile(`(?s)class="scene-actors">(.*?)</span>`)
-	anchorRe    = regexp.MustCompile(`(?s)<a [^>]*>(.*?)</a>`)
-	brandRe     = regexp.MustCompile(`(?s)<a href="[^"]*/site/[^"]*">\s*<span class="scene-title">(.*?)</span>`)
-	dateRe      = regexp.MustCompile(`class="scene-date">\s*([^<]+?)\s*<`)
-	tagRe       = regexp.MustCompile(`(?s)<a href="[^"]*/gay-porn-videos/[^"]*"[^>]*>(.*?)</a>`)
-	ldJSONRe    = regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	cardSplitRe = lazyre.New(`<div class="col-[^"]*\bscene"`)
+	sceneHref   = lazyre.New(`href="([^"]*/scene/[^"?#]*-(\d+))(?:\?[^"]*)?"`)
+	thumbRe     = lazyre.New(`<img src="([^"]+)"`)
+	durationRe  = lazyre.New(`class="duration">\s*(\d+)\s*min`)
+	actorsRe    = lazyre.New(`(?s)class="scene-actors">(.*?)</span>`)
+	anchorRe    = lazyre.New(`(?s)<a [^>]*>(.*?)</a>`)
+	brandRe     = lazyre.New(`(?s)<a href="[^"]*/site/[^"]*">\s*<span class="scene-title">(.*?)</span>`)
+	dateRe      = lazyre.New(`class="scene-date">\s*([^<]+?)\s*<`)
+	tagRe       = lazyre.New(`(?s)<a href="[^"]*/gay-porn-videos/[^"]*"[^>]*>(.*?)</a>`)
+	ldJSONRe    = lazyre.New(`(?s)<script type="application/ld\+json">(.*?)</script>`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 var dateLayouts = []string{"Jan 2, 2006", "Jan 02, 2006"}

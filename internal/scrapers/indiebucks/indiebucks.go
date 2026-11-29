@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -128,9 +129,9 @@ type actorLD struct {
 }
 
 var (
-	jsonLDRe   = regexp.MustCompile(`(?s)<script\s+type="application/ld\+json">\s*(\{.*?\})\s*</script>`)
-	pageNumRe  = regexp.MustCompile(`[?&]page=(\d+)`)
-	lastLinkRe = regexp.MustCompile(`<a\s+href="([^"]*\?page=\d+)"[^>]*class="one-page-link"[^>]*>(?:Last|&raquo;)</a>`)
+	jsonLDRe   = lazyre.New(`(?s)<script\s+type="application/ld\+json">\s*(\{.*?\})\s*</script>`)
+	pageNumRe  = lazyre.New(`[?&]page=(\d+)`)
+	lastLinkRe = lazyre.New(`<a\s+href="([^"]*\?page=\d+)"[^>]*class="one-page-link"[^>]*>(?:Last|&raquo;)</a>`)
 )
 
 // --- runner ---

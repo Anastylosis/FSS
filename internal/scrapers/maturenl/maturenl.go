@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -47,7 +47,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?mature\.nl/en/(updates|model/\d+|niche/\d+)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?mature\.nl/en/(updates|model/\d+|niche/\d+)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -71,8 +71,8 @@ const (
 )
 
 var (
-	modelURLRe = regexp.MustCompile(`/en/model/(\d+)`)
-	nicheURLRe = regexp.MustCompile(`/en/niche/(\d+)`)
+	modelURLRe = lazyre.New(`/en/model/(\d+)`)
+	nicheURLRe = lazyre.New(`/en/niche/(\d+)`)
 )
 
 func classifyURL(u string) (urlKind, string) {
@@ -334,19 +334,19 @@ type card struct {
 }
 
 var (
-	gridItemRe  = regexp.MustCompile(`(?s)<div class="grid-item">`)
-	updateIDRe  = regexp.MustCompile(`/en/update/(\d+)`)
-	cardTitleRe = regexp.MustCompile(`(?s)card-title">\s*<a[^>]*>([^<]+)</a>`)
-	thumbRe     = regexp.MustCompile(`data-src="(https?://[^"]*?/cs_en\.jpg[^"]*)"`)
-	subtitleRe  = regexp.MustCompile(`(?s)card-subtitle">(.*?)</div>`)
-	perfLinkRe  = regexp.MustCompile(`<a\s+href="/en/model/\d+[^"]*">([^<]+)</a>`)
-	tagAreaRe   = regexp.MustCompile(`(?s)card-text">\s*<div class="overflow">(.*?)</div>`)
-	tagLinkRe   = regexp.MustCompile(`<a\s+href="/en/niche/[^"]*">([^<]+)</a>`)
-	metaAreaRe  = regexp.MustCompile(`(?s)card-text fs-small">\s*<div class="overflow">(.*?)</div>`)
-	dateRe      = regexp.MustCompile(`(\d{1,2}-\d{1,2}-\d{4})`)
-	pageNavRe   = regexp.MustCompile(`(?s)<div class="page-nav">(.*?)</div>`)
-	lastPageRe  = regexp.MustCompile(`href="[^"]*?/(\d+)[^"]*"[^>]*>\s*<span[^>]*>&#xE5DD;`)
-	stripTagsRe = regexp.MustCompile(`<[^>]+>`)
+	gridItemRe  = lazyre.New(`(?s)<div class="grid-item">`)
+	updateIDRe  = lazyre.New(`/en/update/(\d+)`)
+	cardTitleRe = lazyre.New(`(?s)card-title">\s*<a[^>]*>([^<]+)</a>`)
+	thumbRe     = lazyre.New(`data-src="(https?://[^"]*?/cs_en\.jpg[^"]*)"`)
+	subtitleRe  = lazyre.New(`(?s)card-subtitle">(.*?)</div>`)
+	perfLinkRe  = lazyre.New(`<a\s+href="/en/model/\d+[^"]*">([^<]+)</a>`)
+	tagAreaRe   = lazyre.New(`(?s)card-text">\s*<div class="overflow">(.*?)</div>`)
+	tagLinkRe   = lazyre.New(`<a\s+href="/en/niche/[^"]*">([^<]+)</a>`)
+	metaAreaRe  = lazyre.New(`(?s)card-text fs-small">\s*<div class="overflow">(.*?)</div>`)
+	dateRe      = lazyre.New(`(\d{1,2}-\d{1,2}-\d{4})`)
+	pageNavRe   = lazyre.New(`(?s)<div class="page-nav">(.*?)</div>`)
+	lastPageRe  = lazyre.New(`href="[^"]*?/(\d+)[^"]*"[^>]*>\s*<span[^>]*>&#xE5DD;`)
+	stripTagsRe = lazyre.New(`<[^>]+>`)
 )
 
 func parseListingCards(body []byte) []card {
@@ -464,16 +464,16 @@ type detailPage struct {
 }
 
 var (
-	detailTitleRe   = regexp.MustCompile(`<h1[^>]*>([^<]+)</h1>`)
-	detailThumbRe   = regexp.MustCompile(`poster="(https?://[^"]*?/cs_wide\.jpg[^"]*)"`)
-	detailTrailerRe = regexp.MustCompile(`<source\s+src="(https?://[^"]*?trailer[^"]*\.mp4[^"]*)"`)
-	detailDateRe    = regexp.MustCompile(`title="Release date">[^<]*</span>\s*<span class="val-m">([^<]+)</span>`)
-	detailDurRe     = regexp.MustCompile(`title="Video length">[^<]*</span>\s*<span class="val-m">([^<]+)</span>`)
-	detailStarRe    = regexp.MustCompile(`(?s)col-accent">Starring:</span>\s*(.+?)(?:<br|</div)`)
-	detailSynRe     = regexp.MustCompile(`(?s)col-accent">Synopsis:</span>\s*(.+?)(?:</div|<br)`)
-	detailTagRe     = regexp.MustCompile(`<a[^>]*class="tag"[^>]*>([^<]+)</a>`)
-	detailProdRe    = regexp.MustCompile(`(?s)col-accent">Producer:</span>\s*([^<]+)`)
-	ageParenRe      = regexp.MustCompile(`\s*\(\d+\)\s*$`)
+	detailTitleRe   = lazyre.New(`<h1[^>]*>([^<]+)</h1>`)
+	detailThumbRe   = lazyre.New(`poster="(https?://[^"]*?/cs_wide\.jpg[^"]*)"`)
+	detailTrailerRe = lazyre.New(`<source\s+src="(https?://[^"]*?trailer[^"]*\.mp4[^"]*)"`)
+	detailDateRe    = lazyre.New(`title="Release date">[^<]*</span>\s*<span class="val-m">([^<]+)</span>`)
+	detailDurRe     = lazyre.New(`title="Video length">[^<]*</span>\s*<span class="val-m">([^<]+)</span>`)
+	detailStarRe    = lazyre.New(`(?s)col-accent">Starring:</span>\s*(.+?)(?:<br|</div)`)
+	detailSynRe     = lazyre.New(`(?s)col-accent">Synopsis:</span>\s*(.+?)(?:</div|<br)`)
+	detailTagRe     = lazyre.New(`<a[^>]*class="tag"[^>]*>([^<]+)</a>`)
+	detailProdRe    = lazyre.New(`(?s)col-accent">Producer:</span>\s*([^<]+)`)
+	ageParenRe      = lazyre.New(`\s*\(\d+\)\s*$`)
 )
 
 func parseDetailPage(body []byte) detailPage {
@@ -524,7 +524,7 @@ func parseDetailPage(body []byte) detailPage {
 
 // --- Model page parsing ---
 
-var modelUpdateRe = regexp.MustCompile(`/en/update/(\d+)`)
+var modelUpdateRe = lazyre.New(`/en/update/(\d+)`)
 
 func parseModelUpdateIDs(body []byte) []string {
 	matches := modelUpdateRe.FindAllSubmatch(body, -1)

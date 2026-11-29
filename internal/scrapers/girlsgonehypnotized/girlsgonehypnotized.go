@@ -6,13 +6,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -22,7 +22,7 @@ const (
 	siteID      = "girlsgonehypnotized"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?girlsgonehypnotized\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?girlsgonehypnotized\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -160,9 +160,9 @@ type homepageEntry struct {
 	thumb string
 }
 
-var linkRe = regexp.MustCompile(`(?s)<a[^>]+href="([A-Z][A-Za-z0-9]+\.html)"[^>]*>\s*<img[^>]+src="([^"]+)"[^>]+alt="([^"]*)"`)
+var linkRe = lazyre.New(`(?s)<a[^>]+href="([A-Z][A-Za-z0-9]+\.html)"[^>]*>\s*<img[^>]+src="([^"]+)"[^>]+alt="([^"]*)"`)
 
-var excludeRe = regexp.MustCompile(`(?i)GirlSearch|index`)
+var excludeRe = lazyre.New(`(?i)GirlSearch|index`)
 
 func parseHomepage(body []byte, base string) []homepageEntry {
 	matches := linkRe.FindAllSubmatch(body, -1)
@@ -201,9 +201,9 @@ func parseHomepage(body []byte, base string) []homepageEntry {
 }
 
 var (
-	titleRe    = regexp.MustCompile(`<title>Girls Gone Hypnotized - (.+?)</title>`)
-	durationRe = regexp.MustCompile(`(\d+)\s+minutes?,\s*(\d+)\s+seconds?`)
-	priceRe    = regexp.MustCompile(`Only \$(\d+\.\d+)`)
+	titleRe    = lazyre.New(`<title>Girls Gone Hypnotized - (.+?)</title>`)
+	durationRe = lazyre.New(`(\d+)\s+minutes?,\s*(\d+)\s+seconds?`)
+	priceRe    = lazyre.New(`Only \$(\d+\.\d+)`)
 )
 
 type detailData struct {

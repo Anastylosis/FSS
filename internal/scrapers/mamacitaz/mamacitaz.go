@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -28,22 +29,22 @@ const (
 
 var (
 	// The network's other domains serve the same tour, so they match too.
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:mamacitaz|chicasloca|carnedelmercado|herbigass|operacionlimpieza)\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?(?:mamacitaz|chicasloca|carnedelmercado|herbigass|operacionlimpieza)\.com(?:/|$)`)
 	// watchRe pulls scene ids and slugs out of any listing.
-	watchRe    = regexp.MustCompile(`/watch/(\d+)/([a-z0-9-]+)\.en\.html`)
-	channelRe  = regexp.MustCompile(`/channels/([a-z0-9-]+)\.en\.html`)
-	titleRe    = regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`)
+	watchRe    = lazyre.New(`/watch/(\d+)/([a-z0-9-]+)\.en\.html`)
+	channelRe  = lazyre.New(`/channels/([a-z0-9-]+)\.en\.html`)
+	titleRe    = lazyre.New(`(?s)<h1[^>]*>(.*?)</h1>`)
 	itempropRe = func(name string) *regexp.Regexp {
 		return regexp.MustCompile(`<meta itemprop="` + name + `"[^>]*content="([^"]*)"`)
 	}
 	durationRe = itempropRe("duration")
 	uploadRe   = itempropRe("uploadDate")
 	descRe     = itempropRe("description")
-	ogImageRe  = regexp.MustCompile(`<meta property="og:image" content="([^"]*)"`)
-	modelRe    = regexp.MustCompile(`/models/([a-z0-9-]+)\.en\.html"[^>]*>\s*([^<]{2,40}?)\s*</a>`)
-	chanLinkRe = regexp.MustCompile(`/channels/([a-z0-9-]+)\.en\.html"[^>]*>\s*([^<]{2,40}?)\s*</a>`)
-	tagRe      = regexp.MustCompile(`/tags/([a-z0-9-]+)\.en\.html`)
-	scriptRe   = regexp.MustCompile(`(?s)<script.*?</script>`)
+	ogImageRe  = lazyre.New(`<meta property="og:image" content="([^"]*)"`)
+	modelRe    = lazyre.New(`/models/([a-z0-9-]+)\.en\.html"[^>]*>\s*([^<]{2,40}?)\s*</a>`)
+	chanLinkRe = lazyre.New(`/channels/([a-z0-9-]+)\.en\.html"[^>]*>\s*([^<]{2,40}?)\s*</a>`)
+	tagRe      = lazyre.New(`/tags/([a-z0-9-]+)\.en\.html`)
+	scriptRe   = lazyre.New(`(?s)<script.*?</script>`)
 )
 
 type Scraper struct {

@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +32,7 @@ import (
 	"golang.org/x/text/transform"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -63,7 +63,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"mundomais.com.br", "mundomais.com.br/galerias/videos/netvideos"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?mundomais\.com\.br(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?mundomais\.com\.br(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -159,16 +159,16 @@ type listItem struct {
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<article class="video-thumb-post`)
-	cardLinkRe  = regexp.MustCompile(`href="(/galerias/videos/netvideos/video(\d+)-[^"]*)"`)
-	cardAltRe   = regexp.MustCompile(`<img[^>]+alt="([^"]*)"`)
-	cardThumbRe = regexp.MustCompile(`<img[^>]+data-src="([^"]+)"`)
-	previewRe   = regexp.MustCompile(`<source[^>]+data-src="([^"]+\.mp4)"`)
-	descRe      = regexp.MustCompile(`(?s)<div class="accordion-body">(.*?)</div>`)
-	dateRe      = regexp.MustCompile(`<time datetime="(\d{4}-\d{2}-\d{2})"`)
-	viewsRe     = regexp.MustCompile(`(?s)title="Views"></i>\s*([\d.]+)`)
-	pageNumRe   = regexp.MustCompile(`/pagina/(\d+)`)
-	tagStripRe  = regexp.MustCompile(`<[^>]*>`)
+	cardStartRe = lazyre.New(`<article class="video-thumb-post`)
+	cardLinkRe  = lazyre.New(`href="(/galerias/videos/netvideos/video(\d+)-[^"]*)"`)
+	cardAltRe   = lazyre.New(`<img[^>]+alt="([^"]*)"`)
+	cardThumbRe = lazyre.New(`<img[^>]+data-src="([^"]+)"`)
+	previewRe   = lazyre.New(`<source[^>]+data-src="([^"]+\.mp4)"`)
+	descRe      = lazyre.New(`(?s)<div class="accordion-body">(.*?)</div>`)
+	dateRe      = lazyre.New(`<time datetime="(\d{4}-\d{2}-\d{2})"`)
+	viewsRe     = lazyre.New(`(?s)title="Views"></i>\s*([\d.]+)`)
+	pageNumRe   = lazyre.New(`/pagina/(\d+)`)
+	tagStripRe  = lazyre.New(`<[^>]*>`)
 )
 
 func parseListing(body []byte) []listItem {

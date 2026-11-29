@@ -14,12 +14,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -292,7 +292,7 @@ func probeSite(studioURL string) (string, bool) {
 // probe can tell it from a catalogue that has gone empty. The page's first
 // sentence carries the vendor's own typo; this matches the second, which is
 // present in every instance seen and needs no misspell exemption.
-var cmsOutageRe = regexp.MustCompile(`(?i)Your license key expired|log into your CMS admin panel`)
+var cmsOutageRe = lazyre.New(`(?i)Your license key expired|log into your CMS admin panel`)
 
 // cmsOutage reports whether a body is a CMS serving an outage page rather than
 // the site. It is the same judgement as a 5xx — the site is not serving its
@@ -312,7 +312,7 @@ func is4xx(err error) bool {
 // maintenanceTitleRe matches a page whose <title> announces maintenance —
 // Heyzo's Cloudflare front answers every path with
 // 「メンテナンスのお知らせ」 under HTTP 403.
-var maintenanceTitleRe = regexp.MustCompile(`(?is)<title>[^<]*(?:メンテナンス|under maintenance|maintenance mode|scheduled maintenance)[^<]*</title>`)
+var maintenanceTitleRe = lazyre.New(`(?is)<title>[^<]*(?:メンテナンス|under maintenance|maintenance mode|scheduled maintenance)[^<]*</title>`)
 
 // underMaintenance is the one way a 4xx run may skip: the studio page itself
 // is a maintenance notice. Any other 4xx stays a failure, since it is usually

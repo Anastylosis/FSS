@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -124,7 +125,7 @@ type organization struct {
 	Name string `json:"name"`
 }
 
-var jsonLDRe = regexp.MustCompile(`(?s)<script type="application/ld\+json">\s*(\{.*?\})\s*</script>`)
+var jsonLDRe = lazyre.New(`(?s)<script type="application/ld\+json">\s*(\{.*?\})\s*</script>`)
 
 // fixControlChars escapes raw newlines/tabs/carriage-returns that appear
 // *inside* JSON strings. PornSiteManager emits human-readable JSON-LD with
@@ -210,9 +211,9 @@ func parseListing(body []byte) ([]videoObject, error) {
 // only a last resort. The CDN host has changed before (gcs.pornsitemanager.com
 // → images.gayvideo.network), so it is not pinned.
 var (
-	htmlCardLinkRe  = regexp.MustCompile(`href="(/[a-z]{2,3}/videos/detail/\d+-[a-z0-9-]+)"`)
-	htmlCardImgRe   = regexp.MustCompile(`<img[^>]+alt="([^"]*)"[^>]+src="(https?://[^"]+)"`)
-	htmlCardTitleRe = regexp.MustCompile(`href="/[a-z]{2,3}/videos/detail/[^"]+"[^>]*>\s*([^<]*[^<\s])\s*</a>`)
+	htmlCardLinkRe  = lazyre.New(`href="(/[a-z]{2,3}/videos/detail/\d+-[a-z0-9-]+)"`)
+	htmlCardImgRe   = lazyre.New(`<img[^>]+alt="([^"]*)"[^>]+src="(https?://[^"]+)"`)
+	htmlCardTitleRe = lazyre.New(`href="/[a-z]{2,3}/videos/detail/[^"]+"[^>]*>\s*([^<]*[^<\s])\s*</a>`)
 )
 
 func parseListingHTML(body []byte) []videoObject {
@@ -294,7 +295,7 @@ func (v videoObject) merge(d videoObject) videoObject {
 // sceneIDRe extracts the numeric scene ID from `/{locale}/videos/detail/{ID}-{slug}`.
 // Some PSM sites use non-numeric slug-only IDs (`/detail/kevin-frenchboy`); for
 // those we fall back to the full slug.
-var sceneIDRe = regexp.MustCompile(`/videos/detail/(\d+)-`)
+var sceneIDRe = lazyre.New(`/videos/detail/(\d+)-`)
 
 func extractSceneID(url string) string {
 	if m := sceneIDRe.FindStringSubmatch(url); m != nil {
@@ -326,7 +327,7 @@ func (s *Scraper) listingURL(category string, page int) string {
 
 // categoryFromURL returns the category slug if studioURL points at a tag/
 // category listing like `/en/videos/{slug}`, else empty (= full catalog).
-var categoryRe = regexp.MustCompile(`/[a-z]{2,3}/videos/([a-z0-9-]+)(?:[/?]|$)`)
+var categoryRe = lazyre.New(`/[a-z]{2,3}/videos/([a-z0-9-]+)(?:[/?]|$)`)
 
 func categoryFromURL(studioURL string) string {
 	if m := categoryRe.FindStringSubmatch(studioURL); m != nil {

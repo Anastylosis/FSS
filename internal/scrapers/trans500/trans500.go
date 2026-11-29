@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -56,9 +57,9 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	matchRe     = regexp.MustCompile(`^https?://(?:www\.)?trans500\.com(?:/|$)`)
-	categoryRe  = regexp.MustCompile(`[?&]id=(\d+)`)
-	modelPathRe = regexp.MustCompile(`/models/([^/?#]+)\.html`)
+	matchRe     = lazyre.New(`^https?://(?:www\.)?trans500\.com(?:/|$)`)
+	categoryRe  = lazyre.New(`[?&]id=(\d+)`)
+	modelPathRe = lazyre.New(`/models/([^/?#]+)\.html`)
 )
 
 func (s *Scraper) ID() string { return siteID }
@@ -307,17 +308,17 @@ type listEntry struct {
 var (
 	// Category pages lay cards out four to a row (`col-sm-3`), model pages two
 	// (`col-sm-6`); the trailing classes are what actually mark a card.
-	cardSplitRe = regexp.MustCompile(`<div class="col-sm-\d+ pad_bottom_15 text-center">`)
-	trailerRe   = regexp.MustCompile(`href="(/?(?:tour3/)?trailers/[^"?#]+\.html)"`)
+	cardSplitRe = lazyre.New(`<div class="col-sm-\d+ pad_bottom_15 text-center">`)
+	trailerRe   = lazyre.New(`href="(/?(?:tour3/)?trailers/[^"?#]+\.html)"`)
 	cardThumbRe = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
 	// The thumbnail path carries the CMS set directory (`content/kill499/3.jpg`).
 	// It is the network's own identifier and survives a title rename, which the
 	// slug does not, so it is preferred as the scene id.
-	setDirRe    = regexp.MustCompile(`content/([A-Za-z0-9_-]+)/`)
+	setDirRe    = lazyre.New(`content/([A-Za-z0-9_-]+)/`)
 	cardTitleRe = regexp.MustCompile(`(?s)<h3><a[^>]*>(.*?)</a>`)
 	cardDateRe  = regexp.MustCompile(`<p>\s*([A-Z][a-z]+ \d{1,2}, \d{4})\s*</p>`)
 	cardModelRe = regexp.MustCompile(`(?s)<p class="categories">(.*?)</p>`)
-	anchorRe    = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	anchorRe    = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 	slugRe      = regexp.MustCompile(`/([^/]+)\.html$`)
 )
 
@@ -398,7 +399,7 @@ func parseDetail(body string) detail {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

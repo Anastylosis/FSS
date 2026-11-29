@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -45,8 +45,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?alternadudes\.com(?:/|$)`)
-	modelRe = regexp.MustCompile(`/models/[^/]+\.html`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?alternadudes\.com(?:/|$)`)
+	modelRe = lazyre.New(`/models/[^/]+\.html`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -63,16 +63,16 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 const siteBase = "https://www.alternadudes.com"
 
 var (
-	cardRe    = regexp.MustCompile(`(?s)<div class="item col-lg-4[^"]*">\s*<div class="product-item">.*?</div>\s*</div>\s*</div>`)
-	thumbRe   = regexp.MustCompile(`<img src="(/content/contentthumbs/[^"]+)"`)
-	titleRe   = regexp.MustCompile(`<img[^>]+alt="([^"]+)"`)
-	trailerRe = regexp.MustCompile(`href="(?:https?://(?:www\.)?alternadudes\.com)?(/trailers/[^"]+\.html)"`)
-	contentID = regexp.MustCompile(`/(\d+)-\d+x\.jpg`)
-	maxPageRe = regexp.MustCompile(`movies_(\d+)_d\.html`)
+	cardRe    = lazyre.New(`(?s)<div class="item col-lg-4[^"]*">\s*<div class="product-item">.*?</div>\s*</div>\s*</div>`)
+	thumbRe   = lazyre.New(`<img src="(/content/contentthumbs/[^"]+)"`)
+	titleRe   = lazyre.New(`<img[^>]+alt="([^"]+)"`)
+	trailerRe = lazyre.New(`href="(?:https?://(?:www\.)?alternadudes\.com)?(/trailers/[^"]+\.html)"`)
+	contentID = lazyre.New(`/(\d+)-\d+x\.jpg`)
+	maxPageRe = lazyre.New(`movies_(\d+)_d\.html`)
 
-	detailDescRe = regexp.MustCompile(`(?s)<h4>([^<]+)</h4>`)
-	detailTagsRe = regexp.MustCompile(`<meta\s+name="keywords"\s+content="([^"]*)"`)
-	baseURLRe    = regexp.MustCompile(`^(https?://[^/]+)`)
+	detailDescRe = lazyre.New(`(?s)<h4>([^<]+)</h4>`)
+	detailTagsRe = lazyre.New(`<meta\s+name="keywords"\s+content="([^"]*)"`)
+	baseURLRe    = lazyre.New(`^(https?://[^/]+)`)
 )
 
 type listEntry struct {

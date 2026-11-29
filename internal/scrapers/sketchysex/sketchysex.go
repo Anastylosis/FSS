@@ -25,12 +25,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -68,7 +68,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?sketchysex\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?sketchysex\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -109,11 +109,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- listing ----
 
 var (
-	cardRe  = regexp.MustCompile(`<div class="video-item">`)
-	idRe    = regexp.MustCompile(`trailer\.php\?id=(\d+)`)
-	titleRe = regexp.MustCompile(`<span class="video-title">([^<]*)</span>`)
-	dateRe  = regexp.MustCompile(`<span class="video-date">\s*([A-Z][a-z]{2} \d{2}, \d{4})\s*</span>`)
-	thumbRe = regexp.MustCompile(`<img src="(https://[^"]+)"`)
+	cardRe  = lazyre.New(`<div class="video-item">`)
+	idRe    = lazyre.New(`trailer\.php\?id=(\d+)`)
+	titleRe = lazyre.New(`<span class="video-title">([^<]*)</span>`)
+	dateRe  = lazyre.New(`<span class="video-date">\s*([A-Z][a-z]{2} \d{2}, \d{4})\s*</span>`)
+	thumbRe = lazyre.New(`<img src="(https://[^"]+)"`)
 )
 
 type listItem struct {
@@ -191,13 +191,13 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	descRe = regexp.MustCompile(`(?s)<div class="VideoDescription">(.*?)</div>`)
+	descRe = lazyre.New(`(?s)<div class="VideoDescription">(.*?)</div>`)
 	// Descriptions open with a prose date, e.g. "July 8th, 2026 - ".
-	descDatePrefixRe = regexp.MustCompile(`^[A-Z][a-z]+ \d{1,2}(?:st|nd|rd|th), \d{4}\s*-\s*`)
-	tagRe            = regexp.MustCompile(`<span class="tag-text">([^<]+)</span>`)
-	modelRe          = regexp.MustCompile(`(?s)<ul class="ModelNames">(.*?)</ul>`)
-	modelNameRe      = regexp.MustCompile(`>([^<>]{2,60})</a>`)
-	tagStripRe       = regexp.MustCompile(`<[^>]+>`)
+	descDatePrefixRe = lazyre.New(`^[A-Z][a-z]+ \d{1,2}(?:st|nd|rd|th), \d{4}\s*-\s*`)
+	tagRe            = lazyre.New(`<span class="tag-text">([^<]+)</span>`)
+	modelRe          = lazyre.New(`(?s)<ul class="ModelNames">(.*?)</ul>`)
+	modelNameRe      = lazyre.New(`>([^<>]{2,60})</a>`)
+	tagStripRe       = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

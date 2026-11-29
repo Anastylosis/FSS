@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -48,8 +49,8 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?bbwhighway\.com(?:/|$)`)
-	sceneRe = regexp.MustCompile(`/tour/trailers/([^/?#]+)\.html`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?bbwhighway\.com(?:/|$)`)
+	sceneRe = lazyre.New(`/tour/trailers/([^/?#]+)\.html`)
 )
 
 func (s *Scraper) ID() string { return siteID }
@@ -287,14 +288,14 @@ type listEntry struct {
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="modelfeature[^"]*">`)
+	cardSplitRe = lazyre.New(`<div class="modelfeature[^"]*">`)
 	cardIDRe    = regexp.MustCompile(`id="set-target-(\d+)-\d+"`)
 	cardHrefRe  = regexp.MustCompile(`href="[^"]*/tour/trailers/([^"/?#]+)\.html"`)
 	// The anchor text is truncated; the title attribute is the full one.
 	cardTitleRe = regexp.MustCompile(`<a[^>]+href="[^"]*/tour/trailers/[^"]*"[^>]*title="([^"]*)"`)
 	cardThumbRe = regexp.MustCompile(`src0_1x="([^"]+)"`)
 	// "25:20 | 2026-08-17"
-	cardMetaRe = regexp.MustCompile(`<p>\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*\|\s*(\d{4}-\d{2}-\d{2})\s*</p>`)
+	cardMetaRe = lazyre.New(`<p>\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*\|\s*(\d{4}-\d{2}-\d{2})\s*</p>`)
 )
 
 func parseCards(body string) []listEntry {
@@ -336,10 +337,10 @@ type detail struct {
 }
 
 var (
-	scriptRe   = regexp.MustCompile(`(?s)<script.*?</script>`)
+	scriptRe   = lazyre.New(`(?s)<script.*?</script>`)
 	h1Re       = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
 	modelsRe   = regexp.MustCompile(`(?s)<span class="tour_update_models">(.*?)</span>`)
-	anchorRe   = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	anchorRe   = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 	detailIDRe = regexp.MustCompile(`id="set-target-(\d+)-\d+"`)
 	// "08/17/2026 | 25:20 | Categories: <a>x</a>, <a>y</a>"
 	dateLineRe = regexp.MustCompile(`(?s)<p class="date">(.*?)</p>`)
@@ -382,7 +383,7 @@ func parseDetail(body string) detail {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

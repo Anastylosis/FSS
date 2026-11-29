@@ -8,13 +8,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -57,7 +57,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:westcoastproductions|blackmassivecocks)\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:westcoastproductions|blackmassivecocks)\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -155,15 +155,15 @@ type listItem struct {
 }
 
 var (
-	cardSplitRe  = regexp.MustCompile(`<div class="grid-item" id="ascene_\d+">`)
-	cardTitleRe  = regexp.MustCompile(`(?s)<h6[^>]*>(.*?)</h6>`)
-	cardLinkRe   = regexp.MustCompile(`<a class="scene-title"\s+href="([^"]+)"`)
-	cardPerfRe   = regexp.MustCompile(`(?s)<p class="scene-performer-names">(.*?)</p>`)
-	cardLenRe    = regexp.MustCompile(`(?s)<p class="scene-length">\s*(\d+)\s*min`)
-	cardThumbRe  = regexp.MustCompile(`data-srcset="([^ "]+)`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
-	perfSplitRe  = regexp.MustCompile(`\s*(?:&amp;|&|,)\s*`)
-	anchorTextRe = regexp.MustCompile(`(?s)<a [^>]*>(.*?)</a>`)
+	cardSplitRe  = lazyre.New(`<div class="grid-item" id="ascene_\d+">`)
+	cardTitleRe  = lazyre.New(`(?s)<h6[^>]*>(.*?)</h6>`)
+	cardLinkRe   = lazyre.New(`<a class="scene-title"\s+href="([^"]+)"`)
+	cardPerfRe   = lazyre.New(`(?s)<p class="scene-performer-names">(.*?)</p>`)
+	cardLenRe    = lazyre.New(`(?s)<p class="scene-length">\s*(\d+)\s*min`)
+	cardThumbRe  = lazyre.New(`data-srcset="([^ "]+)`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
+	perfSplitRe  = lazyre.New(`\s*(?:&amp;|&|,)\s*`)
+	anchorTextRe = lazyre.New(`(?s)<a [^>]*>(.*?)</a>`)
 )
 
 func (s *Scraper) fetchListing(ctx context.Context, tg target, pageURL string) ([]listItem, error) {
@@ -270,10 +270,10 @@ type detail struct {
 }
 
 var (
-	releasedRe = regexp.MustCompile(`Released:</span>\s*([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})`)
-	studioRe   = regexp.MustCompile(`(?s)<div class="studio"><span[^>]*>Studio:</span>\s*<span>(.*?)</span>`)
-	seriesRe   = regexp.MustCompile(`(?s)<div class="series"><span[^>]*>Series:</span>\s*<a [^>]*>(.*?)</a>`)
-	directorRe = regexp.MustCompile(`(?s)<div class="director"><span[^>]*>Director:</span>(.*?)</div>`)
+	releasedRe = lazyre.New(`Released:</span>\s*([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})`)
+	studioRe   = lazyre.New(`(?s)<div class="studio"><span[^>]*>Studio:</span>\s*<span>(.*?)</span>`)
+	seriesRe   = lazyre.New(`(?s)<div class="series"><span[^>]*>Series:</span>\s*<a [^>]*>(.*?)</a>`)
+	directorRe = lazyre.New(`(?s)<div class="director"><span[^>]*>Director:</span>(.*?)</div>`)
 )
 
 func parseDetail(body string) detail {

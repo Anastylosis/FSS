@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -212,21 +213,21 @@ type listItem struct {
 }
 
 var (
-	listPathRe = regexp.MustCompile(`^https?://[^/]+(/(?:channels|models)/[A-Za-z0-9_-]+\.en\.html)`)
+	listPathRe = lazyre.New(`^https?://[^/]+(/(?:channels|models)/[A-Za-z0-9_-]+\.en\.html)`)
 
-	cardStartRe   = regexp.MustCompile(`<div class="global-video-card"`)
-	cardURLRe     = regexp.MustCompile(`<a [^>]*class="-g-vc-fake" href="([^"]*/watch/(\d+)/[^"]*)"`)
-	cardTitleRe   = regexp.MustCompile(`(?s)class="[^"]*-g-vc-title-url"[^>]*title="([^"]*)"`)
-	cardActorRe   = regexp.MustCompile(`(?s)class="-g-vc-actors-url">(.*?)</a>`)
-	cardChannelRe = regexp.MustCompile(`class="-g-vc-channel-url"[^>]*title="([^"]*)"`)
-	cardDateRe    = regexp.MustCompile(`(?s)class="-g-vc-item-date">(.*?)</div>`)
-	cardThumbRe   = regexp.MustCompile(`data-bg="([^"]+)"`)
-	cardTeaseRe   = regexp.MustCompile(`<video-preview[^>]+src="([^"]+\.mp4)"`)
+	cardStartRe   = lazyre.New(`<div class="global-video-card"`)
+	cardURLRe     = lazyre.New(`<a [^>]*class="-g-vc-fake" href="([^"]*/watch/(\d+)/[^"]*)"`)
+	cardTitleRe   = lazyre.New(`(?s)class="[^"]*-g-vc-title-url"[^>]*title="([^"]*)"`)
+	cardActorRe   = lazyre.New(`(?s)class="-g-vc-actors-url">(.*?)</a>`)
+	cardChannelRe = lazyre.New(`class="-g-vc-channel-url"[^>]*title="([^"]*)"`)
+	cardDateRe    = lazyre.New(`(?s)class="-g-vc-item-date">(.*?)</div>`)
+	cardThumbRe   = lazyre.New(`data-bg="([^"]+)"`)
+	cardTeaseRe   = lazyre.New(`<video-preview[^>]+src="([^"]+\.mp4)"`)
 
 	// The detail page carries a schema.org VideoObject as microdata rather
 	// than JSON-LD, so parseutil's JSON-LD helpers do not see it.
-	itemPropRe = regexp.MustCompile(`<meta itemprop="([a-zA-Z]+)" content="([^"]*)"`)
-	tagStripRe = regexp.MustCompile(`<[^>]*>`)
+	itemPropRe = lazyre.New(`<meta itemprop="([a-zA-Z]+)" content="([^"]*)"`)
+	tagStripRe = lazyre.New(`<[^>]*>`)
 )
 
 // listPath keeps a channel or model page's own path and sends everything

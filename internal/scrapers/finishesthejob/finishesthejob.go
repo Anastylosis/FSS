@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -103,35 +104,35 @@ func (s *Scraper) ListScenes(ctx context.Context, _ string, opts scraper.ListOpt
 
 var (
 	// cardRe isolates each listing card. Cards open with `card scene`.
-	cardRe = regexp.MustCompile(`(?s)<div class="card scene".*?</div>\s*</div>\s*</div>`)
+	cardRe = lazyre.New(`(?s)<div class="card scene".*?</div>\s*</div>\s*</div>`)
 	// cardLinkRe pulls the scene href + brand + slug from a card's anchor.
-	cardLinkRe = regexp.MustCompile(`href="https?://[^"]*/scene/([^/"]+)/([^"]+)"`)
+	cardLinkRe = lazyre.New(`href="https?://[^"]*/scene/([^/"]+)/([^"]+)"`)
 	// cardThumbRe pulls the featured thumbnail.
-	cardThumbRe = regexp.MustCompile(`<img src="([^"]+)"`)
+	cardThumbRe = lazyre.New(`<img src="([^"]+)"`)
 	// cardTitleRe pulls the card title.
-	cardTitleRe = regexp.MustCompile(`(?s)<h3 class="card-title name"[^>]*>(.*?)</h3>`)
+	cardTitleRe = lazyre.New(`(?s)<h3 class="card-title name"[^>]*>(.*?)</h3>`)
 	// cardPerfRe pulls performer names from the card's performer links.
-	cardPerfRe = regexp.MustCompile(`href="https?://[^"]*/performer/[^"]*">\s*([^<]+)</a>`)
+	cardPerfRe = lazyre.New(`href="https?://[^"]*/performer/[^"]*">\s*([^<]+)</a>`)
 
 	// pageNumRe finds /updates/{brand}/{N} page numbers for a total estimate.
-	pageNumRe = regexp.MustCompile(`/updates/[^/"]+/(\d+)`)
+	pageNumRe = lazyre.New(`/updates/[^/"]+/(\d+)`)
 
 	// detailTitleRe pulls the detail-page <h1 itemprop="name">.
-	detailTitleRe = regexp.MustCompile(`(?s)<h1 itemprop="name">(.*?)</h1>`)
+	detailTitleRe = lazyre.New(`(?s)<h1 itemprop="name">(.*?)</h1>`)
 	// detailDateRe pulls the uploadDate microdata meta.
-	detailDateRe = regexp.MustCompile(`itemprop="uploadDate" content="([^"]+)"`)
+	detailDateRe = lazyre.New(`itemprop="uploadDate" content="([^"]+)"`)
 	// detailDescRe pulls the description paragraph.
-	detailDescRe = regexp.MustCompile(`(?s)<p itemprop="description">(.*?)</p>`)
+	detailDescRe = lazyre.New(`(?s)<p itemprop="description">(.*?)</p>`)
 	// detailCatBlockRe / detailCatRe pull the "Categories" badge links.
-	detailCatRe = regexp.MustCompile(`(?s)href="https?://[^"]*/category/[^"]*"[^>]*>(.*?)</a>`)
+	detailCatRe = lazyre.New(`(?s)href="https?://[^"]*/category/[^"]*"[^>]*>(.*?)</a>`)
 	// detailStarringRe isolates the "Starring:" <h3> block so performer
 	// extraction is scoped to the actual cast and not the page's recommended
 	// /performer/ links elsewhere.
-	detailStarringRe = regexp.MustCompile(`(?s)<h3>\s*Starring:(.*?)</h3>`)
+	detailStarringRe = lazyre.New(`(?s)<h3>\s*Starring:(.*?)</h3>`)
 	// detailPerfRe pulls performer names from the starring block.
-	detailPerfRe = regexp.MustCompile(`(?s)href="https?://[^"]*/performer/[^"]*">(.*?)</a>`)
+	detailPerfRe = lazyre.New(`(?s)href="https?://[^"]*/performer/[^"]*">(.*?)</a>`)
 	// detailThumbRe pulls the og:image fallback thumbnail.
-	detailThumbRe = regexp.MustCompile(`<meta property="og:image" content="([^"]+)"`)
+	detailThumbRe = lazyre.New(`<meta property="og:image" content="([^"]+)"`)
 )
 
 type listItem struct {

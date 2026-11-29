@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -277,24 +278,24 @@ type listItem struct {
 }
 
 var (
-	cardStartRe      = regexp.MustCompile(`<div class="card(?: collection)?" id="collection_(\d+)">`)
-	titleCardStartRe = regexp.MustCompile(`<div class="card">`)
-	collectionIDRe   = regexp.MustCompile(`data-collection="(\d+)"`)
-	titleCardRe      = regexp.MustCompile(`(?s)<div class="title-card-outer"><a href="(/collections/[^"]+)"[^>]*>(.*?)</a>`)
-	viewCardRe       = regexp.MustCompile(`<div class="view-card"><span>([\d:]+)</span>\s*[Mm]inutes?`)
-	cardTitleRe      = regexp.MustCompile(`(?s)<h2 class="card-title[^"]*"><a href="(/collections/[^"]+)"[^>]*>(.*?)</a>`)
+	cardStartRe      = lazyre.New(`<div class="card(?: collection)?" id="collection_(\d+)">`)
+	titleCardStartRe = lazyre.New(`<div class="card">`)
+	collectionIDRe   = lazyre.New(`data-collection="(\d+)"`)
+	titleCardRe      = lazyre.New(`(?s)<div class="title-card-outer"><a href="(/collections/[^"]+)"[^>]*>(.*?)</a>`)
+	viewCardRe       = lazyre.New(`<div class="view-card"><span>([\d:]+)</span>\s*[Mm]inutes?`)
+	cardTitleRe      = lazyre.New(`(?s)<h2 class="card-title[^"]*"><a href="(/collections/[^"]+)"[^>]*>(.*?)</a>`)
 	// The player's config is an HTML-escaped JSON blob in a data attribute.
-	posterRe   = regexp.MustCompile(`&quot;poster&quot;:&quot;([^&]+)&quot;`)
-	sourceRe   = regexp.MustCompile(`&quot;src&quot;:&quot;([^&]+\.mp4[^&]*)&quot;`)
-	metaSpanRe = regexp.MustCompile(`(?s)<span title="([^"]+)"[^>]*>(.*?)</span>\s*(?:&minus;|</div>)`)
-	fa5TextRe  = regexp.MustCompile(`(?s)<span class="fa5-text">(.*?)</span>`)
+	posterRe   = lazyre.New(`&quot;poster&quot;:&quot;([^&]+)&quot;`)
+	sourceRe   = lazyre.New(`&quot;src&quot;:&quot;([^&]+\.mp4[^&]*)&quot;`)
+	metaSpanRe = lazyre.New(`(?s)<span title="([^"]+)"[^>]*>(.*?)</span>\s*(?:&minus;|</div>)`)
+	fa5TextRe  = lazyre.New(`(?s)<span class="fa5-text">(.*?)</span>`)
 	// Attribute-aware: the Models anchors carry a tooltip whose value is an
 	// escaped <img …/> tag, so it contains a real ">" inside quotes. A plain
 	// `<a[^>]*>` stops at that and leaves markup in the performer name.
-	anchorRe   = regexp.MustCompile(`(?s)<a(?:"[^"]*"|'[^']*'|[^>"'])*>(.*?)</a>`)
-	tagStripRe = regexp.MustCompile(`<[^>]*>`)
-	minutesRe  = regexp.MustCompile(`([\d:]+)\s*minutes?`)
-	ogDescRe   = regexp.MustCompile(`<meta property="og:description" content="([^"]*)"`)
+	anchorRe   = lazyre.New(`(?s)<a(?:"[^"]*"|'[^']*'|[^>"'])*>(.*?)</a>`)
+	tagStripRe = lazyre.New(`<[^>]*>`)
+	minutesRe  = lazyre.New(`([\d:]+)\s*minutes?`)
+	ogDescRe   = lazyre.New(`<meta property="og:description" content="([^"]*)"`)
 )
 
 // listingMode is the page sequence one operator URL selects.
@@ -307,8 +308,8 @@ type listingMode struct {
 }
 
 var (
-	modelPathRe = regexp.MustCompile(`^https?://[^/]+/models/([^/?#]+)`)
-	categoryRe  = regexp.MustCompile(`^https?://[^/]+/collections/?\?(?:[^#]*&)?category=([^&#]+)`)
+	modelPathRe = lazyre.New(`^https?://[^/]+/models/([^/?#]+)`)
+	categoryRe  = lazyre.New(`^https?://[^/]+/collections/?\?(?:[^#]*&)?category=([^&#]+)`)
 )
 
 func parseListingURL(studioURL string) listingMode {
@@ -350,7 +351,7 @@ func withDuration(items []listItem) []listItem {
 	return out
 }
 
-var detailMetaRe = regexp.MustCompile(`(?s)<div class="posted-info meta-description[^"]*">(.*?)</div>`)
+var detailMetaRe = lazyre.New(`(?s)<div class="posted-info meta-description[^"]*">(.*?)</div>`)
 
 func detailMeta(body []byte) []byte {
 	if m := detailMetaRe.FindSubmatch(body); m != nil {

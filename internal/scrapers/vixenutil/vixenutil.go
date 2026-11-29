@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -62,8 +63,8 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 const perPage = 12
 
 var (
-	nextDataRe    = regexp.MustCompile(`<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
-	performerSlug = regexp.MustCompile(`/performers/([^/?]+)`)
+	nextDataRe    = lazyre.New(`<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+	performerSlug = lazyre.New(`/performers/([^/?]+)`)
 )
 
 type nextData struct {

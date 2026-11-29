@@ -6,13 +6,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -45,7 +45,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?rawfuckclub\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?rawfuckclub\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -58,19 +58,19 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe   = regexp.MustCompile(`<div class="[^"]*watch-slide watch-slide-new[^"]*"`)
-	cardVideoRe   = regexp.MustCompile(`<a href="(/video/([A-Za-z0-9]+)-[^"]*)"[^>]*title="([^"]*)"`)
-	cardThumbRe   = regexp.MustCompile(`videoPreviewDemo"[^>]*data-src="([^"]+)"`)
-	cardChannelRe = regexp.MustCompile(`(?s)<div class="browse-channel-name">\s*<a[^>]*title="([^"]*)"`)
+	cardSplitRe   = lazyre.New(`<div class="[^"]*watch-slide watch-slide-new[^"]*"`)
+	cardVideoRe   = lazyre.New(`<a href="(/video/([A-Za-z0-9]+)-[^"]*)"[^>]*title="([^"]*)"`)
+	cardThumbRe   = lazyre.New(`videoPreviewDemo"[^>]*data-src="([^"]+)"`)
+	cardChannelRe = lazyre.New(`(?s)<div class="browse-channel-name">\s*<a[^>]*title="([^"]*)"`)
 
-	detailDurRe      = regexp.MustCompile(`(?s)<div class="watch-duration[^"]*">\s*(\d+)\s*minutes?\s*</div>`)
-	detailDateRe     = regexp.MustCompile(`(?s)<p class="watch-published-date"[^>]*>\s*(?:Posted|Reposted) on ([A-Z][a-z]+ \d+, \d{4})`)
-	detailOrigDateRe = regexp.MustCompile(`Originally posted\s+on ([A-Z][a-z]+ \d+, \d{4})`)
-	detailPerfRe     = regexp.MustCompile(`<span class="badge badge-primary">([^<]+)</span>`)
-	detailTagRe      = regexp.MustCompile(`<span class="badge badge-secondary">([^<]+)</span>`)
-	detailStudioRe   = regexp.MustCompile(`(?s)<div class="watch-channel-name"[^>]*>\s*<a[^>]*>([^<]+)</a>`)
-	detailDescRe     = regexp.MustCompile(`(?s)<p class="watch-description">\s*(.*?)\s*</p>`)
-	detailBuyRe      = regexp.MustCompile(`>Buy \$([0-9.]+)<`)
+	detailDurRe      = lazyre.New(`(?s)<div class="watch-duration[^"]*">\s*(\d+)\s*minutes?\s*</div>`)
+	detailDateRe     = lazyre.New(`(?s)<p class="watch-published-date"[^>]*>\s*(?:Posted|Reposted) on ([A-Z][a-z]+ \d+, \d{4})`)
+	detailOrigDateRe = lazyre.New(`Originally posted\s+on ([A-Z][a-z]+ \d+, \d{4})`)
+	detailPerfRe     = lazyre.New(`<span class="badge badge-primary">([^<]+)</span>`)
+	detailTagRe      = lazyre.New(`<span class="badge badge-secondary">([^<]+)</span>`)
+	detailStudioRe   = lazyre.New(`(?s)<div class="watch-channel-name"[^>]*>\s*<a[^>]*>([^<]+)</a>`)
+	detailDescRe     = lazyre.New(`(?s)<p class="watch-description">\s*(.*?)\s*</p>`)
+	detailBuyRe      = lazyre.New(`>Buy \$([0-9.]+)<`)
 )
 
 type listEntry struct {

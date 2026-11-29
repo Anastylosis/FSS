@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -28,20 +28,20 @@ const (
 var siteBase = "https://www.clubstiletto.com"
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:www\.)?clubstiletto\.com(?:/front-page-all)?/?(?:[?#].*)?$`)
-	rowSplit  = regexp.MustCompile(`<div class="views-row views-row-\d+ `)
-	ribbonRe  = regexp.MustCompile(`<div class="ribbon-([A-Z]\w*)">`)
-	hrefRe    = regexp.MustCompile(`<a href="(/content/[^"]+)"`)
-	nidRe     = regexp.MustCompile(`/cart/add/(\d+)`)
-	thumbRe   = regexp.MustCompile(`image-main"><img [^>]*src="([^"]+)"`)
-	titleRe   = regexp.MustCompile(`(?s)views-field-title".*?<div class="beautytips" title="[^"]*">(.*?)</div>`)
-	dateRe    = regexp.MustCompile(`(?s)field-name-post-date.*?field-item even">([^<]+)<`)
-	runtimeRe = regexp.MustCompile(`runtime:\s*(\d+)\s*min`)
-	bodyRe    = regexp.MustCompile(`(?s)property="content:encoded">(.*?)</div></div></div>`)
-	mistressR = regexp.MustCompile(`(?s)field-name-field-mistress.*?</div></div></div>`)
-	anchorRe  = regexp.MustCompile(`(?s)<a [^>]*>(.*?)</a>`)
-	brRe      = regexp.MustCompile(`(?i)</p>|<br\s*/?>`)
-	stripRe   = regexp.MustCompile(`<[^>]+>`)
+	matchRe   = lazyre.New(`^https?://(?:www\.)?clubstiletto\.com(?:/front-page-all)?/?(?:[?#].*)?$`)
+	rowSplit  = lazyre.New(`<div class="views-row views-row-\d+ `)
+	ribbonRe  = lazyre.New(`<div class="ribbon-([A-Z]\w*)">`)
+	hrefRe    = lazyre.New(`<a href="(/content/[^"]+)"`)
+	nidRe     = lazyre.New(`/cart/add/(\d+)`)
+	thumbRe   = lazyre.New(`image-main"><img [^>]*src="([^"]+)"`)
+	titleRe   = lazyre.New(`(?s)views-field-title".*?<div class="beautytips" title="[^"]*">(.*?)</div>`)
+	dateRe    = lazyre.New(`(?s)field-name-post-date.*?field-item even">([^<]+)<`)
+	runtimeRe = lazyre.New(`runtime:\s*(\d+)\s*min`)
+	bodyRe    = lazyre.New(`(?s)property="content:encoded">(.*?)</div></div></div>`)
+	mistressR = lazyre.New(`(?s)field-name-field-mistress.*?</div></div></div>`)
+	anchorRe  = lazyre.New(`(?s)<a [^>]*>(.*?)</a>`)
+	brRe      = lazyre.New(`(?i)</p>|<br\s*/?>`)
+	stripRe   = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

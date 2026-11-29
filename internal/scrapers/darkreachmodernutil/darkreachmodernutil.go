@@ -46,6 +46,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -96,15 +97,15 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // `item-update no-overlay ...`). Using `item-update item-video` is more
 // specific than just `item-update` and avoids false hits on other components.
 var (
-	cardStartRe   = regexp.MustCompile(`<div class="(?:item\s+)?item-update[^"]*item-video[^"]*"`)
-	titleAnchorRe = regexp.MustCompile(`(?s)<h4>\s*<a[^>]+href="([^"]+)"[^>]*title="([^"]+)"`)
-	thumbLazyRe   = regexp.MustCompile(`src0_1x="([^"]+)"`)
+	cardStartRe   = lazyre.New(`<div class="(?:item\s+)?item-update[^"]*item-video[^"]*"`)
+	titleAnchorRe = lazyre.New(`(?s)<h4>\s*<a[^>]+href="([^"]+)"[^>]*title="([^"]+)"`)
+	thumbLazyRe   = lazyre.New(`src0_1x="([^"]+)"`)
 	// Detail URL slug is case-sensitive (TitleCase / MixedCase).
-	slugFromURLRe = regexp.MustCompile(`/trailers/([A-Za-z0-9][A-Za-z0-9_-]*)\.html`)
+	slugFromURLRe = lazyre.New(`/trailers/([A-Za-z0-9][A-Za-z0-9_-]*)\.html`)
 	// `<i class="fa fa-calendar"></i> Jan 23, 2026`
-	listingDateRe = regexp.MustCompile(`fa-calendar"[^>]*></i>\s*([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4})`)
+	listingDateRe = lazyre.New(`fa-calendar"[^>]*></i>\s*([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4})`)
 	// Pagination `_(\d+)_d.html` (max-page in the URLs).
-	maxPageRe = regexp.MustCompile(`movies_(\d+)_d\.html`)
+	maxPageRe = lazyre.New(`movies_(\d+)_d\.html`)
 )
 
 type sceneItem struct {

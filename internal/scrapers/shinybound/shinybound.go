@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -73,7 +74,7 @@ func init() {
 	}
 }
 
-var sceneRe = regexp.MustCompile(`/updates/([^/?#]+)`)
+var sceneRe = lazyre.New(`/updates/([^/?#]+)`)
 
 func (s *Scraper) ID() string { return s.cfg.SiteID }
 
@@ -312,7 +313,7 @@ type listEntry struct {
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="\s*videoBlock">`)
+	cardSplitRe = lazyre.New(`<div class="\s*videoBlock">`)
 	cardSlugRe  = regexp.MustCompile(`href="[^"]*/updates/([^"/?#]+)"`)
 	cardIDRe    = regexp.MustCompile(`<img id="(\d+)"`)
 	cardThumbRe = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
@@ -371,17 +372,17 @@ type detail struct {
 }
 
 var (
-	scriptRe = regexp.MustCompile(`(?s)<script.*?</script>`)
+	scriptRe = lazyre.New(`(?s)<script.*?</script>`)
 	// Every detail page ends with a "related videos" rail built from the same
 	// card markup as the listing. Cutting the page there is what keeps another
 	// scene's title, cast and tags out of this one.
-	relatedRe   = regexp.MustCompile(`(?i)<div class="relatedVideos"|<div class="subTitle">\s*related videos`)
+	relatedRe   = lazyre.New(`(?i)<div class="relatedVideos"|<div class="subTitle">\s*related videos`)
 	detailH1Re  = regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`)
 	descBlockRe = regexp.MustCompile(`(?s)<div class="description">(.*?)</div>`)
 	modelsRe    = regexp.MustCompile(`(?s)<div class="models">(.*?)</div>`)
 	tagsRe      = regexp.MustCompile(`(?s)<div class="tags">(.*?)</div>`)
-	anchorRe    = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	paraRe      = regexp.MustCompile(`(?s)<p>(.*?)</p>`)
+	anchorRe    = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	paraRe      = lazyre.New(`(?s)<p>(.*?)</p>`)
 )
 
 func parseDetail(body string) detail {
@@ -421,7 +422,7 @@ func parseDetail(body string) detail {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

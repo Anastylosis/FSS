@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -103,9 +104,9 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 var (
 	// Cards link the scene twice (thumbnail and title); dedup on the walk.
-	sceneHrefRe = regexp.MustCompile(`href="https?://[^"]*?/v/([0-9]+)-([a-z0-9-]+)"`)
-	durationRe  = regexp.MustCompile(`(?s)<small class="duration[^"]*">\s*([0-9:]+)\s*</small>`)
-	ldJSONRe    = regexp.MustCompile(`(?s)<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>`)
+	sceneHrefRe = lazyre.New(`href="https?://[^"]*?/v/([0-9]+)-([a-z0-9-]+)"`)
+	durationRe  = lazyre.New(`(?s)<small class="duration[^"]*">\s*([0-9:]+)\s*</small>`)
+	ldJSONRe    = lazyre.New(`(?s)<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>`)
 )
 
 // sceneRef is one card found on a listing page.

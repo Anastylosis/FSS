@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -28,14 +28,14 @@ const (
 var siteBase = "https://materiall.jp"
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?materiall\.jp(?:/|$)`)
-	descRe  = regexp.MustCompile(`(?s)box_works01_text">\s*<p>(.*?)</p>`)
-	thumbRe = regexp.MustCompile(`(?s)box_works01_img">\s*<img[^>]*data-src="([^"]+)"`)
-	infoRe  = regexp.MustCompile(`(?s)<li class="clearfix"><span>([^<]+)</span>\s*<p>(.*?)</p>`)
-	dateRe  = regexp.MustCompile(`(\d{4})/(\d{1,2})/(\d{1,2})`)
-	minRe   = regexp.MustCompile(`(\d+)\s*分`)
-	stripRe = regexp.MustCompile(`<[^>]+>`)
-	splitRe = regexp.MustCompile(`[、,／/\s]+`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?materiall\.jp(?:/|$)`)
+	descRe  = lazyre.New(`(?s)box_works01_text">\s*<p>(.*?)</p>`)
+	thumbRe = lazyre.New(`(?s)box_works01_img">\s*<img[^>]*data-src="([^"]+)"`)
+	infoRe  = lazyre.New(`(?s)<li class="clearfix"><span>([^<]+)</span>\s*<p>(.*?)</p>`)
+	dateRe  = lazyre.New(`(\d{4})/(\d{1,2})/(\d{1,2})`)
+	minRe   = lazyre.New(`(\d+)\s*分`)
+	stripRe = lazyre.New(`<[^>]+>`)
+	splitRe = lazyre.New(`[、,／/\s]+`)
 )
 
 type Scraper struct {

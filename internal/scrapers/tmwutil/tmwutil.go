@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -70,7 +70,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 		strings.Contains(lower, "/sites/"+slug)
 }
 
-var modelSlugRe = regexp.MustCompile(`/models/([^_/.]+?)(?:\.html)?$`)
+var modelSlugRe = lazyre.New(`/models/([^_/.]+?)(?:\.html)?$`)
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
@@ -292,13 +292,13 @@ type listingItem struct {
 }
 
 var (
-	cardRe  = regexp.MustCompile(`(?s)<a\s+class="thumb\s+thumb-(?:video|photo)[^"]*"\s+href="([^"]+)"[^>]*>(.+?)</a>`)
-	slugRe  = regexp.MustCompile(`/trailers/([^/.]+)\.html`)
-	titleRe = regexp.MustCompile(`class="thumb__title-link"[^>]*title="([^"]+)"`)
-	dateRe  = regexp.MustCompile(`<time[^>]*datetime="([^"]+)"`)
-	actorRe = regexp.MustCompile(`class="actor__name"[^>]*title="([^"]+)"`)
-	thumbRe = regexp.MustCompile(`srcset="[^"]*?([^\s,"]+)\s+2x`)
-	totalRe = regexp.MustCompile(`class="list-page-heading__count[^"]*">\s*([\d,]+)\s*</span>`)
+	cardRe  = lazyre.New(`(?s)<a\s+class="thumb\s+thumb-(?:video|photo)[^"]*"\s+href="([^"]+)"[^>]*>(.+?)</a>`)
+	slugRe  = lazyre.New(`/trailers/([^/.]+)\.html`)
+	titleRe = lazyre.New(`class="thumb__title-link"[^>]*title="([^"]+)"`)
+	dateRe  = lazyre.New(`<time[^>]*datetime="([^"]+)"`)
+	actorRe = lazyre.New(`class="actor__name"[^>]*title="([^"]+)"`)
+	thumbRe = lazyre.New(`srcset="[^"]*?([^\s,"]+)\s+2x`)
+	totalRe = lazyre.New(`class="list-page-heading__count[^"]*">\s*([\d,]+)\s*</span>`)
 )
 
 func parseListingPage(body []byte, base string) []listingItem {
@@ -367,10 +367,10 @@ func parseTotal(body []byte) int {
 }
 
 var (
-	detailDescRe = regexp.MustCompile(`(?s)<p\s+class="video-description-text"[^>]*>(.*?)</p>`)
-	detailDurRe  = regexp.MustCompile(`<meta\s+property="video:duration"\s+content="(\d+)"`)
-	detailTagRe  = regexp.MustCompile(`<meta\s+property="video:tag"\s+content="([^"]*)"`)
-	detailPerfRe = regexp.MustCompile(`class="video-actor-link[^"]*"[^>]*title="([^"]+)"`)
+	detailDescRe = lazyre.New(`(?s)<p\s+class="video-description-text"[^>]*>(.*?)</p>`)
+	detailDurRe  = lazyre.New(`<meta\s+property="video:duration"\s+content="(\d+)"`)
+	detailTagRe  = lazyre.New(`<meta\s+property="video:tag"\s+content="([^"]*)"`)
+	detailPerfRe = lazyre.New(`class="video-actor-link[^"]*"[^>]*title="([^"]+)"`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem, delay time.Duration) (models.Scene, error) {

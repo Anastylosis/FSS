@@ -44,12 +44,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -87,7 +87,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?privateblack\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?privateblack\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -100,33 +100,33 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 var (
 	// `<div class="scene">` opens each card; the surrounding `<li class=" col-md-3 …">`
 	// is bootstrap chrome that we don't need to match against.
-	cardStartRe = regexp.MustCompile(`<div class="scene">`)
+	cardStartRe = lazyre.New(`<div class="scene">`)
 	// Scene URL — `/scene/{slug}/{id}` on privateblack.com. The numeric ID
 	// at the end is the stable scene identifier.
-	sceneURLRe = regexp.MustCompile(
+	sceneURLRe = lazyre.New(
 		`href="(https?://(?:www\.)?privateblack\.com/scene/[^"]+/(\d+))"`,
 	)
 	// Title — the `<h3><a href="…">Title</a></h3>` text. Constraining the
 	// capture group to `[^<]+` skips the thumb-wrapping `<a>` whose content
 	// starts with `<picture>`.
-	titleH3Re = regexp.MustCompile(`(?s)<h3>\s*<a[^>]+href="[^"]+/scene/[^"]+/\d+"[^>]*>\s*([^<]+?)\s*</a>\s*</h3>`)
+	titleH3Re = lazyre.New(`(?s)<h3>\s*<a[^>]+href="[^"]+/scene/[^"]+/\d+"[^>]*>\s*([^<]+?)\s*</a>\s*</h3>`)
 	// Performer link — `<a href="/pornstar/{N}-{slug}/">Name</a>` inside
 	// `<ul class="scene-models">`.
-	performerRe = regexp.MustCompile(
+	performerRe = lazyre.New(
 		`<a[^>]+href="[^"]*/pornstar/\d+-[^"]+"[^>]*>\s*([^<]+?)\s*</a>`,
 	)
 	// Date — `<span class="scene-date">MM/DD/YYYY</span>`.
-	dateRe = regexp.MustCompile(`<span class="scene-date">\s*(\d{2}/\d{2}/\d{4})\s*</span>`)
+	dateRe = lazyre.New(`<span class="scene-date">\s*(\d{2}/\d{2}/\d{4})\s*</span>`)
 	// Thumbnail — prefer the `<img srcset="…">` URL (the fallback the browser
 	// would actually use after picking from `<picture>`), not the `<source>`
 	// srcsets which are responsive variants. The `<img>` srcset usually
 	// lists multiple comma-separated URLs by viewport size; we take the
 	// first. As a fallback (when srcset is absent), we read the `src`.
-	imgSrcsetRe = regexp.MustCompile(`<img[^>]+srcset="(https?://pblack77\.st-content\.com/[^"\s,]+)`)
-	imgSrcRe    = regexp.MustCompile(`<img[^>]+src="(https?://pblack77\.st-content\.com/[^"]+)"`)
+	imgSrcsetRe = lazyre.New(`<img[^>]+srcset="(https?://pblack77\.st-content\.com/[^"\s,]+)`)
+	imgSrcRe    = lazyre.New(`<img[^>]+src="(https?://pblack77\.st-content\.com/[^"]+)"`)
 	// Largest /scenes/{N}/ page number anywhere in the page (covers the
 	// "Skip to page" helper that lists 18, 50, 100, etc.).
-	pageLinkRe = regexp.MustCompile(`href="[^"]*/scenes/(\d+)/?"`)
+	pageLinkRe = lazyre.New(`href="[^"]*/scenes/(\d+)/?"`)
 )
 
 type sceneItem struct {
@@ -206,7 +206,7 @@ func (s *Scraper) listingURL(page int) string {
 	return fmt.Sprintf("%s/scenes/%d/", s.base, page)
 }
 
-var pornstarPathRe = regexp.MustCompile(`/pornstar/(\d+-[A-Za-z0-9-]+)`)
+var pornstarPathRe = lazyre.New(`/pornstar/(\d+-[A-Za-z0-9-]+)`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)

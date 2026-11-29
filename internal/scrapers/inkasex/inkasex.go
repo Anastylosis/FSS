@@ -6,12 +6,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -25,10 +25,10 @@ const (
 )
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:[a-z]{2}\.|www\.)?inkasex\.com(?:/|$)`)
-	sceneRe    = regexp.MustCompile(`href="[^"]*?/video/([^"/]+)\.html"`)
-	categoryRe = regexp.MustCompile(`/videos/category/([a-z][a-z0-9_-]*)`)
-	listPathRe = regexp.MustCompile(`/videos/(latest|top|trending)`)
+	matchRe    = lazyre.New(`^https?://(?:[a-z]{2}\.|www\.)?inkasex\.com(?:/|$)`)
+	sceneRe    = lazyre.New(`href="[^"]*?/video/([^"/]+)\.html"`)
+	categoryRe = lazyre.New(`/videos/category/([a-z][a-z0-9_-]*)`)
+	listPathRe = lazyre.New(`/videos/(latest|top|trending)`)
 )
 
 type Scraper struct {

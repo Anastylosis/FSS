@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -67,7 +68,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?spankmonster\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?spankmonster\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -111,12 +112,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 var (
 	// The CMS wraps attributes across lines, so every attribute pair here has
 	// to tolerate arbitrary whitespace between them.
-	cardRe = regexp.MustCompile(`<div class="grid-item"\s+id="ascene_(\d+)"`)
-	linkRe = regexp.MustCompile(`class="scene-info-container"\s+href="(/[^"]+)"`)
+	cardRe = lazyre.New(`<div class="grid-item"\s+id="ascene_(\d+)"`)
+	linkRe = lazyre.New(`class="scene-info-container"\s+href="(/[^"]+)"`)
 	// The title is prefixed with a rounded runtime: "51 min | Real Title".
-	cardTitleRe = regexp.MustCompile(`(?s)<p class="scene-title">\s*(?:\d+\s*min\s*\|\s*)?(.*?)\s*</p>`)
-	cardPerfRe  = regexp.MustCompile(`(?s)<h5 class="scene-performer-names">\s*(.*?)\s*</h5>`)
-	thumbRe     = regexp.MustCompile(`<img\s+src="(https://imgs1cdn\.adultempire\.com/[^"]+)"`)
+	cardTitleRe = lazyre.New(`(?s)<p class="scene-title">\s*(?:\d+\s*min\s*\|\s*)?(.*?)\s*</p>`)
+	cardPerfRe  = lazyre.New(`(?s)<h5 class="scene-performer-names">\s*(.*?)\s*</h5>`)
+	thumbRe     = lazyre.New(`<img\s+src="(https://imgs1cdn\.adultempire\.com/[^"]+)"`)
 )
 
 type listItem struct {
@@ -197,10 +198,10 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	descRe     = regexp.MustCompile(`(?s)<h1 class="description">\s*(.*?)\s*</h1>`)
-	releasedRe = regexp.MustCompile(`(?s)Released:</span>\s*([A-Z][a-z]{2} \d{1,2}, \d{4})`)
-	lengthRe   = regexp.MustCompile(`(?s)Length:</span>\s*(\d+)\s*min`)
-	directorRe = regexp.MustCompile(`(?s)Director:</span>\s*([^<]+?)\s*<`)
+	descRe     = lazyre.New(`(?s)<h1 class="description">\s*(.*?)\s*</h1>`)
+	releasedRe = lazyre.New(`(?s)Released:</span>\s*([A-Z][a-z]{2} \d{1,2}, \d{4})`)
+	lengthRe   = lazyre.New(`(?s)Length:</span>\s*(\d+)\s*min`)
+	directorRe = lazyre.New(`(?s)Director:</span>\s*([^<]+?)\s*<`)
 	perfRe     = regexp.MustCompile(`(?s)<div class="performer-name">\s*(.*?)\s*</div>`)
 	// Tag anchors all point at /join, so they are text-only.
 	tagRe = regexp.MustCompile(`data-Label="Tag"[^>]*>\s*([^<]+?)\s*</a>`)

@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -33,7 +33,7 @@ func New() *Scraper {
 
 func init() { scraper.Register(New()) }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?glosstightsglamour\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?glosstightsglamour\.com(?:/|$)`)
 
 func (s *Scraper) ID() string               { return "glosstightsglamour" }
 func (s *Scraper) Patterns() []string       { return []string{"glosstightsglamour.com/"} }
@@ -48,15 +48,15 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 const blockMarker = `class="update_block">`
 
 var (
-	titleRe   = regexp.MustCompile(`update_title">([^<]+)`)
-	modelRe   = regexp.MustCompile(`/models/[^"]*\.html">([^<]+)`)
-	dateRe    = regexp.MustCompile(`update_date">(\d{2}/\d{2}/\d{4})`)
-	descRe    = regexp.MustCompile(`latest_update_description">([^<]+)`)
-	thumbRe   = regexp.MustCompile(`large_update_thumb[^>]*\ssrc0_1x="([^"]+)"`)
-	tagRe     = regexp.MustCompile(`/categories/[^"]*\.html">([^<]+)`)
-	trailerRe = regexp.MustCompile(`tload\('([^']+)'`)
-	setIDRe   = regexp.MustCompile(`set-target-(\d+)`)
-	lastPgRe  = regexp.MustCompile(`/updates/page_(\d+)\.html`)
+	titleRe   = lazyre.New(`update_title">([^<]+)`)
+	modelRe   = lazyre.New(`/models/[^"]*\.html">([^<]+)`)
+	dateRe    = lazyre.New(`update_date">(\d{2}/\d{2}/\d{4})`)
+	descRe    = lazyre.New(`latest_update_description">([^<]+)`)
+	thumbRe   = lazyre.New(`large_update_thumb[^>]*\ssrc0_1x="([^"]+)"`)
+	tagRe     = lazyre.New(`/categories/[^"]*\.html">([^<]+)`)
+	trailerRe = lazyre.New(`tload\('([^']+)'`)
+	setIDRe   = lazyre.New(`set-target-(\d+)`)
+	lastPgRe  = lazyre.New(`/updates/page_(\d+)\.html`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

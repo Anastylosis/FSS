@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -22,7 +22,7 @@ const (
 	kariListPath = "/latest-updates/"
 )
 
-var kariMatchRe = regexp.MustCompile(`^https?://(?:www\.)?karisweets\.com(?:[/?#]|$)`)
+var kariMatchRe = lazyre.New(`^https?://(?:www\.)?karisweets\.com(?:[/?#]|$)`)
 
 // KariSweets scrapes karisweets.com, phil-flash's older "enginev12" site. Its
 // /latest-updates/ grid links only the handful of public preview sets; the
@@ -52,7 +52,7 @@ func (s *KariSweets) ListScenes(ctx context.Context, studioURL string, opts scra
 	return out, nil
 }
 
-var kariSetLinkRe = regexp.MustCompile(`href="/latest-updates/(\d+)/([^"/]+)\.php"`)
+var kariSetLinkRe = lazyre.New(`href="/latest-updates/(\d+)/([^"/]+)\.php"`)
 
 type kariRef struct{ id, path string }
 
@@ -141,10 +141,10 @@ func (s *KariSweets) run(ctx context.Context, studioURL string, opts scraper.Lis
 }
 
 var (
-	kariRowRe   = regexp.MustCompile(`<tr><td>([^<]+)</td><td>([^<]*)</td></tr>`)
-	kariH1Re    = regexp.MustCompile(`(?s)<h1 class="card-title[^"]*">\s*(.*?)<br><small class="text-muted">([^<]+)</small>`)
-	kariImageRe = regexp.MustCompile(`image:\s*"([^"]+)"`)
-	kariFileRe  = regexp.MustCompile(`file:\s*"([^"]+\.mp4)"`)
+	kariRowRe   = lazyre.New(`<tr><td>([^<]+)</td><td>([^<]*)</td></tr>`)
+	kariH1Re    = lazyre.New(`(?s)<h1 class="card-title[^"]*">\s*(.*?)<br><small class="text-muted">([^<]+)</small>`)
+	kariImageRe = lazyre.New(`image:\s*"([^"]+)"`)
+	kariFileRe  = lazyre.New(`file:\s*"([^"]+\.mp4)"`)
 )
 
 // parseKariSet reads a set page. ok is false for a photo set, which has no

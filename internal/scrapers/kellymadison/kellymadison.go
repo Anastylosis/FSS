@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -141,8 +142,8 @@ func (s *Scraper) run(ctx context.Context, _ string, opts scraper.ListOpts, out 
 // ---- Fidelity CMS ----
 
 var (
-	fidelityCardRe  = regexp.MustCompile(`<a href="https?://[^"]*/episodes/(\d+)"[^>]*class="video-card`)
-	fidelityCardRe2 = regexp.MustCompile(`<a href="https?://[^"]*/episodes/(\d+)"[^>]*aria-label`)
+	fidelityCardRe  = lazyre.New(`<a href="https?://[^"]*/episodes/(\d+)"[^>]*class="video-card`)
+	fidelityCardRe2 = lazyre.New(`<a href="https?://[^"]*/episodes/(\d+)"[^>]*aria-label`)
 )
 
 // runFidelity walks /episodes?site=N&page=P. The listing already carries a
@@ -223,7 +224,7 @@ func orderedFidelityIDs(body []byte) []string {
 	return ids
 }
 
-var episodeNumRe = regexp.MustCompile(`/episodes/(\d+)`)
+var episodeNumRe = lazyre.New(`/episodes/(\d+)`)
 
 func episodeIDFromURL(u string) string {
 	if m := episodeNumRe.FindStringSubmatch(u); m != nil {
@@ -343,18 +344,18 @@ type ultraSearchResponse struct {
 }
 
 var (
-	ultraCardRe     = regexp.MustCompile(`(?s)<!-- BEGIN an episode -->.*?<!-- END an episode -->`)
-	ultraCardIDRe   = regexp.MustCompile(`/episodes/([A-Z0-9]+/\d+)"`)
-	ultraCardDateRe = regexp.MustCompile(`<div class="col-4">\s*([A-Za-z]{3} \d{1,2})\s*</div>`)
-	ultraTitleRe    = regexp.MustCompile(`(?s)<h3 class="ep-title">\s*<a[^>]*>([^<]+)</a>`)
-	ultraModelRe    = regexp.MustCompile(`<a href="[^"]*/models/[a-z0-9-]+">([^<]+)</a>`)
-	ultraThumbRe    = regexp.MustCompile(`(https://[^"]*?/episodes/\d+/thumb_1/01\.jpg)`)
-	ultraRuntimeRe  = regexp.MustCompile(`Episode:\s*<a[^>]*><strong>(\d+)\s*mins?`)
+	ultraCardRe     = lazyre.New(`(?s)<!-- BEGIN an episode -->.*?<!-- END an episode -->`)
+	ultraCardIDRe   = lazyre.New(`/episodes/([A-Z0-9]+/\d+)"`)
+	ultraCardDateRe = lazyre.New(`<div class="col-4">\s*([A-Za-z]{3} \d{1,2})\s*</div>`)
+	ultraTitleRe    = lazyre.New(`(?s)<h3 class="ep-title">\s*<a[^>]*>([^<]+)</a>`)
+	ultraModelRe    = lazyre.New(`<a href="[^"]*/models/[a-z0-9-]+">([^<]+)</a>`)
+	ultraThumbRe    = lazyre.New(`(https://[^"]*?/episodes/\d+/thumb_1/01\.jpg)`)
+	ultraRuntimeRe  = lazyre.New(`Episode:\s*<a[^>]*><strong>(\d+)\s*mins?`)
 
 	// detail-page selectors
-	ultraDetailSummaryRe  = regexp.MustCompile(`(?s)Episode Summary</strong>\s*:\s*(.*?)</p>`)
-	ultraDetailSummary2Re = regexp.MustCompile(`(?s)<h5 class="heavy">Episode Summary</h5>\s*<p[^>]*>(.*?)</p>`)
-	ultraDetailRuntimeRe  = regexp.MustCompile(`(?s)Episode:</strong>\s*([\d:]+)\s*mins`)
+	ultraDetailSummaryRe  = lazyre.New(`(?s)Episode Summary</strong>\s*:\s*(.*?)</p>`)
+	ultraDetailSummary2Re = lazyre.New(`(?s)<h5 class="heavy">Episode Summary</h5>\s*<p[^>]*>(.*?)</p>`)
+	ultraDetailRuntimeRe  = lazyre.New(`(?s)Episode:</strong>\s*([\d:]+)\s*mins`)
 )
 
 // runUltra walks the shared Ultra catalogue (5kporn.com/episodes/search),
@@ -633,7 +634,7 @@ func mergeHeaders(a, b map[string]string) map[string]string {
 	return out
 }
 
-var tagRe = regexp.MustCompile(`<[^>]+>`)
+var tagRe = lazyre.New(`<[^>]+>`)
 
 func stripTags(s string) string {
 	return cleanText(tagRe.ReplaceAllString(s, ""))

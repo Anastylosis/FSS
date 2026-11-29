@@ -6,12 +6,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -56,7 +56,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var modelPageRe = regexp.MustCompile(`/models/([a-z0-9-]+)`)
+var modelPageRe = lazyre.New(`/models/([a-z0-9-]+)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	p, err := url.Parse(u)
@@ -150,7 +150,7 @@ func (s *Scraper) runListing(ctx context.Context, studioURL, listURL string, vid
 	})
 }
 
-var lastPageRe = regexp.MustCompile(`gotoPage\((\d+),\s*(?:'|&#0?39;)updates_page`)
+var lastPageRe = lazyre.New(`gotoPage\((\d+),\s*(?:'|&#0?39;)updates_page`)
 
 func parseLastPage(body []byte) int {
 	n := 0
@@ -169,10 +169,10 @@ func parseLastPage(body []byte) int {
 // --- Legacy template (Bootstrap 3, no <article> tags) ---
 
 var (
-	legacyYearRe  = regexp.MustCompile(`/updates/videos/(\d{2})"`)
-	legacyThumbRe = regexp.MustCompile(`(?s)<img[^>]+src="([^"]*category/videos/[^"]+)"[^>]*alt="([^"]*)"`)
-	legacyDurRe   = regexp.MustCompile(`(?i)(\d+:\d+)\s+[Mm]inutes`)
-	legacyPageRe  = regexp.MustCompile(`/updates/videos/(\d+)"`)
+	legacyYearRe  = lazyre.New(`/updates/videos/(\d{2})"`)
+	legacyThumbRe = lazyre.New(`(?s)<img[^>]+src="([^"]*category/videos/[^"]+)"[^>]*alt="([^"]*)"`)
+	legacyDurRe   = lazyre.New(`(?i)(\d+:\d+)\s+[Mm]inutes`)
+	legacyPageRe  = lazyre.New(`/updates/videos/(\d+)"`)
 )
 
 func parseLegacyArticles(body []byte) []article {
@@ -408,17 +408,17 @@ type article struct {
 }
 
 var (
-	articleRe    = regexp.MustCompile(`(?s)<article[^>]*>(.+?)</article>`)
-	imgRe        = regexp.MustCompile(`<img\s[^>]*src="([^"]+)"[^>]*alt="([^"]*)"`)
-	modelRe      = regexp.MustCompile(`href="(?:https?://[^/"]+)?/models/([^"]+)"[^>]*>([^<]+)</a>`)
-	angelNameRe  = regexp.MustCompile(`class="angel-name[^"]*"\s*>\s*([^<]+?)\s*</span>`)
-	previewRe    = regexp.MustCompile(`href="([^"]*/updates/previews/videos/[^"]+)"`)
-	subCatRe     = regexp.MustCompile(`href="[^"]*/sub-category/[^"]+"[^>]*>([^<]+)</a>`)
-	dateRe       = regexp.MustCompile(`\b(\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4})\b`)
-	durationRe   = regexp.MustCompile(`(\d+:\d+)\s+Minutes`)
-	videoBanner  = regexp.MustCompile(`update_videos?_banner`)
-	cdnSlugRe    = regexp.MustCompile(`/videos/([^/]+)/`)
-	videoCountRe = regexp.MustCompile(`HD\s*VIDEO:\s*([\d,]+)`)
+	articleRe    = lazyre.New(`(?s)<article[^>]*>(.+?)</article>`)
+	imgRe        = lazyre.New(`<img\s[^>]*src="([^"]+)"[^>]*alt="([^"]*)"`)
+	modelRe      = lazyre.New(`href="(?:https?://[^/"]+)?/models/([^"]+)"[^>]*>([^<]+)</a>`)
+	angelNameRe  = lazyre.New(`class="angel-name[^"]*"\s*>\s*([^<]+?)\s*</span>`)
+	previewRe    = lazyre.New(`href="([^"]*/updates/previews/videos/[^"]+)"`)
+	subCatRe     = lazyre.New(`href="[^"]*/sub-category/[^"]+"[^>]*>([^<]+)</a>`)
+	dateRe       = lazyre.New(`\b(\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4})\b`)
+	durationRe   = lazyre.New(`(\d+:\d+)\s+Minutes`)
+	videoBanner  = lazyre.New(`update_videos?_banner`)
+	cdnSlugRe    = lazyre.New(`/videos/([^/]+)/`)
+	videoCountRe = lazyre.New(`HD\s*VIDEO:\s*([\d,]+)`)
 )
 
 func parseArticles(body []byte, videosOnly bool) []article {

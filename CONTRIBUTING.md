@@ -32,7 +32,17 @@ func init() {
 
 This is called automatically at startup when the package is imported.
 
-### 2a. Host regexes
+### 2a. Regexes compile lazily
+
+Declare package-level patterns with `lazyre.New` (`internal/lazyre`), not
+`regexp.MustCompile`. It has the same methods and compiles on first use, so
+fss does not compile ~5,000 patterns at startup for every command.
+`TestInitAllocationBudget` fails when startup allocation creeps back up, and
+`TestEveryLazyRegexpCompiles` catches a bad pattern, which would otherwise
+panic mid-scrape. Keep `regexp.MustCompile` only where a `*regexp.Regexp` is
+needed, such as a pattern passed to a function that takes one.
+
+### 2b. Host regexes
 
 `MatchesURL` decides which scraper claims a URL, and `scraper.ForURL` returns the
 **first** match. A regex that anchors the start but not the end of the host is a
@@ -44,7 +54,7 @@ legitimate studio's key.
 Terminate the host:
 
 ```go
-regexp.MustCompile(`^https?://(?:www\.)?example\.com(?:/|$)`)
+lazyre.New(`^https?://(?:www\.)?example\.com(?:/|$)`)
 ```
 
 - `\b` is **not** a terminator — there is a word boundary between `com` and

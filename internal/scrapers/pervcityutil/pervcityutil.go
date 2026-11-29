@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -131,19 +132,19 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	blockRe = regexp.MustCompile(`<div class="videoBlock">`)
+	blockRe = lazyre.New(`<div class="videoBlock">`)
 	// Trailer link — captures the slug for the ID and the absolute/relative URL.
-	trailerRe = regexp.MustCompile(`href="([^"]*/trailers/([^"/]+)\.html)"`)
+	trailerRe = lazyre.New(`href="([^"]*/trailers/([^"/]+)\.html)"`)
 	// Title — the trailer anchor that carries visible text (the videoPic anchor
 	// wraps only an <img>, so its text strips to empty and is skipped).
-	titleAnchorRe = regexp.MustCompile(`(?s)href="[^"]*/trailers/[^"]+\.html"[^>]*>(.*?)</a>`)
-	modelsSpanRe  = regexp.MustCompile(`(?s)<span class="tour_update_models">(.*?)</span>`)
-	modelRe       = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	dateRe        = regexp.MustCompile(`<div class="date">\s*(\d{2}-\d{2}-\d{4})\s*</div>`)
-	runtimeRe     = regexp.MustCompile(`Runtime:\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
-	descRe        = regexp.MustCompile(`(?s)<p>(.*?)</p>`)
-	thumbRe       = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	tagRe         = regexp.MustCompile(`<[^>]+>`)
+	titleAnchorRe = lazyre.New(`(?s)href="[^"]*/trailers/[^"]+\.html"[^>]*>(.*?)</a>`)
+	modelsSpanRe  = lazyre.New(`(?s)<span class="tour_update_models">(.*?)</span>`)
+	modelRe       = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	dateRe        = lazyre.New(`<div class="date">\s*(\d{2}-\d{2}-\d{4})\s*</div>`)
+	runtimeRe     = lazyre.New(`Runtime:\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
+	descRe        = lazyre.New(`(?s)<p>(.*?)</p>`)
+	thumbRe       = lazyre.New(`src0_1x="([^"]+)"`)
+	tagRe         = lazyre.New(`<[^>]+>`)
 )
 
 // parseListing extracts every videoBlock card from a listing or model page and

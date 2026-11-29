@@ -9,13 +9,13 @@ import (
 	"errors"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -28,11 +28,11 @@ const (
 )
 
 var (
-	matchRe     = regexp.MustCompile(`^https?://(?:www\.)?riggsfilms\.com(?:/|$)`)
-	performerRe = regexp.MustCompile(`/pornstars/([^/?#]+)`)
-	sceneLinkRe = regexp.MustCompile(`href="[^"]*/scenes/([^/"]+)/"`)
-	slugRe      = regexp.MustCompile(`/scenes/([^/?#]+)/?$`)
-	nameRe      = regexp.MustCompile(`<div class="nm">([^<]+)</div>`)
+	matchRe     = lazyre.New(`^https?://(?:www\.)?riggsfilms\.com(?:/|$)`)
+	performerRe = lazyre.New(`/pornstars/([^/?#]+)`)
+	sceneLinkRe = lazyre.New(`href="[^"]*/scenes/([^/"]+)/"`)
+	slugRe      = lazyre.New(`/scenes/([^/?#]+)/?$`)
+	nameRe      = lazyre.New(`<div class="nm">([^<]+)</div>`)
 )
 
 // Scraper implements scraper.StudioScraper for riggsfilms.com.

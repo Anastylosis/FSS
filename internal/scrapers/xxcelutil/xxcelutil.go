@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -163,17 +164,17 @@ func (s *Scraper) enqueueListing(ctx context.Context, opts scraper.ListOpts, out
 }
 
 var (
-	cardLinkRe = regexp.MustCompile(`href="/movies/([a-z0-9][a-z0-9-]*)"`)
-	posterRe   = regexp.MustCompile(`poster="(//media\.[^"]+\.(?:jpg|jpeg|png|webp))"`)
-	maxPageRe  = regexp.MustCompile(`/movies/page-(\d+)/`)
+	cardLinkRe = lazyre.New(`href="/movies/([a-z0-9][a-z0-9-]*)"`)
+	posterRe   = lazyre.New(`poster="(//media\.[^"]+\.(?:jpg|jpeg|png|webp))"`)
+	maxPageRe  = lazyre.New(`/movies/page-(\d+)/`)
 
-	releasedRe = regexp.MustCompile(`released on:\s*<strong>\s*([A-Za-z]+ \d{1,2}, \d{4})\s*</strong>`)
-	durationRe = regexp.MustCompile(`duration:\s*<strong>\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*</strong>`)
+	releasedRe = lazyre.New(`released on:\s*<strong>\s*([A-Za-z]+ \d{1,2}, \d{4})\s*</strong>`)
+	durationRe = lazyre.New(`duration:\s*<strong>\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*</strong>`)
 	// Performers live in a "starring:" run (xx-cel) or a "feature title" span
 	// (heavyonhotties). Scoping to these avoids the page's filter-menu /models
 	// links (e.g. "All Girls", "Pregnant").
-	starringRe = regexp.MustCompile(`(?s)(?:starring:|class="feature title">)(.*?)</span>`)
-	modelRe    = regexp.MustCompile(`href=['"]/models/[^'"]+['"][^>]*>\s*([^<]+?)\s*</a>`)
+	starringRe = lazyre.New(`(?s)(?:starring:|class="feature title">)(.*?)</span>`)
+	modelRe    = lazyre.New(`href=['"]/models/[^'"]+['"][^>]*>\s*([^<]+?)\s*</a>`)
 )
 
 // parseListing extracts each scene card's slug, URL and cover thumbnail.

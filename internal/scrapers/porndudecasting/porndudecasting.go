@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -53,7 +54,7 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 
 func init() { scraper.Register(New()) }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?porndudecasting\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?porndudecasting\.com(?:/|$)`)
 
 func (s *Scraper) ID() string { return siteID }
 
@@ -244,11 +245,11 @@ func toScene(e sitemapURL, studioURL string, now time.Time) (models.Scene, bool)
 // ---- helpers ----
 
 var (
-	tagStripRe = regexp.MustCompile(`<[^>]*>`)
+	tagStripRe = lazyre.New(`<[^>]*>`)
 	// The description is HTML with inline chapter markers ("06:45", "11:20")
 	// rendered as their own divs; stripping tags leaves the timestamps loose in
 	// the prose, so they go too.
-	chapterTimeRe = regexp.MustCompile(`(?m)(^|\s)\d{1,2}:\d{2}(\s|$)`)
+	chapterTimeRe = lazyre.New(`(?m)(^|\s)\d{1,2}:\d{2}(\s|$)`)
 )
 
 func cleanText(s string) string {

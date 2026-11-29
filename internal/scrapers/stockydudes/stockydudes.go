@@ -12,13 +12,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -54,7 +54,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?stockydudes\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?stockydudes\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -223,20 +223,20 @@ func (s *Scraper) get(ctx context.Context, u string, extra map[string]string) ([
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`class="[^"]*\bsceneBorder"`)
-	linkRe      = regexp.MustCompile(`href="/scene/(\d+)-([^"]+)"`)
-	titleRe     = regexp.MustCompile(`(?s)wrapperSceneTitle">\s*<a[^>]*>(.*?)</a>`)
-	posterRe    = regexp.MustCompile(`poster="([^"]+)"`)
-	minutesRe   = regexp.MustCompile(`icon-clock-1"></i>\s*(\d+)\s*min`)
-	dateRe      = regexp.MustCompile(`dateLbl">\s*([^<]+?)\s*<`)
-	castRe      = regexp.MustCompile(`(?s)<h4>(.*?)</h4>`)
-	anchorRe    = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	descRe      = regexp.MustCompile(`(?s)<div class="p-5">\s*<p>(.*?)</p>`)
-	catsRe      = regexp.MustCompile(`(?s)Categories:(.*?)</h5>`)
-	ogImageRe   = regexp.MustCompile(`<meta property="og:image"\s+content="([^"]+)"`)
-	tagStripRe  = regexp.MustCompile(`<[^>]*>`)
-	loadMoreRe  = regexp.MustCompile(`(?s)id="scenesLoadMore"(.*?)>`)
-	attrRe      = regexp.MustCompile(`data-(context|from|filter|sort)="([^"]*)"`)
+	cardSplitRe = lazyre.New(`class="[^"]*\bsceneBorder"`)
+	linkRe      = lazyre.New(`href="/scene/(\d+)-([^"]+)"`)
+	titleRe     = lazyre.New(`(?s)wrapperSceneTitle">\s*<a[^>]*>(.*?)</a>`)
+	posterRe    = lazyre.New(`poster="([^"]+)"`)
+	minutesRe   = lazyre.New(`icon-clock-1"></i>\s*(\d+)\s*min`)
+	dateRe      = lazyre.New(`dateLbl">\s*([^<]+?)\s*<`)
+	castRe      = lazyre.New(`(?s)<h4>(.*?)</h4>`)
+	anchorRe    = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	descRe      = lazyre.New(`(?s)<div class="p-5">\s*<p>(.*?)</p>`)
+	catsRe      = lazyre.New(`(?s)Categories:(.*?)</h5>`)
+	ogImageRe   = lazyre.New(`<meta property="og:image"\s+content="([^"]+)"`)
+	tagStripRe  = lazyre.New(`<[^>]*>`)
+	loadMoreRe  = lazyre.New(`(?s)id="scenesLoadMore"(.*?)>`)
+	attrRe      = lazyre.New(`data-(context|from|filter|sort)="([^"]*)"`)
 )
 
 type item struct {

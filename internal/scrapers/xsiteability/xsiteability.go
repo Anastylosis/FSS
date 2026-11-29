@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -76,14 +77,14 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardRe    = regexp.MustCompile(`(?s)<li class="span4 prevgrid".*?</li>`)
-	setIDRe   = regexp.MustCompile(`new-set\.php\?setid=(\d+)`)
-	titleRe   = regexp.MustCompile(`(?s)<h4>(.*?)</h4>`)
-	kindRe    = regexp.MustCompile(`(?s)<p>\s*(?:(\d{1,2}:\d{2}(?::\d{2})?)\s+)?(video|photos?)\s*</p>`)
-	thumbRe   = regexp.MustCompile(`<img src="([^"]+)" class="aimg"`)
-	setDescRe = regexp.MustCompile(`(?s)<p style="border:0px solid red;">(.*?)Free Downloads:`)
-	priceRe   = regexp.MustCompile(`Individually for \$([\d.]+)`)
-	stripRe   = regexp.MustCompile(`<[^>]+>`)
+	cardRe    = lazyre.New(`(?s)<li class="span4 prevgrid".*?</li>`)
+	setIDRe   = lazyre.New(`new-set\.php\?setid=(\d+)`)
+	titleRe   = lazyre.New(`(?s)<h4>(.*?)</h4>`)
+	kindRe    = lazyre.New(`(?s)<p>\s*(?:(\d{1,2}:\d{2}(?::\d{2})?)\s+)?(video|photos?)\s*</p>`)
+	thumbRe   = lazyre.New(`<img src="([^"]+)" class="aimg"`)
+	setDescRe = lazyre.New(`(?s)<p style="border:0px solid red;">(.*?)Free Downloads:`)
+	priceRe   = lazyre.New(`Individually for \$([\d.]+)`)
+	stripRe   = lazyre.New(`<[^>]+>`)
 )
 
 type card struct {

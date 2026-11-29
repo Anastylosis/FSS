@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -36,13 +36,13 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe      = regexp.MustCompile(`^https?://(?:new\.)?allover30\.com(?:/|$)`)
-	modelPageRe  = regexp.MustCompile(`/model-pages/[^/]+/\d+`)
-	modelNameRe  = regexp.MustCompile(`(?s)<div class="modelInfo">.*?<h3>([^<]+)</h3>`)
-	movieBlockRe = regexp.MustCompile(`(?s)<div class="modelBox\s+vid">(.*?)</ul>`)
-	thumbRe      = regexp.MustCompile(`src="(https://static\.allover30\.com/\w/[^/]+/(\d+)/cover\.jpg)"`)
-	dateRe       = regexp.MustCompile(`<strong>Date added:</strong>\s*([^<]+)`)
-	categoryRe   = regexp.MustCompile(`<strong>Category:</strong>\s*<a[^>]*>([^<]+)</a>`)
+	matchRe      = lazyre.New(`^https?://(?:new\.)?allover30\.com(?:/|$)`)
+	modelPageRe  = lazyre.New(`/model-pages/[^/]+/\d+`)
+	modelNameRe  = lazyre.New(`(?s)<div class="modelInfo">.*?<h3>([^<]+)</h3>`)
+	movieBlockRe = lazyre.New(`(?s)<div class="modelBox\s+vid">(.*?)</ul>`)
+	thumbRe      = lazyre.New(`src="(https://static\.allover30\.com/\w/[^/]+/(\d+)/cover\.jpg)"`)
+	dateRe       = lazyre.New(`<strong>Date added:</strong>\s*([^<]+)`)
+	categoryRe   = lazyre.New(`<strong>Category:</strong>\s*<a[^>]*>([^<]+)</a>`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }

@@ -21,11 +21,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -56,7 +56,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"chloemorgane.com", "chloemorgane.com/updates"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?chloemorgane\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?chloemorgane\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -135,12 +135,12 @@ type listItem struct {
 }
 
 var (
-	cardRe = regexp.MustCompile(`(?s)<li class="list__item update__list-item">(.*?)</li>`)
-	linkRe = regexp.MustCompile(`href="/sample/([a-z0-9]+)"`)
-	imgRe  = regexp.MustCompile(`<img src="(/media/images/posters/[^"]+)"[^>]*alt="([^"]*)"`)
+	cardRe = lazyre.New(`(?s)<li class="list__item update__list-item">(.*?)</li>`)
+	linkRe = lazyre.New(`href="/sample/([a-z0-9]+)"`)
+	imgRe  = lazyre.New(`<img src="(/media/images/posters/[^"]+)"[^>]*alt="([^"]*)"`)
 	// The poster's file name is the only place the publication date appears.
-	posterDateRe = regexp.MustCompile(`/(\d{4}-\d{2}-\d{2})-[a-z]{2}@`)
-	titleRe      = regexp.MustCompile(`(?s)<h4[^>]*>\s*<a[^>]*>(.*?)</a>`)
+	posterDateRe = lazyre.New(`/(\d{4}-\d{2}-\d{2})-[a-z]{2}@`)
+	titleRe      = lazyre.New(`(?s)<h4[^>]*>\s*<a[^>]*>(.*?)</a>`)
 )
 
 func parseListing(body []byte) []listItem {

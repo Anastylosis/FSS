@@ -31,13 +31,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -92,7 +92,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?itspov\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?itspov\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -105,9 +105,9 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // ---- URL modes ----
 
 var (
-	channelURLRe  = regexp.MustCompile(`/channels/([a-z0-9-]+)`)
-	pornstarURLRe = regexp.MustCompile(`/pornstars/([a-z0-9-]+)`)
-	categoryURLRe = regexp.MustCompile(`/categories/([a-z0-9-]+)`)
+	channelURLRe  = lazyre.New(`/channels/([a-z0-9-]+)`)
+	pornstarURLRe = lazyre.New(`/pornstars/([a-z0-9-]+)`)
+	categoryURLRe = lazyre.New(`/categories/([a-z0-9-]+)`)
 )
 
 // listingURL builds the paginated listing for whatever the studio URL selects.
@@ -177,11 +177,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- listing ----
 
 var (
-	totalRe = regexp.MustCompile(`<span class="total">\s*(\d+)\s*videos?\s*</span>`)
-	cardRe  = regexp.MustCompile(`<div class="scene thumbnail`)
+	totalRe = lazyre.New(`<span class="total">\s*(\d+)\s*videos?\s*</span>`)
+	cardRe  = lazyre.New(`<div class="scene thumbnail`)
 	// Only the id and slug are captured so the URL is rebuilt against siteBase.
-	linkRe  = regexp.MustCompile(`<a href="/videos/(\d+)/([^"]*)" class="thumb">`)
-	thumbRe = regexp.MustCompile(`<img class="lazyload thumb" data-src="([^"]+)"`)
+	linkRe  = lazyre.New(`<a href="/videos/(\d+)/([^"]*)" class="thumb">`)
+	thumbRe = lazyre.New(`<img class="lazyload thumb" data-src="([^"]+)"`)
 )
 
 type listItem struct {
@@ -260,18 +260,18 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL, studio str
 }
 
 var (
-	titleRe = regexp.MustCompile(`(?s)<h1 class="title">(.*?)</h1>`)
+	titleRe = lazyre.New(`(?s)<h1 class="title">(.*?)</h1>`)
 	// The cast block is the scene's own; /pornstars/ links also appear in the
 	// site-wide nav, so the search is scoped to this container.
-	actressBlockRe = regexp.MustCompile(`(?s)<div class="actress">(.*?)</div>`)
-	performerRe    = regexp.MustCompile(`<a href="/pornstars/[^"]*">([^<]+)</a>`)
-	durationRe     = regexp.MustCompile(`<span class="duration">\s*([^<]+?)\s*</span>`)
-	dateRe         = regexp.MustCompile(`<span class="publish_date">\s*([^<]+?)\s*</span>`)
+	actressBlockRe = lazyre.New(`(?s)<div class="actress">(.*?)</div>`)
+	performerRe    = lazyre.New(`<a href="/pornstars/[^"]*">([^<]+)</a>`)
+	durationRe     = lazyre.New(`<span class="duration">\s*([^<]+?)\s*</span>`)
+	dateRe         = lazyre.New(`<span class="publish_date">\s*([^<]+?)\s*</span>`)
 	// The "full" span holds the untruncated text; "small" is an ellipsised copy.
-	descRe     = regexp.MustCompile(`(?s)<span class="full">(.*?)</span>`)
-	tagStripRe = regexp.MustCompile(`(?s)<style[^>]*>.*?</style>|<[^>]+>`)
+	descRe     = lazyre.New(`(?s)<span class="full">(.*?)</span>`)
+	tagStripRe = lazyre.New(`(?s)<style[^>]*>.*?</style>|<[^>]+>`)
 	// Runtimes render as "24m55" or "1h04m12".
-	hmsRe = regexp.MustCompile(`^(?:(\d+)h)?(\d+)m(\d+)?$`)
+	hmsRe = lazyre.New(`^(?:(\d+)h)?(\d+)m(\d+)?$`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL, studio string, it listItem, now time.Time) models.Scene {

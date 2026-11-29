@@ -52,12 +52,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -96,7 +96,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(
+var matchRe = lazyre.New(
 	`^https?://(?:www\.)?(?:sindrive\.com|sinx\.com|madsexparty\.com)(?:/|$)`,
 )
 
@@ -137,26 +137,26 @@ func resolveListingPath(rawPath string) (string, error) {
 
 var (
 	// /channel/Backstage-Bangers/all → captures "Backstage-Bangers".
-	legacyChannelRe = regexp.MustCompile(`^/channel/([A-Za-z0-9][A-Za-z0-9-]*)/all/?$`)
+	legacyChannelRe = lazyre.New(`^/channel/([A-Za-z0-9][A-Za-z0-9-]*)/all/?$`)
 	// /{Channel}/movie/{id}/{slug} → detail page (paywalled).
-	detailPathRe = regexp.MustCompile(`^/[A-Za-z0-9][A-Za-z0-9-]*/movie/\d+/`)
+	detailPathRe = lazyre.New(`^/[A-Za-z0-9][A-Za-z0-9-]*/movie/\d+/`)
 
 	// Card parsing.
-	cardStartRe  = regexp.MustCompile(`<figure class=" video_item "`)
-	detailHrefRe = regexp.MustCompile(`href="(/[A-Za-z0-9][A-Za-z0-9-]*/movie/(\d+)/[a-z0-9-]+)"`)
-	titleRe      = regexp.MustCompile(`(?s)<h3 class="title--5"[^>]*>\s*(.*?)\s*</h3>`)
+	cardStartRe  = lazyre.New(`<figure class=" video_item "`)
+	detailHrefRe = lazyre.New(`href="(/[A-Za-z0-9][A-Za-z0-9-]*/movie/(\d+)/[a-z0-9-]+)"`)
+	titleRe      = lazyre.New(`(?s)<h3 class="title--5"[^>]*>\s*(.*?)\s*</h3>`)
 	// Channel link block — the channel anchor sits after the marker div, but
 	// there's a sibling `<div class="nc-icon-mini …"></div>` in between, so we
 	// can't just slice `<div class="video_item--channel-link">…</div>` with a
 	// lazy `.*?`. Find the marker, then look for the next `<a href="/Name">…</a>`
 	// whose target is a single path segment (no slashes, query, or `#`).
-	channelMarkerRe = regexp.MustCompile(`<div class="video_item--channel-link">`)
-	channelAnchorRe = regexp.MustCompile(`(?s)<a[^>]+href="/([A-Za-z0-9][A-Za-z0-9-]*)"[^>]*>\s*([^<]*?)\s*</a>`)
+	channelMarkerRe = lazyre.New(`<div class="video_item--channel-link">`)
+	channelAnchorRe = lazyre.New(`(?s)<a[^>]+href="/([A-Za-z0-9][A-Za-z0-9-]*)"[^>]*>\s*([^<]*?)\s*</a>`)
 	// Thumbnail — listing uses lazy-loaded `<img class="thumb-slide" src="…">`.
-	thumbRe = regexp.MustCompile(`<img[^>]+class="thumb-slide"[^>]+src="([^"]+)"`)
+	thumbRe = lazyre.New(`<img[^>]+class="thumb-slide"[^>]+src="([^"]+)"`)
 	// Pagination max-page lookup. The `last-page` <li> wraps an <a> whose href
 	// contains `page=N`.
-	lastPageRe = regexp.MustCompile(`<li[^>]+class="last-page"[^>]*><a[^>]+href="[^"]*[?&]page=(\d+)`)
+	lastPageRe = lazyre.New(`<li[^>]+class="last-page"[^>]*><a[^>]+href="[^"]*[?&]page=(\d+)`)
 )
 
 type sceneItem struct {

@@ -16,12 +16,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -77,7 +77,7 @@ var portfolioStudio = func() map[string]string {
 	return m
 }()
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:phil-flash\.com|brattybrittany\.com|facedownassupuniversity\.com|karensdreamgirls\.com|meganqt\.com|nextdoornikki\.com|taylortwins\.com|teenkasia\.com|tiffanyteen\.com)(?:[/?#]|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:phil-flash\.com|brattybrittany\.com|facedownassupuniversity\.com|karensdreamgirls\.com|meganqt\.com|nextdoornikki\.com|taylortwins\.com|teenkasia\.com|tiffanyteen\.com)(?:[/?#]|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -162,7 +162,7 @@ type setRef struct {
 func (r setRef) id() string   { return r.portfolio + "/" + r.slug }
 func (r setRef) path() string { return "/" + r.section + "/" + r.portfolio + "/" + r.slug }
 
-var setPathRe = regexp.MustCompile(`(?:^|https?://[^/"<]+)/(girls|events)/([a-z0-9][^/"<?#]*)/([a-z0-9][^/"<?#]*)$`)
+var setPathRe = lazyre.New(`(?:^|https?://[^/"<]+)/(girls|events)/([a-z0-9][^/"<?#]*)/([a-z0-9][^/"<?#]*)$`)
 
 // parseSitemap returns every set page listed in the sitemap, skipping the
 // /free-gallery children and the portfolio pages.
@@ -180,7 +180,7 @@ func parseSitemap(body []byte) []setRef {
 	return refs
 }
 
-var locRe = regexp.MustCompile(`<loc>([^<]+)</loc>`)
+var locRe = lazyre.New(`<loc>([^<]+)</loc>`)
 
 func refFromPath(p string) (setRef, bool) {
 	m := setPathRe.FindStringSubmatch(p)
@@ -210,8 +210,8 @@ func girlRefs(all []setRef, girl string) []setRef {
 }
 
 var (
-	fetishSetRe       = regexp.MustCompile(`href="((?:https?://[^/"]+)?/(?:girls|events)/[a-z0-9][^/"?#]*/[a-z0-9][^/"?#]*)"`)
-	fetishPortfolioRe = regexp.MustCompile(`href="(?:https?://[^/"]+)?/girls/([a-z0-9][^/"?#]*)"`)
+	fetishSetRe       = lazyre.New(`href="((?:https?://[^/"]+)?/(?:girls|events)/[a-z0-9][^/"?#]*/[a-z0-9][^/"?#]*)"`)
+	fetishPortfolioRe = lazyre.New(`href="(?:https?://[^/"]+)?/girls/([a-z0-9][^/"?#]*)"`)
 )
 
 // fetishRefs reads a /fetishes/{slug} page. It links either sets directly or,
@@ -458,21 +458,21 @@ type setData struct {
 }
 
 var (
-	titleTagRe    = regexp.MustCompile(`(?s)<title>(.*?)</title>`)
-	metaDescRe    = regexp.MustCompile(`<meta name="description" content="([^"]*)"`)
-	dataCenterRe  = regexp.MustCompile(`<h2><span>([^<]+)</span>\s*<span>Data Center</span></h2>`)
-	crumbRe       = regexp.MustCompile(`<li><a href="/(girls|events)/[^"/]+" class="chip-style[^"]*">\s*([^<]+?)\s*</a></li>`)
-	timeRe        = regexp.MustCompile(`<time datetime='([^']+)'`)
-	tableRowRe    = regexp.MustCompile(`(?s)<div class='table__rows__row'><div class='table__rows__row__col'>(.*?)</div><div class='table__rows__row__col'>([^<]*)</div></div>`)
-	tagRe         = regexp.MustCompile(`<a href="/fetishes/[^"]+"><h3>([^<]+)</h3></a>`)
-	posterAttrRe  = regexp.MustCompile(`<video[^>]*\sposter="([^"]+)"`)
-	thumbSetRe    = regexp.MustCompile(`<img class="thumbnail-set" src="([^"]+)"`)
-	posterBlockRe = regexp.MustCompile(`(?s)id='poster-mobile'>(.*?)</div>`)
-	imgSrcRe      = regexp.MustCompile(`<img[^>]*\ssrc="([^"]+)"`)
-	previewSrcRe  = regexp.MustCompile(`<source src="([^"]+\.mp4)" type="video/mp4"`)
-	tagStripRe    = regexp.MustCompile(`<[^>]+>`)
-	castSplitRe   = regexp.MustCompile(`(?i)\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*`)
-	setTagsAreaRe = regexp.MustCompile(`(?s)id="set-tags">(.*?)</ul>`)
+	titleTagRe    = lazyre.New(`(?s)<title>(.*?)</title>`)
+	metaDescRe    = lazyre.New(`<meta name="description" content="([^"]*)"`)
+	dataCenterRe  = lazyre.New(`<h2><span>([^<]+)</span>\s*<span>Data Center</span></h2>`)
+	crumbRe       = lazyre.New(`<li><a href="/(girls|events)/[^"/]+" class="chip-style[^"]*">\s*([^<]+?)\s*</a></li>`)
+	timeRe        = lazyre.New(`<time datetime='([^']+)'`)
+	tableRowRe    = lazyre.New(`(?s)<div class='table__rows__row'><div class='table__rows__row__col'>(.*?)</div><div class='table__rows__row__col'>([^<]*)</div></div>`)
+	tagRe         = lazyre.New(`<a href="/fetishes/[^"]+"><h3>([^<]+)</h3></a>`)
+	posterAttrRe  = lazyre.New(`<video[^>]*\sposter="([^"]+)"`)
+	thumbSetRe    = lazyre.New(`<img class="thumbnail-set" src="([^"]+)"`)
+	posterBlockRe = lazyre.New(`(?s)id='poster-mobile'>(.*?)</div>`)
+	imgSrcRe      = lazyre.New(`<img[^>]*\ssrc="([^"]+)"`)
+	previewSrcRe  = lazyre.New(`<source src="([^"]+\.mp4)" type="video/mp4"`)
+	tagStripRe    = lazyre.New(`<[^>]+>`)
+	castSplitRe   = lazyre.New(`(?i)\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*`)
+	setTagsAreaRe = lazyre.New(`(?s)id="set-tags">(.*?)</ul>`)
 )
 
 // parseSet reads a set page. A set with no stored release date is rendered

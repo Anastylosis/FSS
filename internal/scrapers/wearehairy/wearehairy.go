@@ -12,11 +12,11 @@ import (
 	"html"
 	"net/http"
 	"net/http/cookiejar"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -48,7 +48,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"wearehairy.com", "wearehairy.com/categories/Photos"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?wearehairy\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?wearehairy\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -59,10 +59,10 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`_results_posts_item`)
-	postIDRe    = regexp.MustCompile(`data-post-id="(\d+)"`)
-	modelLinkRe = regexp.MustCompile(`href="/models/[^"]+"\s+title="([^"]+)"`)
-	thumbRe     = regexp.MustCompile(`class="_image[^>]+src="([^"]+)"`)
+	cardSplitRe = lazyre.New(`_results_posts_item`)
+	postIDRe    = lazyre.New(`data-post-id="(\d+)"`)
+	modelLinkRe = lazyre.New(`href="/models/[^"]+"\s+title="([^"]+)"`)
+	thumbRe     = lazyre.New(`class="_image[^>]+src="([^"]+)"`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

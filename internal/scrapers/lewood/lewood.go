@@ -15,12 +15,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -59,7 +59,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?lewood\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?lewood\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -125,15 +125,15 @@ type listItem struct {
 }
 
 var (
-	cardSplitRe  = regexp.MustCompile(`<div class="grid-item" id="ascene_\d+">`)
-	cardIDRe     = regexp.MustCompile(`id="ascene_(\d+)"`)
-	cardTitleRe  = regexp.MustCompile(`(?s)<h6[^>]*>(.*?)</h6>`)
-	cardLinkRe   = regexp.MustCompile(`<a class="scene-title"\s+href="([^"]+)"`)
-	cardPerfRe   = regexp.MustCompile(`(?s)<p class="scene-performer-names">(.*?)</p>`)
-	cardThumbRe  = regexp.MustCompile(`data-srcset="([^ "]+)`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
-	perfSplitRe  = regexp.MustCompile(`\s*(?:&amp;|&|,)\s*`)
-	anchorTextRe = regexp.MustCompile(`(?s)<a [^>]*>(.*?)</a>`)
+	cardSplitRe  = lazyre.New(`<div class="grid-item" id="ascene_\d+">`)
+	cardIDRe     = lazyre.New(`id="ascene_(\d+)"`)
+	cardTitleRe  = lazyre.New(`(?s)<h6[^>]*>(.*?)</h6>`)
+	cardLinkRe   = lazyre.New(`<a class="scene-title"\s+href="([^"]+)"`)
+	cardPerfRe   = lazyre.New(`(?s)<p class="scene-performer-names">(.*?)</p>`)
+	cardThumbRe  = lazyre.New(`data-srcset="([^ "]+)`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
+	perfSplitRe  = lazyre.New(`\s*(?:&amp;|&|,)\s*`)
+	anchorTextRe = lazyre.New(`(?s)<a [^>]*>(.*?)</a>`)
 )
 
 func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem, error) {
@@ -257,8 +257,8 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	releasedRe = regexp.MustCompile(`Released:\s*</span>\s*([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})`)
-	metaDescRe = regexp.MustCompile(`(?i)<meta\s+name="og:description"\s+content="([^"]*)"`)
+	releasedRe = lazyre.New(`Released:\s*</span>\s*([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})`)
+	metaDescRe = lazyre.New(`(?i)<meta\s+name="og:description"\s+content="([^"]*)"`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -45,7 +45,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"lifeselector.com", "lifeselector.com/games", "21roles.com"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:lifeselector\.com|21roles\.com)(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:lifeselector\.com|21roles\.com)(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -56,13 +56,13 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`class="story thumbnail`)
-	gameLinkRe  = regexp.MustCompile(`href="/game/(\d+)/([^"]+)"`)
-	titleRe     = regexp.MustCompile(`class="title truncate"[^>]*>([^<]+)</a>`)
-	actorsRe    = regexp.MustCompile(`(?s)<div class="actors truncate">(.*?)</div>`)
-	modelLinkRe = regexp.MustCompile(`href="/model/[^"]+"[^>]*>([^<]+)</a>`)
-	thumbRe     = regexp.MustCompile(`data-srcset="(https://[^\s"]+\.webp)`)
-	ogDescRe    = regexp.MustCompile(`<meta property="og:description" content="([^"]*)"`)
+	cardSplitRe = lazyre.New(`class="story thumbnail`)
+	gameLinkRe  = lazyre.New(`href="/game/(\d+)/([^"]+)"`)
+	titleRe     = lazyre.New(`class="title truncate"[^>]*>([^<]+)</a>`)
+	actorsRe    = lazyre.New(`(?s)<div class="actors truncate">(.*?)</div>`)
+	modelLinkRe = lazyre.New(`href="/model/[^"]+"[^>]*>([^<]+)</a>`)
+	thumbRe     = lazyre.New(`data-srcset="(https://[^\s"]+\.webp)`)
+	ogDescRe    = lazyre.New(`<meta property="og:description" content="([^"]*)"`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

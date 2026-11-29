@@ -30,12 +30,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -73,7 +73,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?joybear\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?joybear\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -92,7 +92,7 @@ type urlset struct {
 }
 
 // movieURLRe matches scene pages; the sitemap also lists models and DVDs.
-var movieURLRe = regexp.MustCompile(`/movies/([^/?#]+)$`)
+var movieURLRe = lazyre.New(`/movies/([^/?#]+)$`)
 
 func (s *Scraper) fetchSitemap(ctx context.Context) ([]string, error) {
 	body, err := s.fetchPage(ctx, siteBase+"/sitemap.xml")
@@ -181,21 +181,21 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- detail ----
 
 var (
-	h1Re = regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`)
+	h1Re = lazyre.New(`(?s)<h1[^>]*>(.*?)</h1>`)
 	// The heading is prefixed with "Scene - ".
-	h1PrefixRe = regexp.MustCompile(`^Scene\s*-\s*`)
+	h1PrefixRe = lazyre.New(`^Scene\s*-\s*`)
 	// "Joybear.com | {Series} | {Title}" — the only place the collection a
 	// scene belongs to is exposed.
-	titleRe  = regexp.MustCompile(`<title>([^<]*)</title>`)
-	castRe   = regexp.MustCompile(`(?s)<div class="castBlock">(.*?)</div>`)
-	modelRe  = regexp.MustCompile(`<a href="/models/[^"]*"><span>([^<]+)</span>`)
-	descRe   = regexp.MustCompile(`(?s)<div class="descriptions">.*?<p>(.*?)</p>`)
-	posterRe = regexp.MustCompile(`<video[^>]*poster="([^"]+)"`)
+	titleRe  = lazyre.New(`<title>([^<]*)</title>`)
+	castRe   = lazyre.New(`(?s)<div class="castBlock">(.*?)</div>`)
+	modelRe  = lazyre.New(`<a href="/models/[^"]*"><span>([^<]+)</span>`)
+	descRe   = lazyre.New(`(?s)<div class="descriptions">.*?<p>(.*?)</p>`)
+	posterRe = lazyre.New(`<video[^>]*poster="([^"]+)"`)
 	// The categories block is rendered inside an HTML comment; the values are
 	// real per-scene metadata the template simply does not display.
-	commentedCatsRe = regexp.MustCompile(`(?s)<!--\s*<div class="categories">(.*?)</div>\s*-->`)
-	catRe           = regexp.MustCompile(`<li><a[^>]*>([^<]+)</a></li>`)
-	tagStripRe      = regexp.MustCompile(`<[^>]+>`)
+	commentedCatsRe = lazyre.New(`(?s)<!--\s*<div class="categories">(.*?)</div>\s*-->`)
+	catRe           = lazyre.New(`<li><a[^>]*>([^<]+)</a></li>`)
+	tagStripRe      = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL, slug string, now time.Time) (models.Scene, bool) {

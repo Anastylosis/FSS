@@ -10,11 +10,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -36,7 +36,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"bondagecafe.com", "bondagecafe.com/updates", "bondagecafe.com/updates/page_{n}.html"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?bondagecafe\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?bondagecafe\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -47,13 +47,13 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	itemRe    = regexp.MustCompile(`(?s)<li>(.*?)</li>`)
-	titleRe   = regexp.MustCompile(`(?s)<h3>\s*<a[^>]*>\s*(wmbcv-\d+):\s*(.*?)\s*</a>`)
-	posterRe  = regexp.MustCompile(`src0_3x="([^"]+)"`)
-	srcRe     = regexp.MustCompile(`<img[^>]*\bsrc="([^"]+)"`)
-	tloadRe   = regexp.MustCompile(`tload\('([^']+)'\)`)
-	modelsRe  = regexp.MustCompile(`(?s)<span class="tour_update_models">(.*?)</span>`)
-	modelLink = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
+	itemRe    = lazyre.New(`(?s)<li>(.*?)</li>`)
+	titleRe   = lazyre.New(`(?s)<h3>\s*<a[^>]*>\s*(wmbcv-\d+):\s*(.*?)\s*</a>`)
+	posterRe  = lazyre.New(`src0_3x="([^"]+)"`)
+	srcRe     = lazyre.New(`<img[^>]*\bsrc="([^"]+)"`)
+	tloadRe   = lazyre.New(`tload\('([^']+)'\)`)
+	modelsRe  = lazyre.New(`(?s)<span class="tour_update_models">(.*?)</span>`)
+	modelLink = lazyre.New(`<a[^>]*>([^<]+)</a>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -145,7 +145,7 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 	return httpx.ReadBody(resp.Body)
 }
 
-var tagStripRe = regexp.MustCompile(`<[^>]+>`)
+var tagStripRe = lazyre.New(`<[^>]+>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, "")

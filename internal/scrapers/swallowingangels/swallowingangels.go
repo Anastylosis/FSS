@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -30,15 +30,15 @@ var siteBase = "https://www.swallowingangels.com"
 var thumbBase = "https://sapublic.b-cdn.net"
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?swallowingangels\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?swallowingangels\.com(?:/|$)`)
 
-	titleRowRe = regexp.MustCompile(`href="title\.asp\?id=(sa\d+)"[^>]*>([^<]*)</a>`)
-	h1Re       = regexp.MustCompile(`<h1>(.*?)</h1>`)
-	yearRe     = regexp.MustCompile(`\s*\(\d{4}\)\s*$`)
-	fieldRe    = regexp.MustCompile(`(?s)class="bioheading">([^<]+)</td></tr>\s*<tr[^>]*><td[^>]*class="biodata">([^<]*)`)
-	performRe  = regexp.MustCompile(`href="performer\.asp\?id=\d+">([^<]+)</a>`)
-	synopsisRe = regexp.MustCompile(`(?s)>Synopsis</td></tr>\s*<tr[^>]*><td[^>]*class="biodata">(.*?)</td></tr>`)
-	tagRe      = regexp.MustCompile(`<[^>]+>`)
+	titleRowRe = lazyre.New(`href="title\.asp\?id=(sa\d+)"[^>]*>([^<]*)</a>`)
+	h1Re       = lazyre.New(`<h1>(.*?)</h1>`)
+	yearRe     = lazyre.New(`\s*\(\d{4}\)\s*$`)
+	fieldRe    = lazyre.New(`(?s)class="bioheading">([^<]+)</td></tr>\s*<tr[^>]*><td[^>]*class="biodata">([^<]*)`)
+	performRe  = lazyre.New(`href="performer\.asp\?id=\d+">([^<]+)</a>`)
+	synopsisRe = lazyre.New(`(?s)>Synopsis</td></tr>\s*<tr[^>]*><td[^>]*class="biodata">(.*?)</td></tr>`)
+	tagRe      = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

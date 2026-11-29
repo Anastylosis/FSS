@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -135,23 +136,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- listing ----
 
 var (
-	cardRe = regexp.MustCompile(`<div class="sexycock\s*"`)
+	cardRe = lazyre.New(`<div class="sexycock\s*"`)
 	// The attribute is "set-target-{setid}-{nonce}". Only the set id is stable:
 	// the trailing number is regenerated on every request, so keying scenes on
 	// the pair would make each incremental run treat the whole catalogue as new.
-	idRe = regexp.MustCompile(`id="set-target-(\d+)-\d+"`)
+	idRe = lazyre.New(`id="set-target-(\d+)-\d+"`)
 	// Only the trailer filename is captured so the URL is rebuilt against the
 	// site base — cards link protocol-relative.
-	linkRe   = regexp.MustCompile(`<a href='[^']*/tour/trailers/([^'/]+\.html)' title="([^"]*)"`)
-	modelsRe = regexp.MustCompile(`(?s)<span class="tour_update_models">(.*?)</span>`)
-	modelRe  = regexp.MustCompile(`/tour/models/[^"]*\.html">([^<]+)</a>`)
+	linkRe   = lazyre.New(`<a href='[^']*/tour/trailers/([^'/]+\.html)' title="([^"]*)"`)
+	modelsRe = lazyre.New(`(?s)<span class="tour_update_models">(.*?)</span>`)
+	modelRe  = lazyre.New(`/tour/models/[^"]*\.html">([^<]+)</a>`)
 	// Runtime and date share one element, the date after a <br/>. Matching them
 	// document-wide instead would pick up thumbnail paths such as
 	// content//contentthumbs/74/07/7407.jpg.
-	timingRe   = regexp.MustCompile(`(?s)<p class="timing">(.*?)</p>`)
-	durationRe = regexp.MustCompile(`(\d{1,2}:\d{2}(?::\d{2})?)`)
-	dateRe     = regexp.MustCompile(`(\d{2}/\d{2}/\d{4})`)
-	thumbRe    = regexp.MustCompile(`class="update_thumb thumbs stdimage" src="([^"]+)"`)
+	timingRe   = lazyre.New(`(?s)<p class="timing">(.*?)</p>`)
+	durationRe = lazyre.New(`(\d{1,2}:\d{2}(?::\d{2})?)`)
+	dateRe     = lazyre.New(`(\d{2}/\d{2}/\d{4})`)
+	thumbRe    = lazyre.New(`class="update_thumb thumbs stdimage" src="([^"]+)"`)
 )
 
 type listItem struct {
@@ -270,8 +271,8 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	descRe     = regexp.MustCompile(`(?s)<div class="aboutvideo">(.*?)</div>`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	descRe     = lazyre.New(`(?s)<div class="aboutvideo">(.*?)</div>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

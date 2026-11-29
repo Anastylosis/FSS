@@ -26,13 +26,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -74,7 +74,7 @@ func (s *Scraper) Patterns() []string {
 // The unhyphenated domain redirects here but serves a mismatched certificate,
 // so it is matched for convenience while requests still go to the hyphenated
 // host.
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?trib-?dolls\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?trib-?dolls\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -130,15 +130,15 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- listing ----
 
 var (
-	cardRe = regexp.MustCompile(`<div class="card"`)
+	cardRe = lazyre.New(`<div class="card"`)
 	// The numeric id is the trailing slug segment and also the /data/movies/
 	// image directory.
-	linkRe = regexp.MustCompile(`<a href="(/movies/([^"/]*?)-(\d+)/)" title="([^"]*)"`)
+	linkRe = lazyre.New(`<a href="(/movies/([^"/]*?)-(\d+)/)" title="([^"]*)"`)
 	// "TD2248 / 25:04" — the studio code and runtime share one span.
-	codeRe    = regexp.MustCompile(`<span>([A-Z]{2}\d+)\s*/\s*(\d{1,2}:\d{2}(?::\d{2})?)</span>`)
-	thumbRe   = regexp.MustCompile(`<img src="(/data/movies/\d+/[^"]+)"`)
-	agoRe     = regexp.MustCompile(`(\d+)\s+days?\s+ago`)
-	navPageRe = regexp.MustCompile(`/all-trib-dolls-videos/(\d+)/`)
+	codeRe    = lazyre.New(`<span>([A-Z]{2}\d+)\s*/\s*(\d{1,2}:\d{2}(?::\d{2})?)</span>`)
+	thumbRe   = lazyre.New(`<img src="(/data/movies/\d+/[^"]+)"`)
+	agoRe     = lazyre.New(`(\d+)\s+days?\s+ago`)
+	navPageRe = lazyre.New(`/all-trib-dolls-videos/(\d+)/`)
 )
 
 type listItem struct {
@@ -233,10 +233,10 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 
 var (
 	// Categories sit in the heading block alongside the relative age.
-	categoriesRe = regexp.MustCompile(`(?s)<div class="categories">(.*?)</div>`)
-	categoryRe   = regexp.MustCompile(`<a href="/category/[^"]*">([^<]+)</a>`)
+	categoriesRe = lazyre.New(`(?s)<div class="categories">(.*?)</div>`)
+	categoryRe   = lazyre.New(`<a href="/category/[^"]*">([^<]+)</a>`)
 	// Cast entries are <h3> links to a girl's profile, with her age in a span.
-	girlRe = regexp.MustCompile(`<a href="/girls/[^"]*" title="([^"]+)"`)
+	girlRe = lazyre.New(`<a href="/girls/[^"]*" title="([^"]+)"`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

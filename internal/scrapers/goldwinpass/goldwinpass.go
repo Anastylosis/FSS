@@ -29,12 +29,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -63,7 +63,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"goldwinpass.com", "goldwinpass.com/tour/", "goldwinpass.com/tour/updates/page_{N}.html"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?goldwinpass\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?goldwinpass\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -75,14 +75,14 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 // Card / pagination regexes.
 var (
-	cardStartRe = regexp.MustCompile(`<div class="th"\s+data-setid="(\d+)"`)
-	titleRe     = regexp.MustCompile(`(?s)<p class="title">.*?<a[^>]+title="([^"]+)"`)
-	dateRe      = regexp.MustCompile(`(?s)<span class="date">[^<]*<b>(\d{2}/\d{2}/\d{4})</b>`)
+	cardStartRe = lazyre.New(`<div class="th"\s+data-setid="(\d+)"`)
+	titleRe     = lazyre.New(`(?s)<p class="title">.*?<a[^>]+title="([^"]+)"`)
+	dateRe      = lazyre.New(`(?s)<span class="date">[^<]*<b>(\d{2}/\d{2}/\d{4})</b>`)
 	// "28&nbsp;minute(s)&nbsp;Movie" — minutes-only duration.
-	durationRe = regexp.MustCompile(`(\d+)\s*(?:&nbsp;|\s)*minute\(s\)`)
+	durationRe = lazyre.New(`(\d+)\s*(?:&nbsp;|\s)*minute\(s\)`)
 	// Thumbnail can be relative; we resolve below.
-	thumbRe   = regexp.MustCompile(`<img[^>]+class="[^"]*update_thumb[^"]*"[^>]+src="([^"]+)"`)
-	maxPageRe = regexp.MustCompile(`/tour/updates/page_(\d+)\.html`)
+	thumbRe   = lazyre.New(`<img[^>]+class="[^"]*update_thumb[^"]*"[^>]+src="([^"]+)"`)
+	maxPageRe = lazyre.New(`/tour/updates/page_(\d+)\.html`)
 )
 
 type sceneItem struct {

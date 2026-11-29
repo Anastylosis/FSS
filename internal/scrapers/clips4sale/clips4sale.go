@@ -8,12 +8,12 @@ import (
 	"html"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -61,7 +61,7 @@ func (s *Scraper) Patterns() []string {
 // studioRe matches studio URLs but not individual clip URLs. Studio slugs
 // start with a letter; clip IDs are purely numeric. The slug is optional: the
 // site publishes bare /studio/{id} links and redirects them to the slugged form.
-var studioRe = regexp.MustCompile(`^https?://(?:www\.)?clips4sale\.com/studio/(\d+)(?:/([a-zA-Z][^/?]*)|/?(?:$|\?))`)
+var studioRe = lazyre.New(`^https?://(?:www\.)?clips4sale\.com/studio/(\d+)(?:/([a-zA-Z][^/?]*)|/?(?:$|\?))`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return studioRe.MatchString(u)
@@ -291,10 +291,10 @@ func parseDate(s string) time.Time {
 }
 
 var (
-	htmlBlockRe  = regexp.MustCompile(`(?i)\s*<\s*(?:br\s*/?\s*|/?p|/?div|/?li)\s*>\s*`)
-	htmlTagRe    = regexp.MustCompile(`<[^>]+>`)
-	multiSpaceRe = regexp.MustCompile(`[ \t]{3,}`)
-	blankLinesRe = regexp.MustCompile(`\n{3,}`)
+	htmlBlockRe  = lazyre.New(`(?i)\s*<\s*(?:br\s*/?\s*|/?p|/?div|/?li)\s*>\s*`)
+	htmlTagRe    = lazyre.New(`<[^>]+>`)
+	multiSpaceRe = lazyre.New(`[ \t]{3,}`)
+	blankLinesRe = lazyre.New(`\n{3,}`)
 )
 
 func stripHTML(s string) string {

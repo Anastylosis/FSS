@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -56,12 +57,12 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="item-video`)
-	trailerRe   = regexp.MustCompile(`<a\s+href="([^"]*/trailers/([A-Za-z0-9][A-Za-z0-9_-]*)\.html)"[^>]*title="([^"]*)"`)
-	thumbRe     = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	contentIDRe = regexp.MustCompile(`/contentthumbs/\d+/\d+/(\d+)`)
-	timeRe      = regexp.MustCompile(`class="time">\s*([0-9:]+)\s*<`)
-	dateRe      = regexp.MustCompile(`class="date">\s*(\d{4}-\d{2}-\d{2})\s*<`)
+	cardSplitRe = lazyre.New(`<div class="item-video`)
+	trailerRe   = lazyre.New(`<a\s+href="([^"]*/trailers/([A-Za-z0-9][A-Za-z0-9_-]*)\.html)"[^>]*title="([^"]*)"`)
+	thumbRe     = lazyre.New(`src0_1x="([^"]+)"`)
+	contentIDRe = lazyre.New(`/contentthumbs/\d+/\d+/(\d+)`)
+	timeRe      = lazyre.New(`class="time">\s*([0-9:]+)\s*<`)
+	dateRe      = lazyre.New(`class="date">\s*(\d{4}-\d{2}-\d{2})\s*<`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

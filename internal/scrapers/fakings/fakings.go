@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -41,7 +41,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:fakings|madlifes|nigged|pepeporn)\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:fakings|madlifes|nigged|pepeporn)\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -56,10 +56,10 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // ---- URL routing ----
 
 var (
-	seriePath    = regexp.MustCompile(`/serie/([^/?#]+)`)
-	actressPath  = regexp.MustCompile(`/actrices-porno/([^/?#]+)`)
-	categoryPath = regexp.MustCompile(`/categoria/([^/?#]+)`)
-	baseHostRe   = regexp.MustCompile(`^(https?://[^/]+)`)
+	seriePath    = lazyre.New(`/serie/([^/?#]+)`)
+	actressPath  = lazyre.New(`/actrices-porno/([^/?#]+)`)
+	categoryPath = lazyre.New(`/categoria/([^/?#]+)`)
+	baseHostRe   = lazyre.New(`^(https?://[^/]+)`)
 )
 
 type pageMode int
@@ -221,7 +221,7 @@ func (s *Scraper) fetchHTML(ctx context.Context, rawURL string) ([]byte, error) 
 
 // ---- RSC payload extraction ----
 
-var rscChunkRe = regexp.MustCompile(`self\.__next_f\.push\(\[1,\s*"((?:[^"\\]|\\.)*)"\]\)`)
+var rscChunkRe = lazyre.New(`self\.__next_f\.push\(\[1,\s*"((?:[^"\\]|\\.)*)"\]\)`)
 
 func extractRSC(html []byte) string {
 	matches := rscChunkRe.FindAllSubmatch(html, -1)
@@ -313,7 +313,7 @@ func (v rscVideo) toScene(studioURL string, now time.Time) models.Scene {
 	return scene
 }
 
-var videoKeyRe = regexp.MustCompile(`"video":\{`)
+var videoKeyRe = lazyre.New(`"video":\{`)
 
 func parseGridVideos(rsc string) []rscVideo {
 	var videos []rscVideo
@@ -337,7 +337,7 @@ func parseGridVideos(rsc string) []rscVideo {
 	return videos
 }
 
-var videosArrayRe = regexp.MustCompile(`"videos":\[`)
+var videosArrayRe = lazyre.New(`"videos":\[`)
 
 func parseActressVideos(rsc string) []rscVideo {
 	var videos []rscVideo
@@ -365,7 +365,7 @@ func parseActressVideos(rsc string) []rscVideo {
 
 // ---- pagination ----
 
-var paginationRe = regexp.MustCompile(`"selectedPage":\d+[^}]*"total":(\d+),"take":(\d+)`)
+var paginationRe = lazyre.New(`"selectedPage":\d+[^}]*"total":(\d+),"take":(\d+)`)
 
 func parsePagination(rsc string) (total, take int) {
 	if m := paginationRe.FindStringSubmatch(rsc); m != nil {

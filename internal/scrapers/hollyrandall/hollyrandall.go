@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -53,7 +53,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?hollyrandall\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?hollyrandall\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -71,8 +71,8 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 const blockSep = `latestUpdateB" data-setid=`
 
 var (
-	vidsURLRe = regexp.MustCompile(`href="[^"]*?(/scenes/[^"]+?_vids\.html)"`)
-	tsuRe     = regexp.MustCompile(`"TSU":"(\d{4}-\d{2}-\d{2})`)
+	vidsURLRe = lazyre.New(`href="[^"]*?(/scenes/[^"]+?_vids\.html)"`)
+	tsuRe     = lazyre.New(`"TSU":"(\d{4}-\d{2}-\d{2})`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -170,11 +170,11 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 // ---- detail parsing ----
 
 var (
-	ogTitleRe   = regexp.MustCompile(`<meta property="og:title" content="([^"]+)"`)
-	ogImageRe   = regexp.MustCompile(`<meta property="og:image" content="([^"]+)"`)
-	ogDescRe    = regexp.MustCompile(`<meta property="og:description" content="([^"]*)"`)
-	contentIDRe = regexp.MustCompile(`contentthumbs/\d+/\d+/(\d+)-`)
-	modelLinkRe = regexp.MustCompile(`/models/([A-Za-z0-9_.-]+)\.html"[^>]*>\s*([^<]+?)\s*</a>`)
+	ogTitleRe   = lazyre.New(`<meta property="og:title" content="([^"]+)"`)
+	ogImageRe   = lazyre.New(`<meta property="og:image" content="([^"]+)"`)
+	ogDescRe    = lazyre.New(`<meta property="og:description" content="([^"]*)"`)
+	contentIDRe = lazyre.New(`contentthumbs/\d+/\d+/(\d+)-`)
+	modelLinkRe = lazyre.New(`/models/([A-Za-z0-9_.-]+)\.html"[^>]*>\s*([^<]+?)\s*</a>`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

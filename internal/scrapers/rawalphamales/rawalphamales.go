@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -37,7 +37,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?rawalphamales\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?rawalphamales\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -65,7 +65,7 @@ type listEntry struct {
 	thumbnail string
 }
 
-var categoryPathRe = regexp.MustCompile(`/category/([^/]+)`)
+var categoryPathRe = lazyre.New(`/category/([^/]+)`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -180,12 +180,12 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL, pathPrefix string
 }
 
 var (
-	cardRe       = regexp.MustCompile(`(?s)<div class="video-container (?:post-content|featured-video)">\s*<h[13]>\s*<small>([^<]+)</small>\s*<a href="([^"]+)"[^>]*>([^<]+)</a>`)
-	sceneThumbRe = regexp.MustCompile(`class="lazy sceneimage0" data-original="([^"]+)"`)
-	featThumbRe  = regexp.MustCompile(`class="lazy a1" data-original="([^"]+)"`)
-	totalPagesRe = regexp.MustCompile(`Page \d+ of (\d+)`)
-	nextPageRe   = regexp.MustCompile(`class="nextpostslink"`)
-	slugRe       = regexp.MustCompile(`/video/([^/]+)`)
+	cardRe       = lazyre.New(`(?s)<div class="video-container (?:post-content|featured-video)">\s*<h[13]>\s*<small>([^<]+)</small>\s*<a href="([^"]+)"[^>]*>([^<]+)</a>`)
+	sceneThumbRe = lazyre.New(`class="lazy sceneimage0" data-original="([^"]+)"`)
+	featThumbRe  = lazyre.New(`class="lazy a1" data-original="([^"]+)"`)
+	totalPagesRe = lazyre.New(`Page \d+ of (\d+)`)
+	nextPageRe   = lazyre.New(`class="nextpostslink"`)
+	slugRe       = lazyre.New(`/video/([^/]+)`)
 )
 
 func parseListingEntries(body []byte, base string) []listEntry {
@@ -267,9 +267,9 @@ func hasNextPage(body []byte, _ int) bool {
 }
 
 var (
-	descRe    = regexp.MustCompile(`(?s)<p class="p1">(.*?)</p>`)
-	sectionRe = regexp.MustCompile(`<meta property="article:section" content="([^"]+)"`)
-	datePubRe = regexp.MustCompile(`"datePublished":"(\d{4}-\d{2}-\d{2})`)
+	descRe    = lazyre.New(`(?s)<p class="p1">(.*?)</p>`)
+	sectionRe = lazyre.New(`<meta property="article:section" content="([^"]+)"`)
+	datePubRe = lazyre.New(`"datePublished":"(\d{4}-\d{2}-\d{2})`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, studioURL string) (models.Scene, error) {

@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/wputil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -67,7 +68,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?avidolz\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?avidolz\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -114,23 +115,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 var (
 	// The info panel gives a clean title; <title> carries a " | AvidolZ" suffix.
-	panelTitleRe = regexp.MustCompile(`<strong>Title:\s*</strong>\s*([^<]+)`)
-	titleTagRe   = regexp.MustCompile(`<title>([^<]*)</title>`)
-	titleSuffix  = regexp.MustCompile(`\s*\|\s*AvidolZ\s*$`)
+	panelTitleRe = lazyre.New(`<strong>Title:\s*</strong>\s*([^<]+)`)
+	titleTagRe   = lazyre.New(`<title>([^<]*)</title>`)
+	titleSuffix  = lazyre.New(`\s*\|\s*AvidolZ\s*$`)
 	// Cast is marked up as schema.org actor/Person, which scopes it to the
 	// scene — bare /jav-models/ links also appear in "related models" blocks.
 	actorRe = regexp.MustCompile(`(?s)itemprop="actor".*?itemprop="name">([^<]+)</span>`)
 	genreRe = regexp.MustCompile(`itemprop="genre"[^>]*>([^<]+)</a>`)
 	// "31Min 19sec"
-	durationRe = regexp.MustCompile(`<strong>Duration:</strong>\s*(?:(\d+)\s*Min)?\s*(?:(\d+)\s*sec)?`)
-	resRe      = regexp.MustCompile(`<strong>Resolution:</strong>\s*(\d+)x(\d+)`)
+	durationRe = lazyre.New(`<strong>Duration:</strong>\s*(?:(\d+)\s*Min)?\s*(?:(\d+)\s*sec)?`)
+	resRe      = lazyre.New(`<strong>Resolution:</strong>\s*(\d+)x(\d+)`)
 	// Anchored on the schema.org markup rather than a bare /series/ link: the
 	// page also carries /series/ anchors in its related-content blocks, and the
 	// real credit nests the name in a <span itemprop="name">.
-	seriesRe   = regexp.MustCompile(`(?s)itemprop="partOfSeries".*?itemprop="name">([^<]+)</span>`)
-	descRe     = regexp.MustCompile(`(?s)itemprop="description"[^>]*>\s*(?:<p>)?(.*?)(?:</p>|</div>)`)
-	posterRe   = regexp.MustCompile(`poster="(//[^"]+|https?://[^"]+)"`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	seriesRe   = lazyre.New(`(?s)itemprop="partOfSeries".*?itemprop="name">([^<]+)</span>`)
+	descRe     = lazyre.New(`(?s)itemprop="description"[^>]*>\s*(?:<p>)?(.*?)(?:</p>|</div>)`)
+	posterRe   = lazyre.New(`poster="(//[^"]+|https?://[^"]+)"`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 func parsePage(studioURL, pageURL string, body []byte, now, date time.Time) (models.Scene, bool, error) {

@@ -14,13 +14,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -39,8 +39,8 @@ const (
 var siteBase = "https://www.hunk-ch.com"
 
 var (
-	matchRe  = regexp.MustCompile(`^https?://(?:www\.)?(?:hunk-ch\.com|trance-video\.com)(?:/|$)`)
-	tranceRe = regexp.MustCompile(`^https?://(?:www\.)?trance-video\.com(?:/|$)`)
+	matchRe  = lazyre.New(`^https?://(?:www\.)?(?:hunk-ch\.com|trance-video\.com)(?:/|$)`)
+	tranceRe = lazyre.New(`^https?://(?:www\.)?trance-video\.com(?:/|$)`)
 )
 
 type Scraper struct {
@@ -191,21 +191,21 @@ type card struct {
 }
 
 var (
-	movieSplitRe = regexp.MustCompile(`<div class="movie"`)
-	cardLinkRe   = regexp.MustCompile(`(?s)<h4[^>]*><a href="[^"]*code=([^&"]+)[^"]*">(.*?)</a>`)
-	cardImgRe    = regexp.MustCompile(`<img src="(\./video/img/[^"]+)"`)
-	cardPriceRe  = regexp.MustCompile(`([\d,]+)円`)
-	cardDescRe   = regexp.MustCompile(`(?s)<p style="margin:1px[^>]*>(.*?)</p>`)
-	cardDateRe   = regexp.MustCompile(`発売日：(\d{4})-(\d{2})-(\d{2})`)
-	totalRe      = regexp.MustCompile(`(\d+)件中`)
-	prefixRe     = regexp.MustCompile(`^【([^】：:]+)[：:][^】]*】\s*`)
-	tagRe        = regexp.MustCompile(`<[^>]*>`)
-	brRe         = regexp.MustCompile(`(?i)<br\s*/?>`)
-	brandRe      = regexp.MustCompile(`ブランド：<a href="search\.php\?b=\d+">(.*?)</a>`)
-	minRe        = regexp.MustCompile(`収録時間：(\d+)分`)
-	storyRe      = regexp.MustCompile(`(?s)titlebar_story[^>]*/></div><p>(.*?)</p>`)
-	dataRe       = regexp.MustCompile(`(?s)<div class="data">(.*?)</div>`)
-	catRe        = regexp.MustCompile(`(?s)<a href="search\.php\?c=\d+"[^>]*>(.*?)</a>`)
+	movieSplitRe = lazyre.New(`<div class="movie"`)
+	cardLinkRe   = lazyre.New(`(?s)<h4[^>]*><a href="[^"]*code=([^&"]+)[^"]*">(.*?)</a>`)
+	cardImgRe    = lazyre.New(`<img src="(\./video/img/[^"]+)"`)
+	cardPriceRe  = lazyre.New(`([\d,]+)円`)
+	cardDescRe   = lazyre.New(`(?s)<p style="margin:1px[^>]*>(.*?)</p>`)
+	cardDateRe   = lazyre.New(`発売日：(\d{4})-(\d{2})-(\d{2})`)
+	totalRe      = lazyre.New(`(\d+)件中`)
+	prefixRe     = lazyre.New(`^【([^】：:]+)[：:][^】]*】\s*`)
+	tagRe        = lazyre.New(`<[^>]*>`)
+	brRe         = lazyre.New(`(?i)<br\s*/?>`)
+	brandRe      = lazyre.New(`ブランド：<a href="search\.php\?b=\d+">(.*?)</a>`)
+	minRe        = lazyre.New(`収録時間：(\d+)分`)
+	storyRe      = lazyre.New(`(?s)titlebar_story[^>]*/></div><p>(.*?)</p>`)
+	dataRe       = lazyre.New(`(?s)<div class="data">(.*?)</div>`)
+	catRe        = lazyre.New(`(?s)<a href="search\.php\?c=\d+"[^>]*>(.*?)</a>`)
 )
 
 func parseList(body string) ([]card, int) {

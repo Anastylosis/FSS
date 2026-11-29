@@ -13,12 +13,12 @@ import (
 	"context"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -51,7 +51,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?penthousegold\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?penthousegold\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -70,22 +70,22 @@ var (
 	// delimiter alternation anchors the host to a boundary (start, whitespace,
 	// quote, paren, or angle bracket — the latter covers <loc> in the sitemap)
 	// so the URL cannot be embedded in the path/query of an arbitrary host.
-	sceneLinkRe = regexp.MustCompile(`(?:^|[\s"'(<>])https?://(?:www\.)?penthousegold\.com/scenes/([A-Za-z0-9][A-Za-z0-9-]*)_vids\.html`)
+	sceneLinkRe = lazyre.New(`(?:^|[\s"'(<>])https?://(?:www\.)?penthousegold\.com/scenes/([A-Za-z0-9][A-Za-z0-9-]*)_vids\.html`)
 
 	// relSceneLinkRe matches the same link in relative form (homepage cards).
-	relSceneLinkRe = regexp.MustCompile(`(?:^|["'(])/scenes/([A-Za-z0-9][A-Za-z0-9-]*)_vids\.html`)
+	relSceneLinkRe = lazyre.New(`(?:^|["'(])/scenes/([A-Za-z0-9][A-Za-z0-9-]*)_vids\.html`)
 
-	itempropRe = regexp.MustCompile(`<meta[^>]*itemprop="([a-zA-Z]+)"[^>]*content="([^"]*)"`)
+	itempropRe = lazyre.New(`<meta[^>]*itemprop="([a-zA-Z]+)"[^>]*content="([^"]*)"`)
 
 	// castRe extracts cast performers: a model link wrapped in an <h3> that is
 	// immediately followed by the per-pornstar details list. This isolates the
 	// scene cast from unrelated model links elsewhere on the page (nav, related).
-	castRe = regexp.MustCompile(`(?s)<h3>\s*<a[^>]*href="[^"]*/models/[a-z][a-z0-9-]+\.html"[^>]*>([^<]+)</a>\s*</h3>\s*<ul class="details-pornstar"`)
+	castRe = lazyre.New(`(?s)<h3>\s*<a[^>]*href="[^"]*/models/[a-z][a-z0-9-]+\.html"[^>]*>([^<]+)</a>\s*</h3>\s*<ul class="details-pornstar"`)
 
 	// sceneTagsRe / tagItemRe pull the scene's category tags from the
 	// <ul class="scene-tags"> block.
-	sceneTagsRe = regexp.MustCompile(`(?s)<ul class="scene-tags">(.*?)</ul>`)
-	tagItemRe   = regexp.MustCompile(`/categories/[a-z0-9-]+\.html"[^>]*>([^<]+)</a>`)
+	sceneTagsRe = lazyre.New(`(?s)<ul class="scene-tags">(.*?)</ul>`)
+	tagItemRe   = lazyre.New(`/categories/[a-z0-9-]+\.html"[^>]*>([^<]+)</a>`)
 )
 
 // sceneRef is a discovered scene: its slug (the stable ID) and detail URL.

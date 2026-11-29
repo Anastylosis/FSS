@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -55,7 +56,7 @@ type exportVideo struct {
 	Actors []string `json:"actors"`
 }
 
-var sceneIDRe = regexp.MustCompile(`-(\d+)$`)
+var sceneIDRe = lazyre.New(`-(\d+)$`)
 
 func extractID(rawURL string) string {
 	rawURL = strings.TrimSuffix(rawURL, "/")
@@ -181,12 +182,12 @@ type listingCard struct {
 }
 
 var (
-	cardRe      = regexp.MustCompile(`(?s)cards-list__item card\s*">(.*?)</div>\s*</div>\s*</div>\s*</div>`)
-	cardLinkRe  = regexp.MustCompile(`<a href="(/[^"]+)" class="card__video`)
-	cardTitleRe = regexp.MustCompile(`card__h">([^<]+)`)
-	cardPerfsRe = regexp.MustCompile(`card__links">(.*?)</div>`)
-	perfNameRe  = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
-	cardDateRe  = regexp.MustCompile(`card__date">.*?</svg>\s*(\d{1,2}\s\w+,\s\d{4})`)
+	cardRe      = lazyre.New(`(?s)cards-list__item card\s*">(.*?)</div>\s*</div>\s*</div>\s*</div>`)
+	cardLinkRe  = lazyre.New(`<a href="(/[^"]+)" class="card__video`)
+	cardTitleRe = lazyre.New(`card__h">([^<]+)`)
+	cardPerfsRe = lazyre.New(`card__links">(.*?)</div>`)
+	perfNameRe  = lazyre.New(`<a[^>]*>([^<]+)</a>`)
+	cardDateRe  = lazyre.New(`card__date">.*?</svg>\s*(\d{1,2}\s\w+,\s\d{4})`)
 )
 
 func parseListingCards(body []byte) []listingCard {
@@ -228,7 +229,7 @@ func parseListingCards(body []byte) []listingCard {
 // answers 404 — read as an error that made every full run report a failure and
 // demoted the traversal to non-authoritative. Live-checked on milfvr: present
 // on page 29, absent on the last page 30, and page 31 is the 404.
-var hasNextRe = regexp.MustCompile(`rel="next"`)
+var hasNextRe = lazyre.New(`rel="next"`)
 
 func (s *Scraper) fetchListingPage(ctx context.Context, page int) ([]listingCard, bool, error) {
 	u := fmt.Sprintf("%s/?o=d&p=%d", s.cfg.SiteBase, page)

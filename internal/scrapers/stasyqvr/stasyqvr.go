@@ -15,12 +15,12 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -31,7 +31,7 @@ const (
 	siteBase   = "https://stasyqvr.com"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?stasyqvr\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?stasyqvr\.com(?:/|$)`)
 
 type Scraper struct {
 	// base is the site root used for *fetches*, a field so offline tests can
@@ -127,7 +127,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	wg.Wait()
 }
 
-var tokenRe = regexp.MustCompile(`name="_token"\s+value="([^"]+)"`)
+var tokenRe = lazyre.New(`name="_token"\s+value="([^"]+)"`)
 
 // confirmAge performs the GET-token → POST-confirm handshake that flips the
 // Laravel session cookie so listing pages stop redirecting to /age-confirmation.
@@ -187,13 +187,13 @@ func (s *Scraper) enqueueListing(ctx context.Context, client *http.Client, opts 
 }
 
 var (
-	cardLinkRe = regexp.MustCompile(`href="[^"]*?/virtualreality/scene/id/(\d+)"`)
-	cardImgRe  = regexp.MustCompile(`<img src="([^"]+)"[^>]*alt="([^"]*)"`)
+	cardLinkRe = lazyre.New(`href="[^"]*?/virtualreality/scene/id/(\d+)"`)
+	cardImgRe  = lazyre.New(`<img src="([^"]+)"[^>]*alt="([^"]*)"`)
 
-	detailH1Re   = regexp.MustCompile(`<h1[^>]*>\s*([^<]+?)\s*</h1>`)
-	detailDateRe = regexp.MustCompile(`main-desc__date"[^>]*>\s*([A-Za-z]{3} \d{1,2}, \d{4})\s*<`)
-	detailDescRe = regexp.MustCompile(`(?s)<div class="main-desc__detail">.*?<p>(.*?)</p>`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	detailH1Re   = lazyre.New(`<h1[^>]*>\s*([^<]+?)\s*</h1>`)
+	detailDateRe = lazyre.New(`main-desc__date"[^>]*>\s*([A-Za-z]{3} \d{1,2}, \d{4})\s*<`)
+	detailDescRe = lazyre.New(`(?s)<div class="main-desc__detail">.*?<p>(.*?)</p>`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 // parseListing extracts the scene id, URL, title and cover from each card.

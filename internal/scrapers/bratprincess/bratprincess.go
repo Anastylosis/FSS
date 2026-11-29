@@ -11,11 +11,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -37,7 +37,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"bratprincess.us", "bratprincess.us/video-list"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?bratprincess\.us(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?bratprincess\.us(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -48,11 +48,11 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	nodeOpenRe = regexp.MustCompile(`<div[^>]*about="(/content/[^"]+)"[^>]*node node-videos`)
-	titleRe    = regexp.MustCompile(`(?s)field-name-title.*?<h6>(.*?)</h6>`)
-	posterRe   = regexp.MustCompile(`(?s)field-name-field-poster.*?<img[^>]*src="([^"]+)"`)
-	bodyRe     = regexp.MustCompile(`(?s)field-name-body.*?property="content:encoded">(.*?)</div>`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	nodeOpenRe = lazyre.New(`<div[^>]*about="(/content/[^"]+)"[^>]*node node-videos`)
+	titleRe    = lazyre.New(`(?s)field-name-title.*?<h6>(.*?)</h6>`)
+	posterRe   = lazyre.New(`(?s)field-name-field-poster.*?<img[^>]*src="([^"]+)"`)
+	bodyRe     = lazyre.New(`(?s)field-name-body.*?property="content:encoded">(.*?)</div>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

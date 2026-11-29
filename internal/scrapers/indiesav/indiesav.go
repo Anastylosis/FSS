@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -21,7 +21,7 @@ const (
 	siteID      = "indiesav"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?indies-av\.co\.jp(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?indies-av\.co\.jp(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -204,15 +204,15 @@ type listingItem struct {
 }
 
 var (
-	packageRe = regexp.MustCompile(`(?s)<li class="col-md-3 package">(.*?)</li>`)
-	skuRe     = regexp.MustCompile(`itemprop="sku" content="([^"]+)"`)
-	nameRe    = regexp.MustCompile(`itemprop="name" content="([^"]+)"`)
-	dateRe    = regexp.MustCompile(`itemprop="releaseDate" content="([^"]+)"`)
-	descRe    = regexp.MustCompile(`itemprop="description" content="([^"]+)"`)
-	urlRe     = regexp.MustCompile(`itemprop="url" content="([^"]+)"`)
-	imageRe   = regexp.MustCompile(`itemprop="image" src="([^"]+)"`)
-	priceRe   = regexp.MustCompile(`itemprop="price" content="([^"]+)"`)
-	pageNumRe = regexp.MustCompile(`/page/(\d+)/`)
+	packageRe = lazyre.New(`(?s)<li class="col-md-3 package">(.*?)</li>`)
+	skuRe     = lazyre.New(`itemprop="sku" content="([^"]+)"`)
+	nameRe    = lazyre.New(`itemprop="name" content="([^"]+)"`)
+	dateRe    = lazyre.New(`itemprop="releaseDate" content="([^"]+)"`)
+	descRe    = lazyre.New(`itemprop="description" content="([^"]+)"`)
+	urlRe     = lazyre.New(`itemprop="url" content="([^"]+)"`)
+	imageRe   = lazyre.New(`itemprop="image" src="([^"]+)"`)
+	priceRe   = lazyre.New(`itemprop="price" content="([^"]+)"`)
+	pageNumRe = lazyre.New(`/page/(\d+)/`)
 )
 
 func parseListingPage(body []byte) []listingItem {
@@ -275,11 +275,11 @@ func hasNextPage(body []byte, current int) bool {
 }
 
 var (
-	performerRe = regexp.MustCompile(`(?s)女優名</span>\s*</div>\s*<div[^>]*>\s*(?:<[^>]*>)*\s*<span class="h6">([^<]+)</span>`)
-	durationRe  = regexp.MustCompile(`(?s)収録時間</span>\s*</div>\s*<div[^>]*>\s*<span[^>]*>(\d+)分</span>`)
-	genreLinkRe = regexp.MustCompile(`(?s)<span style=display:none>ジャンル</span>(.*?)</span>`)
-	genreTagRe  = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
-	labelLinkRe = regexp.MustCompile(`(?s)<span style=display:none>レーベル</span><a[^>]*>([^<]+)</a>`)
+	performerRe = lazyre.New(`(?s)女優名</span>\s*</div>\s*<div[^>]*>\s*(?:<[^>]*>)*\s*<span class="h6">([^<]+)</span>`)
+	durationRe  = lazyre.New(`(?s)収録時間</span>\s*</div>\s*<div[^>]*>\s*<span[^>]*>(\d+)分</span>`)
+	genreLinkRe = lazyre.New(`(?s)<span style=display:none>ジャンル</span>(.*?)</span>`)
+	genreTagRe  = lazyre.New(`<a[^>]*>([^<]+)</a>`)
+	labelLinkRe = lazyre.New(`(?s)<span style=display:none>レーベル</span><a[^>]*>([^<]+)</a>`)
 )
 
 type detailData struct {

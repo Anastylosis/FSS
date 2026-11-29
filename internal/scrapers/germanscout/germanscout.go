@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/wputil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -25,16 +25,16 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?german-scout\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?german-scout\.com(?:/|$)`)
 	// englishRe marks the /en/ mirror of a post, which the sitemap lists
 	// alongside the German original.
-	englishRe  = regexp.MustCompile(`^https?://[^/]+/en/`)
-	slugRe     = regexp.MustCompile(`/(\d{4})/(\d{2})/(\d{2})/([^/]+)/?$`)
-	jsonLDRe   = regexp.MustCompile(`(?s)<script type="application/ld\+json"[^>]*>(.*)?</script>`)
-	ogTitleRe  = regexp.MustCompile(`<meta property="og:title" content="([^"]*)"`)
-	ogDescRe   = regexp.MustCompile(`<meta property="og:description" content="([^"]*)"`)
-	ogImageRe  = regexp.MustCompile(`<meta property="og:image" content="([^"]*)"`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	englishRe  = lazyre.New(`^https?://[^/]+/en/`)
+	slugRe     = lazyre.New(`/(\d{4})/(\d{2})/(\d{2})/([^/]+)/?$`)
+	jsonLDRe   = lazyre.New(`(?s)<script type="application/ld\+json"[^>]*>(.*)?</script>`)
+	ogTitleRe  = lazyre.New(`<meta property="og:title" content="([^"]*)"`)
+	ogDescRe   = lazyre.New(`<meta property="og:description" content="([^"]*)"`)
+	ogImageRe  = lazyre.New(`<meta property="og:image" content="([^"]*)"`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

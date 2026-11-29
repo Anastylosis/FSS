@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -26,8 +26,8 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?gayerdar\.com(?:/|$)`)
-	modelRe = regexp.MustCompile(`/models/(\d+)(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?gayerdar\.com(?:/|$)`)
+	modelRe = lazyre.New(`/models/(\d+)(?:/|$)`)
 )
 
 // Scraper implements scraper.StudioScraper for gayerdar.com.

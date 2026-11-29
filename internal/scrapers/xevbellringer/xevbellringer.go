@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -21,7 +21,7 @@ const (
 	siteID      = "xevbellringer"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?xevunleashed\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?xevunleashed\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -163,20 +163,20 @@ type listingScene struct {
 }
 
 var (
-	itemStartRe = regexp.MustCompile(`<div class="updateItem">`)
-	titleRe     = regexp.MustCompile(`(?s)<h4>\s*<a[^>]+href="([^"]+)"[^>]*>\s*(.*?)\s*</a>`)
-	dateRe      = regexp.MustCompile(`<span>(\d{2}/\d{2}/\d{4})</span>`)
-	priceRe     = regexp.MustCompile(`Buy \$(\d+(?:\.\d+)?)`)
-	thumbRe     = regexp.MustCompile(`src="(content/[^"]+)"`)
+	itemStartRe = lazyre.New(`<div class="updateItem">`)
+	titleRe     = lazyre.New(`(?s)<h4>\s*<a[^>]+href="([^"]+)"[^>]*>\s*(.*?)\s*</a>`)
+	dateRe      = lazyre.New(`<span>(\d{2}/\d{2}/\d{4})</span>`)
+	priceRe     = lazyre.New(`Buy \$(\d+(?:\.\d+)?)`)
+	thumbRe     = lazyre.New(`src="(content/[^"]+)"`)
 	// The site's own pagination links carry a sort suffix — movies_2_d.html,
 	// movies_1_z.html — so a pattern anchored on movies_{N}.html matched none
 	// of them and every scrape reported a one-page total. The suffixless form
 	// is still accepted because that is what this scraper requests.
-	maxPageRe = regexp.MustCompile(`/categories/movies_(\d+)(?:_[a-z]+)?\.html`)
+	maxPageRe = lazyre.New(`/categories/movies_(\d+)(?:_[a-z]+)?\.html`)
 
-	descRe = regexp.MustCompile(`(?s)class="latest_update_description">(.*?)</span>`)
-	tagsRe = regexp.MustCompile(`(?s)class="update_tags">(.*?)</span>`)
-	tagRe  = regexp.MustCompile(`>([^<]+)</a>`)
+	descRe = lazyre.New(`(?s)class="latest_update_description">(.*?)</span>`)
+	tagsRe = lazyre.New(`(?s)class="update_tags">(.*?)</span>`)
+	tagRe  = lazyre.New(`>([^<]+)</a>`)
 )
 
 func slugFromURL(u string) string {

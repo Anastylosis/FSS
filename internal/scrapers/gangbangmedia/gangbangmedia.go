@@ -12,11 +12,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -44,7 +44,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"p-p-p.tv", "p-p-p.tv/videos/list"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?p-p-p\.tv(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?p-p-p\.tv(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -81,7 +81,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 // cardSplitRe splits the page on each listing card's anchor. Each resulting
 // part begins at the slug, e.g. `alicia-dark-und-diana-love" data-controller...`.
-var cardSplitRe = regexp.MustCompile(`<a class="h-100" href="/video/`)
+var cardSplitRe = lazyre.New(`<a class="h-100" href="/video/`)
 
 func (s *Scraper) fetchCards(ctx context.Context, pageURL string) ([]string, error) {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{
@@ -106,12 +106,12 @@ func (s *Scraper) fetchCards(ctx context.Context, pageURL string) ([]string, err
 }
 
 var (
-	slugRe     = regexp.MustCompile(`^([a-z0-9][\w-]*)"`)
-	videoIDRe  = regexp.MustCompile(`data-thumb-videoid-value="(\d+)"`)
-	imgSrcRe   = regexp.MustCompile(`<img class="card-img-top" src="([^"]+)"`)
-	titleRe    = regexp.MustCompile(`(?s)<strong>\s*(.*?)\s*</strong>`)
-	durationRe = regexp.MustCompile(`fa-clock-o[^>]*></i>\s*([0-9:]+)`)
-	teilRe     = regexp.MustCompile(`(?i)-und-teil-[\w-]+$|-teil-[\w-]+$`)
+	slugRe     = lazyre.New(`^([a-z0-9][\w-]*)"`)
+	videoIDRe  = lazyre.New(`data-thumb-videoid-value="(\d+)"`)
+	imgSrcRe   = lazyre.New(`<img class="card-img-top" src="([^"]+)"`)
+	titleRe    = lazyre.New(`(?s)<strong>\s*(.*?)\s*</strong>`)
+	durationRe = lazyre.New(`fa-clock-o[^>]*></i>\s*([0-9:]+)`)
+	teilRe     = lazyre.New(`(?i)-und-teil-[\w-]+$|-teil-[\w-]+$`)
 )
 
 func toScene(studioURL, card string, now time.Time) (models.Scene, bool) {

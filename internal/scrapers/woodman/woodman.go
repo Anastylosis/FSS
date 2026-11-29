@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -27,8 +28,8 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?woodmancastingx\.com(?:/|$)`)
-	girlRe  = regexp.MustCompile(`/girl/([\w-]+_\d+)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?woodmancastingx\.com(?:/|$)`)
+	girlRe  = lazyre.New(`/girl/([\w-]+_\d+)`)
 )
 
 type Scraper struct {
@@ -329,15 +330,15 @@ type listingScene struct {
 }
 
 var (
-	dayTitleRe   = regexp.MustCompile(`(?s)<div class="(?:even|odd) day_title">\s*(.*?)\s*</div>`)
-	elementRe    = regexp.MustCompile(`(?s)<div class="element">(.*?)<div class="clear">`)
-	sceneHrefRe  = regexp.MustCompile(`<a class="item scene\s*" href="([^"]+)" title="([^"]*)"`)
-	thumbRe      = regexp.MustCompile(`<img class="thumb" src="([^"]+)"`)
-	detailsRe    = regexp.MustCompile(`<p class="details">([^<]+)</p>`)
-	nameRe       = regexp.MustCompile(`(?s)<p class="name"><a[^>]*>(.*?)</a></p>`)
-	paginationRe = regexp.MustCompile(`(?s)<div class="pagination">(.*?)</div>`)
-	lastPageRe   = regexp.MustCompile(`<a href="/new\?page=(\d+)">Last</a>`)
-	pageNumRe    = regexp.MustCompile(`>(\d+)</a>`)
+	dayTitleRe   = lazyre.New(`(?s)<div class="(?:even|odd) day_title">\s*(.*?)\s*</div>`)
+	elementRe    = lazyre.New(`(?s)<div class="element">(.*?)<div class="clear">`)
+	sceneHrefRe  = lazyre.New(`<a class="item scene\s*" href="([^"]+)" title="([^"]*)"`)
+	thumbRe      = lazyre.New(`<img class="thumb" src="([^"]+)"`)
+	detailsRe    = lazyre.New(`<p class="details">([^<]+)</p>`)
+	nameRe       = lazyre.New(`(?s)<p class="name"><a[^>]*>(.*?)</a></p>`)
+	paginationRe = lazyre.New(`(?s)<div class="pagination">(.*?)</div>`)
+	lastPageRe   = lazyre.New(`<a href="/new\?page=(\d+)">Last</a>`)
+	pageNumRe    = lazyre.New(`>(\d+)</a>`)
 )
 
 func parseListingPage(body []byte, base string) []listingScene {
@@ -412,7 +413,7 @@ func parseElement(elem, base string) listingScene {
 	return ls
 }
 
-var sceneIDRe = regexp.MustCompile(`_(\d+)(?:\.html)?$`)
+var sceneIDRe = lazyre.New(`_(\d+)(?:\.html)?$`)
 
 func extractID(u string) string {
 	if m := sceneIDRe.FindStringSubmatch(u); m != nil {
@@ -488,13 +489,13 @@ type detailData struct {
 }
 
 var (
-	detTitleRe = regexp.MustCompile(`(?s)<h1 class="full_length">([^<]+)</h1>`)
-	detDescRe  = regexp.MustCompile(`(?s)<p class="description">(.*?)</p>`)
-	detDateRe  = regexp.MustCompile(`<span class="label_info">Published</span>\s*:\s*(\d{4}-\d{2}-\d{2})`)
-	detDurRe   = regexp.MustCompile(`(?s)<span class="label_info">Length</span>\s*:.*?<span class="yellow">([^<]+)</span>`)
-	detTagRe   = regexp.MustCompile(`<a href="/keywords/[^"]*" class="tag">([^<]+)</a>`)
-	detGirlRe  = regexp.MustCompile(`<a class="girl_item"[^>]*>\s*<span class="name">([^<]+)</span>`)
-	htmlTagRe  = regexp.MustCompile(`<[^>]+>`)
+	detTitleRe = lazyre.New(`(?s)<h1 class="full_length">([^<]+)</h1>`)
+	detDescRe  = lazyre.New(`(?s)<p class="description">(.*?)</p>`)
+	detDateRe  = lazyre.New(`<span class="label_info">Published</span>\s*:\s*(\d{4}-\d{2}-\d{2})`)
+	detDurRe   = lazyre.New(`(?s)<span class="label_info">Length</span>\s*:.*?<span class="yellow">([^<]+)</span>`)
+	detTagRe   = lazyre.New(`<a href="/keywords/[^"]*" class="tag">([^<]+)</a>`)
+	detGirlRe  = lazyre.New(`<a class="girl_item"[^>]*>\s*<span class="name">([^<]+)</span>`)
+	htmlTagRe  = lazyre.New(`<[^>]+>`)
 )
 
 func parseDetailPage(body []byte, _ string) detailData {
@@ -570,8 +571,8 @@ func titleCase(s string) string {
 // ---- performer page parsing ----
 
 var (
-	girlNameRe  = regexp.MustCompile(`(?s)<div class="infos">\s*<h1>([^<]+)</h1>`)
-	girlSceneRe = regexp.MustCompile(`(?s)<a class="item scene"[^>]*href="([^"]+)"[^>]*>\s*<img class="thumb[^"]*" src="([^"]*)"[^/]*/>\s*<span class="title">([^<]+)</span>\s*<span class="infos">([^<]*)</span>`)
+	girlNameRe  = lazyre.New(`(?s)<div class="infos">\s*<h1>([^<]+)</h1>`)
+	girlSceneRe = lazyre.New(`(?s)<a class="item scene"[^>]*href="([^"]+)"[^>]*>\s*<img class="thumb[^"]*" src="([^"]*)"[^/]*/>\s*<span class="title">([^<]+)</span>\s*<span class="infos">([^<]*)</span>`)
 )
 
 func parseGirlPage(body []byte, base string) (string, []listingScene) {

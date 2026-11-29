@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -52,7 +52,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?vrhush\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?vrhush\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -116,8 +116,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	})
 }
 
-var nextDataRe = regexp.MustCompile(`(?s)<script id="__NEXT_DATA__" type="application/json">(.*?)</script>`)
-var buildIDRe = regexp.MustCompile(`"buildId"\s*:\s*"([^"]+)"`)
+var nextDataRe = lazyre.New(`(?s)<script id="__NEXT_DATA__" type="application/json">(.*?)</script>`)
+var buildIDRe = lazyre.New(`"buildId"\s*:\s*"([^"]+)"`)
 
 func (s *Scraper) fetchBuildID(ctx context.Context) (string, error) {
 	resp, err := httpx.Do(ctx, s.Client, httpx.Request{

@@ -6,12 +6,12 @@ import (
 	"html"
 	"net/http"
 	"net/http/cookiejar"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -45,7 +45,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"barebackstudios.com"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?barebackstudios\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?barebackstudios\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -58,18 +58,18 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardRe  = regexp.MustCompile(`(?s)<div class="video_\d+[^"]*">\s*<div class="thumbnail[^>]*"(.*?)</div>\s*</div>\s*</div>\s*</div>`)
-	idRe    = regexp.MustCompile(`data-video-id="(\d+)"`)
-	titleRe = regexp.MustCompile(`data-title="([^"]*)"`)
-	descRe  = regexp.MustCompile(`(?s)data-description="(.*?)"`)
-	dateRe  = regexp.MustCompile(`data-created="([^"]*)"`)
-	thumbRe = regexp.MustCompile(`data-thumb="([^"]*)"`)
-	kwRe    = regexp.MustCompile(`data-keywords="([^"]*)"`)
-	actorRe = regexp.MustCompile(`data-actors="([^"]*)"`)
-	catRe   = regexp.MustCompile(`data-category="([^"]*)"`)
-	priceRe = regexp.MustCompile(`<small[^>]*>\s*\$\s*([\d.]+)\s*</small>`)
+	cardRe  = lazyre.New(`(?s)<div class="video_\d+[^"]*">\s*<div class="thumbnail[^>]*"(.*?)</div>\s*</div>\s*</div>\s*</div>`)
+	idRe    = lazyre.New(`data-video-id="(\d+)"`)
+	titleRe = lazyre.New(`data-title="([^"]*)"`)
+	descRe  = lazyre.New(`(?s)data-description="(.*?)"`)
+	dateRe  = lazyre.New(`data-created="([^"]*)"`)
+	thumbRe = lazyre.New(`data-thumb="([^"]*)"`)
+	kwRe    = lazyre.New(`data-keywords="([^"]*)"`)
+	actorRe = lazyre.New(`data-actors="([^"]*)"`)
+	catRe   = lazyre.New(`data-category="([^"]*)"`)
+	priceRe = lazyre.New(`<small[^>]*>\s*\$\s*([\d.]+)\s*</small>`)
 
-	relativeDateRe = regexp.MustCompile(`(\d+)\s+(year|month|week|day)s?`)
+	relativeDateRe = lazyre.New(`(\d+)\s+(year|month|week|day)s?`)
 )
 
 type entry struct {

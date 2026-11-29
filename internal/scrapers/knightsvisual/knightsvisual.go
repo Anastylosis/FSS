@@ -8,13 +8,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -42,17 +42,17 @@ var labels = map[string]string{
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?knights-visual\.com(?:[/?#]|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?knights-visual\.com(?:[/?#]|$)`)
 
-	tableRowRe = regexp.MustCompile(`(?s)<td class="label"[^>]*>(.*?)</td>\s*<td class="data">(.*?)</td>`)
+	tableRowRe = lazyre.New(`(?s)<td class="label"[^>]*>(.*?)</td>\s*<td class="data">(.*?)</td>`)
 	// The blurb is the first paragraph after the info table.
-	blurbRe = regexp.MustCompile(`(?s)</table>\s*(?:</div>\s*)?<p>(.*?)</p>`)
-	imgRe   = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	brRe    = regexp.MustCompile(`(?i)<br\s*/?>`)
-	tagRe   = regexp.MustCompile(`<[^>]+>`)
+	blurbRe = lazyre.New(`(?s)</table>\s*(?:</div>\s*)?<p>(.*?)</p>`)
+	imgRe   = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	brRe    = lazyre.New(`(?i)<br\s*/?>`)
+	tagRe   = lazyre.New(`<[^>]+>`)
 
-	durationRe = regexp.MustCompile(`(\d+)\s*分(?:\s*(\d+)\s*秒)?`)
-	castSplit  = regexp.MustCompile(`[\s\x{3000}、,，/／]+`)
+	durationRe = lazyre.New(`(\d+)\s*分(?:\s*(\d+)\s*秒)?`)
+	castSplit  = lazyre.New(`[\s\x{3000}、,，/／]+`)
 )
 
 // Scraper implements scraper.StudioScraper for knights-visual.com.

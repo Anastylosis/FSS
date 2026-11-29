@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -55,7 +56,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?girlsrimming\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?girlsrimming\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -97,14 +98,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- listing ----
 
 var (
-	cardRe     = regexp.MustCompile(`<article class="wlgr-update-card`)
-	linkRe     = regexp.MustCompile(`href="[^"]*/v/((\d+)-[^"/?#]+)"`)
-	titleRe    = regexp.MustCompile(`(?s)<h2 class="h5[^"]*">(.*?)</h2>`)
-	thumbRe    = regexp.MustCompile(`<img class="thumb[^"]*" src="([^"]+)"`)
-	dateRe     = regexp.MustCompile(`datetime="(\d{4}-\d{2}-\d{2})`)
-	durationRe = regexp.MustCompile(`(?s)class="duration[^"]*">.*?(\d{1,2}(?::\d{2}){1,2})\s*</small>`)
-	modelsRe   = regexp.MustCompile(`(?s)class="wlgr-card-models[^"]*">(.*?)</div>`)
-	tagsBoxRe  = regexp.MustCompile(`(?s)class="wlgr-card-tags[^"]*">(.*?)</div>`)
+	cardRe     = lazyre.New(`<article class="wlgr-update-card`)
+	linkRe     = lazyre.New(`href="[^"]*/v/((\d+)-[^"/?#]+)"`)
+	titleRe    = lazyre.New(`(?s)<h2 class="h5[^"]*">(.*?)</h2>`)
+	thumbRe    = lazyre.New(`<img class="thumb[^"]*" src="([^"]+)"`)
+	dateRe     = lazyre.New(`datetime="(\d{4}-\d{2}-\d{2})`)
+	durationRe = lazyre.New(`(?s)class="duration[^"]*">.*?(\d{1,2}(?::\d{2}){1,2})\s*</small>`)
+	modelsRe   = lazyre.New(`(?s)class="wlgr-card-models[^"]*">(.*?)</div>`)
+	tagsBoxRe  = lazyre.New(`(?s)class="wlgr-card-tags[^"]*">(.*?)</div>`)
 	actorRe    = regexp.MustCompile(`href="[^"]*/actor/[^"]*">([^<]+)</a>`)
 	categoryRe = regexp.MustCompile(`href="[^"]*/category/[^"]*">([^<]+)</a>`)
 	tagRe      = regexp.MustCompile(`href="[^"]*/tag/[^"]*">#([^<]+)</a>`)
@@ -231,8 +232,8 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 }
 
 var (
-	descRe = regexp.MustCompile(`(?s)<div class="wlgr-description[^"]*">(.*?)</div>`)
-	htmlRe = regexp.MustCompile(`<[^>]+>`)
+	descRe = lazyre.New(`(?s)<div class="wlgr-description[^"]*">(.*?)</div>`)
+	htmlRe = lazyre.New(`<[^>]+>`)
 )
 
 func applyDetail(scene *models.Scene, body []byte) {

@@ -8,13 +8,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -27,24 +27,24 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?switch1\.jp(?:[/?#]|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?switch1\.jp(?:[/?#]|$)`)
 
-	cardSplitRe = regexp.MustCompile(`<li class="gall_li`)
-	cardIDRe    = regexp.MustCompile(`bo_table=works&amp;wr_id=(\d+)`)
-	cardThumbRe = regexp.MustCompile(`<i class="imgAr"><img src="([^"]+)"`)
-	cardTitleRe = regexp.MustCompile(`(?s)<a href="[^"]*" class="bo_tit">(.*?)</a>`)
-	cardMetaRe  = regexp.MustCompile(`(?s)<div class="gall_textMv">\s*<em>(.*?)</em>`)
-	totalRe     = regexp.MustCompile(`Total\s+(\d+)`)
-	pageLinkRe  = regexp.MustCompile(`[?&;]page=(\d+)" class="pg_page`)
+	cardSplitRe = lazyre.New(`<li class="gall_li`)
+	cardIDRe    = lazyre.New(`bo_table=works&amp;wr_id=(\d+)`)
+	cardThumbRe = lazyre.New(`<i class="imgAr"><img src="([^"]+)"`)
+	cardTitleRe = lazyre.New(`(?s)<a href="[^"]*" class="bo_tit">(.*?)</a>`)
+	cardMetaRe  = lazyre.New(`(?s)<div class="gall_textMv">\s*<em>(.*?)</em>`)
+	totalRe     = lazyre.New(`Total\s+(\d+)`)
+	pageLinkRe  = lazyre.New(`[?&;]page=(\d+)" class="pg_page`)
 
-	detailTitleRe = regexp.MustCompile(`(?s)<h2 id="bo_v_title">\s*<div>(.*?)</div>`)
-	detailMetaRe  = regexp.MustCompile(`(?s)<div class="sbjB1">(.*?)</div>`)
-	detailDescRe  = regexp.MustCompile(`(?s)<div class="sbjB1">.*?</div>\s*<ul>\s*<li>(.*?)</li>`)
-	detailImgRe   = regexp.MustCompile(`(?s)<ul id='bigphoto'>\s*<li><a><img src="([^"]+)"`)
+	detailTitleRe = lazyre.New(`(?s)<h2 id="bo_v_title">\s*<div>(.*?)</div>`)
+	detailMetaRe  = lazyre.New(`(?s)<div class="sbjB1">(.*?)</div>`)
+	detailDescRe  = lazyre.New(`(?s)<div class="sbjB1">.*?</div>\s*<ul>\s*<li>(.*?)</li>`)
+	detailImgRe   = lazyre.New(`(?s)<ul id='bigphoto'>\s*<li><a><img src="([^"]+)"`)
 
-	minutesRe  = regexp.MustCompile(`(\d+)\s*分`)
-	castSplit  = regexp.MustCompile(`[、,，/／]`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	minutesRe  = lazyre.New(`(\d+)\s*分`)
+	castSplit  = lazyre.New(`[、,，/／]`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 // Scraper implements scraper.StudioScraper for switch1.jp.

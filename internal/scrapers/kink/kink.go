@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -51,13 +51,13 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?kink(?:men)?\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?kink(?:men)?\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
 }
 
-var kinkmenHostRe = regexp.MustCompile(`(?i)(?:^https?://(?:www\.)?|://)kinkmen\.com(?:/|$)`)
+var kinkmenHostRe = lazyre.New(`(?i)(?:^https?://(?:www\.)?|://)kinkmen\.com(?:/|$)`)
 
 func resolveSiteID(rawURL string) string {
 	if kinkmenHostRe.MatchString(rawURL) {
@@ -194,7 +194,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	wg.Wait()
 }
 
-var seriesShootIDRe = regexp.MustCompile(`imagedb/(\d+)/`)
+var seriesShootIDRe = lazyre.New(`imagedb/(\d+)/`)
 
 func (s *Scraper) runSeries(ctx context.Context, lc listingConfig, siteID, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	body, err := s.fetchHTML(ctx, lc.baseURL)
@@ -266,11 +266,11 @@ func (s *Scraper) runSeries(ctx context.Context, lc listingConfig, siteID, studi
 }
 
 var (
-	channelPathRe = regexp.MustCompile(`/channel/([^/?#]+)`)
-	modelPathRe   = regexp.MustCompile(`/model/(\d+)`)
-	tagPathRe     = regexp.MustCompile(`/tag/([^/?#]+)`)
-	seriesPathRe  = regexp.MustCompile(`/series/([^/?#]+)`)
-	baseHostRe    = regexp.MustCompile(`^(https?://[^/]+)`)
+	channelPathRe = lazyre.New(`/channel/([^/?#]+)`)
+	modelPathRe   = lazyre.New(`/model/(\d+)`)
+	tagPathRe     = lazyre.New(`/tag/([^/?#]+)`)
+	seriesPathRe  = lazyre.New(`/series/([^/?#]+)`)
+	baseHostRe    = lazyre.New(`^(https?://[^/]+)`)
 )
 
 type listingMode int
@@ -327,16 +327,16 @@ func (lc listingConfig) pageURL(page int) string {
 }
 
 var (
-	shootCardRe = regexp.MustCompile(`(?s)<div class="card shoot-thumbnail[^"]*">.*?</div>\s*</div>\s*</div>`)
-	shootLinkRe = regexp.MustCompile(`href="/shoot/(\d+)"`)
-	titleAttrRe = regexp.MustCompile(`title="([^"]+)"[^>]*class="d-block overflow-hidden text-elipsis h5"`)
-	titleTextRe = regexp.MustCompile(`class="d-block overflow-hidden text-elipsis h5">\s*([^<]+?)\s*</a>`)
-	imgSrcRe    = regexp.MustCompile(`data-src="([^"]+)"[^>]*alt="Video shoot"`)
-	trailerRe   = regexp.MustCompile(`data-trailer-url="([^"]+)"`)
-	modelLnkRe  = regexp.MustCompile(`href="/model/\d+/[^"]*"[^>]*>([^<]+)</a>`)
-	channelRe   = regexp.MustCompile(`href="/channel/([^"]+)"[^>]*class="channel-tag[^"]*">\s*<small>\s*([^<]+?)\s*</small>`)
-	dateSpanRe  = regexp.MustCompile(`<span class="no-blur">([A-Z][a-z]{2} \d{1,2}, \d{4})</span>`)
-	lastPageRe  = regexp.MustCompile(`data-page="(\d+)">\d+</div>\s*</li>\s*<li class="page-item">\s*<div[^>]*>(?:>>|&gt;&gt;)`)
+	shootCardRe = lazyre.New(`(?s)<div class="card shoot-thumbnail[^"]*">.*?</div>\s*</div>\s*</div>`)
+	shootLinkRe = lazyre.New(`href="/shoot/(\d+)"`)
+	titleAttrRe = lazyre.New(`title="([^"]+)"[^>]*class="d-block overflow-hidden text-elipsis h5"`)
+	titleTextRe = lazyre.New(`class="d-block overflow-hidden text-elipsis h5">\s*([^<]+?)\s*</a>`)
+	imgSrcRe    = lazyre.New(`data-src="([^"]+)"[^>]*alt="Video shoot"`)
+	trailerRe   = lazyre.New(`data-trailer-url="([^"]+)"`)
+	modelLnkRe  = lazyre.New(`href="/model/\d+/[^"]*"[^>]*>([^<]+)</a>`)
+	channelRe   = lazyre.New(`href="/channel/([^"]+)"[^>]*class="channel-tag[^"]*">\s*<small>\s*([^<]+?)\s*</small>`)
+	dateSpanRe  = lazyre.New(`<span class="no-blur">([A-Z][a-z]{2} \d{1,2}, \d{4})</span>`)
+	lastPageRe  = lazyre.New(`data-page="(\d+)">\d+</div>\s*</li>\s*<li class="page-item">\s*<div[^>]*>(?:>>|&gt;&gt;)`)
 )
 
 func (s *Scraper) fetchListing(ctx context.Context, pageURL, listBase string) ([]listEntry, int, error) {
@@ -418,7 +418,7 @@ type trackingData struct {
 	ModelNames []string `json:"modelNames"`
 }
 
-var dataSetupRe = regexp.MustCompile(`data-setup="([^"]+)"`)
+var dataSetupRe = lazyre.New(`data-setup="([^"]+)"`)
 
 func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, siteID, studioURL string) (models.Scene, error) {
 	body, err := s.fetchHTML(ctx, entry.url)

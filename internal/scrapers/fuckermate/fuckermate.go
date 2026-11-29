@@ -11,11 +11,11 @@ import (
 	"html"
 	"net/http"
 	neturl "net/url"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -49,7 +49,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
 }
 
-var matchRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?fuckermate\.com(?:/|$)`)
+var matchRe = lazyre.New(`(?i)^https?://(?:www\.)?fuckermate\.com(?:/|$)`)
 
 func (s *Scraper) ListScenes(ctx context.Context, _ string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
@@ -121,8 +121,8 @@ type card struct {
 }
 
 var (
-	cardRe = regexp.MustCompile(`(?s)<div class="post-thumbnail">\s*<a href="[^"]+">\s*<img src="([^"]+)"[^>]*>\s*</a>\s*</div>\s*<div class="post-header[^"]*">\s*<h1 class="post-title">\s*<a href="([^"]+)">([^<]+)</a>`)
-	nextRe = regexp.MustCompile(`rel="next"`)
+	cardRe = lazyre.New(`(?s)<div class="post-thumbnail">\s*<a href="[^"]+">\s*<img src="([^"]+)"[^>]*>\s*</a>\s*</div>\s*<div class="post-header[^"]*">\s*<h1 class="post-title">\s*<a href="([^"]+)">([^<]+)</a>`)
+	nextRe = lazyre.New(`rel="next"`)
 )
 
 func (s *Scraper) fetchListing(ctx context.Context, page int) ([]card, bool, error) {
@@ -169,12 +169,12 @@ type detail struct {
 }
 
 var (
-	detailTitleRe = regexp.MustCompile(`(?s)<h2 class="post-title">([^<]+)</h2>`)
-	metaRe        = regexp.MustCompile(`(?s)<div class="post-meta">\s*(\d{4}-\d{2}-\d{2})\s*\|(.*?)</div>`)
-	tagRe         = regexp.MustCompile(`<a href="[^"]*/video/tag/[^"]*">([^<]+)</a>`)
+	detailTitleRe = lazyre.New(`(?s)<h2 class="post-title">([^<]+)</h2>`)
+	metaRe        = lazyre.New(`(?s)<div class="post-meta">\s*(\d{4}-\d{2}-\d{2})\s*\|(.*?)</div>`)
+	tagRe         = lazyre.New(`<a href="[^"]*/video/tag/[^"]*">([^<]+)</a>`)
 	// Performer links in the Cast section: /actor/{slug} with no role/ethnicity/
 	// bodytype sub-path (those contain a slash, excluded by [a-z0-9-]+).
-	performerRe = regexp.MustCompile(`href="[^"]*/actor/[a-z0-9-]+">([^<]+)</a>`)
+	performerRe = lazyre.New(`href="[^"]*/actor/[a-z0-9-]+">([^<]+)</a>`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, sceneURL string) (detail, error) {

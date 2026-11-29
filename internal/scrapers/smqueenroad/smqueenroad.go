@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -20,7 +20,7 @@ const (
 	studioName  = "SM Queen Road"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?smqr\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?smqr\.com(?:/|$)`)
 
 type Scraper struct {
 	client   *http.Client
@@ -55,7 +55,7 @@ type listingItem struct {
 	name string
 }
 
-var xmlItemRe = regexp.MustCompile(`<Items\s+ID=\\"([^"\\]+)\\"\s+Name=\\"([^"\\]*)\\"`)
+var xmlItemRe = lazyre.New(`<Items\s+ID=\\"([^"\\]+)\\"\s+Name=\\"([^"\\]*)\\"`)
 
 func parseListingXML(body []byte) []listingItem {
 	matches := xmlItemRe.FindAllSubmatch(body, -1)
@@ -80,14 +80,14 @@ func unescapeXMLEntities(s string) string {
 }
 
 var (
-	dateRe      = regexp.MustCompile(`<dt>発売日</dt>\s*<dd>(\d{4})年(\d{2})月(\d{2})日</dd>`)
-	codeRe      = regexp.MustCompile(`<dt>品番</dt>\s*<dd>([^<]+)</dd>`)
-	categoryRe  = regexp.MustCompile(`(?s)<dt>カテゴリー</dt>\s*<dd>\s*<ul[^>]*>(.*?)</ul>`)
-	catLinkRe   = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
-	performerRe = regexp.MustCompile(`(?s)<dt>出演者</dt>\s*<dd>\s*<ul[^>]*>(.*?)</ul>`)
-	castNameRe  = regexp.MustCompile(`(?s)<a[^>]*>\s*(?:<img[^>]*>)?\s*([^<\s][^<]*?)\s*</a>`)
-	eyecatchRe  = regexp.MustCompile(`poster="(/userdata/Items/eyecatch-[^"]+)"`)
-	previewRe   = regexp.MustCompile(`<source\s+src="(/userdata/Items/sample-[^"]+)"`)
+	dateRe      = lazyre.New(`<dt>発売日</dt>\s*<dd>(\d{4})年(\d{2})月(\d{2})日</dd>`)
+	codeRe      = lazyre.New(`<dt>品番</dt>\s*<dd>([^<]+)</dd>`)
+	categoryRe  = lazyre.New(`(?s)<dt>カテゴリー</dt>\s*<dd>\s*<ul[^>]*>(.*?)</ul>`)
+	catLinkRe   = lazyre.New(`<a[^>]*>([^<]+)</a>`)
+	performerRe = lazyre.New(`(?s)<dt>出演者</dt>\s*<dd>\s*<ul[^>]*>(.*?)</ul>`)
+	castNameRe  = lazyre.New(`(?s)<a[^>]*>\s*(?:<img[^>]*>)?\s*([^<\s][^<]*?)\s*</a>`)
+	eyecatchRe  = lazyre.New(`poster="(/userdata/Items/eyecatch-[^"]+)"`)
+	previewRe   = lazyre.New(`<source\s+src="(/userdata/Items/sample-[^"]+)"`)
 )
 
 type detailData struct {

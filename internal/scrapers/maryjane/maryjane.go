@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -25,7 +25,7 @@ const (
 
 var siteBase = "http://mary-jane.biz"
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?mary-jane\.biz(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?mary-jane\.biz(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -78,14 +78,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	rowRe   = regexp.MustCompile(`(?is)<TR[^>]*>(.*?)</TR>`)
-	cellRe  = regexp.MustCompile(`(?is)<TD[^>]*>(.*?)</TD>`)
-	imgRe   = regexp.MustCompile(`(?i)<IMG[^>]+src="([^"]+)"`)
-	brRe    = regexp.MustCompile(`(?i)<BR\s*/?>`)
-	tagRe   = regexp.MustCompile(`<[^>]*>`)
-	codeRe  = regexp.MustCompile(`型番[：:]\s*([A-Za-z0-9\-]+)`)
-	dateRe  = regexp.MustCompile(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
-	priceRe = regexp.MustCompile(`価格[：:]\s*[￥¥]\s*([\d,]+)`)
+	rowRe   = lazyre.New(`(?is)<TR[^>]*>(.*?)</TR>`)
+	cellRe  = lazyre.New(`(?is)<TD[^>]*>(.*?)</TD>`)
+	imgRe   = lazyre.New(`(?i)<IMG[^>]+src="([^"]+)"`)
+	brRe    = lazyre.New(`(?i)<BR\s*/?>`)
+	tagRe   = lazyre.New(`<[^>]*>`)
+	codeRe  = lazyre.New(`型番[：:]\s*([A-Za-z0-9\-]+)`)
+	dateRe  = lazyre.New(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	priceRe = lazyre.New(`価格[：:]\s*[￥¥]\s*([\d,]+)`)
 )
 
 // parseList pairs each caption cell with the picture in the same column of the

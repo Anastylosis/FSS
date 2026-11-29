@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -225,7 +226,7 @@ func (s *siteScraper) fetchPage(ctx context.Context, apiURL string) ([]wpPost, i
 
 // --- detail page for performers ---
 
-var performerLinkRe = regexp.MustCompile(`<a[^>]+href="[^"]*/pornstars/[^"]*"[^>]*>([^<]+)</a>`)
+var performerLinkRe = lazyre.New(`<a[^>]+href="[^"]*/pornstars/[^"]*"[^>]*>([^<]+)</a>`)
 
 func (s *siteScraper) fetchPerformers(ctx context.Context, pageURL string) ([]string, error) {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{
@@ -356,7 +357,7 @@ func buildScene(post wpPost, performers []string, cfg siteConfig, studioURL stri
 	}
 }
 
-var htmlTagRe = regexp.MustCompile(`<[^>]+>`)
+var htmlTagRe = lazyre.New(`<[^>]+>`)
 
 func stripHTML(s string) string {
 	s = htmlTagRe.ReplaceAllString(s, "")

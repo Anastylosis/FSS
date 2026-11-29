@@ -11,7 +11,6 @@ import (
 	"context"
 	"fmt"
 	"html"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"net/http"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -30,7 +30,7 @@ const (
 	perPage    = 28
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?cumperfection\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?cumperfection\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -119,14 +119,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	blockRe     = regexp.MustCompile(`class="update_details" data-setid="(\d+)"`)
-	titleRe     = regexp.MustCompile(`(?s)<!-- Title -->\s*<a[^>]*>\s*(.*?)\s*</a>`)
-	modelRe     = regexp.MustCompile(`href="([^"]*/models/[^"]+\.html)"[^>]*>([^<]+)</a>`)
-	durationRe  = regexp.MustCompile(`(\d+)\s*(?:&nbsp;)*\s*minute`)
-	dateBlockRe = regexp.MustCompile(`(?s)class="[^"]*update_date[^"]*">(.*?)</div>`)
-	dateValRe   = regexp.MustCompile(`[A-Z][a-z]+ \d{1,2}, \d{4}`)
-	thumbRe     = regexp.MustCompile(`data-src0_1x="([^"]+)"`)
-	pageOfRe    = regexp.MustCompile(`Page \d+ of (\d+)`)
+	blockRe     = lazyre.New(`class="update_details" data-setid="(\d+)"`)
+	titleRe     = lazyre.New(`(?s)<!-- Title -->\s*<a[^>]*>\s*(.*?)\s*</a>`)
+	modelRe     = lazyre.New(`href="([^"]*/models/[^"]+\.html)"[^>]*>([^<]+)</a>`)
+	durationRe  = lazyre.New(`(\d+)\s*(?:&nbsp;)*\s*minute`)
+	dateBlockRe = lazyre.New(`(?s)class="[^"]*update_date[^"]*">(.*?)</div>`)
+	dateValRe   = lazyre.New(`[A-Z][a-z]+ \d{1,2}, \d{4}`)
+	thumbRe     = lazyre.New(`data-src0_1x="([^"]+)"`)
+	pageOfRe    = lazyre.New(`Page \d+ of (\d+)`)
 )
 
 // parseListing extracts every scene card from a listing/model page.

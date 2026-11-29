@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -74,11 +75,11 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?divinebreasts\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?divinebreasts\.com(?:/|$)`)
 	// The tour appends `_{page}_{sort}` to a listing slug; the slug identifies
 	// the view.
-	categoryRe = regexp.MustCompile(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
-	modelRe    = regexp.MustCompile(`/models/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
+	categoryRe = lazyre.New(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
+	modelRe    = lazyre.New(`/models/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -198,10 +199,10 @@ type listItem struct {
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="videoBlock">`)
-	cardURLRe   = regexp.MustCompile(`<a\s+href="([^"]*/trailers/[^"]+\.html)"`)
-	cardTitleRe = regexp.MustCompile(`(?s)<h5>(.*?)</h5>`)
-	setIDRe     = regexp.MustCompile(`id="set-target-(\d+)"`)
+	cardStartRe = lazyre.New(`<div class="videoBlock">`)
+	cardURLRe   = lazyre.New(`<a\s+href="([^"]*/trailers/[^"]+\.html)"`)
+	cardTitleRe = lazyre.New(`(?s)<h5>(.*?)</h5>`)
+	setIDRe     = lazyre.New(`id="set-target-(\d+)"`)
 	// The card offers the same still at four widths; 4x first, then down.
 	thumbRes = []*regexp.Regexp{
 		regexp.MustCompile(`src0_4x="([^"]+)"`),
@@ -209,11 +210,11 @@ var (
 		regexp.MustCompile(`src0_2x="([^"]+)"`),
 		regexp.MustCompile(`src0_1x="([^"]+)"`),
 	}
-	featuringRe = regexp.MustCompile(`(?s)Featuring:(.*?)(?:<br|<i class="fa fa-calendar")`)
-	dateRe      = regexp.MustCompile(`fa-calendar"></i>\s*(\d{1,2} [A-Z][a-z]+, \d{4})`)
-	pagerNumRe  = regexp.MustCompile(`/(?:categories|models)/[^"/]*_(\d+)_[a-z]\.html`)
-	anchorRe    = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe  = regexp.MustCompile(`<[^>]*>`)
+	featuringRe = lazyre.New(`(?s)Featuring:(.*?)(?:<br|<i class="fa fa-calendar")`)
+	dateRe      = lazyre.New(`fa-calendar"></i>\s*(\d{1,2} [A-Z][a-z]+, \d{4})`)
+	pagerNumRe  = lazyre.New(`/(?:categories|models)/[^"/]*_(\d+)_[a-z]\.html`)
+	anchorRe    = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe  = lazyre.New(`<[^>]*>`)
 )
 
 func parseListing(body []byte) []listItem {

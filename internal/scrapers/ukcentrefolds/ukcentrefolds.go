@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -205,18 +206,18 @@ type item struct {
 
 var (
 	gridSplitRe = regexp.MustCompile(`<div id="portfolio-(\d+)"`)
-	gridTitleRe = regexp.MustCompile(`<h4><a href="([^"]+)" rel="bookmark">([^<]+)</a>`)
-	imgSrcRe    = regexp.MustCompile(`<img[^>]*?\ssrc="([^"]+)"`)
+	gridTitleRe = lazyre.New(`<h4><a href="([^"]+)" rel="bookmark">([^<]+)</a>`)
+	imgSrcRe    = lazyre.New(`<img[^>]*?\ssrc="([^"]+)"`)
 
 	blogSplitRe = regexp.MustCompile(`<article id="post-(\d+)"`)
-	blogTitleRe = regexp.MustCompile(`<h2><a href="([^"]+)"[^>]*>([^<]+)</a>`)
-	blogDateRe  = regexp.MustCompile(`(?s)class="post_date">\s*<span class="post_info_large">(\d{1,2})</span>.*?<span>([A-Za-z]+)</span>\s*<span\s*>(\d{4})</span>`)
+	blogTitleRe = lazyre.New(`<h2><a href="([^"]+)"[^>]*>([^<]+)</a>`)
+	blogDateRe  = lazyre.New(`(?s)class="post_date">\s*<span class="post_info_large">(\d{1,2})</span>.*?<span>([A-Za-z]+)</span>\s*<span\s*>(\d{4})</span>`)
 
-	homeTitleRe = regexp.MustCompile(`class="post-title">\s*<a[^>]*?href="([^"]+/portfolio/([^"/]+)/?)"[^>]*>([^<]+)</a>`)
-	homeImgRe   = regexp.MustCompile(`<a[^>]*?href="([^"]+/portfolio/[^"/]+/?)"[^>]*>\s*<img[^>]*?\ssrc="([^"]+)"`)
+	homeTitleRe = lazyre.New(`class="post-title">\s*<a[^>]*?href="([^"]+/portfolio/([^"/]+)/?)"[^>]*>([^<]+)</a>`)
+	homeImgRe   = lazyre.New(`<a[^>]*?href="([^"]+/portfolio/[^"/]+/?)"[^>]*>\s*<img[^>]*?\ssrc="([^"]+)"`)
 
 	// The network's upload plugin names images "<unix time>-<md5>.jpg".
-	uploadTimeRe = regexp.MustCompile(`/uploads/\d{4}/\d{2}/(\d{10})-[0-9a-f]{32}`)
+	uploadTimeRe = lazyre.New(`/uploads/\d{4}/\d{2}/(\d{10})-[0-9a-f]{32}`)
 )
 
 // chunks splits body at every match of re, returning (first group, chunk).
@@ -310,9 +311,9 @@ func uploadDate(thumb string) time.Time {
 }
 
 var (
-	durationRe    = regexp.MustCompile(`(?i)(\d{1,2}:\d{2}(?::\d{2})?)\s*(?:minutes|mins?|full|hd)\b`)
-	picturesTail  = regexp.MustCompile(`(?i)\s*\d+\s+(?:pictures|images)\s+and\s*$`)
-	trailingSepRe = regexp.MustCompile(`[\s\-–—:]+$`)
+	durationRe    = lazyre.New(`(?i)(\d{1,2}:\d{2}(?::\d{2})?)\s*(?:minutes|mins?|full|hd)\b`)
+	picturesTail  = lazyre.New(`(?i)\s*\d+\s+(?:pictures|images)\s+and\s*$`)
+	trailingSepRe = lazyre.New(`[\s\-–—:]+$`)
 )
 
 // splitTitle separates the scene name from the running-time suffix the

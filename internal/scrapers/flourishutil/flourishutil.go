@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -61,24 +61,24 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 const perPage = 12
 
 var (
-	cardRe     = regexp.MustCompile(`<div class="item item-video">`)
-	sceneIDRe  = regexp.MustCompile(`id="set-target-(\d+)"`)
-	titleRe    = regexp.MustCompile(`<a[^>]+href="[^"]*trailers/[^"]*\.html"[^>]*title="([^"]+)"`)
-	sceneURLRe = regexp.MustCompile(`<a[^>]+href="([^"]*trailers/[^"]*\.html)"`)
-	thumbRe    = regexp.MustCompile(`class="mainThumb[^"]*"[^>]*src="([^"]+)"`)
-	durationRe = regexp.MustCompile(`(\d+:\d{2})`)
-	dateRe     = regexp.MustCompile(`(\d{4}-\d{2}-\d{2})`)
-	perfRe     = regexp.MustCompile(`<a\s+href="[^"]*models/[^"]+\.html">([^<]+)</a>`)
-	maxPageRe  = regexp.MustCompile(`movies_(\d+)_d\.html`)
+	cardRe     = lazyre.New(`<div class="item item-video">`)
+	sceneIDRe  = lazyre.New(`id="set-target-(\d+)"`)
+	titleRe    = lazyre.New(`<a[^>]+href="[^"]*trailers/[^"]*\.html"[^>]*title="([^"]+)"`)
+	sceneURLRe = lazyre.New(`<a[^>]+href="([^"]*trailers/[^"]*\.html)"`)
+	thumbRe    = lazyre.New(`class="mainThumb[^"]*"[^>]*src="([^"]+)"`)
+	durationRe = lazyre.New(`(\d+:\d{2})`)
+	dateRe     = lazyre.New(`(\d{4}-\d{2}-\d{2})`)
+	perfRe     = lazyre.New(`<a\s+href="[^"]*models/[^"]+\.html">([^<]+)</a>`)
+	maxPageRe  = lazyre.New(`movies_(\d+)_d\.html`)
 
-	modelSlugRe = regexp.MustCompile(`/models/[^/]+\.html$`)
+	modelSlugRe = lazyre.New(`/models/[^/]+\.html$`)
 
-	detailDescRe = regexp.MustCompile(`(?s)<div class="description">\s*<h3>[^<]*</h3>\s*<p>(.*?)</p>`)
-	detailTagsRe = regexp.MustCompile(`(?s)<ul class="tags">(.*?)</ul>`)
-	detailTagRe  = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
+	detailDescRe = lazyre.New(`(?s)<div class="description">\s*<h3>[^<]*</h3>\s*<p>(.*?)</p>`)
+	detailTagsRe = lazyre.New(`(?s)<ul class="tags">(.*?)</ul>`)
+	detailTagRe  = lazyre.New(`<a[^>]*>([^<]+)</a>`)
 
-	brTagRe    = regexp.MustCompile(`<br\s*/?\s*>`)
-	stripTagRe = regexp.MustCompile(`<[^>]+>`)
+	brTagRe    = lazyre.New(`<br\s*/?\s*>`)
+	stripTagRe = lazyre.New(`<[^>]+>`)
 )
 
 type sceneItem struct {

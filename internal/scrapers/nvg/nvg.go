@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -228,7 +229,7 @@ func (s *Scraper) fetchGatsby(ctx context.Context, studioURL string, now time.Ti
 
 // ---- Next.js front-end (Casting Couch-HD / Net Girl) ----
 
-var nextDataRe = regexp.MustCompile(`(?s)<script id="__NEXT_DATA__" type="application/json">(.*?)</script>`)
+var nextDataRe = lazyre.New(`(?s)<script id="__NEXT_DATA__" type="application/json">(.*?)</script>`)
 
 type nextData struct {
 	Props struct {

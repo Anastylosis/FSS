@@ -7,13 +7,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -53,7 +53,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:` +
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:` +
 	`sinx\.com|tainster\.com|` +
 	`partyhardcore\.com|swingingpornstars\.com|cumsquad\.com|` +
 	`peesquad\.com|allwam\.net|fullyclothedpissing\.com|` +
@@ -65,10 +65,10 @@ var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:` +
 	`)(?:/|$)`)
 
 var (
-	girlsRe      = regexp.MustCompile(`/girls/(\d+-[\w-]+)`)
-	tagRe        = regexp.MustCompile(`/tag/(\d+-[\w-]+)`)
-	videosRe     = regexp.MustCompile(`/videos/(all|sale)`)
-	channelAllRe = regexp.MustCompile(`/channel/([\w-]+)/all`)
+	girlsRe      = lazyre.New(`/girls/(\d+-[\w-]+)`)
+	tagRe        = lazyre.New(`/tag/(\d+-[\w-]+)`)
+	videosRe     = lazyre.New(`/videos/(all|sale)`)
+	channelAllRe = lazyre.New(`/channel/([\w-]+)/all`)
 )
 
 type channelInfo struct {
@@ -263,12 +263,12 @@ type listingItem struct {
 }
 
 var (
-	cardRe      = regexp.MustCompile(`(?s)<figure\s+class="\s*video_item\s*"[^>]*>.*?<!-- video block end -->`)
-	cardLinkRe  = regexp.MustCompile(`<a\s+href="(/[^"]+/movie/(\d+)/[^"]*)"`)
-	cardTitleRe = regexp.MustCompile(`<h3\s+class="title--5"[^>]*>\s*([^<]+?)\s*</h3>`)
-	cardThumbRe = regexp.MustCompile(`data-title-image="([^"]+)"`)
-	cardChanRe  = regexp.MustCompile(`(?s)video_item--channel-link.*?<a[^>]+href="[^"]*"[^>]*class="link"[^>]*>\s*([^<]+?)\s*</a>`)
-	lastPageRe  = regexp.MustCompile(`<li\s+class="last-page">\s*<a\s+href="[^"]*">(\d+)</a>`)
+	cardRe      = lazyre.New(`(?s)<figure\s+class="\s*video_item\s*"[^>]*>.*?<!-- video block end -->`)
+	cardLinkRe  = lazyre.New(`<a\s+href="(/[^"]+/movie/(\d+)/[^"]*)"`)
+	cardTitleRe = lazyre.New(`<h3\s+class="title--5"[^>]*>\s*([^<]+?)\s*</h3>`)
+	cardThumbRe = lazyre.New(`data-title-image="([^"]+)"`)
+	cardChanRe  = lazyre.New(`(?s)video_item--channel-link.*?<a[^>]+href="[^"]*"[^>]*class="link"[^>]*>\s*([^<]+?)\s*</a>`)
+	lastPageRe  = lazyre.New(`<li\s+class="last-page">\s*<a\s+href="[^"]*">(\d+)</a>`)
 )
 
 func (s *Scraper) fetchListing(ctx context.Context, rawURL string) ([]listingItem, int, error) {
@@ -309,7 +309,7 @@ func (s *Scraper) fetchListing(ctx context.Context, rawURL string) ([]listingIte
 
 // --- sub-channel listing ---
 
-var subChanLinkRe = regexp.MustCompile(`<a\s+href="/([\w][\w-]*)"[^>]*class="item--link"`)
+var subChanLinkRe = lazyre.New(`<a\s+href="/([\w][\w-]*)"[^>]*class="item--link"`)
 
 func (s *Scraper) fetchSubChannels(ctx context.Context, rawURL string) ([]string, int, error) {
 	body, err := s.fetchPage(ctx, rawURL)
@@ -347,15 +347,15 @@ func (s *Scraper) fetchPage(ctx context.Context, rawURL string) ([]byte, error) 
 // --- detail pages ---
 
 var (
-	detailTitleRe  = regexp.MustCompile(`<h1\s+class="title--3">([^<]+)</h1>`)
-	detailDateRe   = regexp.MustCompile(`<ul\s+class="video_info-list">\s*<li>(\d{1,2}\s+\w+\s+\d{4})</li>`)
-	detailDurRe    = regexp.MustCompile(`<strong>(\d+)\s+minutes</strong>`)
-	detailDescRe   = regexp.MustCompile(`(?s)<h5\s+class="title--5 mb10">Description</h5>\s*<p>(.+?)</p>`)
-	detailTagRe    = regexp.MustCompile(`(?s)video-page--tag.*?tags-wrap(.*?)</div>\s*</div>`)
-	tagLinkRe      = regexp.MustCompile(`<span[^>]*>#?([^<]+)</span>`)
-	detailPriceRe  = regexp.MustCompile(`price-format">(\d+)\.<sup>(\d+)</sup>`)
-	detailPerfRe   = regexp.MustCompile(`(?s)<figure\s+class="girls-item">.*?<h4[^>]*>([^<]+)</h4>`)
-	detailSeriesRe = regexp.MustCompile(`(?s)<ul\s+class="video_info-list">.*?<a[^>]+href="[^"]*"[^>]*>[^<]*<span>([^<]+)</span></a>`)
+	detailTitleRe  = lazyre.New(`<h1\s+class="title--3">([^<]+)</h1>`)
+	detailDateRe   = lazyre.New(`<ul\s+class="video_info-list">\s*<li>(\d{1,2}\s+\w+\s+\d{4})</li>`)
+	detailDurRe    = lazyre.New(`<strong>(\d+)\s+minutes</strong>`)
+	detailDescRe   = lazyre.New(`(?s)<h5\s+class="title--5 mb10">Description</h5>\s*<p>(.+?)</p>`)
+	detailTagRe    = lazyre.New(`(?s)video-page--tag.*?tags-wrap(.*?)</div>\s*</div>`)
+	tagLinkRe      = lazyre.New(`<span[^>]*>#?([^<]+)</span>`)
+	detailPriceRe  = lazyre.New(`price-format">(\d+)\.<sup>(\d+)</sup>`)
+	detailPerfRe   = lazyre.New(`(?s)<figure\s+class="girls-item">.*?<h4[^>]*>([^<]+)</h4>`)
+	detailSeriesRe = lazyre.New(`(?s)<ul\s+class="video_info-list">.*?<a[^>]+href="[^"]*"[^>]*>[^<]*<span>([^<]+)</span></a>`)
 )
 
 type sceneDetail struct {

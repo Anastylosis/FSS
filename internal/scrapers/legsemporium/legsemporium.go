@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -42,7 +42,7 @@ func (s *Scraper) Patterns() []string {
 
 var _ scraper.StudioScraper = (*Scraper)(nil)
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?legsemporium\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?legsemporium\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -70,22 +70,22 @@ type productEntry struct {
 }
 
 var (
-	csrfRe       = regexp.MustCompile(`this\.csrf\s*=\s*"([^"]+)"`)
-	dataIDRe     = regexp.MustCompile(`data-id="(\d+)"`)
-	dataTitleRe  = regexp.MustCompile(`data-title="([^"]*)"`)
-	dataPriceRe  = regexp.MustCompile(`data-price="([^"]*)"`)
-	hrefRe       = regexp.MustCompile(`<a\s+href="(https?://[^"]*legsemporium\.com/product/[^"]*)"`)
-	imgSrcRe     = regexp.MustCompile(`<img[^>]+class="a-img"[^>]+src="([^"]*)"`)
-	viewsRe      = regexp.MustCompile(`icon-eye[^<]*</i>\s*<span>([^<]+)</span>`)
-	likesRe      = regexp.MustCompile(`icon-clap[^<]*</i>\s*<span>([^<]+)</span>`)
-	subcatURLRe  = regexp.MustCompile(`href="(https?://[^"]*legsemporium\.com/product-category/[^"]*)"`)
-	modelCardRe  = regexp.MustCompile(`o-cat-item-models`)
-	salePriceRe  = regexp.MustCompile(`<u>\$[\d.]+</u>\s*<span[^>]*class="[^"]*u-cl-red[^"]*"[^>]*>\$([^<]+)</span>`)
-	durationRe   = regexp.MustCompile(`Duration\s+([\d:]+)`)
-	tagRe        = regexp.MustCompile(`<a\s+href="https?://[^"]*legsemporium\.com/product-tag/[^"]*"\s+class="a-tag[^"]*">([^<]+)</a>`)
-	breadcrumbRe = regexp.MustCompile(`<a[^>]+class="o-breadcrumbs-link"[^>]*>([^<]+)</a>`)
-	posterRe     = regexp.MustCompile(`poster="([^"]+)"`)
-	cardStartRe  = regexp.MustCompile(`<div class="o-cat-item[ "]`)
+	csrfRe       = lazyre.New(`this\.csrf\s*=\s*"([^"]+)"`)
+	dataIDRe     = lazyre.New(`data-id="(\d+)"`)
+	dataTitleRe  = lazyre.New(`data-title="([^"]*)"`)
+	dataPriceRe  = lazyre.New(`data-price="([^"]*)"`)
+	hrefRe       = lazyre.New(`<a\s+href="(https?://[^"]*legsemporium\.com/product/[^"]*)"`)
+	imgSrcRe     = lazyre.New(`<img[^>]+class="a-img"[^>]+src="([^"]*)"`)
+	viewsRe      = lazyre.New(`icon-eye[^<]*</i>\s*<span>([^<]+)</span>`)
+	likesRe      = lazyre.New(`icon-clap[^<]*</i>\s*<span>([^<]+)</span>`)
+	subcatURLRe  = lazyre.New(`href="(https?://[^"]*legsemporium\.com/product-category/[^"]*)"`)
+	modelCardRe  = lazyre.New(`o-cat-item-models`)
+	salePriceRe  = lazyre.New(`<u>\$[\d.]+</u>\s*<span[^>]*class="[^"]*u-cl-red[^"]*"[^>]*>\$([^<]+)</span>`)
+	durationRe   = lazyre.New(`Duration\s+([\d:]+)`)
+	tagRe        = lazyre.New(`<a\s+href="https?://[^"]*legsemporium\.com/product-tag/[^"]*"\s+class="a-tag[^"]*">([^<]+)</a>`)
+	breadcrumbRe = lazyre.New(`<a[^>]+class="o-breadcrumbs-link"[^>]*>([^<]+)</a>`)
+	posterRe     = lazyre.New(`poster="([^"]+)"`)
+	cardStartRe  = lazyre.New(`<div class="o-cat-item[ "]`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

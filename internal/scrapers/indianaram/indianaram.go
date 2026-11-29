@@ -21,6 +21,7 @@ import (
 	"golang.org/x/text/encoding/charmap"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -80,7 +81,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 	return s.match.MatchString(u)
 }
 
-var modelPathRe = regexp.MustCompile(`(?i)/[a-z]+_directory/model_pages/[^/]+\.html?$`)
+var modelPathRe = lazyre.New(`(?i)/[a-z]+_directory/model_pages/[^/]+\.html?$`)
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
@@ -281,23 +282,23 @@ type event struct {
 }
 
 var (
-	stripRe   = regexp.MustCompile(`(?is)<script.*?</script>|<style.*?</style>|<!--.*?-->`)
-	tokenRe   = regexp.MustCompile(`(?s)<([^>]*)>|([^<]+)`)
-	hrefRe    = regexp.MustCompile(`(?is)\bhref\s*=\s*"([^"]+)"`)
-	srcRe     = regexp.MustCompile(`(?is)\bsrc\s*=\s*"([^"]+)"`)
-	anchorRe  = regexp.MustCompile(`(?i)^a\s`)
-	imgRe     = regexp.MustCompile(`(?i)^img\s`)
-	blockRe   = regexp.MustCompile(`(?i)^/?(p|br|td|tr|div|table|li|h[1-6])\b`)
-	memberRe  = regexp.MustCompile(`(?i)/members_[^/]+/.+\.html?$`)
-	previewRe = regexp.MustCompile(`(?i)\.(mp4|m4v|mov|wmv)$`)
-	spaceRe   = regexp.MustCompile(`\s+`)
+	stripRe   = lazyre.New(`(?is)<script.*?</script>|<style.*?</style>|<!--.*?-->`)
+	tokenRe   = lazyre.New(`(?s)<([^>]*)>|([^<]+)`)
+	hrefRe    = lazyre.New(`(?is)\bhref\s*=\s*"([^"]+)"`)
+	srcRe     = lazyre.New(`(?is)\bsrc\s*=\s*"([^"]+)"`)
+	anchorRe  = lazyre.New(`(?i)^a\s`)
+	imgRe     = lazyre.New(`(?i)^img\s`)
+	blockRe   = lazyre.New(`(?i)^/?(p|br|td|tr|div|table|li|h[1-6])\b`)
+	memberRe  = lazyre.New(`(?i)/members_[^/]+/.+\.html?$`)
+	previewRe = lazyre.New(`(?i)\.(mp4|m4v|mov|wmv)$`)
+	spaceRe   = lazyre.New(`\s+`)
 
-	dateRe    = regexp.MustCompile(`(?i)^(?:update for\W*)?(january|february|march|april|may|june|july|august|september|october|november|december)\W*(\d{1,2})\W*(\d{4})(?:\s*-\s*[a-z][a-z ]{0,20})?\W*$`)
-	numDateRe = regexp.MustCompile(`(?i)^update for (\d{1,2})-(\d{1,2})-(\d{4})$`)
-	stopRe    = regexp.MustCompile(`(?i)^(archives page|the higher numbered|all images|past updates|members - double|after appearing)`)
-	statsRe   = regexp.MustCompile(`(?i)^(.+?)'s stats:?$`)
-	statRe    = regexp.MustCompile(`(?i)^(age|height|weight|hair|eyes|waist|inseam|shoe size|neck|chest|build)\s*:`)
-	junkRe    = regexp.MustCompile(`(?i)^(video in standard|& ipod version|click on picture)|^[\W_]*$`)
+	dateRe    = lazyre.New(`(?i)^(?:update for\W*)?(january|february|march|april|may|june|july|august|september|october|november|december)\W*(\d{1,2})\W*(\d{4})(?:\s*-\s*[a-z][a-z ]{0,20})?\W*$`)
+	numDateRe = lazyre.New(`(?i)^update for (\d{1,2})-(\d{1,2})-(\d{4})$`)
+	stopRe    = lazyre.New(`(?i)^(archives page|the higher numbered|all images|past updates|members - double|after appearing)`)
+	statsRe   = lazyre.New(`(?i)^(.+?)'s stats:?$`)
+	statRe    = lazyre.New(`(?i)^(age|height|weight|hair|eyes|waist|inseam|shoe size|neck|chest|build)\s*:`)
+	junkRe    = lazyre.New(`(?i)^(video in standard|& ipod version|click on picture)|^[\W_]*$`)
 )
 
 func tokenize(body, pageURL string) []event {
@@ -487,7 +488,7 @@ func sceneID(memberURL string) string {
 	return p
 }
 
-var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
+var slugRe = lazyre.New(`[^a-z0-9]+`)
 
 func slug(s string) string {
 	return strings.Trim(slugRe.ReplaceAllString(strings.ToLower(s), "-"), "-")

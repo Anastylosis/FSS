@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -74,7 +75,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?nhlpcentral\.com(?:[/?#]|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?nhlpcentral\.com(?:[/?#]|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -369,17 +370,17 @@ func (s *Scraper) fetchScene(ctx context.Context, id int, studioURL string, now 
 // ---- parsing ----
 
 var (
-	setTitleRe = regexp.MustCompile(`id="fittext1b" style="color:#000;">([^<]*)</div><br>`)
-	updatedRe  = regexp.MustCompile(`Updated:\s*([^<]+)`)
-	modelRe    = regexp.MustCompile(`(?s)Other sets of\s+(.*?)\s+on site:`)
-	descRe     = regexp.MustCompile(`(?s)id="fittext4" style="color:#000;">(.*?)</div>`)
-	videoRe    = regexp.MustCompile(`Video:\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
-	videoLnRe  = regexp.MustCompile(`Video:`)
-	fileRe     = regexp.MustCompile(`/images/(?:mp4|wmv|mov|avi|flv|m4v)\w*\.jpg`)
-	thumbRe    = regexp.MustCompile(`src="((?:https?:)?//[^"]*/awizicon/\d+_\d+\.jpg)"`)
-	tagsRe     = regexp.MustCompile(`(?s)Tags in this set:\s*(.*?)\s*</div>`)
-	creditRe   = regexp.MustCompile(`^(.+?)(?:\s+-\s*|\s*-\s+)(.+)$`)
-	wordRe     = regexp.MustCompile(`[a-z0-9]+`)
+	setTitleRe = lazyre.New(`id="fittext1b" style="color:#000;">([^<]*)</div><br>`)
+	updatedRe  = lazyre.New(`Updated:\s*([^<]+)`)
+	modelRe    = lazyre.New(`(?s)Other sets of\s+(.*?)\s+on site:`)
+	descRe     = lazyre.New(`(?s)id="fittext4" style="color:#000;">(.*?)</div>`)
+	videoRe    = lazyre.New(`Video:\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
+	videoLnRe  = lazyre.New(`Video:`)
+	fileRe     = lazyre.New(`/images/(?:mp4|wmv|mov|avi|flv|m4v)\w*\.jpg`)
+	thumbRe    = lazyre.New(`src="((?:https?:)?//[^"]*/awizicon/\d+_\d+\.jpg)"`)
+	tagsRe     = lazyre.New(`(?s)Tags in this set:\s*(.*?)\s*</div>`)
+	creditRe   = lazyre.New(`^(.+?)(?:\s+-\s*|\s*-\s+)(.+)$`)
+	wordRe     = lazyre.New(`[a-z0-9]+`)
 )
 
 var errNoTitle = errors.New("set page has no title")
@@ -519,7 +520,7 @@ func studioFor(tags []string) string {
 var (
 	latestRe = regexp.MustCompile(`update\.php\?id=(\d+)`)
 	bioIDRe  = regexp.MustCompile(`/awizicon/(\d+)_\d+\.jpg`)
-	bioMore  = regexp.MustCompile(`bio\.php\?name=[^"]*&(?:amp;)?sta=\d+`)
+	bioMore  = lazyre.New(`bio\.php\?name=[^"]*&(?:amp;)?sta=\d+`)
 )
 
 // latestIDs returns the homepage's update ids, newest first.

@@ -4,12 +4,12 @@ import (
 	"context"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/wputil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -41,7 +41,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"taratainton.com"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?taratainton\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?taratainton\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -93,9 +93,9 @@ func (s *Scraper) postSitemaps(ctx context.Context) []string {
 // ---- site-specific parsing ----
 
 var (
-	priceLengthRe = regexp.MustCompile(`Price:\s*\$([0-9.]+)(?:&nbsp;|\s)*Length:\s*([0-9:]+)`)
-	resolutionRe  = regexp.MustCompile(`(\d{3,4})p`)
-	tagRe         = regexp.MustCompile(`<a\s+href="https?://(?:www\.)?taratainton\.com/tag/[^"]*"[^>]*>([^<]+)</a>`)
+	priceLengthRe = lazyre.New(`Price:\s*\$([0-9.]+)(?:&nbsp;|\s)*Length:\s*([0-9:]+)`)
+	resolutionRe  = lazyre.New(`(\d{3,4})p`)
+	tagRe         = lazyre.New(`<a\s+href="https?://(?:www\.)?taratainton\.com/tag/[^"]*"[^>]*>([^<]+)</a>`)
 )
 
 const titleSuffix = " - Tara Tainton"

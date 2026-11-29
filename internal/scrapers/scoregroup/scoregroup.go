@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/scoregrouputil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -114,7 +115,7 @@ func init() {
 type siteScraper struct {
 	sg      *scoregrouputil.Scraper
 	config  scoregrouputil.SiteConfig
-	matchRe *regexp.Regexp
+	matchRe *lazyre.Regexp
 }
 
 var _ scraper.StudioScraper = (*siteScraper)(nil)
@@ -122,7 +123,7 @@ var _ scraper.StudioScraper = (*siteScraper)(nil)
 func newScraper(cfg scoregrouputil.SiteConfig) *siteScraper {
 	domain := strings.TrimPrefix(cfg.SiteBase, "https://www.")
 	escaped := regexp.QuoteMeta(domain)
-	re := regexp.MustCompile(`^https?://(?:www\.)?` + escaped + `(?:/|$)`)
+	re := lazyre.New(`^https?://(?:www\.)?` + escaped + `(?:/|$)`)
 	return &siteScraper{
 		sg:      scoregrouputil.New(cfg),
 		config:  cfg,

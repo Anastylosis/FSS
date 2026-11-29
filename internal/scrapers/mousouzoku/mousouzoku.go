@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -46,7 +46,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?mousouzoku-av\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?mousouzoku-av\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -59,21 +59,21 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	makerPathRe = regexp.MustCompile(`/works/list/maker/(\d+)`)
-	itemRe      = regexp.MustCompile(`(?s)<li class="c-list-works-item">(.*?)</li>`)
-	itemHrefRe  = regexp.MustCompile(`href="/works/detail/([^/]+)/"`)
-	totalRe     = regexp.MustCompile(`全([\d,]+)作品中`)
+	makerPathRe = lazyre.New(`/works/list/maker/(\d+)`)
+	itemRe      = lazyre.New(`(?s)<li class="c-list-works-item">(.*?)</li>`)
+	itemHrefRe  = lazyre.New(`href="/works/detail/([^/]+)/"`)
+	totalRe     = lazyre.New(`全([\d,]+)作品中`)
 
-	titleRe    = regexp.MustCompile(`(?s)<h1 class="ttl-works">(.*?)</h1>`)
-	descRe     = regexp.MustCompile(`(?s)<p class="tx-intro">(.*?)</p>`)
-	durationRe = regexp.MustCompile(`(?s)収録時間.*?<p class="tx-info">(\d+)分</p>`)
-	dateRe     = regexp.MustCompile(`/works/list/date/(\d{8})/`)
-	makerRe    = regexp.MustCompile(`(?s)メーカー.*?<p class="tx-btn">(.*?)</p>`)
-	perfDDRe   = regexp.MustCompile(`(?s)出演者.*?</dd>`)
-	tagDDRe    = regexp.MustCompile(`(?s)ジャンル.*?</dd>`)
-	btnTextRe  = regexp.MustCompile(`<p class="tx-btn">(.*?)</p>`)
-	coverRe    = regexp.MustCompile(`src="(/contents/works/[^"]+pl\.jpg)[^"]*"`)
-	datePathRe = regexp.MustCompile(`href="/works/list/date/(\d{8})/?"`)
+	titleRe    = lazyre.New(`(?s)<h1 class="ttl-works">(.*?)</h1>`)
+	descRe     = lazyre.New(`(?s)<p class="tx-intro">(.*?)</p>`)
+	durationRe = lazyre.New(`(?s)収録時間.*?<p class="tx-info">(\d+)分</p>`)
+	dateRe     = lazyre.New(`/works/list/date/(\d{8})/`)
+	makerRe    = lazyre.New(`(?s)メーカー.*?<p class="tx-btn">(.*?)</p>`)
+	perfDDRe   = lazyre.New(`(?s)出演者.*?</dd>`)
+	tagDDRe    = lazyre.New(`(?s)ジャンル.*?</dd>`)
+	btnTextRe  = lazyre.New(`<p class="tx-btn">(.*?)</p>`)
+	coverRe    = lazyre.New(`src="(/contents/works/[^"]+pl\.jpg)[^"]*"`)
+	datePathRe = lazyre.New(`href="/works/list/date/(\d{8})/?"`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -123,8 +124,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	totalRe = regexp.MustCompile(`計(\d+)点`)
-	itemRe  = regexp.MustCompile(`<li[^>]*><a href="/items/detail/([A-Za-z0-9_-]+)"><img src="([^"]+)" alt="([^"]*)"`)
+	totalRe = lazyre.New(`計(\d+)点`)
+	itemRe  = lazyre.New(`<li[^>]*><a href="/items/detail/([A-Za-z0-9_-]+)"><img src="([^"]+)" alt="([^"]*)"`)
 )
 
 type listItem struct {
@@ -203,14 +204,14 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 }
 
 var (
-	h2Re       = regexp.MustCompile(`(?s)<h2>(.*?)</h2>`)
-	explainRe  = regexp.MustCompile(`(?s)<p class="explain">(.*?)</p>`)
-	rowRe      = regexp.MustCompile(`(?s)<th>([^<]*)</th>\s*<td>(.*?)</td>`)
-	stripRe    = regexp.MustCompile(`(?s)<[^>]+>`)
-	linkTextRe = regexp.MustCompile(`<a [^>]*>([^<]+)</a>`)
-	minutesRe  = regexp.MustCompile(`(\d+)\s*分`)
-	dateRe     = regexp.MustCompile(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
-	yenRe      = regexp.MustCompile(`([\d,]+)\s*円`)
+	h2Re       = lazyre.New(`(?s)<h2>(.*?)</h2>`)
+	explainRe  = lazyre.New(`(?s)<p class="explain">(.*?)</p>`)
+	rowRe      = lazyre.New(`(?s)<th>([^<]*)</th>\s*<td>(.*?)</td>`)
+	stripRe    = lazyre.New(`(?s)<[^>]+>`)
+	linkTextRe = lazyre.New(`<a [^>]*>([^<]+)</a>`)
+	minutesRe  = lazyre.New(`(\d+)\s*分`)
+	dateRe     = lazyre.New(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	yenRe      = lazyre.New(`([\d,]+)\s*円`)
 )
 
 func clean(s string) string {

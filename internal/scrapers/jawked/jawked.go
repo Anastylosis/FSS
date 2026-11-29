@@ -7,12 +7,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -26,16 +26,16 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?jawked\.com(?:/|$)`)
-	modelRe = regexp.MustCompile(`^/models/([^/?#]+-\d+)\.html$`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?jawked\.com(?:/|$)`)
+	modelRe = lazyre.New(`^/models/([^/?#]+-\d+)\.html$`)
 
-	cardRe = regexp.MustCompile(`(?s)<a href="[^"]*/video/([^"/]+-(\d+))\.html">\s*<div class="thumb">\s*<img src="([^"]*)".*?<span class="title">(.*?)</span>\s*(?:<span class="date"><span>([^<]*)</span>)?`)
+	cardRe = lazyre.New(`(?s)<a href="[^"]*/video/([^"/]+-(\d+))\.html">\s*<div class="thumb">\s*<img src="([^"]*)".*?<span class="title">(.*?)</span>\s*(?:<span class="date"><span>([^<]*)</span>)?`)
 
-	descRe     = regexp.MustCompile(`(?s)<div class="tour-detail-description-body">(.*?)</div>`)
-	castRe     = regexp.MustCompile(`(?s)<span class="models">.*?<span class="content">(.*?)</span>`)
-	castNameRe = regexp.MustCompile(`(?s)<a [^>]*>(.*?)</a>`)
-	posterRe   = regexp.MustCompile(`<img src="([^"]+)" class="poster"`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	descRe     = lazyre.New(`(?s)<div class="tour-detail-description-body">(.*?)</div>`)
+	castRe     = lazyre.New(`(?s)<span class="models">.*?<span class="content">(.*?)</span>`)
+	castNameRe = lazyre.New(`(?s)<a [^>]*>(.*?)</a>`)
+	posterRe   = lazyre.New(`<img src="([^"]+)" class="poster"`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 
 	dateLayouts = []string{"02 Jan 2006", "2 Jan 2006"}
 )

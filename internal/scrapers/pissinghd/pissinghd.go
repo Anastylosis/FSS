@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -32,7 +32,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"pissinghd.com", "pissinghd.com/videos"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:(?:www|tour)\.)?pissinghd\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:(?:www|tour)\.)?pissinghd\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -45,12 +45,12 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 const tourBase = "https://tour.pissinghd.com"
 
 var (
-	cardRe   = regexp.MustCompile(`(?s)<div class="col-md-4 col-xs-12 col-sm-6"><!-- Thumbs -->.*?<!-- End Thumbs -->\s*</div>`)
-	idRe     = regexp.MustCompile(`data-id="(\d+)"`)
-	thumbRe  = regexp.MustCompile(`<img src="(https?://[^"]+)" class="img-responsive thumb"`)
-	titleRe  = regexp.MustCompile(`(?s)<div class="tit-title[^"]*">\s*<div[^>]*>([^<]+)</div>`)
-	descRe   = regexp.MustCompile(`(?s)<div id="episodedesc\d+"[^>]*>\s*<p[^>]*>(.*?)</p>`)
-	tagClean = regexp.MustCompile(`<[^>]+>`)
+	cardRe   = lazyre.New(`(?s)<div class="col-md-4 col-xs-12 col-sm-6"><!-- Thumbs -->.*?<!-- End Thumbs -->\s*</div>`)
+	idRe     = lazyre.New(`data-id="(\d+)"`)
+	thumbRe  = lazyre.New(`<img src="(https?://[^"]+)" class="img-responsive thumb"`)
+	titleRe  = lazyre.New(`(?s)<div class="tit-title[^"]*">\s*<div[^>]*>([^<]+)</div>`)
+	descRe   = lazyre.New(`(?s)<div id="episodedesc\d+"[^>]*>\s*<p[^>]*>(.*?)</p>`)
+	tagClean = lazyre.New(`<[^>]+>`)
 )
 
 type sceneItem struct {
@@ -93,7 +93,7 @@ func parseListingPage(body []byte) []sceneItem {
 	return items
 }
 
-var baseURLRe = regexp.MustCompile(`^(https?://[^/]+)`)
+var baseURLRe = lazyre.New(`^(https?://[^/]+)`)
 
 func resolveBase(studioURL string) string {
 	if m := baseURLRe.FindString(studioURL); m != "" && !strings.Contains(m, "pissinghd.com") {

@@ -8,18 +8,18 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/wputil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(baberotica(?:vr)?)\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?(baberotica(?:vr)?)\.com(?:/|$)`)
 
 type site struct{ id, name string }
 

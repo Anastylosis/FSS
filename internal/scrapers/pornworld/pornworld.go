@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -44,7 +44,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:` +
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:` +
 	`pornworld\.com|` +
 	`ddfnetwork\.com|` +
 	`1by-day\.com|` +
@@ -175,14 +175,14 @@ func (s *Scraper) runPaginated(ctx context.Context, opts scraper.ListOpts, work 
 }
 
 var (
-	cardRe      = regexp.MustCompile(`(?s)<article class="card scene">.*?</article>`)
-	cardHrefRe  = regexp.MustCompile(`href="(?:(?:https?:)?//pornworld\.com)?(/watch/(\d+-\d+)/[^"]+)"`)
-	cardTitleRe = regexp.MustCompile(`<p class="card-title[^"]*">\s*<a[^>]*title="([^"]*)"`)
-	cardDateRe  = regexp.MustCompile(`<div class="release-date">([^<]+)</div>`)
-	cardDurRe   = regexp.MustCompile(`(?s)<span class="video-duration">.*?</i>\s*([^<]+)</span>`)
-	cardPerfRe  = regexp.MustCompile(`(?s)<div class="starring[^"]*">\s*<span>(.*?)</span>`)
-	cardPerfLRe = regexp.MustCompile(`title="([^"]+)"`)
-	cardImgRe   = regexp.MustCompile(`<img class="card-img[^"]*"[^>]*data-src="([^"]+)"`)
+	cardRe      = lazyre.New(`(?s)<article class="card scene">.*?</article>`)
+	cardHrefRe  = lazyre.New(`href="(?:(?:https?:)?//pornworld\.com)?(/watch/(\d+-\d+)/[^"]+)"`)
+	cardTitleRe = lazyre.New(`<p class="card-title[^"]*">\s*<a[^>]*title="([^"]*)"`)
+	cardDateRe  = lazyre.New(`<div class="release-date">([^<]+)</div>`)
+	cardDurRe   = lazyre.New(`(?s)<span class="video-duration">.*?</i>\s*([^<]+)</span>`)
+	cardPerfRe  = lazyre.New(`(?s)<div class="starring[^"]*">\s*<span>(.*?)</span>`)
+	cardPerfLRe = lazyre.New(`title="([^"]+)"`)
+	cardImgRe   = lazyre.New(`<img class="card-img[^"]*"[^>]*data-src="([^"]+)"`)
 )
 
 func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listEntry, error) {
@@ -246,7 +246,7 @@ func parseListing(body []byte) []listEntry {
 	return entries
 }
 
-var detailTag = regexp.MustCompile(`<a href="/videos\?tags=[^"]*" class="link-secondary">([^<]+)</a>`)
+var detailTag = lazyre.New(`<a href="/videos\?tags=[^"]*" class="link-secondary">([^<]+)</a>`)
 
 func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, studioURL string) (models.Scene, error) {
 	detailURL := s.base + entry.url

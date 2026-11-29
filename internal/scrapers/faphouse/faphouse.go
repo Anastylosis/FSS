@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -47,7 +47,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?faphouse\.com/(models|studios)/([a-zA-Z0-9_-]+)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?faphouse\.com/(models|studios)/([a-zA-Z0-9_-]+)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -165,16 +165,16 @@ func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {
 // --- listing page parsing ---
 
 var (
-	cardStartRe    = regexp.MustCompile(`data-test-id="video-thumb-(\d+)"`)
-	videoHrefRe    = regexp.MustCompile(`href="(/videos/[^"]+)"`)
-	durationSpanRe = regexp.MustCompile(`<span>(\d+:\d+(?::\d+)?)</span>`)
-	imgTagRe       = regexp.MustCompile(`(?s)<img\s[^>]+>`)
-	srcAttrRe      = regexp.MustCompile(`src="([^"]+)"`)
-	altAttrRe      = regexp.MustCompile(`alt="([^"]*)"`)
-	priceAttrRe    = regexp.MustCompile(`data-el-price="([^"]+)"`)
-	previewAttrRe  = regexp.MustCompile(`data-el-video="([^"]+)"`)
-	studioLinkRe   = regexp.MustCompile(`class="t-ti-s"[^>]*>([^<]+)`)
-	totalCountRe   = regexp.MustCompile(`switcher-block__counter">(\d+)`)
+	cardStartRe    = lazyre.New(`data-test-id="video-thumb-(\d+)"`)
+	videoHrefRe    = lazyre.New(`href="(/videos/[^"]+)"`)
+	durationSpanRe = lazyre.New(`<span>(\d+:\d+(?::\d+)?)</span>`)
+	imgTagRe       = lazyre.New(`(?s)<img\s[^>]+>`)
+	srcAttrRe      = lazyre.New(`src="([^"]+)"`)
+	altAttrRe      = lazyre.New(`alt="([^"]*)"`)
+	priceAttrRe    = lazyre.New(`data-el-price="([^"]+)"`)
+	previewAttrRe  = lazyre.New(`data-el-video="([^"]+)"`)
+	studioLinkRe   = lazyre.New(`class="t-ti-s"[^>]*>([^<]+)`)
+	totalCountRe   = lazyre.New(`switcher-block__counter">(\d+)`)
 )
 
 func parseListingPage(body []byte) ([]card, int) {
@@ -246,10 +246,10 @@ type viewState struct {
 }
 
 var (
-	viewStateRe = regexp.MustCompile(`(?s)<script id="view-state-data"[^>]*>(.*?)</script>`)
-	publishRe   = regexp.MustCompile(`video-publish-date">Published:\s*(\d{2}\.\d{2}\.\d{4})`)
-	descRe      = regexp.MustCompile(`(?s)video-info-details__description[^>]*>.*?<p>(.*?)</p>`)
-	categoryRe  = regexp.MustCompile(`class="vid-c"[^>]*href="/c/[^"]*"[^>]*>([^<]+)`)
+	viewStateRe = lazyre.New(`(?s)<script id="view-state-data"[^>]*>(.*?)</script>`)
+	publishRe   = lazyre.New(`video-publish-date">Published:\s*(\d{2}\.\d{2}\.\d{4})`)
+	descRe      = lazyre.New(`(?s)video-info-details__description[^>]*>.*?<p>(.*?)</p>`)
+	categoryRe  = lazyre.New(`class="vid-c"[^>]*href="/c/[^"]*"[^>]*>([^<]+)`)
 )
 
 func parseDetailPage(body []byte) detailInfo {
@@ -311,7 +311,7 @@ func parseDDMMYYYY(s string) time.Time {
 	return t.UTC()
 }
 
-var brRe = regexp.MustCompile(`(?i)<br\s*/?>`)
+var brRe = lazyre.New(`(?i)<br\s*/?>`)
 
 func cleanDescription(s string) string {
 	s = brRe.ReplaceAllString(s, "\n")

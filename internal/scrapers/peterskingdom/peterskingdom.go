@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -52,10 +53,10 @@ const (
 )
 
 var (
-	castRe      = regexp.MustCompile(`(?s)<div class="[^"]*vid-single-info__cast[^"]*">(.*?)</div>`)
-	performerRe = regexp.MustCompile(`(?s)<a[^>]+href="[^"]*/performers/[^"]*"[^>]*>(.*?)</a>`)
-	previewRe   = regexp.MustCompile(`<video src="([^"]+)"`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	castRe      = lazyre.New(`(?s)<div class="[^"]*vid-single-info__cast[^"]*">(.*?)</div>`)
+	performerRe = lazyre.New(`(?s)<a[^>]+href="[^"]*/performers/[^"]*"[^>]*>(.*?)</a>`)
+	previewRe   = lazyre.New(`<video src="([^"]+)"`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 // Scraper implements scraper.StudioScraper for one network site.

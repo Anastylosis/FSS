@@ -21,12 +21,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -63,7 +63,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?frolicme\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?frolicme\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -74,10 +74,10 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	locRe       = regexp.MustCompile(`<loc>\s*([^<]+?)\s*</loc>`)
-	performerRe = regexp.MustCompile(`href="https?://(?:www\.)?[^"/]*/models/[^"/]+/"\s+rel="tag">([^<]+)</a>`)
-	tagRe       = regexp.MustCompile(`href="https?://(?:www\.)?[^"/]*/porn-films/[^"/]+/"\s+rel="tag">([^<]+)</a>`)
-	ldRe        = regexp.MustCompile(`(?s)<script type="application/ld\+json"[^>]*>(.*?)</script>`)
+	locRe       = lazyre.New(`<loc>\s*([^<]+?)\s*</loc>`)
+	performerRe = lazyre.New(`href="https?://(?:www\.)?[^"/]*/models/[^"/]+/"\s+rel="tag">([^<]+)</a>`)
+	tagRe       = lazyre.New(`href="https?://(?:www\.)?[^"/]*/porn-films/[^"/]+/"\s+rel="tag">([^<]+)</a>`)
+	ldRe        = lazyre.New(`(?s)<script type="application/ld\+json"[^>]*>(.*?)</script>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -332,7 +332,7 @@ func (s *Scraper) getDetail(ctx context.Context, u string) ([]byte, error) {
 	return httpx.ReadBody(resp.Body)
 }
 
-var wsCollapseRe = regexp.MustCompile(`\s+`)
+var wsCollapseRe = lazyre.New(`\s+`)
 
 func cleanText(s string) string {
 	s = html.UnescapeString(s)

@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -248,17 +249,17 @@ type listItem struct {
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="global-multi-card global-multi-card-films`)
-	cardURLRe   = regexp.MustCompile(`<a class="-gmc-fake" href="([^"]*/watch/(\d+)/[^"]*)"`)
-	cardTitleRe = regexp.MustCompile(`(?s)<div class="-gmcto-large">(.*?)</div>`)
-	cardModelRe = regexp.MustCompile(`(?s)<div class="-gmcto-small">(.*?)</div>`)
-	cardThumbRe = regexp.MustCompile(`data-bg="([^"]+)"`)
-	cardTeaseRe = regexp.MustCompile(`<video-preview[^>]+src="([^"]+\.mp4)"`)
+	cardStartRe = lazyre.New(`<div class="global-multi-card global-multi-card-films`)
+	cardURLRe   = lazyre.New(`<a class="-gmc-fake" href="([^"]*/watch/(\d+)/[^"]*)"`)
+	cardTitleRe = lazyre.New(`(?s)<div class="-gmcto-large">(.*?)</div>`)
+	cardModelRe = lazyre.New(`(?s)<div class="-gmcto-small">(.*?)</div>`)
+	cardThumbRe = lazyre.New(`data-bg="([^"]+)"`)
+	cardTeaseRe = lazyre.New(`<video-preview[^>]+src="([^"]+\.mp4)"`)
 
 	// The detail page carries a schema.org VideoObject as microdata rather
 	// than JSON-LD, so parseutil's JSON-LD helpers do not see it.
-	itemPropRe = regexp.MustCompile(`<meta itemprop="([a-zA-Z]+)" content="([^"]*)"`)
-	tagStripRe = regexp.MustCompile(`<[^>]*>`)
+	itemPropRe = lazyre.New(`<meta itemprop="([a-zA-Z]+)" content="([^"]*)"`)
+	tagStripRe = lazyre.New(`<[^>]*>`)
 )
 
 func parseListing(body []byte) []listItem {

@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -48,12 +48,12 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	archivesRe  = regexp.MustCompile(`^https?://(?:www\.)?nakednews\.com/archives`)
-	anchorRe    = regexp.MustCompile(`^https?://(?:www\.)?nakednews\.com/naked-news-anchor-.*-a(\d+)`)
-	dateRe      = regexp.MustCompile(`^https?://(?:www\.)?nakednews\.com/(\d{4})/(\d{2})`)
-	auditionsRe = regexp.MustCompile(`^https?://(?:www\.)?nakednews\.com/auditions`)
-	clipStoreRe = regexp.MustCompile(`^https?://(?:www\.)?nakednews\.com/clip-store`)
-	homeRe      = regexp.MustCompile(`^https?://(?:www\.)?nakednews\.com/?$`)
+	archivesRe  = lazyre.New(`^https?://(?:www\.)?nakednews\.com/archives`)
+	anchorRe    = lazyre.New(`^https?://(?:www\.)?nakednews\.com/naked-news-anchor-.*-a(\d+)`)
+	dateRe      = lazyre.New(`^https?://(?:www\.)?nakednews\.com/(\d{4})/(\d{2})`)
+	auditionsRe = lazyre.New(`^https?://(?:www\.)?nakednews\.com/auditions`)
+	clipStoreRe = lazyre.New(`^https?://(?:www\.)?nakednews\.com/clip-store`)
+	homeRe      = lazyre.New(`^https?://(?:www\.)?nakednews\.com/?$`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool {
@@ -131,8 +131,8 @@ type listConfig struct {
 }
 
 var (
-	anchorPathRe = regexp.MustCompile(`^/naked-news-anchor-.*-a(\d+)`)
-	datePathRe   = regexp.MustCompile(`^/(\d{4})/(\d{2})`)
+	anchorPathRe = lazyre.New(`^/naked-news-anchor-.*-a(\d+)`)
+	datePathRe   = lazyre.New(`^/(\d{4})/(\d{2})`)
 )
 
 func parseMode(studioURL string) (listConfig, error) {

@@ -12,12 +12,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -33,14 +33,14 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?enjoyx\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?enjoyx\.com(?:/|$)`)
 	// modelRe matches on the path alone: MatchesURL has already established the
 	// host, and a host-anchored pattern here would not recognise the model URL
 	// an offline test drives through its own server.
-	modelRe = regexp.MustCompile(`/model/([\w-]+)`)
+	modelRe = lazyre.New(`/model/([\w-]+)`)
 	// cardRe pulls scene slugs out of listing markup. `best` and `new` are
 	// sort tabs living at the same path depth, not scenes.
-	cardRe = regexp.MustCompile(`href="(?:https://enjoyx\.com)?/video/([a-z0-9][a-z0-9-]*)"`)
+	cardRe = lazyre.New(`href="(?:https://enjoyx\.com)?/video/([a-z0-9][a-z0-9-]*)"`)
 )
 
 // sortTabs are /video/{name} links that are not scenes.

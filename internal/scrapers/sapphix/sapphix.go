@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -102,30 +103,30 @@ var (
 	// cardRe isolates each listing card. Each card opens with the movie anchor
 	// and the card's metadata (date + name) follows in an <h5> block before the
 	// next card's anchor begins.
-	cardRe = regexp.MustCompile(`(?s)<a class="bloc-link[^"]*" href="/movies/[a-z0-9-]+/".*?</h5>`)
+	cardRe = lazyre.New(`(?s)<a class="bloc-link[^"]*" href="/movies/[a-z0-9-]+/".*?</h5>`)
 	// cardLinkRe pulls the scene slug from a card anchor; the slug is the ID.
-	cardLinkRe = regexp.MustCompile(`href="/movies/([a-z0-9-]+)/"`)
+	cardLinkRe = lazyre.New(`href="/movies/([a-z0-9-]+)/"`)
 	// cardThumbRe pulls the first (active) thumbnail image from the card.
-	cardThumbRe = regexp.MustCompile(`<img[^>]+src="([^"]+/cover/[^"]+)"`)
+	cardThumbRe = lazyre.New(`<img[^>]+src="([^"]+/cover/[^"]+)"`)
 	// cardDateRe / cardNameRe read the metadata spans in the card's <h5>.
-	cardDateRe = regexp.MustCompile(`<span class="nm-date">\s*(\d{2}/\d{2}/\d{4})\s*</span>`)
-	cardNameRe = regexp.MustCompile(`(?s)<span class="nm-name[^"]*"[^>]*>\s*(.*?)\s*</span>`)
+	cardDateRe = lazyre.New(`<span class="nm-date">\s*(\d{2}/\d{2}/\d{4})\s*</span>`)
+	cardNameRe = lazyre.New(`(?s)<span class="nm-name[^"]*"[^>]*>\s*(.*?)\s*</span>`)
 
 	// detailTitleRe / detailPosterRe / detailDescRe / detailDateRe pull the
 	// scene fields from the detail page.
-	detailTitleRe  = regexp.MustCompile(`(?s)<h2>\s*(.*?)\s*</h2>`)
-	detailPosterRe = regexp.MustCompile(`poster="([^"]+)"`)
-	detailDescRe   = regexp.MustCompile(`(?s)<p class="mg-md">\s*(.*?)\s*</p>`)
-	detailDateRe   = regexp.MustCompile(`<span>\s*Added\s+([A-Za-z]+ \d{1,2}, \d{4})\s*</span>`)
+	detailTitleRe  = lazyre.New(`(?s)<h2>\s*(.*?)\s*</h2>`)
+	detailPosterRe = lazyre.New(`poster="([^"]+)"`)
+	detailDescRe   = lazyre.New(`(?s)<p class="mg-md">\s*(.*?)\s*</p>`)
+	detailDateRe   = lazyre.New(`<span>\s*Added\s+([A-Za-z]+ \d{1,2}, \d{4})\s*</span>`)
 
 	// detailModelsRe captures the "Featured model(s)" paragraph; modelLinkRe
 	// then extracts each model name from it.
-	detailModelsRe = regexp.MustCompile(`(?s)<h4>\s*Featured model\(s\):\s*</h4>\s*<p>(.*?)</p>`)
-	modelLinkRe    = regexp.MustCompile(`<a[^>]+href=['"]/models/[^'"]+['"][^>]*>\s*(.*?)\s*</a>`)
+	detailModelsRe = lazyre.New(`(?s)<h4>\s*Featured model\(s\):\s*</h4>\s*<p>(.*?)</p>`)
+	modelLinkRe    = lazyre.New(`<a[^>]+href=['"]/models/[^'"]+['"][^>]*>\s*(.*?)\s*</a>`)
 
 	// detailTagsRe captures the "Tags" block; tagLinkRe extracts each tag.
-	detailTagsRe = regexp.MustCompile(`(?s)<h4>\s*Tags:\s*</h4>(.*?)</div>`)
-	tagLinkRe    = regexp.MustCompile(`<a[^>]+href=['"][^'"]*tag\[?\]?=[^'"]*['"][^>]*>\s*(.*?)\s*</a>`)
+	detailTagsRe = lazyre.New(`(?s)<h4>\s*Tags:\s*</h4>(.*?)</div>`)
+	tagLinkRe    = lazyre.New(`<a[^>]+href=['"][^'"]*tag\[?\]?=[^'"]*['"][^>]*>\s*(.*?)\s*</a>`)
 )
 
 type listItem struct {

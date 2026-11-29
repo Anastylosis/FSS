@@ -6,13 +6,13 @@ import (
 	"html"
 	"net/http"
 	"net/http/cookiejar"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -23,7 +23,7 @@ const (
 	studioName = "Dorcel Club"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?dorcelclub\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?dorcelclub\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -169,10 +169,10 @@ func ajaxHeaders(language string) map[string]string {
 }
 
 var (
-	pornstarRe   = regexp.MustCompile(`/en/pornstar(?:-men)?/([a-zA-Z0-9-]+)`)
-	collectionRe = regexp.MustCompile(`/en/collection/([a-zA-Z0-9-]+)`)
-	fantasmeRe   = regexp.MustCompile(`/en/fantasmes/([a-zA-Z0-9-]+)`)
-	movieRe      = regexp.MustCompile(`/en/porn-movie/([a-zA-Z0-9-]+)`)
+	pornstarRe   = lazyre.New(`/en/pornstar(?:-men)?/([a-zA-Z0-9-]+)`)
+	collectionRe = lazyre.New(`/en/collection/([a-zA-Z0-9-]+)`)
+	fantasmeRe   = lazyre.New(`/en/fantasmes/([a-zA-Z0-9-]+)`)
+	movieRe      = lazyre.New(`/en/porn-movie/([a-zA-Z0-9-]+)`)
 )
 
 func (s *Scraper) produceListing(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- workItem, delay time.Duration) {
@@ -322,16 +322,16 @@ func (s *Scraper) fetchAJAX(ctx context.Context, ajaxURL, language string) (stri
 }
 
 var (
-	sceneCardRe = regexp.MustCompile(`(?s)<div class="scene thumbnail[^"]*">.*?</div>\s*</div>`)
+	sceneCardRe = lazyre.New(`(?s)<div class="scene thumbnail[^"]*">.*?</div>\s*</div>`)
 	// The locale prefix is absent on French pages and present on every other
 	// language, and the slug after the id is localised too, so both are taken
 	// from the card rather than assumed.
-	sceneURLRe = regexp.MustCompile(`<a href="(/(?:[a-z]{2}/)?scene/(\d+)/[^"]+)" class="thumb">`)
-	titleRe    = regexp.MustCompile(`(?s)<a href="/(?:[a-z]{2}/)?scene/\d+/[^"]+" class="title">\s*(.*?)\s*</a>`)
-	actorsRe   = regexp.MustCompile(`(?s)<div class="actors">(.*?)</div>`)
-	actorRe    = regexp.MustCompile(`>([^<]+)</a>`)
-	thumbRe    = regexp.MustCompile(`<img[^>]+data-src="([^"]+)"[^>]+alt=`)
-	btnMoreRe  = regexp.MustCompile(`class="btn-more"`)
+	sceneURLRe = lazyre.New(`<a href="(/(?:[a-z]{2}/)?scene/(\d+)/[^"]+)" class="thumb">`)
+	titleRe    = lazyre.New(`(?s)<a href="/(?:[a-z]{2}/)?scene/\d+/[^"]+" class="title">\s*(.*?)\s*</a>`)
+	actorsRe   = lazyre.New(`(?s)<div class="actors">(.*?)</div>`)
+	actorRe    = lazyre.New(`>([^<]+)</a>`)
+	thumbRe    = lazyre.New(`<img[^>]+data-src="([^"]+)"[^>]+alt=`)
+	btnMoreRe  = lazyre.New(`class="btn-more"`)
 )
 
 func parseSceneCards(page string) []workItem {
@@ -375,12 +375,12 @@ func parseSceneCards(page string) []workItem {
 }
 
 var (
-	detailDateRe     = regexp.MustCompile(`class="publish_date">([^<]+)<`)
-	detailDurationRe = regexp.MustCompile(`class="duration">(\d+)m(\d+)<`)
-	detailDescRe     = regexp.MustCompile(`(?s)<span class="full">(.*?)</span>`)
-	detailMovieRe    = regexp.MustCompile(`(?s)<span class="movie">.*?<a href="/en/porn-movie/[^"]*">([^<]+)</a>`)
-	detailDirectorRe = regexp.MustCompile(`class="director">[^:]*:\s*([^<]+)<`)
-	detailActressRe  = regexp.MustCompile(`(?s)<div class="actress">(.*?)</div>`)
+	detailDateRe     = lazyre.New(`class="publish_date">([^<]+)<`)
+	detailDurationRe = lazyre.New(`class="duration">(\d+)m(\d+)<`)
+	detailDescRe     = lazyre.New(`(?s)<span class="full">(.*?)</span>`)
+	detailMovieRe    = lazyre.New(`(?s)<span class="movie">.*?<a href="/en/porn-movie/[^"]*">([^<]+)</a>`)
+	detailDirectorRe = lazyre.New(`class="director">[^:]*:\s*([^<]+)<`)
+	detailActressRe  = lazyre.New(`(?s)<div class="actress">(.*?)</div>`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL string, delay time.Duration, language string) (models.Scene, error) {
@@ -449,7 +449,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL stri
 	}, nil
 }
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func stripTags(s string) string {
 	return strings.TrimSpace(tagStripRe.ReplaceAllString(s, " "))

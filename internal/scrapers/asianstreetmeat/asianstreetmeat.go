@@ -7,12 +7,12 @@ import (
 	"errors"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -25,12 +25,12 @@ const (
 var siteBase = "http://asianstreetmeat.com"
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:www\.)?asianstreetmeat\.com(?:/|$)`)
-	anchorRe  = regexp.MustCompile(`(?s)(<div class="blurb_v3">)?<a href="/join/(\d{8,}\.[^/"]+)/"[^>]*>\s*(.*?)\s*</a>`)
-	minutesRe = regexp.MustCompile(`(\d+)\s*minutes`)
-	thumbRe   = regexp.MustCompile(`data-original="([^"]+/photogroup/([^/"]+)/1\.jpg)"`)
-	trailerRe = regexp.MustCompile(`src="([^"]+/photogroup/([^/"]+)/trailor\.mp4)"`)
-	stripRe   = regexp.MustCompile(`<[^>]+>`)
+	matchRe   = lazyre.New(`^https?://(?:www\.)?asianstreetmeat\.com(?:/|$)`)
+	anchorRe  = lazyre.New(`(?s)(<div class="blurb_v3">)?<a href="/join/(\d{8,}\.[^/"]+)/"[^>]*>\s*(.*?)\s*</a>`)
+	minutesRe = lazyre.New(`(\d+)\s*minutes`)
+	thumbRe   = lazyre.New(`data-original="([^"]+/photogroup/([^/"]+)/1\.jpg)"`)
+	trailerRe = lazyre.New(`src="([^"]+/photogroup/([^/"]+)/trailor\.mp4)"`)
+	stripRe   = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

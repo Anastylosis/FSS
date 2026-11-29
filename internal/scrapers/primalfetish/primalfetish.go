@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -119,13 +120,13 @@ func (s *Scraper) pageURL(page int) string {
 }
 
 var (
-	cardRe     = regexp.MustCompile(`<article class="main__videoElement`)
-	titleRe    = regexp.MustCompile(`(?s)<a href="(https://primalfetishnetwork\.com/videos/[^"]+)"[^>]*class="main__videoTitle"[^>]*>\s*(.*?)\s*</a>`)
-	idRe       = regexp.MustCompile(`name="video-id" value="(\d+)"`)
-	modelRe    = regexp.MustCompile(`<a class="video__listModel[^"]*" title="([^"]*)"`)
-	dateRe     = regexp.MustCompile(`(?s)<div class="date">\s*Date:\s*(.*?)\s*</div>`)
-	thumbRe    = regexp.MustCompile(`<img[^>]*src="([^"]+)"`)
-	nextRe     = regexp.MustCompile(`class="next page-numbers"`)
+	cardRe     = lazyre.New(`<article class="main__videoElement`)
+	titleRe    = lazyre.New(`(?s)<a href="(https://primalfetishnetwork\.com/videos/[^"]+)"[^>]*class="main__videoTitle"[^>]*>\s*(.*?)\s*</a>`)
+	idRe       = lazyre.New(`name="video-id" value="(\d+)"`)
+	modelRe    = lazyre.New(`<a class="video__listModel[^"]*" title="([^"]*)"`)
+	dateRe     = lazyre.New(`(?s)<div class="date">\s*Date:\s*(.*?)\s*</div>`)
+	thumbRe    = lazyre.New(`<img[^>]*src="([^"]+)"`)
+	nextRe     = lazyre.New(`class="next page-numbers"`)
 	dateLayout = "January 2, 2006"
 )
 

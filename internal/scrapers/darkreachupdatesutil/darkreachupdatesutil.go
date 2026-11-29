@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -74,14 +75,14 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="updates clear">`)
+	cardStartRe = lazyre.New(`<div class="updates clear">`)
 	// Thumb path doubles as the scene ID source — `/content/{slug}/0.jpg`.
-	thumbRe = regexp.MustCompile(`<img\s+src="(/?content/([A-Za-z0-9_-]+)/[^"]+)"`)
-	titleH3 = regexp.MustCompile(`(?s)<h3>\s*<a[^>]*>\s*([^<]+?)\s*</a>`)
+	thumbRe = lazyre.New(`<img\s+src="(/?content/([A-Za-z0-9_-]+)/[^"]+)"`)
+	titleH3 = lazyre.New(`(?s)<h3>\s*<a[^>]*>\s*([^<]+?)\s*</a>`)
 	// Description paragraph (first <p> in the card before pagination markup).
-	descRe = regexp.MustCompile(`(?s)<p>(.*?)</p>`)
+	descRe = lazyre.New(`(?s)<p>(.*?)</p>`)
 	// Pagination URLs `/updates/page_N.html`.
-	pageLinkRe = regexp.MustCompile(`/updates/page_(\d+)\.html`)
+	pageLinkRe = lazyre.New(`/updates/page_(\d+)\.html`)
 )
 
 type sceneItem struct {

@@ -8,13 +8,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -51,22 +51,22 @@ var brandHosts = map[string]string{
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:(?:www|tour|[a-z]+)\.)?hitzefrei\.com(?:[/?#]|$)`)
-	modelRe = regexp.MustCompile(`^/model/(\d+(?:/[^/?#]+)?)/?$`)
+	matchRe = lazyre.New(`^https?://(?:(?:www|tour|[a-z]+)\.)?hitzefrei\.com(?:[/?#]|$)`)
+	modelRe = lazyre.New(`^/model/(\d+(?:/[^/?#]+)?)/?$`)
 
-	cardSplitRe = regexp.MustCompile(`class="[^"]*(?:content-hitem|container-large-video-thumb)[^"]*"`)
-	titleRe     = regexp.MustCompile(`(?s)<h1 class="content-title">\s*<a href="[^"]*?/view/(\d+)/([^"?#]*)"[^>]*>(.*?)</a>`)
-	thumbRe     = regexp.MustCompile(`<img src="([^"]+)"`)
-	logoRe      = regexp.MustCompile(`site-logos/(\d+)-`)
-	modelsRe    = regexp.MustCompile(`(?s)<p class="content-models"[^>]*>(.*?)</p>`)
-	modelLinkRe = regexp.MustCompile(`(?s)<a href="[^"]*/model/[^"]*"[^>]*>(.*?)</a>`)
-	siteLinkRe  = regexp.MustCompile(`(?s)<p class="content-site">.*?<a [^>]*>(.*?)</a>`)
-	dateRe      = regexp.MustCompile(`\d{2}/\d{2}/\d{4}`)
-	runtimeRe   = regexp.MustCompile(`fa-video"></span>\s*(\d+(?::\d+)+)`)
+	cardSplitRe = lazyre.New(`class="[^"]*(?:content-hitem|container-large-video-thumb)[^"]*"`)
+	titleRe     = lazyre.New(`(?s)<h1 class="content-title">\s*<a href="[^"]*?/view/(\d+)/([^"?#]*)"[^>]*>(.*?)</a>`)
+	thumbRe     = lazyre.New(`<img src="([^"]+)"`)
+	logoRe      = lazyre.New(`site-logos/(\d+)-`)
+	modelsRe    = lazyre.New(`(?s)<p class="content-models"[^>]*>(.*?)</p>`)
+	modelLinkRe = lazyre.New(`(?s)<a href="[^"]*/model/[^"]*"[^>]*>(.*?)</a>`)
+	siteLinkRe  = lazyre.New(`(?s)<p class="content-site">.*?<a [^>]*>(.*?)</a>`)
+	dateRe      = lazyre.New(`\d{2}/\d{2}/\d{4}`)
+	runtimeRe   = lazyre.New(`fa-video"></span>\s*(\d+(?::\d+)+)`)
 
-	metaRe   = regexp.MustCompile(`class="meta-value">([^<]*)<`)
-	descRe   = regexp.MustCompile(`(?s)<div class="content-description">(.*?)</div>`)
-	tagStrip = regexp.MustCompile(`<[^>]+>`)
+	metaRe   = lazyre.New(`class="meta-value">([^<]*)<`)
+	descRe   = lazyre.New(`(?s)<div class="content-description">(.*?)</div>`)
+	tagStrip = lazyre.New(`<[^>]+>`)
 )
 
 const dateLayout = "02/01/2006"

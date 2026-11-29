@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -27,7 +27,7 @@ const (
 	siteBase   = "https://pissplay.com"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?pissplay\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?pissplay\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -137,7 +137,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	wg.Wait()
 }
 
-var sitemapLocRe = regexp.MustCompile(`<loc>\s*https?://(?:www\.)?pissplay\.com/videos/([A-Za-z0-9_-]+)\s*</loc>`)
+var sitemapLocRe = lazyre.New(`<loc>\s*https?://(?:www\.)?pissplay\.com/videos/([A-Za-z0-9_-]+)\s*</loc>`)
 
 // parseSitemap extracts scene slugs from the sitemap XML. Only /videos/{slug}
 // entries are scenes; all other paths (blog, models, loops, etc.) are skipped.
@@ -158,8 +158,8 @@ func parseSitemap(body []byte) []string {
 }
 
 var (
-	jsonLDDateRe = regexp.MustCompile(`"datePublished"\s*:\s*"([0-9]{4}-[0-9]{2}-[0-9]{2})`)
-	videoDateRe  = regexp.MustCompile(`(?s)<div class="video_date">.*?</svg>\s*([0-9]{1,2}\s+[A-Za-z]{3,}\s+[0-9]{4})\s*</div>`)
+	jsonLDDateRe = lazyre.New(`"datePublished"\s*:\s*"([0-9]{4}-[0-9]{2}-[0-9]{2})`)
+	videoDateRe  = lazyre.New(`(?s)<div class="video_date">.*?</svg>\s*([0-9]{1,2}\s+[A-Za-z]{3,}\s+[0-9]{4})\s*</div>`)
 )
 
 type detailData struct {

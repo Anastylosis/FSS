@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -52,11 +53,11 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.|en\.)?heyzo\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.|en\.)?heyzo\.com(?:/|$)`)
 	// A filtered listing names its own stem: `actor_293_1` walks one
 	// performer, `category_22_1.html` one category. The trailing number is the
 	// page, so it is dropped and rebuilt.
-	filterRe = regexp.MustCompile(`/listpages/((?:actor|category|series)_\d+)_\d+`)
+	filterRe = lazyre.New(`/listpages/((?:actor|category|series)_\d+)_\d+`)
 )
 
 func (s *Scraper) ID() string { return siteID }
@@ -282,12 +283,12 @@ type listEntry struct {
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`MuiCard-root`)
-	cardPathRe  = regexp.MustCompile(`href="(/movie/(\d+))"`)
+	cardSplitRe = lazyre.New(`MuiCard-root`)
+	cardPathRe  = lazyre.New(`href="(/movie/(\d+))"`)
 	cardTitleRe = regexp.MustCompile(`(?s)<a class="title"[^>]*>.*?<div[^>]*>(.*?)</div>`)
 	cardThumbRe = regexp.MustCompile(`<img alt="Thumbnail"[^>]* src="([^"]+)"`)
 	cardActorRe = regexp.MustCompile(`(?s)href="/listpages/actor_\d+_\d+"[^>]*>(.*?)</a>`)
-	jaDateRe    = regexp.MustCompile(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	jaDateRe    = lazyre.New(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
 )
 
 func parseCards(body string) []listEntry {
@@ -343,13 +344,13 @@ type detail struct {
 func (d detail) empty() bool { return !d.found }
 
 var (
-	h1Re         = regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`)
+	h1Re         = lazyre.New(`(?s)<h1[^>]*>(.*?)</h1>`)
 	memoRe       = regexp.MustCompile(`(?s)<p class="Movie_memo[^"]*">(.*?)</p>`)
-	itemSplitRe  = regexp.MustCompile(`<div class="Movie_item[^"]*">`)
-	itemLabelRe  = regexp.MustCompile(`(?s)^<span>(.*?)</span>(.*)$`)
-	headEndRe    = regexp.MustCompile(`Movie_memo__|Movie_disclaimer__|Movie_item__`)
+	itemSplitRe  = lazyre.New(`<div class="Movie_item[^"]*">`)
+	itemLabelRe  = lazyre.New(`(?s)^<span>(.*?)</span>(.*)$`)
+	headEndRe    = lazyre.New(`Movie_memo__|Movie_disclaimer__|Movie_item__`)
 	categoryRe   = regexp.MustCompile(`(?s)<a [^>]*href="/listpages/category_\d+_\d+"[^>]*>(.*?)</a>`)
-	anchorTextRe = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	anchorTextRe = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 )
 
 func parseDetail(body string) detail {
@@ -408,7 +409,7 @@ func texts(re *regexp.Regexp, s string) []string {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func stripTags(s string) string { return tagStripRe.ReplaceAllString(s, " ") }
 

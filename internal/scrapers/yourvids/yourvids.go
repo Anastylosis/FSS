@@ -8,13 +8,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -47,11 +47,11 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	creatorRe = regexp.MustCompile(`^https?://(?:www\.)?yourvids\.com/creators/[\w-]+`)
-	aliasRe   = regexp.MustCompile(`^https?://(?:www\.)?yourvids\.com/([\w-]+)/?$`)
+	creatorRe = lazyre.New(`^https?://(?:www\.)?yourvids\.com/creators/[\w-]+`)
+	aliasRe   = lazyre.New(`^https?://(?:www\.)?yourvids\.com/([\w-]+)/?$`)
 	// Deliberately not host-anchored: offline tests point the scraper at a
 	// local server, and MatchesURL has already vouched for the host.
-	creatorPathRe = regexp.MustCompile(`/creators/([\w-]+)`)
+	creatorPathRe = lazyre.New(`/creators/([\w-]+)`)
 )
 
 // reservedPaths are the site's own top-level pages. Everything else in that
@@ -357,10 +357,10 @@ func (s *Scraper) fetchAPI(ctx context.Context, apiURL string) (*apiResponse, er
 // ---- detail page ----
 
 var (
-	dataTagRe = regexp.MustCompile(`data-tag="([\w-]+)"`)
+	dataTagRe = lazyre.New(`data-tag="([\w-]+)"`)
 	// Since October 2026 tags are links to the filtered catalogue.
-	tagLinkRe   = regexp.MustCompile(`href="[^"]*/vids\?tag%5B%5D=([^"&]+)"`)
-	descBlockRe = regexp.MustCompile(`(?s)<div[^>]*class="rich-text-content[^"]*"[^>]*>\s*(.*?)\s*</div>`)
+	tagLinkRe   = lazyre.New(`href="[^"]*/vids\?tag%5B%5D=([^"&]+)"`)
+	descBlockRe = lazyre.New(`(?s)<div[^>]*class="rich-text-content[^"]*"[^>]*>\s*(.*?)\s*</div>`)
 )
 
 // fetchDetail reads a video's description and tags. Both are enrichment — the
@@ -500,7 +500,7 @@ func titleCase(s string) string {
 	return strings.Join(words, " ")
 }
 
-var htmlTagRe = regexp.MustCompile(`<[^>]+>`)
+var htmlTagRe = lazyre.New(`<[^>]+>`)
 
 func cleanHTML(s string) string {
 	s = strings.ReplaceAll(s, "<br>", "\n")

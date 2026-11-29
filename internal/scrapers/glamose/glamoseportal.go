@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -24,7 +24,7 @@ type portalScraper struct {
 
 var _ scraper.StudioScraper = (*portalScraper)(nil)
 
-var portalMatchRe = regexp.MustCompile(`^https?://(?:www\.)?glamose\.com(?:/|$)`)
+var portalMatchRe = lazyre.New(`^https?://(?:www\.)?glamose\.com(?:/|$)`)
 
 func (s *portalScraper) ID() string               { return "glamose" }
 func (s *portalScraper) Patterns() []string       { return []string{"glamose.com/"} }
@@ -37,14 +37,14 @@ func (s *portalScraper) ListScenes(ctx context.Context, studioURL string, opts s
 }
 
 var (
-	boxSplitRe    = regexp.MustCompile(`<div class="box"[\s>]`)
-	updateIDRe    = regexp.MustCompile(`update_id=(\d+)`)
-	boxModelRe    = regexp.MustCompile(`/model/[^"]*"[^>]*>([^<]+)</a>`)
-	boxSiteRe     = regexp.MustCompile(`<span class="site">([^<]+)</span>`)
-	boxDateRe     = regexp.MustCompile(`<span class="date">([^<]+)</span>`)
-	boxImgRe      = regexp.MustCompile(`(?:data-src|src)="((?:https?:)?//cdn\.glamose\.com/[^"]+)"`)
-	boxVideoRe    = regexp.MustCompile(`play-icon|icons/play\.png`)
-	portalTotalRe = regexp.MustCompile(`<title>[^<]*\(([\d,]+)\)`)
+	boxSplitRe    = lazyre.New(`<div class="box"[\s>]`)
+	updateIDRe    = lazyre.New(`update_id=(\d+)`)
+	boxModelRe    = lazyre.New(`/model/[^"]*"[^>]*>([^<]+)</a>`)
+	boxSiteRe     = lazyre.New(`<span class="site">([^<]+)</span>`)
+	boxDateRe     = lazyre.New(`<span class="date">([^<]+)</span>`)
+	boxImgRe      = lazyre.New(`(?:data-src|src)="((?:https?:)?//cdn\.glamose\.com/[^"]+)"`)
+	boxVideoRe    = lazyre.New(`play-icon|icons/play\.png`)
+	portalTotalRe = lazyre.New(`<title>[^<]*\(([\d,]+)\)`)
 )
 
 // runPortal walks the portal's `?start=N` offset pager. The offset advances by

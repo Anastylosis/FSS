@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -50,7 +50,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?spunkworthy\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?spunkworthy\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -62,15 +62,15 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 var (
 	// Each listing card is a <div class="vid"> block.
-	cardSplitRe  = regexp.MustCompile(`<div class="vid">`)
-	cardLinkRe   = regexp.MustCompile(`<p><a href="/preview/view_video/(\d+)[^"]*">([^<]+)</a></p>`)
-	cardPosterRe = regexp.MustCompile(`<img src="(/preview/videos/[^"]+/poster_tn\.jpg)"`)
-	cardDateRe   = regexp.MustCompile(`<!--\s*<span class="date">([^<]+)</span>\s*-->`)
+	cardSplitRe  = lazyre.New(`<div class="vid">`)
+	cardLinkRe   = lazyre.New(`<p><a href="/preview/view_video/(\d+)[^"]*">([^<]+)</a></p>`)
+	cardPosterRe = lazyre.New(`<img src="(/preview/videos/[^"]+/poster_tn\.jpg)"`)
+	cardDateRe   = lazyre.New(`<!--\s*<span class="date">([^<]+)</span>\s*-->`)
 
-	modelLinkRe = regexp.MustCompile(`<a href="/preview/view_guy/\d+">More of ([^<]+)</a>`)
-	vidTextRe   = regexp.MustCompile(`(?s)<div class="vid_text">(.*)`)
-	pRe         = regexp.MustCompile(`(?s)<p>(.*?)</p>`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	modelLinkRe = lazyre.New(`<a href="/preview/view_guy/\d+">More of ([^<]+)</a>`)
+	vidTextRe   = lazyre.New(`(?s)<div class="vid_text">(.*)`)
+	pRe         = lazyre.New(`(?s)<p>(.*?)</p>`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

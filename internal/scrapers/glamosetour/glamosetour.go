@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -54,12 +55,12 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	lidRe       = regexp.MustCompile(`refstat\.php\?lid=(\d+)`)
-	performerRe = regexp.MustCompile(`window\.status='([^']+)'`)
-	dateRe      = regexp.MustCompile(`(?:Added:\s*)?([A-Z][a-z]+ \d{1,2}, \d{4})`)
-	durationRe  = regexp.MustCompile(`(\d+)\.(\d+)mins`)
-	thumbRe     = regexp.MustCompile(`<img\s+src="([^"]+)"`)
-	tagRe       = regexp.MustCompile(`search\('([^']+)'`)
+	lidRe       = lazyre.New(`refstat\.php\?lid=(\d+)`)
+	performerRe = lazyre.New(`window\.status='([^']+)'`)
+	dateRe      = lazyre.New(`(?:Added:\s*)?([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	durationRe  = lazyre.New(`(\d+)\.(\d+)mins`)
+	thumbRe     = lazyre.New(`<img\s+src="([^"]+)"`)
+	tagRe       = lazyre.New(`search\('([^']+)'`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

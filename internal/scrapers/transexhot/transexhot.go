@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -33,18 +33,18 @@ var siteBase = "https://transexhot.com.br"
 var migrationDay = time.Date(2020, 11, 9, 0, 0, 0, 0, time.UTC)
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?transexhot\.com\.br(?:/|$)`)
-	categoryRe = regexp.MustCompile(`/categoria/([^/?#]+)`)
-	modelRe    = regexp.MustCompile(`/travestis/([^/?#]+)`)
-	videoRe    = regexp.MustCompile(`^https?://[^/]+/videos/([^/?#]+)/?$`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?transexhot\.com\.br(?:/|$)`)
+	categoryRe = lazyre.New(`/categoria/([^/?#]+)`)
+	modelRe    = lazyre.New(`/travestis/([^/?#]+)`)
+	videoRe    = lazyre.New(`^https?://[^/]+/videos/([^/?#]+)/?$`)
 
-	cardRe      = regexp.MustCompile(`<div class="thumb">\s*<a href="(https?://[^/"]+/videos/[^"/]+/)"`)
-	h1Re        = regexp.MustCompile(`(?s)<div class="title">\s*<h1>(.*?)</h1>`)
-	castBlockRe = regexp.MustCompile(`(?s)<div class="cast">(.*?)</div>`)
-	castRe      = regexp.MustCompile(`<a href="[^"]*/travestis/[^"]*">([^<]+)</a>`)
-	tagBlockRe  = regexp.MustCompile(`(?s)<div class="right">(.*?)</div>`)
-	tagRe       = regexp.MustCompile(`<a href='[^']*/categoria/[^']*'>([^<]+)</a>`)
-	publishedRe = regexp.MustCompile(`"datePublished":"([^"]+)"`)
+	cardRe      = lazyre.New(`<div class="thumb">\s*<a href="(https?://[^/"]+/videos/[^"/]+/)"`)
+	h1Re        = lazyre.New(`(?s)<div class="title">\s*<h1>(.*?)</h1>`)
+	castBlockRe = lazyre.New(`(?s)<div class="cast">(.*?)</div>`)
+	castRe      = lazyre.New(`<a href="[^"]*/travestis/[^"]*">([^<]+)</a>`)
+	tagBlockRe  = lazyre.New(`(?s)<div class="right">(.*?)</div>`)
+	tagRe       = lazyre.New(`<a href='[^']*/categoria/[^']*'>([^<]+)</a>`)
+	publishedRe = lazyre.New(`"datePublished":"([^"]+)"`)
 )
 
 type Scraper struct {

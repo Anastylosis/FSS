@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -63,14 +64,14 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	figureSplitRe = regexp.MustCompile(`<figure[^>]*class="one-picture"`)
-	imgSrcRe      = regexp.MustCompile(`<img[^>]*\ssrc="([^"]+)"`)
-	girlnameRe    = regexp.MustCompile(`(?s)<p class="girlname">(.*?)</p>`)
-	storytextRe   = regexp.MustCompile(`(?s)<p class="storytext">(.*?)</p>`)
-	readmoreARe   = regexp.MustCompile(`(?s)<a[^>]*readmore_link[^>]*>.*?</a>`)
-	readmoreSpan  = regexp.MustCompile(`(?s)<span[^>]*readmore_link[^>]*>.*?</span>`)
-	tagRe         = regexp.MustCompile(`<[^>]+>`)
-	wsRe          = regexp.MustCompile(`\s+`)
+	figureSplitRe = lazyre.New(`<figure[^>]*class="one-picture"`)
+	imgSrcRe      = lazyre.New(`<img[^>]*\ssrc="([^"]+)"`)
+	girlnameRe    = lazyre.New(`(?s)<p class="girlname">(.*?)</p>`)
+	storytextRe   = lazyre.New(`(?s)<p class="storytext">(.*?)</p>`)
+	readmoreARe   = lazyre.New(`(?s)<a[^>]*readmore_link[^>]*>.*?</a>`)
+	readmoreSpan  = lazyre.New(`(?s)<span[^>]*readmore_link[^>]*>.*?</span>`)
+	tagRe         = lazyre.New(`<[^>]+>`)
+	wsRe          = lazyre.New(`\s+`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

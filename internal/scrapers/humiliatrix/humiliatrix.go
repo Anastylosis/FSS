@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -27,19 +27,19 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?humiliatrix\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?humiliatrix\.com(?:/|$)`)
 
 	// Each update opens with its own 384x216 thumbnail, whose filename stem is
 	// the site's per-update code and the only stable id on the page.
-	blockRe   = regexp.MustCompile(`<img src="(images/([A-Za-z0-9_]+)\.gif)"[^>]*width="384" height="216"`)
-	titleRe   = regexp.MustCompile(`(?s)<span class="header">(.*?)</span>`)
-	blurbRe   = regexp.MustCompile(`(?s)class="style22">(.*?)</p>`)
-	creditsRe = regexp.MustCompile(`(?s)class="style23">(.*?)</div>`)
-	dateRe    = regexp.MustCompile(`(?s)<span class="date11">(.*?)</span>`)
-	previewRe = regexp.MustCompile(`href="(videopreview/[^"]+)"`)
-	minutesRe = regexp.MustCompile(`(\d+)\s*minutes?`)
+	blockRe   = lazyre.New(`<img src="(images/([A-Za-z0-9_]+)\.gif)"[^>]*width="384" height="216"`)
+	titleRe   = lazyre.New(`(?s)<span class="header">(.*?)</span>`)
+	blurbRe   = lazyre.New(`(?s)class="style22">(.*?)</p>`)
+	creditsRe = lazyre.New(`(?s)class="style23">(.*?)</div>`)
+	dateRe    = lazyre.New(`(?s)<span class="date11">(.*?)</span>`)
+	previewRe = lazyre.New(`href="(videopreview/[^"]+)"`)
+	minutesRe = lazyre.New(`(\d+)\s*minutes?`)
 
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 // dateLayouts cover the page's "June 1 2019", written with and without a comma

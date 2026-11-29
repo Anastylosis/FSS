@@ -8,12 +8,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -28,24 +28,24 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?zexyvr\.com(?:[/?#]|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?zexyvr\.com(?:[/?#]|$)`)
 	// A tag page is one /videos/ segment; a scene is two (slug, then id).
-	modelPathRe = regexp.MustCompile(`^/models/[^/]+/\d+/?$`)
-	tagPathRe   = regexp.MustCompile(`^/videos/[^/]+/?$`)
+	modelPathRe = lazyre.New(`^/models/[^/]+/\d+/?$`)
+	tagPathRe   = lazyre.New(`^/videos/[^/]+/?$`)
 
-	cardSplitRe  = regexp.MustCompile(`<div class="card border-0`)
-	cardLinkRe   = regexp.MustCompile(`<a href="([^"]+)" class="card-link">(.*?)</a>`)
-	cardMetaRe   = regexp.MustCompile(`<p class="card-subtitle[^"]*">\s*([A-Za-z]+ \d{1,2}, \d{4})\s*\|\s*Duration:\s*([\d:]+)`)
-	cardCastRe   = regexp.MustCompile(`(?s)<h6 class="card-subtitle[^"]*">(.*?)</h6>`)
-	cardThumbRe  = regexp.MustCompile(`<img class="card-img-top" src="([^"]+)"`)
-	castLinkRe   = regexp.MustCompile(`(?s)<a href="[^"]*/models/[^"]*"[^>]*>(.*?)</a>`)
-	sceneIDRe    = regexp.MustCompile(`/(\d+)/?$`)
-	modelsSecRe  = regexp.MustCompile(`(?s)<h2[^>]*>\s*Videos with[^<]*</h2>(.*?)(?:<h2|$)`)
-	detailTagsRe = regexp.MustCompile(`(?s)Tags:(.*?)</p>`)
-	tagLinkRe    = regexp.MustCompile(`(?s)<a href="[^"]*/videos/[^"]*"[^>]*>(.*?)</a>`)
-	detailDescRe = regexp.MustCompile(`(?s)<h2 class="font-weight-bold h2-responsive">[^<]*</h2>\s*<p>(.*?)</p>`)
-	tagSuffixRe  = regexp.MustCompile(`\s*\([^()]*\)$`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	cardSplitRe  = lazyre.New(`<div class="card border-0`)
+	cardLinkRe   = lazyre.New(`<a href="([^"]+)" class="card-link">(.*?)</a>`)
+	cardMetaRe   = lazyre.New(`<p class="card-subtitle[^"]*">\s*([A-Za-z]+ \d{1,2}, \d{4})\s*\|\s*Duration:\s*([\d:]+)`)
+	cardCastRe   = lazyre.New(`(?s)<h6 class="card-subtitle[^"]*">(.*?)</h6>`)
+	cardThumbRe  = lazyre.New(`<img class="card-img-top" src="([^"]+)"`)
+	castLinkRe   = lazyre.New(`(?s)<a href="[^"]*/models/[^"]*"[^>]*>(.*?)</a>`)
+	sceneIDRe    = lazyre.New(`/(\d+)/?$`)
+	modelsSecRe  = lazyre.New(`(?s)<h2[^>]*>\s*Videos with[^<]*</h2>(.*?)(?:<h2|$)`)
+	detailTagsRe = lazyre.New(`(?s)Tags:(.*?)</p>`)
+	tagLinkRe    = lazyre.New(`(?s)<a href="[^"]*/videos/[^"]*"[^>]*>(.*?)</a>`)
+	detailDescRe = lazyre.New(`(?s)<h2 class="font-weight-bold h2-responsive">[^<]*</h2>\s*<p>(.*?)</p>`)
+	tagSuffixRe  = lazyre.New(`\s*\([^()]*\)$`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 var dateLayouts = []string{"Jan 2, 2006"}

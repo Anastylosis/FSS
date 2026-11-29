@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -61,7 +62,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	return out, nil
 }
 
-var modelPageRe = regexp.MustCompile(`/models/([a-z0-9-]+)`)
+var modelPageRe = lazyre.New(`/models/([a-z0-9-]+)`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -109,7 +110,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	})
 }
 
-var nuxtDataRe = regexp.MustCompile(`<script[^>]*id="__NUXT_DATA__"[^>]*>(.*?)</script>`)
+var nuxtDataRe = lazyre.New(`<script[^>]*id="__NUXT_DATA__"[^>]*>(.*?)</script>`)
 
 func (s *Scraper) fetchPage(ctx context.Context, pageURL, dataKey, releasesKey string) ([]map[string]any, bool, error) {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{

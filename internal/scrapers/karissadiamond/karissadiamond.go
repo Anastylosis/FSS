@@ -19,12 +19,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -62,7 +62,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?karissa-diamond\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?karissa-diamond\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -175,7 +175,7 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 	return kept
 }
 
-var durationRe = regexp.MustCompile(`(?s)id="videoDuration"[^>]*>.*?(\d{1,2}:\d{2}(?::\d{2})?)`)
+var durationRe = lazyre.New(`(?s)id="videoDuration"[^>]*>.*?(\d{1,2}:\d{2}(?::\d{2})?)`)
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it item, now time.Time) models.Scene {
 	id := it.ID.String()

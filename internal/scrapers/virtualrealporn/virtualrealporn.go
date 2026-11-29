@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -348,14 +349,14 @@ type ldMovie struct {
 }
 
 var (
-	ldJSONRe = regexp.MustCompile(`(?s)<script type="application/ld\+json"[^>]*>(.*?)</script>`)
-	slugRe   = regexp.MustCompile(`/([a-z0-9-]+)/?$`)
+	ldJSONRe = lazyre.New(`(?s)<script type="application/ld\+json"[^>]*>(.*?)</script>`)
+	slugRe   = lazyre.New(`/([a-z0-9-]+)/?$`)
 
 	// pornstarNameRe and tagsRe scrape performers/tags directly from the
 	// detail page's "VR Pornstars" and tag-list sections — the current
 	// VideoObject JSON-LD no longer carries this data.
-	pornstarNameRe = regexp.MustCompile(`<span class="vd-pornstar__name">([^<]+)</span>`)
-	tagsRe         = regexp.MustCompile(`<a[^>]*class="vd-tags__tag"[^>]*>([^<]+)</a>`)
+	pornstarNameRe = lazyre.New(`<span class="vd-pornstar__name">([^<]+)</span>`)
+	tagsRe         = lazyre.New(`<a[^>]*class="vd-tags__tag"[^>]*>([^<]+)</a>`)
 )
 
 func (s *Scraper) toScene(body []byte, rawURL, id string, now time.Time) (models.Scene, bool) {

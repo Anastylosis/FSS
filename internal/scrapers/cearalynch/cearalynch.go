@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -28,7 +28,7 @@ const (
 	siteBase   = "https://www.cearalynch.com"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?cearalynch\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?cearalynch\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -145,10 +145,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	urlBlockRe  = regexp.MustCompile(`(?s)<url>(.*?)</url>`)
-	locRe       = regexp.MustCompile(`<loc>\s*([^<]+?)\s*</loc>`)
-	lastmodRe   = regexp.MustCompile(`<lastmod>\s*([^<]+?)\s*</lastmod>`)
-	videoPathRe = regexp.MustCompile(`^https?://[^/]*cearalynch\.com/video/([^/?#]+)$`)
+	urlBlockRe  = lazyre.New(`(?s)<url>(.*?)</url>`)
+	locRe       = lazyre.New(`<loc>\s*([^<]+?)\s*</loc>`)
+	lastmodRe   = lazyre.New(`<lastmod>\s*([^<]+?)\s*</lastmod>`)
+	videoPathRe = lazyre.New(`^https?://[^/]*cearalynch\.com/video/([^/?#]+)$`)
 )
 
 // parseSitemap returns one entry per /video/{slug} <url> block in the sitemap,
@@ -187,9 +187,9 @@ func parseSitemap(base string, body []byte) []sitemapEntry {
 }
 
 var (
-	titleRe = regexp.MustCompile(`(?s)<title>(.*?)</title>`)
-	descRe  = regexp.MustCompile(`<meta\s+name="description"\s+content="([^"]*)"`)
-	thumbRe = regexp.MustCompile(`src="([^"]*/video_image/[^"]+)"`)
+	titleRe = lazyre.New(`(?s)<title>(.*?)</title>`)
+	descRe  = lazyre.New(`<meta\s+name="description"\s+content="([^"]*)"`)
+	thumbRe = lazyre.New(`src="([^"]*/video_image/[^"]+)"`)
 )
 
 type detailData struct {

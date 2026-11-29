@@ -8,12 +8,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -27,11 +27,11 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?javhd\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?javhd\.com(?:/|$)`)
 
-	cardRe  = regexp.MustCompile(`(?s)<thumb-component\b(.*?)</thumb-component>`)
-	attrRe  = regexp.MustCompile(`([a-z-]+)="([^"]*)"`)
-	tagStip = regexp.MustCompile(`<[^>]+>`)
+	cardRe  = lazyre.New(`(?s)<thumb-component\b(.*?)</thumb-component>`)
+	attrRe  = lazyre.New(`([a-z-]+)="([^"]*)"`)
+	tagStip = lazyre.New(`<[^>]+>`)
 )
 
 // Scraper implements scraper.StudioScraper for javhd.com.

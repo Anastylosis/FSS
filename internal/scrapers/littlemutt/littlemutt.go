@@ -26,11 +26,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -71,7 +71,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.|tour\.)?littlemutt\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.|tour\.)?littlemutt\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -123,11 +123,11 @@ func listingURL(offset int) string {
 var (
 	// The title anchor is the only reliable per-scene marker in this
 	// table-soup markup, so cards are delimited by it.
-	cardRe = regexp.MustCompile(`<a href="/video/(\d+)/([^"]+)" class="videoNameText">([^<]*)</a>`)
+	cardRe = lazyre.New(`<a href="/video/(\d+)/([^"]+)" class="videoNameText">([^<]*)</a>`)
 	// "Released Dec 30th 2023" or the bulk-import "Released Jan 2020".
-	dateRe  = regexp.MustCompile(`Released\s+([A-Z][a-z]{2}\s+\d{1,2}(?:st|nd|rd|th)\s+\d{4}|[A-Z][a-z]{2}\s+\d{4})`)
-	thumbRe = regexp.MustCompile(`<img src="(/WebVideos/[^"]+)"`)
-	descRe  = regexp.MustCompile(`class="videoDescShort">([^<]*)`)
+	dateRe  = lazyre.New(`Released\s+([A-Z][a-z]{2}\s+\d{1,2}(?:st|nd|rd|th)\s+\d{4}|[A-Z][a-z]{2}\s+\d{4})`)
+	thumbRe = lazyre.New(`<img src="(/WebVideos/[^"]+)"`)
+	descRe  = lazyre.New(`class="videoDescShort">([^<]*)`)
 )
 
 type listItem struct {

@@ -28,13 +28,13 @@ import (
 	"context"
 	"html"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -70,14 +70,14 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?hegre\.com(?:/|$)`)
-	filmRe  = regexp.MustCompile(`/films/([a-zA-Z0-9_-]+)`)
-	modelRe = regexp.MustCompile(`/models/([a-zA-Z0-9_-]+)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?hegre\.com(?:/|$)`)
+	filmRe  = lazyre.New(`/films/([a-zA-Z0-9_-]+)`)
+	modelRe = lazyre.New(`/models/([a-zA-Z0-9_-]+)`)
 
-	filmLinkRe  = regexp.MustCompile(`href="/films/([a-zA-Z0-9_-]+)"`)
-	modelLinkRe = regexp.MustCompile(`href="/models/([a-zA-Z0-9_-]+)"`)
-	castRe      = regexp.MustCompile(`<a href="/models/[a-zA-Z0-9_-]+" class="record-model" title="([^"]+)"`)
-	runtimeRe   = regexp.MustCompile(`Runtime:</span>\s*<strong>\s*([0-9:]+)`)
+	filmLinkRe  = lazyre.New(`href="/films/([a-zA-Z0-9_-]+)"`)
+	modelLinkRe = lazyre.New(`href="/models/([a-zA-Z0-9_-]+)"`)
+	castRe      = lazyre.New(`<a href="/models/[a-zA-Z0-9_-]+" class="record-model" title="([^"]+)"`)
+	runtimeRe   = lazyre.New(`Runtime:</span>\s*<strong>\s*([0-9:]+)`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -141,7 +142,7 @@ func (s *Scraper) ListScenes(ctx context.Context, _ string, opts scraper.ListOpt
 	return out, nil
 }
 
-var buildIDRe = regexp.MustCompile(`"buildId":"([^"]+)"`)
+var buildIDRe = lazyre.New(`"buildId":"([^"]+)"`)
 
 func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)

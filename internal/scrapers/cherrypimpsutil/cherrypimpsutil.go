@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -51,24 +52,24 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="item-update[^"]*item-video[^"]*">`)
-	sceneIDRe   = regexp.MustCompile(`/trailers/(\d+)-`)
-	titleRe     = regexp.MustCompile(`(?s)<div class="item-title">\s*<a[^>]+title="([^"]+)"`)
-	sceneURLRe  = regexp.MustCompile(`(?s)<div class="item-title">\s*<a\s+href="([^"]+)"`)
-	thumbRe     = regexp.MustCompile(`<img[^>]+src="([^"]+)"[^>]+class="video_placeholder"`)
-	dateRe      = regexp.MustCompile(`([A-Z][a-z]+ \d{1,2}, \d{4})`)
-	durationRe  = regexp.MustCompile(`(\d+:\d{2})`)
-	performerRe = regexp.MustCompile(`<a[^>]+href="[^"]*models/[^"]*">([^<]+)</a>`)
-	maxPageRe   = regexp.MustCompile(`_(\d+)_d\.html`)
+	cardStartRe = lazyre.New(`<div class="item-update[^"]*item-video[^"]*">`)
+	sceneIDRe   = lazyre.New(`/trailers/(\d+)-`)
+	titleRe     = lazyre.New(`(?s)<div class="item-title">\s*<a[^>]+title="([^"]+)"`)
+	sceneURLRe  = lazyre.New(`(?s)<div class="item-title">\s*<a\s+href="([^"]+)"`)
+	thumbRe     = lazyre.New(`<img[^>]+src="([^"]+)"[^>]+class="video_placeholder"`)
+	dateRe      = lazyre.New(`([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	durationRe  = lazyre.New(`(\d+:\d{2})`)
+	performerRe = lazyre.New(`<a[^>]+href="[^"]*models/[^"]*">([^<]+)</a>`)
+	maxPageRe   = lazyre.New(`_(\d+)_d\.html`)
 
-	dvdCardStartRe = regexp.MustCompile(`<div class="item-update[^"]*item-model[^"]*col">`)
-	dvdLinkRe      = regexp.MustCompile(`<a\s+href="([^"]+/dvds/[^"]+\.html)"`)
-	dvdPageRe      = regexp.MustCompile(`dvds_page_(\d+)\.html`)
+	dvdCardStartRe = lazyre.New(`<div class="item-update[^"]*item-model[^"]*col">`)
+	dvdLinkRe      = lazyre.New(`<a\s+href="([^"]+/dvds/[^"]+\.html)"`)
+	dvdPageRe      = lazyre.New(`dvds_page_(\d+)\.html`)
 
-	seriesSlugRe   = regexp.MustCompile(`/series/([^_/.]+)`)
-	categorySlugRe = regexp.MustCompile(`/categories/([^_/.]+)`)
-	modelSlugRe    = regexp.MustCompile(`/models/([^_/.]+?)(?:\.html)?$`)
-	dvdSlugRe      = regexp.MustCompile(`/dvds/([^_/.]+?)(?:\.html)?$`)
+	seriesSlugRe   = lazyre.New(`/series/([^_/.]+)`)
+	categorySlugRe = lazyre.New(`/categories/([^_/.]+)`)
+	modelSlugRe    = lazyre.New(`/models/([^_/.]+?)(?:\.html)?$`)
+	dvdSlugRe      = lazyre.New(`/dvds/([^_/.]+?)(?:\.html)?$`)
 )
 
 const cardEnd = "<!--//item-update-->"

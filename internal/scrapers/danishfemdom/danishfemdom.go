@@ -5,11 +5,11 @@ import (
 	"context"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -41,7 +41,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?danishfemdom\.com(?:/(?:en/?(?:trailers/?)?)?)?(?:[?#].*)?$`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?danishfemdom\.com(?:/(?:en/?(?:trailers/?)?)?)?(?:[?#].*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -97,12 +97,12 @@ func (noCardsError) Error() string { return "no trailer cards found" }
 var errNoCards = noCardsError{}
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="col-3-6 dfcustomsearch"`)
-	fnRe        = regexp.MustCompile(`href="/en/trailers/video/\?fn=(\d+)"`)
-	thumbRe     = regexp.MustCompile(`<img class="img1" data-preview-src="([^"]*)" src="([^"]+)"`)
-	durRe       = regexp.MustCompile(`<span style="float:right">([\d.:]+)</span>`)
-	titleRe     = regexp.MustCompile(`<h3>(.*?)</h3>`)
-	descRe      = regexp.MustCompile(`(?s)</a>\s*(?:<span>[^<]*</span>\s*<br\s*/?>\s*)?<p>(.*?)</p>`)
+	cardSplitRe = lazyre.New(`<div class="col-3-6 dfcustomsearch"`)
+	fnRe        = lazyre.New(`href="/en/trailers/video/\?fn=(\d+)"`)
+	thumbRe     = lazyre.New(`<img class="img1" data-preview-src="([^"]*)" src="([^"]+)"`)
+	durRe       = lazyre.New(`<span style="float:right">([\d.:]+)</span>`)
+	titleRe     = lazyre.New(`<h3>(.*?)</h3>`)
+	descRe      = lazyre.New(`(?s)</a>\s*(?:<span>[^<]*</span>\s*<br\s*/?>\s*)?<p>(.*?)</p>`)
 )
 
 func parseListing(body []byte, studioURL string, now time.Time) []models.Scene {

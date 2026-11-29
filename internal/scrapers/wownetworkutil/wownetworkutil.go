@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -75,7 +76,7 @@ type sitemapURL struct {
 	Loc string `xml:"loc"`
 }
 
-var trailerPathRe = regexp.MustCompile(`/tour/trailer/[^/]+/([a-z0-9-]+)$`)
+var trailerPathRe = lazyre.New(`/tour/trailer/[^/]+/([a-z0-9-]+)$`)
 
 // siteRoot returns the scheme://host origin of rawURL, dropping any path so the
 // root sitemap can be located regardless of which sub-URL was supplied.
@@ -254,7 +255,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, pageURL, studioURL string, li
 	}, nil
 }
 
-var performerTagRe = regexp.MustCompile(`<a[^>]*data-property="model"[^>]*>([^<]+)</a>`)
+var performerTagRe = lazyre.New(`<a[^>]*data-property="model"[^>]*>([^<]+)</a>`)
 
 func parseDescriptionPerformers(desc string) []string {
 	matches := performerTagRe.FindAllStringSubmatch(desc, -1)
@@ -271,8 +272,8 @@ func parseDescriptionPerformers(desc string) []string {
 	return performers
 }
 
-var listingCardRe = regexp.MustCompile(`(?s)data-href="/tour/trailer/[^"]*?/([a-z0-9-]+)".*?(?:</div>\s*</div>\s*</div>)`)
-var listingModelRe = regexp.MustCompile(`class="model meta-list-item">([^<]+)`)
+var listingCardRe = lazyre.New(`(?s)data-href="/tour/trailer/[^"]*?/([a-z0-9-]+)".*?(?:</div>\s*</div>\s*</div>)`)
+var listingModelRe = lazyre.New(`class="model meta-list-item">([^<]+)`)
 
 func (s *Scraper) fetchListingPerformers(ctx context.Context, listingURL string) map[string][]string {
 	result := make(map[string][]string)

@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -143,7 +144,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 // channelStudioRe matches the /videos/studios/{id}/{slug} channel URLs that the
 // site 301-redirects to ?series={id} listing filters.
-var channelStudioRe = regexp.MustCompile(`/videos/studios/\d+/([a-z0-9-]+)`)
+var channelStudioRe = lazyre.New(`/videos/studios/\d+/([a-z0-9-]+)`)
 
 // resolveListing returns the listing path (with any query string) and the
 // studio display name for the given input URL. For the main scraper it honours
@@ -202,32 +203,32 @@ func seriesStudioName(series string) string {
 
 var (
 	// cardRe isolates each listing card. Cards open with a scene-widget article.
-	cardRe = regexp.MustCompile(`(?s)<article class="scene-widget[^"]*"\s+data-scene-id="(\d+)".*?</article>`)
+	cardRe = lazyre.New(`(?s)<article class="scene-widget[^"]*"\s+data-scene-id="(\d+)".*?</article>`)
 	// cardLinkRe pulls the detail href from a card.
-	cardLinkRe = regexp.MustCompile(`href="(/\d+/[^"]+streaming-scene-video\.html)"`)
+	cardLinkRe = lazyre.New(`href="(/\d+/[^"]+streaming-scene-video\.html)"`)
 	// cardTitleRe pulls the title from the scene-title <h6>.
-	cardTitleRe = regexp.MustCompile(`(?s)<a class="scene-title"[^>]*>.*?<h6>\s*(.*?)\s*</h6>`)
+	cardTitleRe = lazyre.New(`(?s)<a class="scene-title"[^>]*>.*?<h6>\s*(.*?)\s*</h6>`)
 	// cardThumbRe pulls the lazy-loaded thumbnail.
-	cardThumbRe = regexp.MustCompile(`data-src="([^"]+)"`)
+	cardThumbRe = lazyre.New(`data-src="([^"]+)"`)
 	// cardPerfBlockRe / cardLenRe pull the secondary card details.
-	cardPerfBlockRe = regexp.MustCompile(`(?s)<p class="scene-performer-names">(.*?)</p>`)
-	cardLenRe       = regexp.MustCompile(`(?s)<p class="scene-length">\s*(\d+)\s*min`)
+	cardPerfBlockRe = lazyre.New(`(?s)<p class="scene-performer-names">(.*?)</p>`)
+	cardLenRe       = lazyre.New(`(?s)<p class="scene-length">\s*(\d+)\s*min`)
 
 	// pageNumRe finds pagination page numbers for a total estimate.
-	pageNumRe = regexp.MustCompile(`[?&]page=(\d+)`)
+	pageNumRe = lazyre.New(`[?&]page=(\d+)`)
 
 	// detailTitleRe pulls the page title from the video-title block.
-	detailTitleRe = regexp.MustCompile(`(?s)<div class="container-fluid video-title">\s*<h1[^>]*>\s*(.*?)\s*</h1>`)
-	detailDescRe  = regexp.MustCompile(`(?i)<meta\s+name="Description"\s+content="([^"]*)"`)
-	detailOGImgRe = regexp.MustCompile(`(?i)<meta\s+property="og:image"\s+content="([^"]*)"`)
+	detailTitleRe = lazyre.New(`(?s)<div class="container-fluid video-title">\s*<h1[^>]*>\s*(.*?)\s*</h1>`)
+	detailDescRe  = lazyre.New(`(?i)<meta\s+name="Description"\s+content="([^"]*)"`)
+	detailOGImgRe = lazyre.New(`(?i)<meta\s+property="og:image"\s+content="([^"]*)"`)
 	// detailReleaseRe / detailLenRe parse the release-date <div> lines.
-	detailReleaseRe = regexp.MustCompile(`(?s)<div class="release-date"><span[^>]*>Released:</span>\s*(.*?)\s*</div>`)
-	detailLenRe     = regexp.MustCompile(`(?s)<div class="release-date"><span[^>]*>Length:</span>\s*(\d+)\s*min`)
+	detailReleaseRe = lazyre.New(`(?s)<div class="release-date"><span[^>]*>Released:</span>\s*(.*?)\s*</div>`)
+	detailLenRe     = lazyre.New(`(?s)<div class="release-date"><span[^>]*>Length:</span>\s*(\d+)\s*min`)
 	// detailPerfRe pulls performer names from the headshot blocks.
-	detailPerfRe = regexp.MustCompile(`(?s)<a href="/scenes/\d+/[^"]+streaming-pornstar-videos\.html"[^>]*data-Label="Performer">.*?<div class="performer-name">\s*(.*?)\s*</div>`)
+	detailPerfRe = lazyre.New(`(?s)<a href="/scenes/\d+/[^"]+streaming-pornstar-videos\.html"[^>]*data-Label="Performer">.*?<div class="performer-name">\s*(.*?)\s*</div>`)
 	// detailTagBlockRe / detailTagRe pull the scene tags scoped to the tags div.
-	detailTagBlockRe = regexp.MustCompile(`(?s)<div class="tags">.*?</div>`)
-	detailTagRe      = regexp.MustCompile(`data-Label="Tag"\s*>([^<]+)</a>`)
+	detailTagBlockRe = lazyre.New(`(?s)<div class="tags">.*?</div>`)
+	detailTagRe      = lazyre.New(`data-Label="Tag"\s*>([^<]+)</a>`)
 )
 
 type listItem struct {

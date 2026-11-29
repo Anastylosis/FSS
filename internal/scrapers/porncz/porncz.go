@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -24,7 +24,7 @@ const (
 	perPage     = 30
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?porncz\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?porncz\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -73,8 +73,8 @@ type listItem struct {
 }
 
 var (
-	pornstarPathRe = regexp.MustCompile(`/en/pornstars/([a-z0-9-]+)`)
-	trailersPathRe = regexp.MustCompile(`/en/free-trailers/([a-z0-9-]+)`)
+	pornstarPathRe = lazyre.New(`/en/pornstars/([a-z0-9-]+)`)
+	trailersPathRe = lazyre.New(`/en/free-trailers/([a-z0-9-]+)`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -227,11 +227,11 @@ func (s *Scraper) scrapePaginated(ctx context.Context, opts scraper.ListOpts, ou
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`(?s)class="card card--item video-thumbnails"`)
-	slugRe      = regexp.MustCompile(`href="/en/([a-z0-9][a-z0-9-]*)" class="card__link`)
-	thumbRe     = regexp.MustCompile(`data-src="(https://img2\.porncz\.com/[^"]+)"`)
-	altRe       = regexp.MustCompile(`alt="([^"]+)"`)
-	siteRe      = regexp.MustCompile(`icon-website[^<]*</i>\s*([a-z0-9.-]+\.\w+)`)
+	cardStartRe = lazyre.New(`(?s)class="card card--item video-thumbnails"`)
+	slugRe      = lazyre.New(`href="/en/([a-z0-9][a-z0-9-]*)" class="card__link`)
+	thumbRe     = lazyre.New(`data-src="(https://img2\.porncz\.com/[^"]+)"`)
+	altRe       = lazyre.New(`alt="([^"]+)"`)
+	siteRe      = lazyre.New(`icon-website[^<]*</i>\s*([a-z0-9.-]+\.\w+)`)
 )
 
 func parseListingCards(body []byte) []listItem {
@@ -273,7 +273,7 @@ func parseListingCards(body []byte) []listItem {
 	return items
 }
 
-var maxPageRe = regexp.MustCompile(`page=(\d+)`)
+var maxPageRe = lazyre.New(`page=(\d+)`)
 
 func parseTotalPages(body []byte) int {
 	maxPage := 0

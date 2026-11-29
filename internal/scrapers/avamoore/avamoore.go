@@ -6,10 +6,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -21,7 +21,7 @@ const (
 
 var siteBase = "https://www.ava-moore.com"
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.|video\.)?ava-moore\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.|video\.)?ava-moore\.com(?:/|$)`)
 
 type Scraper struct {
 	Client *http.Client

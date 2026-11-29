@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -42,7 +42,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"beautifulagony.com"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?beautifulagony\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?beautifulagony\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -127,10 +127,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	idRe    = regexp.MustCompile(`class="agonyid">#(\d+)</font>`)
-	dateRe  = regexp.MustCompile(`class="thumb_release_date_div">\s*(\d{2}\s+\w+\s+\d{4})`)
-	thumbRe = regexp.MustCompile(`src="(https://bcdn\.beautifulagony\.com/[^"]+)"`)
-	hdRe    = regexp.MustCompile(`class="hdtext"`)
+	idRe    = lazyre.New(`class="agonyid">#(\d+)</font>`)
+	dateRe  = lazyre.New(`class="thumb_release_date_div">\s*(\d{2}\s+\w+\s+\d{4})`)
+	thumbRe = lazyre.New(`src="(https://bcdn\.beautifulagony\.com/[^"]+)"`)
+	hdRe    = lazyre.New(`class="hdtext"`)
 )
 
 func (s *Scraper) fetchPage(ctx context.Context, pageURL, studioURL string) ([]models.Scene, error) {
@@ -195,7 +195,7 @@ func parseListingPage(body []byte, studioURL string) []models.Scene {
 	return scenes
 }
 
-var vidBlockRe = regexp.MustCompile(`(?s)<div class="vid">`)
+var vidBlockRe = lazyre.New(`(?s)<div class="vid">`)
 
 func splitVidBlocks(body []byte) [][]byte {
 	locs := vidBlockRe.FindAllIndex(body, -1)

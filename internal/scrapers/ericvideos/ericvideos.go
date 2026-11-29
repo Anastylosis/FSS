@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -30,14 +31,14 @@ const (
 )
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?ericvideos\.com(?:/|$)`)
-	cardRe     = regexp.MustCompile(`<div class="vod-item[^"]*"`)
-	linkRe     = regexp.MustCompile(`/EN/vod/(\d+)/(\d+)/([a-z0-9-]+)`)
-	titleRe    = regexp.MustCompile(`(?s)<div class="video_titre">\s*<h3>(.*?)</h3>`)
-	thumbRe    = regexp.MustCompile(`<img[^>]+src="(/medias-cache/[^"]+)"`)
-	durationRe = regexp.MustCompile(`class="duree"[^>]*>.*?(\d+)\s*min`)
-	actorRe    = regexp.MustCompile(`/EN/acteurs/(\d+)/([^"]+)"`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?ericvideos\.com(?:/|$)`)
+	cardRe     = lazyre.New(`<div class="vod-item[^"]*"`)
+	linkRe     = lazyre.New(`/EN/vod/(\d+)/(\d+)/([a-z0-9-]+)`)
+	titleRe    = lazyre.New(`(?s)<div class="video_titre">\s*<h3>(.*?)</h3>`)
+	thumbRe    = lazyre.New(`<img[^>]+src="(/medias-cache/[^"]+)"`)
+	durationRe = lazyre.New(`class="duree"[^>]*>.*?(\d+)\s*min`)
+	actorRe    = lazyre.New(`/EN/acteurs/(\d+)/([^"]+)"`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

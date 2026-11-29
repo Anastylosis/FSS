@@ -3,9 +3,9 @@ package aylo
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/ayloutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -107,7 +107,7 @@ var sites = []siteConfig{
 type siteScraper struct {
 	aylo     *ayloutil.Scraper
 	config   siteConfig
-	matchRe  *regexp.Regexp
+	matchRe  *lazyre.Regexp
 	patterns []string
 }
 
@@ -130,7 +130,7 @@ func init() {
 		for _, d := range allDomains {
 			reparts = append(reparts, strings.ReplaceAll(d, ".", `\.`))
 		}
-		re := regexp.MustCompile(fmt.Sprintf(`^https?://(?:www\.)?(?:%s)(?:/|$)`, strings.Join(reparts, "|")))
+		re := lazyre.New(fmt.Sprintf(`^https?://(?:www\.)?(?:%s)(?:/|$)`, strings.Join(reparts, "|")))
 
 		patterns := []string{cfg.Domain}
 		patterns = append(patterns, cfg.AltDomains...)

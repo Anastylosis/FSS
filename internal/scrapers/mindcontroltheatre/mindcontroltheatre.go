@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -51,11 +52,11 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?mindcontroltheatre\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?mindcontroltheatre\.com(?:/|$)`)
 	// `/movies/…` is a browse page and `/movie-image/…` an asset; only
 	// `/movie/{slug}` is a scene.
-	scenePathRe = regexp.MustCompile(`^/movie/([^/?#]+)$`)
-	locRe       = regexp.MustCompile(`<loc>\s*([^<\s]+)\s*</loc>`)
+	scenePathRe = lazyre.New(`^/movie/([^/?#]+)$`)
+	locRe       = lazyre.New(`<loc>\s*([^<\s]+)\s*</loc>`)
 )
 
 func (s *Scraper) ID() string { return siteID }
@@ -264,23 +265,23 @@ type movieData struct {
 }
 
 var (
-	scriptRe = regexp.MustCompile(`(?s)<script.*?</script>`)
-	styleRe  = regexp.MustCompile(`(?s)<style.*?</style>`)
+	scriptRe = lazyre.New(`(?s)<script.*?</script>`)
+	styleRe  = lazyre.New(`(?s)<style.*?</style>`)
 	h1Re     = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
 	castRe   = regexp.MustCompile(`(?s)<div id="cast">(.*?)</div>`)
 	// The description block holds the synopsis paragraphs and then a `data`
 	// line: "9 August 2026 • 3840x 2160 • 30 minutes • hd: 862.1MB • 4k: 3.3GB".
 	descBlockRe = regexp.MustCompile(`(?s)<div id="description">(.*?)</div>`)
 	dataLineRe  = regexp.MustCompile(`(?s)<p id="data">(.*?)</p>`)
-	paraRe      = regexp.MustCompile(`(?s)<p>(.*?)</p>`)
-	anchorRe    = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	paraRe      = lazyre.New(`(?s)<p>(.*?)</p>`)
+	anchorRe    = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 	posterRe    = regexp.MustCompile(`poster="([^"]+)"`)
 	sourceRe    = regexp.MustCompile(`<source[^>]+src="([^"]+\.mp4)"`)
-	priceRe     = regexp.MustCompile(`\$([\d.]+)`)
+	priceRe     = lazyre.New(`\$([\d.]+)`)
 	buyBoxRe    = regexp.MustCompile(`(?s)<div class="buybox">(.*?)</div>`)
 	dateRe      = regexp.MustCompile(`(\d{1,2}\s+[A-Za-z]+\s+\d{4})`)
 	minutesRe   = regexp.MustCompile(`(\d+)\s*minutes?`)
-	resRe       = regexp.MustCompile(`(\d{3,4})\s*x\s*(\d{3,4})`)
+	resRe       = lazyre.New(`(\d{3,4})\s*x\s*(\d{3,4})`)
 )
 
 func parseMovie(body string) movieData {
@@ -342,7 +343,7 @@ func parseMovie(body string) movieData {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

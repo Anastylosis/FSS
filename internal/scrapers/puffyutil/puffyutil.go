@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -71,36 +72,36 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	anchorRe    = regexp.MustCompile(`(?is)<a\b[^>]*>`)
-	hrefRe      = regexp.MustCompile(`(?i)href=["']([^"']+)["']`)
-	titleAttrRe = regexp.MustCompile(`(?i)title=["']([^"']*)["']`)
+	anchorRe    = lazyre.New(`(?is)<a\b[^>]*>`)
+	hrefRe      = lazyre.New(`(?i)href=["']([^"']+)["']`)
+	titleAttrRe = lazyre.New(`(?i)title=["']([^"']*)["']`)
 
-	ogImageRe = regexp.MustCompile(`(?i)<meta\s+property=["']og:image["']\s+content=["']([^"']+)["']`)
+	ogImageRe = lazyre.New(`(?i)<meta\s+property=["']og:image["']\s+content=["']([^"']+)["']`)
 
 	// Family A (<b>) and Fister Twister (<strong>) share these labels.
 	releasedRe  = regexp.MustCompile(`(?is)Released on:\s*<(?:b|strong)>\s*([^<]+?)\s*</(?:b|strong)>`)
-	durationRe  = regexp.MustCompile(`(?is)Duration:\s*<(?:b|strong)>\s*([^<]+?)\s*</(?:b|strong)>`)
+	durationRe  = lazyre.New(`(?is)Duration:\s*<(?:b|strong)>\s*([^<]+?)\s*</(?:b|strong)>`)
 	featuringRe = regexp.MustCompile(`(?is)Featuring:\s*<(?:b|strong)>(.*?)</(?:b|strong)>`)
 
 	// VirtualPee: <h2 class="video_title"> … </h2> and <li class="vid_duration">.
 	videoTitleRe  = regexp.MustCompile(`(?is)class=["']video_title["'][^>]*>(.*?)</h2>`)
-	vidDurationRe = regexp.MustCompile(`(?i)class=["']vid_duration["'][^>]*>\s*([0-9:]+)`)
+	vidDurationRe = lazyre.New(`(?i)class=["']vid_duration["'][^>]*>\s*([0-9:]+)`)
 
-	girlsLinkRe = regexp.MustCompile(`(?is)/girls/[a-z0-9-]+/?["'][^>]*>\s*([^<]+?)\s*</a>`)
+	girlsLinkRe = lazyre.New(`(?is)/girls/[a-z0-9-]+/?["'][^>]*>\s*([^<]+?)\s*</a>`)
 
-	descRe     = regexp.MustCompile(`(?is)class=["'][^"']*movie-description[^"']*["'][^>]*>(.*?)</`)
-	metaDescRe = regexp.MustCompile(`(?i)<meta\s+name=["']description["']\s+content=["']([^"']*)["']`)
+	descRe     = lazyre.New(`(?is)class=["'][^"']*movie-description[^"']*["'][^>]*>(.*?)</`)
+	metaDescRe = lazyre.New(`(?i)<meta\s+name=["']description["']\s+content=["']([^"']*)["']`)
 
 	dateSpanRe = regexp.MustCompile(`(?is)class=["'][^"']*\bdate\b[^"']*["'][^>]*>\s*([^<]+?)\s*<`)
 	dateMDYRe  = regexp.MustCompile(`\b(\d{2}/\d{2}/\d{4})\b`)
 	dateTxtRe  = regexp.MustCompile(`\b([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4})\b`)
-	thumbRe    = regexp.MustCompile(`(?i)["'](https?:)?//media\.[^"']+/cover/[^"']+\.jpg`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	thumbRe    = lazyre.New(`(?i)["'](https?:)?//media\.[^"']+/cover/[^"']+\.jpg`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 
 	// Listing-card duration (e.g. VIPissy "glyphicon-time … 28:10").
-	durHintRe = regexp.MustCompile(`(?is)(?:glyphicon-time|fa-clock|time-counter|vid_duration).{0,80}?(\d{1,2}:\d{2}(?::\d{2})?)`)
+	durHintRe = lazyre.New(`(?is)(?:glyphicon-time|fa-clock|time-counter|vid_duration).{0,80}?(\d{1,2}:\d{2}(?::\d{2})?)`)
 	// Marker after which detail-page links belong to "related / more videos".
-	relatedRe = regexp.MustCompile(`(?i)(related|more videos|more from|also like|you may)`)
+	relatedRe = lazyre.New(`(?i)(related|more videos|more from|also like|you may)`)
 )
 
 // denySlug holds path segments that look like a scene slug but are navigation.

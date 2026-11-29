@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -127,7 +128,7 @@ func (s *Scraper) fetchAll(ctx context.Context) ([]APIVideo, error) {
 	return videos, nil
 }
 
-var modelPathRe = regexp.MustCompile(`(?i)#/models/(.+)`)
+var modelPathRe = lazyre.New(`(?i)#/models/(.+)`)
 
 func ParseFilter(studioURL string) string {
 	u, err := url.Parse(studioURL)
@@ -151,7 +152,7 @@ func matchesFilter(videoName, filter string) bool {
 	return strings.ToLower(ExtractPerformer(videoName)) == filter
 }
 
-var performerRe = regexp.MustCompile(`^(.+?)\s+(?:\d+|all)$`)
+var performerRe = lazyre.New(`^(.+?)\s+(?:\d+|all)$`)
 
 func ExtractPerformer(name string) string {
 	if m := performerRe.FindStringSubmatch(name); m != nil {

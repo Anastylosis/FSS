@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -104,27 +105,27 @@ func (s *Scraper) ListScenes(ctx context.Context, _ string, opts scraper.ListOpt
 
 var (
 	// cardRe isolates each listing card. Cards open with `item grabthis`.
-	cardRe = regexp.MustCompile(`(?s)<div class="item grabthis">.*?<!--//item-->`)
+	cardRe = lazyre.New(`(?s)<div class="item grabthis">.*?<!--//item-->`)
 	// cardLinkRe pulls the trailer href + slug from a card. Hrefs are
 	// protocol-relative (//www.host/tour/trailers/{slug}.html).
-	cardLinkRe = regexp.MustCompile(`href="(?://[^/]+)?/tour/trailers/([^"]+)\.html"`)
+	cardLinkRe = lazyre.New(`href="(?://[^/]+)?/tour/trailers/([^"]+)\.html"`)
 	// cardTitleRe pulls the title from the card's <h2><a ...>Title</a>.
-	cardTitleRe = regexp.MustCompile(`(?s)<span class="item-meta">.*?<h2><a [^>]*>([^<]+)</a>`)
+	cardTitleRe = lazyre.New(`(?s)<span class="item-meta">.*?<h2><a [^>]*>([^<]+)</a>`)
 	// cardThumbRe pulls the 2x content thumbnail.
-	cardThumbRe = regexp.MustCompile(`src0_2x="([^"]+)"`)
-	cardDurRe   = regexp.MustCompile(`<span class="duration">[^<]*<i[^>]*></i>\s*([0-9:]+)`)
-	cardDateRe  = regexp.MustCompile(`<span class="date">[^<]*<i[^>]*></i>\s*(\d{4}-\d{2}-\d{2})`)
+	cardThumbRe = lazyre.New(`src0_2x="([^"]+)"`)
+	cardDurRe   = lazyre.New(`<span class="duration">[^<]*<i[^>]*></i>\s*([0-9:]+)`)
+	cardDateRe  = lazyre.New(`<span class="date">[^<]*<i[^>]*></i>\s*(\d{4}-\d{2}-\d{2})`)
 
 	// pageNumRe finds pagination page numbers for a total estimate.
-	pageNumRe = regexp.MustCompile(`categories/movies/(\d+)/latest/`)
+	pageNumRe = lazyre.New(`categories/movies/(\d+)/latest/`)
 
 	// detailRuntimeRe / detailDateRe parse the trailer-info <h5> line.
-	detailRuntimeRe = regexp.MustCompile(`Runtime:</strong>\s*([0-9:]+)`)
-	detailDateRe    = regexp.MustCompile(`Release date:</strong>\s*(\d{2}/\d{2}/\d{4})`)
+	detailRuntimeRe = lazyre.New(`Runtime:</strong>\s*([0-9:]+)`)
+	detailDateRe    = lazyre.New(`Release date:</strong>\s*(\d{2}/\d{2}/\d{4})`)
 	// detailTagRe pulls "Tagged with" category links scoped to the
 	// categories <span>.
-	detailTagBlockRe = regexp.MustCompile(`(?s)<span class="categories">.*?</span>`)
-	detailTagRe      = regexp.MustCompile(`<a [^>]*href="[^"]*/tour/categories/[^"]+">([^<]+)</a>`)
+	detailTagBlockRe = lazyre.New(`(?s)<span class="categories">.*?</span>`)
+	detailTagRe      = lazyre.New(`<a [^>]*href="[^"]*/tour/categories/[^"]+">([^<]+)</a>`)
 )
 
 type listItem struct {

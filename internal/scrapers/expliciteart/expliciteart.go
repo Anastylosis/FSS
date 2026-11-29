@@ -8,13 +8,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -32,24 +32,24 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?explicite-art\.com(?:/|$)`)
-	pageRe  = regexp.MustCompile(`page\d+\.html$`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?explicite-art\.com(?:/|$)`)
+	pageRe  = lazyre.New(`page\d+\.html$`)
 
-	cardRe = regexp.MustCompile(`(?s)<a href="([^"]*/visitor/video/[^"?#]+-(\d+)\.html)"><img[^>]+src="([^"]+)"[^>]*alt="([^"]*)"`)
+	cardRe = lazyre.New(`(?s)<a href="([^"]*/visitor/video/[^"?#]+-(\d+)\.html)"><img[^>]+src="([^"]+)"[^>]*alt="([^"]*)"`)
 
-	titleRe   = regexp.MustCompile(`(?is)<title>(.*?)</title>`)
-	descRe    = regexp.MustCompile(`(?s)<div class="player-info-desc">(.*?)</div>`)
-	runtimeRe = regexp.MustCompile(`RUNTIME</span>\s*([0-9:]+)`)
-	viewsRe   = regexp.MustCompile(`VIEWS</span>\s*(\d+)`)
-	addedRe   = regexp.MustCompile(`ADDED</span>\s*(\d+)\s*(day|days|hour|hours|month|months)\s*ago`)
-	catsRe    = regexp.MustCompile(`(?s)CATEGORIES</span>\s*<span class="tags">(.*?)</span>`)
-	tagsRe    = regexp.MustCompile(`(?s)TAGS</span>\s*<span class="tags">(.*?)</span>`)
-	starsRe   = regexp.MustCompile(`(?s)PORN ACTRESS IN THE VIDEO</span>(.*?)</div>`)
-	playerRe  = regexp.MustCompile(`file:\s*"([^"]+)"`)
-	posterRe  = regexp.MustCompile(`image:\s*"([^"]+)"`)
+	titleRe   = lazyre.New(`(?is)<title>(.*?)</title>`)
+	descRe    = lazyre.New(`(?s)<div class="player-info-desc">(.*?)</div>`)
+	runtimeRe = lazyre.New(`RUNTIME</span>\s*([0-9:]+)`)
+	viewsRe   = lazyre.New(`VIEWS</span>\s*(\d+)`)
+	addedRe   = lazyre.New(`ADDED</span>\s*(\d+)\s*(day|days|hour|hours|month|months)\s*ago`)
+	catsRe    = lazyre.New(`(?s)CATEGORIES</span>\s*<span class="tags">(.*?)</span>`)
+	tagsRe    = lazyre.New(`(?s)TAGS</span>\s*<span class="tags">(.*?)</span>`)
+	starsRe   = lazyre.New(`(?s)PORN ACTRESS IN THE VIDEO</span>(.*?)</div>`)
+	playerRe  = lazyre.New(`file:\s*"([^"]+)"`)
+	posterRe  = lazyre.New(`image:\s*"([^"]+)"`)
 
-	anchorTextRe = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	anchorTextRe = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 // Scraper implements scraper.StudioScraper for explicite-art.com.

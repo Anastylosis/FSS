@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -51,7 +51,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?cockyboys\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?cockyboys\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -63,19 +63,19 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 var (
 	// Listing card: the "abso" anchor carries both the scene URL and the title.
-	cardRe = regexp.MustCompile(`<a href="(/scenes/[^"]+)" class="abso" title="([^"]+)"`)
+	cardRe = lazyre.New(`<a href="(/scenes/[^"]+)" class="abso" title="([^"]+)"`)
 
-	h1Re       = regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`)
-	releasedRe = regexp.MustCompile(`Released:</strong>\s*([0-9]{2}/[0-9]{2}/[0-9]{4})`)
-	ogImageRe  = regexp.MustCompile(`<meta property="og:image" content="([^"]+)"`)
-	ogTitleRe  = regexp.MustCompile(`<meta property="og:title" content="([^"]+)"`)
-	thumbIDRe  = regexp.MustCompile(`/contentthumbs/(\d+)\.`)
+	h1Re       = lazyre.New(`(?s)<h1[^>]*>(.*?)</h1>`)
+	releasedRe = lazyre.New(`Released:</strong>\s*([0-9]{2}/[0-9]{2}/[0-9]{4})`)
+	ogImageRe  = lazyre.New(`<meta property="og:image" content="([^"]+)"`)
+	ogTitleRe  = lazyre.New(`<meta property="og:title" content="([^"]+)"`)
+	thumbIDRe  = lazyre.New(`/contentthumbs/(\d+)\.`)
 
-	catSectionRe = regexp.MustCompile(`(?s)Categorized Under:</strong>(.*?)</p>`)
-	catLinkRe    = regexp.MustCompile(`/categories/[^"]*\.html">([^<]*)</a>`)
+	catSectionRe = lazyre.New(`(?s)Categorized Under:</strong>(.*?)</p>`)
+	catLinkRe    = lazyre.New(`/categories/[^"]*\.html">([^<]*)</a>`)
 
-	modelGridRe = regexp.MustCompile(`(?s)movieModels__grid">(.*?)</div>`)
-	modelNameRe = regexp.MustCompile(`<a class="name gothamy" href="/models/[^"]+\.html" title="([^"]+)"`)
+	modelGridRe = lazyre.New(`(?s)movieModels__grid">(.*?)</div>`)
+	modelNameRe = lazyre.New(`<a class="name gothamy" href="/models/[^"]+\.html" title="([^"]+)"`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -256,7 +256,7 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 	return httpx.ReadBody(resp.Body)
 }
 
-var tagStripRe = regexp.MustCompile(`<[^>]+>`)
+var tagStripRe = lazyre.New(`<[^>]+>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, "")

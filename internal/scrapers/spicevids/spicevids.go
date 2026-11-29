@@ -2,8 +2,8 @@ package spicevids
 
 import (
 	"context"
-	"regexp"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/ayloutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -35,7 +35,7 @@ func (s *spicevidsScraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?spicevids\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?spicevids\.com(?:/|$)`)
 
 func (s *spicevidsScraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)

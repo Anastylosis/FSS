@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -47,7 +47,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?crunchboy\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?crunchboy\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -123,10 +123,10 @@ func (p *parsedItem) toScene(studioURL string, now time.Time) models.Scene {
 }
 
 var (
-	detailIDRe = regexp.MustCompile(`/en/videos/detail/(\d+)-`)
-	durationRe = regexp.MustCompile(`(\d+)\s*min`)
-	studioRe   = regexp.MustCompile(`text-uppercase">([^<]+)`)
-	maxPageRe  = regexp.MustCompile(`[?&]page=(\d+)`)
+	detailIDRe = lazyre.New(`/en/videos/detail/(\d+)-`)
+	durationRe = lazyre.New(`(\d+)\s*min`)
+	studioRe   = lazyre.New(`text-uppercase">([^<]+)`)
+	maxPageRe  = lazyre.New(`[?&]page=(\d+)`)
 )
 
 func parseListing(body []byte) ([]parsedItem, int) {

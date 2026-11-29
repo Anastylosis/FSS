@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -102,7 +103,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 // studioPathRe recognises the per-studio listing the network files its brands
 // under.
-var studioPathRe = regexp.MustCompile(`(/movies/studio/\d+/[^/?#]+)`)
+var studioPathRe = lazyre.New(`(/movies/studio/\d+/[^/?#]+)`)
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
@@ -264,24 +265,24 @@ var errNoCards = errors.New("listing page has no scene cards")
 
 var (
 	// Cards carry a wire:key="{id}" attribute since the 2026-09 markup.
-	cardStartRe = regexp.MustCompile(`<div class="movieItem"[^>]*>`)
+	cardStartRe = lazyre.New(`<div class="movieItem"[^>]*>`)
 	// The DVD strip is a full-width grid cell holding a "View all DVDs"
 	// button that switches the listing type.
-	colSpanRe    = regexp.MustCompile(`<div class="col-span-[^"]*"`)
-	divTagRe     = regexp.MustCompile(`<div\b|</div>`)
+	colSpanRe    = lazyre.New(`<div class="col-span-[^"]*"`)
+	divTagRe     = lazyre.New(`<div\b|</div>`)
 	dvdSwitch    = []byte(`setType('movie')`)
 	pagerNav     = []byte(`aria-label="Pagination Navigation"`)
 	pagerNext    = []byte(`wire:click="nextPage(`)
-	sceneCountRe = regexp.MustCompile(`sceneCount(?:&quot;|")\s*:\s*(\d+)`)
-	cardURLRe    = regexp.MustCompile(`href="([^"]*/movie/(\d+)/[^"]*)"`)
-	cardThumbRe  = regexp.MustCompile(`<img src="([^"]+)"`)
-	cardTitleRe  = regexp.MustCompile(`(?s)<div class="title">.*?<a[^>]*>(.*?)</a>`)
-	cardActorRe  = regexp.MustCompile(`(?s)<div class="actors">(.*?)</div>`)
-	cardDateRe   = regexp.MustCompile(`(\d{2}\.\d{2}\.\d{4})`)
+	sceneCountRe = lazyre.New(`sceneCount(?:&quot;|")\s*:\s*(\d+)`)
+	cardURLRe    = lazyre.New(`href="([^"]*/movie/(\d+)/[^"]*)"`)
+	cardThumbRe  = lazyre.New(`<img src="([^"]+)"`)
+	cardTitleRe  = lazyre.New(`(?s)<div class="title">.*?<a[^>]*>(.*?)</a>`)
+	cardActorRe  = lazyre.New(`(?s)<div class="actors">(.*?)</div>`)
+	cardDateRe   = lazyre.New(`(\d{2}\.\d{2}\.\d{4})`)
 
-	detailTitleRe = regexp.MustCompile(`(?s)<div class="movieTitle">(.*?)</div>`)
+	detailTitleRe = lazyre.New(`(?s)<div class="movieTitle">(.*?)</div>`)
 	// "Released on: 26-08-2026 by: <a …>SplatBukkake</a>"
-	detailReleaseRe = regexp.MustCompile(`(?s)Released on:\s*(\d{2}-\d{2}-\d{4})\s*by:\s*<a[^>]*>(.*?)</a>`)
+	detailReleaseRe = lazyre.New(`(?s)Released on:\s*(\d{2}-\d{2}-\d{4})\s*by:\s*<a[^>]*>(.*?)</a>`)
 	// The description is bare text after the release line's enclosing divs
 	// close, ending at the <br> the cast list follows.
 	// The description is one bare text node between the release block's
@@ -289,10 +290,10 @@ var (
 	// a window after the release line, because a scene with no description at
 	// all would otherwise let the search run on into the related-movies grid
 	// and store a neighbour's card text.
-	detailDescRe   = regexp.MustCompile(`(?s)</div>\s*([^<]{10,})\s*<br`)
-	anchorRe       = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	blockCommentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
-	tagStripRe     = regexp.MustCompile(`<[^>]*>`)
+	detailDescRe   = lazyre.New(`(?s)</div>\s*([^<]{10,})\s*<br`)
+	anchorRe       = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	blockCommentRe = lazyre.New(`(?s)<!--.*?-->`)
+	tagStripRe     = lazyre.New(`<[^>]*>`)
 )
 
 type pagerInfo struct {

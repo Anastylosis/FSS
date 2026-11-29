@@ -8,13 +8,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -73,11 +73,11 @@ var (
 	//   /modelprofile/<id>/<slug>  — current on DigitalPlayground
 	// Order matters: longer alternatives first so the regex engine prefers
 	// /modelprofile/ over /model/.
-	pornstarRe = regexp.MustCompile(`/(?:modelprofile|pornstar|model)/(\d+)`)
-	categoryRe = regexp.MustCompile(`/category/(\d+)`)
-	siteRe     = regexp.MustCompile(`/(?:site|collection)/(\d+)`)
-	seriesRe   = regexp.MustCompile(`/series/(\d+)`)
-	siteSlugRe = regexp.MustCompile(`/sites/([a-z0-9-]+)`)
+	pornstarRe = lazyre.New(`/(?:modelprofile|pornstar|model)/(\d+)`)
+	categoryRe = lazyre.New(`/category/(\d+)`)
+	siteRe     = lazyre.New(`/(?:site|collection)/(\d+)`)
+	seriesRe   = lazyre.New(`/series/(\d+)`)
+	siteSlugRe = lazyre.New(`/sites/([a-z0-9-]+)`)
 )
 
 func ParseFilter(rawURL string) Filter {
@@ -541,7 +541,7 @@ func ParseDate(s string) time.Time {
 	return t.UTC()
 }
 
-var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
+var slugRe = lazyre.New(`[^a-z0-9]+`)
 
 func Slugify(title string) string {
 	s := strings.ToLower(title)

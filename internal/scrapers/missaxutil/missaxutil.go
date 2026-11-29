@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -53,7 +54,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 	return s.matchRe.MatchString(u)
 }
 
-var modelRe = regexp.MustCompile(`/tour/models/`)
+var modelRe = lazyre.New(`/tour/models/`)
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	if opts.Workers <= 0 {
@@ -215,13 +216,13 @@ func estimateTotal(firstPageCount int) int {
 }
 
 var (
-	sceneBlockRe = regexp.MustCompile(`(?s)photo-thumb video-thumb">(.*?)<!-- end photo-thumb -->`)
-	sceneLinkRe  = regexp.MustCompile(`href="(https?://[^"]*?/tour/trailers/[^"]+\.html)"`)
-	sceneTitleRe = regexp.MustCompile(`title="([^"]+)"`)
-	sceneIDRe    = regexp.MustCompile(`contentthumbs/\d+/\d+/(\d+)-`)
-	thumbRe      = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	performersRe = regexp.MustCompile(`(?s)class="model-name">\s*(.*?)\s*</p>`)
-	performerRe  = regexp.MustCompile(`>([^<]+)</a>`)
+	sceneBlockRe = lazyre.New(`(?s)photo-thumb video-thumb">(.*?)<!-- end photo-thumb -->`)
+	sceneLinkRe  = lazyre.New(`href="(https?://[^"]*?/tour/trailers/[^"]+\.html)"`)
+	sceneTitleRe = lazyre.New(`title="([^"]+)"`)
+	sceneIDRe    = lazyre.New(`contentthumbs/\d+/\d+/(\d+)-`)
+	thumbRe      = lazyre.New(`src0_1x="([^"]+)"`)
+	performersRe = lazyre.New(`(?s)class="model-name">\s*(.*?)\s*</p>`)
+	performerRe  = lazyre.New(`>([^<]+)</a>`)
 )
 
 func (s *Scraper) fetchURL(ctx context.Context, pageURL string) ([]listEntry, error) {
@@ -278,13 +279,13 @@ func parsePage(body []byte) []listEntry {
 }
 
 var (
-	runtimeRe     = regexp.MustCompile(`Runtime:\s*(\d+:\d+(?::\d+)?)`)
-	addedRe       = regexp.MustCompile(`Added:\s*(\d{2}/\d{2}/\d{4})`)
-	categoriesRe  = regexp.MustCompile(`(?s)Categories:\s*(.*?)</p>`)
-	categoryRe    = regexp.MustCompile(`>([^<]+)</a>`)
-	videoSrcRe    = regexp.MustCompile(`<video\s+src="([^"]+)"`)
-	descriptionRe = regexp.MustCompile(`(?s)Video Description:\s*</p>\s*<p[^>]*>\s*(.*?)\s*</p>`)
-	htmlTagRe     = regexp.MustCompile(`<[^>]+>`)
+	runtimeRe     = lazyre.New(`Runtime:\s*(\d+:\d+(?::\d+)?)`)
+	addedRe       = lazyre.New(`Added:\s*(\d{2}/\d{2}/\d{4})`)
+	categoriesRe  = lazyre.New(`(?s)Categories:\s*(.*?)</p>`)
+	categoryRe    = lazyre.New(`>([^<]+)</a>`)
+	videoSrcRe    = lazyre.New(`<video\s+src="([^"]+)"`)
+	descriptionRe = lazyre.New(`(?s)Video Description:\s*</p>\s*<p[^>]*>\s*(.*?)\s*</p>`)
+	htmlTagRe     = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, entry listEntry) (models.Scene, error) {
@@ -371,7 +372,7 @@ func slugFromURL(u string) string {
 	return u
 }
 
-var multiNewlineRe = regexp.MustCompile(`\n{3,}`)
+var multiNewlineRe = lazyre.New(`\n{3,}`)
 
 func collapseWhitespace(s string) string {
 	lines := strings.Split(s, "\n")

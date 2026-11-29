@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -50,8 +51,8 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // ---- URL routing ----
 
 var (
-	modelRe    = regexp.MustCompile(`/tour/models/([\w-]+)\.html`)
-	categoryRe = regexp.MustCompile(`/tour/categories/([\w-]+)\.html`)
+	modelRe    = lazyre.New(`/tour/models/([\w-]+)\.html`)
+	categoryRe = lazyre.New(`/tour/categories/([\w-]+)\.html`)
 )
 
 func resolveListingSlug(studioURL, _ string) string {
@@ -143,8 +144,8 @@ func (s *Scraper) fetchPage(ctx context.Context, rawURL string) ([]byte, error) 
 // ---- parsing ----
 
 var (
-	cardStartRe = regexp.MustCompile(`<div[^>]*data-setid="(\d+)"[^>]*>`)
-	pageNumRe   = regexp.MustCompile(`_(\d+)_d\.html`)
+	cardStartRe = lazyre.New(`<div[^>]*data-setid="(\d+)"[^>]*>`)
+	pageNumRe   = lazyre.New(`_(\d+)_d\.html`)
 )
 
 func extractMaxPage(body []byte) int {
@@ -171,11 +172,11 @@ type card struct {
 
 var (
 	// Heading level varies across the network's templates (h3 today, h5 before).
-	titleLinkRe = regexp.MustCompile(`(?s)<h[1-6][^>]*class="scene-title[^"]*"[^>]*>.*?<a[^>]*title="([^"]*)"[^>]*href="([^"]*)"`)
-	thumbRe     = regexp.MustCompile(`<img[^>]*src="(https://[^"]*sexmex-cdn\.com/tour/content/[^"]+)"`)
-	descRe      = regexp.MustCompile(`(?s)<p class="scene-descr[^"]*"[^>]*>(.*?)</p>`)
-	performerRe = regexp.MustCompile(`<a[^>]*href="[^"]*/tour/models/[^"]*"[^>]*>([^<]+)</a>`)
-	dateRe      = regexp.MustCompile(`(?s)<p class="scene-date[^"]*"[^>]*>\s*(\d{2}/\d{2}/\d{4})\s*</p>`)
+	titleLinkRe = lazyre.New(`(?s)<h[1-6][^>]*class="scene-title[^"]*"[^>]*>.*?<a[^>]*title="([^"]*)"[^>]*href="([^"]*)"`)
+	thumbRe     = lazyre.New(`<img[^>]*src="(https://[^"]*sexmex-cdn\.com/tour/content/[^"]+)"`)
+	descRe      = lazyre.New(`(?s)<p class="scene-descr[^"]*"[^>]*>(.*?)</p>`)
+	performerRe = lazyre.New(`<a[^>]*href="[^"]*/tour/models/[^"]*"[^>]*>([^<]+)</a>`)
+	dateRe      = lazyre.New(`(?s)<p class="scene-date[^"]*"[^>]*>\s*(\d{2}/\d{2}/\d{4})\s*</p>`)
 )
 
 // parseCards slices the page between card openings rather than matching a

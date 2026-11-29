@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -25,9 +25,9 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?beddableboys\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?beddableboys\.com(?:/|$)`)
 
-	nextDataRe = regexp.MustCompile(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+	nextDataRe = lazyre.New(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
 )
 
 // Scraper implements scraper.StudioScraper for beddableboys.com.

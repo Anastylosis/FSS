@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -49,7 +49,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?ishotmyself\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?ishotmyself\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -59,7 +59,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	return out, nil
 }
 
-var artistPageRe = regexp.MustCompile(`artid=([A-Za-z0-9]+)`)
+var artistPageRe = lazyre.New(`artid=([A-Za-z0-9]+)`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -126,9 +126,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	artistRe = regexp.MustCompile(`view_artist\.php\?artid=([A-Za-z0-9]+)&(?:amp;)?folio=([A-Za-z0-9_]+)'>([^<]+)</a>`)
-	dateRe   = regexp.MustCompile(`(\d{2}\s+\w{3}\s+\d{2})\s*<`)
-	thumbRe  = regexp.MustCompile(`SRC='(/public/view_image\.php\?g=[^']+)'`)
+	artistRe = lazyre.New(`view_artist\.php\?artid=([A-Za-z0-9]+)&(?:amp;)?folio=([A-Za-z0-9_]+)'>([^<]+)</a>`)
+	dateRe   = lazyre.New(`(\d{2}\s+\w{3}\s+\d{2})\s*<`)
+	thumbRe  = lazyre.New(`SRC='(/public/view_image\.php\?g=[^']+)'`)
 )
 
 func (s *Scraper) fetchPage(ctx context.Context, pageURL, studioURL string) ([]models.Scene, error) {
@@ -205,7 +205,7 @@ func parseListingPage(body []byte, studioURL string) []models.Scene {
 	return scenes
 }
 
-var blockSplitRe = regexp.MustCompile(`(?s)<div class='search-results-thumb'>`)
+var blockSplitRe = lazyre.New(`(?s)<div class='search-results-thumb'>`)
 
 func splitBlocks(body []byte) [][]byte {
 	locs := blockSplitRe.FindAllIndex(body, -1)

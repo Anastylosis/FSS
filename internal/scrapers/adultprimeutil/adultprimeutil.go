@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -52,7 +52,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?adultprime\.com/studios/(?:studio|videos)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?adultprime\.com/studios/(?:studio|videos)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	if !matchRe.MatchString(u) {
@@ -70,7 +70,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	return out, nil
 }
 
-var nicheRe = regexp.MustCompile(`[?&]niche=([^&#]+)`)
+var nicheRe = lazyre.New(`[?&]niche=([^&#]+)`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -205,7 +205,7 @@ type pageParams struct {
 	Website  string `json:"website"`
 }
 
-var paramsRe = regexp.MustCompile(`var params = (\{[^}]+\})`)
+var paramsRe = lazyre.New(`var params = (\{[^}]+\})`)
 
 func parseParams(body []byte) pageParams {
 	m := paramsRe.FindSubmatch(body)
@@ -218,12 +218,12 @@ func parseParams(body []byte) pageParams {
 }
 
 var (
-	blockRe     = regexp.MustCompile(`(?s)<div class="model-wrapper portal-video-wrapper">(.*?)</div>\s*</div>\s*</div>`)
-	videoLinkRe = regexp.MustCompile(`href="/studios/video/(\d+)\?site=([^"]*)"`)
-	titleListRe = regexp.MustCompile(`class="description-title[^"]*">([^<]+)</span>`)
-	dateListRe  = regexp.MustCompile(`class="description-releasedate"><i class="fa fa-calendar"></i>\s*([^<]+)</span>`)
-	durListRe   = regexp.MustCompile(`class="description-duration"><i class="fa fa-clock-o"></i>\s*([^<]+)</span>`)
-	thumbListRe = regexp.MustCompile(`background-image:\s*url\(([^)]+)\)`)
+	blockRe     = lazyre.New(`(?s)<div class="model-wrapper portal-video-wrapper">(.*?)</div>\s*</div>\s*</div>`)
+	videoLinkRe = lazyre.New(`href="/studios/video/(\d+)\?site=([^"]*)"`)
+	titleListRe = lazyre.New(`class="description-title[^"]*">([^<]+)</span>`)
+	dateListRe  = lazyre.New(`class="description-releasedate"><i class="fa fa-calendar"></i>\s*([^<]+)</span>`)
+	durListRe   = lazyre.New(`class="description-duration"><i class="fa fa-clock-o"></i>\s*([^<]+)</span>`)
+	thumbListRe = lazyre.New(`background-image:\s*url\(([^)]+)\)`)
 )
 
 func parseListingPage(body []byte) []listingItem {
@@ -265,12 +265,12 @@ func parseListingPage(body []byte) []listingItem {
 }
 
 var (
-	detailTitleRe = regexp.MustCompile(`(?s)<h1 class="\s*update-info-title">\s*(.*?)\s*(?:Full video by|</h1>)`)
-	detailDescRe  = regexp.MustCompile(`(?s)class="update-info-line ap-limited-description-text[^"]*">\s*(.*?)\s*</p>`)
-	detailPerfRe  = regexp.MustCompile(`href="/pornstar/[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
-	detailNicheRe = regexp.MustCompile(`href='/studios/videos\?niche=[^']*'\s*class='site-link'>([^<]+)</a>`)
-	detailDateRe  = regexp.MustCompile(`class="description-releasedate"><i class="fa fa-calendar"></i>\s*(\d{2}-\d{2}-\d{4})</span>`)
-	detailDurRe   = regexp.MustCompile(`class="description-duration[^"]*"><i class="fa fa-clock-o"></i>\s*(\d+)\s*min`)
+	detailTitleRe = lazyre.New(`(?s)<h1 class="\s*update-info-title">\s*(.*?)\s*(?:Full video by|</h1>)`)
+	detailDescRe  = lazyre.New(`(?s)class="update-info-line ap-limited-description-text[^"]*">\s*(.*?)\s*</p>`)
+	detailPerfRe  = lazyre.New(`href="/pornstar/[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
+	detailNicheRe = lazyre.New(`href='/studios/videos\?niche=[^']*'\s*class='site-link'>([^<]+)</a>`)
+	detailDateRe  = lazyre.New(`class="description-releasedate"><i class="fa fa-calendar"></i>\s*(\d{2}-\d{2}-\d{4})</span>`)
+	detailDurRe   = lazyre.New(`class="description-duration[^"]*"><i class="fa fa-clock-o"></i>\s*(\d+)\s*min`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem, delay time.Duration) (models.Scene, error) {

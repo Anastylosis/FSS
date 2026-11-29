@@ -13,12 +13,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -49,7 +49,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"amourangels.com", "amourangels.com/videos2.html"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?amourangels\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?amourangels\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -60,12 +60,12 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	coverIDRe      = regexp.MustCompile(`z_cover_(\d+)\.html`)
-	dateRe         = regexp.MustCompile(`Added\s+(\d{4}-\d{2}-\d{2})`)
-	durationRe     = regexp.MustCompile(`(\d{1,2}:\d{2})\s*min`)
-	titleBRe       = regexp.MustCompile(`<b>([^<]+)</b>`)
-	coverImgRe     = regexp.MustCompile(`<img\s+src="(/cm_cvl/[^"]+)"`)
-	photographerRe = regexp.MustCompile(`<A href="/photographer_\d+\.html"[^>]*>([^<]+)</A>`)
+	coverIDRe      = lazyre.New(`z_cover_(\d+)\.html`)
+	dateRe         = lazyre.New(`Added\s+(\d{4}-\d{2}-\d{2})`)
+	durationRe     = lazyre.New(`(\d{1,2}:\d{2})\s*min`)
+	titleBRe       = lazyre.New(`<b>([^<]+)</b>`)
+	coverImgRe     = lazyre.New(`<img\s+src="(/cm_cvl/[^"]+)"`)
+	photographerRe = lazyre.New(`<A href="/photographer_\d+\.html"[^>]*>([^<]+)</A>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

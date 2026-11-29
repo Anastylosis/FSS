@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -43,7 +43,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?18closeup\.com(?:/(?:updates\.php)?)?(?:[?#].*)?$`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?18closeup\.com(?:/(?:updates\.php)?)?(?:[?#].*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -75,12 +75,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	itemRe    = regexp.MustCompile(`(?s)<li>\s*<a href="[^"]*" class="highslide".*?</li>`)
-	thumbRe   = regexp.MustCompile(`<img id="img\d+" src="([^"]+)"`)
-	modelRe   = regexp.MustCompile(`<name>([^<]*)<br><span>([\d:]+)</span>`)
-	updateRe  = regexp.MustCompile(`<time>Update (\d+)<br>([^<:]*):`)
-	descRe    = regexp.MustCompile(`(?s)</div>\s*<p>(.*?)</p>`)
-	absolutes = regexp.MustCompile(`^(?:\.\./|\./|/)+`)
+	itemRe    = lazyre.New(`(?s)<li>\s*<a href="[^"]*" class="highslide".*?</li>`)
+	thumbRe   = lazyre.New(`<img id="img\d+" src="([^"]+)"`)
+	modelRe   = lazyre.New(`<name>([^<]*)<br><span>([\d:]+)</span>`)
+	updateRe  = lazyre.New(`<time>Update (\d+)<br>([^<:]*):`)
+	descRe    = lazyre.New(`(?s)</div>\s*<p>(.*?)</p>`)
+	absolutes = lazyre.New(`^(?:\.\./|\./|/)+`)
 )
 
 func parsePage(body []byte, studioURL string, now time.Time) []models.Scene {

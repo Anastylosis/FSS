@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -22,23 +23,23 @@ const defaultDetailWorkers = 4
 
 var (
 	// `<div class="releasedate">October 28, 2026 | Full Length Video : 45min 9sec</div>`
-	detailReleaseRe = regexp.MustCompile(`<div class="releasedate">\s*([^<]+?)\s*</div>`)
+	detailReleaseRe = lazyre.New(`<div class="releasedate">\s*([^<]+?)\s*</div>`)
 	detailHoursRe   = regexp.MustCompile(`(\d+)\s*h`)
 	detailMinutesRe = regexp.MustCompile(`(\d+)\s*min`)
 	detailSecondsRe = regexp.MustCompile(`(\d+)\s*sec`)
 	// `<div class="update-models"><div>Starring <a …>Name</a>, … and <a …>Name</a></div>`
-	detailModelsRe = regexp.MustCompile(`(?s)<div class="update-models">(.*?)</div>`)
-	detailAnchorRe = regexp.MustCompile(`<a[^>]*>\s*([^<]+?)\s*</a>`)
+	detailModelsRe = lazyre.New(`(?s)<div class="update-models">(.*?)</div>`)
+	detailAnchorRe = lazyre.New(`<a[^>]*>\s*([^<]+?)\s*</a>`)
 	// The description runs from textDescription to the credits heading (or the
 	// show-less toggle when a scene lists no credits).
-	detailDescRe = regexp.MustCompile(`(?s)<div class="textDescription"[^>]*>(.*?)(?:<h5 class="credits-heading">|<span id='showless'>)`)
+	detailDescRe = lazyre.New(`(?s)<div class="textDescription"[^>]*>(.*?)(?:<h5 class="credits-heading">|<span id='showless'>)`)
 	// The site truncates long descriptions client-side with these two spans;
 	// their text is UI, not part of the description.
-	detailDescUIRe   = regexp.MustCompile(`<span id='(?:firstWords|readmore)'>[^<]*</span>`)
-	detailParaRe     = regexp.MustCompile(`(?s)<p>(.*?)</p>`)
-	detailDirectorRe = regexp.MustCompile(`<div class="txt-desc"><span>Director:</span>\s*([^<]+?)\s*</div>`)
-	detailTagsRe     = regexp.MustCompile(`(?s)<div class="update_tags">(.*?)</div>`)
-	detailTagRe      = regexp.MustCompile(`<span class="txt-tags">\s*([^<]+?)\s*</span>`)
+	detailDescUIRe   = lazyre.New(`<span id='(?:firstWords|readmore)'>[^<]*</span>`)
+	detailParaRe     = lazyre.New(`(?s)<p>(.*?)</p>`)
+	detailDirectorRe = lazyre.New(`<div class="txt-desc"><span>Director:</span>\s*([^<]+?)\s*</div>`)
+	detailTagsRe     = lazyre.New(`(?s)<div class="update_tags">(.*?)</div>`)
+	detailTagRe      = lazyre.New(`<span class="txt-tags">\s*([^<]+?)\s*</span>`)
 )
 
 type gridDetail struct {

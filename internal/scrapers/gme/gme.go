@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -58,8 +59,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?gme-inc\.net(?:/|$)`)
-	actorRe = regexp.MustCompile(`^/(ac\d+)\.html$`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?gme-inc\.net(?:/|$)`)
+	actorRe = lazyre.New(`^/(ac\d+)\.html$`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -262,17 +263,17 @@ func send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneRe
 }
 
 var (
-	labelRe    = regexp.MustCompile(`product_list\.html\?label_id=(\d+)"`)
-	totalRe    = regexp.MustCompile(`ヒット件数<STRONG>([\d,]+)</STRONG>`)
-	cardRe     = regexp.MustCompile(`(?s)<A href="([A-Za-z0-9_-]+)\.html"><IMG src="(img/package\d+/[^"]+)" alt="([^"]*)".*?発売[^0-9]*(\d{4}/\d{1,2}/\d{1,2})`)
-	titleRe    = regexp.MustCompile(`<title>(.*?)\s+-\s+グローバルメディア`)
-	descRe     = regexp.MustCompile(`(?s)TABLE-layout:fixed;">\s*<STRONG>(.*?)</STRONG><BR>\s*(.*?)\s*</TD>`)
-	dateRe     = regexp.MustCompile(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
-	minutesRe  = regexp.MustCompile(`(\d+)分`)
-	anchorRe   = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	bracketRe  = regexp.MustCompile(`\s*\[[^\]]*\]\s*$`)
-	tagStripRe = regexp.MustCompile(`<[^>]*>`)
-	brRe       = regexp.MustCompile(`(?i)<br\s*/?>`)
+	labelRe    = lazyre.New(`product_list\.html\?label_id=(\d+)"`)
+	totalRe    = lazyre.New(`ヒット件数<STRONG>([\d,]+)</STRONG>`)
+	cardRe     = lazyre.New(`(?s)<A href="([A-Za-z0-9_-]+)\.html"><IMG src="(img/package\d+/[^"]+)" alt="([^"]*)".*?発売[^0-9]*(\d{4}/\d{1,2}/\d{1,2})`)
+	titleRe    = lazyre.New(`<title>(.*?)\s+-\s+グローバルメディア`)
+	descRe     = lazyre.New(`(?s)TABLE-layout:fixed;">\s*<STRONG>(.*?)</STRONG><BR>\s*(.*?)\s*</TD>`)
+	dateRe     = lazyre.New(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	minutesRe  = lazyre.New(`(\d+)分`)
+	anchorRe   = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	bracketRe  = lazyre.New(`\s*\[[^\]]*\]\s*$`)
+	tagStripRe = lazyre.New(`<[^>]*>`)
+	brRe       = lazyre.New(`(?i)<br\s*/?>`)
 )
 
 type item struct {

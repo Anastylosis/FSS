@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -29,14 +30,14 @@ const (
 )
 
 var (
-	matchRe     = regexp.MustCompile(`^https?://(?:www\.)?(?:rawcitytwinks\.com|breeditraw\.net)(?:/|$)`)
-	linkRe      = regexp.MustCompile(`href="[^"]*?/tour/trailers/([^"]+)\.html"[^>]*title="([^"]*)"`)
-	thumbRe     = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	timeRe      = regexp.MustCompile(`<div class="time">\s*([\d:]+)\s*</div>`)
-	dateRe      = regexp.MustCompile(`<div class="date">\s*(\d{4}-\d{2}-\d{2})\s*</div>`)
-	modelSlugRe = regexp.MustCompile(`/tour/models/([a-zA-Z0-9_-]+)\.html`)
+	matchRe     = lazyre.New(`^https?://(?:www\.)?(?:rawcitytwinks\.com|breeditraw\.net)(?:/|$)`)
+	linkRe      = lazyre.New(`href="[^"]*?/tour/trailers/([^"]+)\.html"[^>]*title="([^"]*)"`)
+	thumbRe     = lazyre.New(`src0_1x="([^"]+)"`)
+	timeRe      = lazyre.New(`<div class="time">\s*([\d:]+)\s*</div>`)
+	dateRe      = lazyre.New(`<div class="date">\s*(\d{4}-\d{2}-\d{2})\s*</div>`)
+	modelSlugRe = lazyre.New(`/tour/models/([a-zA-Z0-9_-]+)\.html`)
 	// A model page names its model only in an "About <name>" heading.
-	modelNameRe = regexp.MustCompile(`(?is)<h\d[^>]*>\s*About\s+(.{2,40}?)\s*</h\d>`)
+	modelNameRe = lazyre.New(`(?is)<h\d[^>]*>\s*About\s+(.{2,40}?)\s*</h\d>`)
 )
 
 type Scraper struct {

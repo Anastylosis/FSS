@@ -22,13 +22,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -66,7 +66,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?boundhoneys\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?boundhoneys\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -74,8 +74,8 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 // the whole catalogue. Model pages (`/{name}.php`) and category pages
 // (`/bondage-category/{slug}.php`) take the same `perpage` control.
 var (
-	categoryPathRe = regexp.MustCompile(`/bondage-category/([^/?#]+)\.php`)
-	modelPathRe    = regexp.MustCompile(`^/([a-z0-9-]+)\.php$`)
+	categoryPathRe = lazyre.New(`/bondage-category/([^/?#]+)\.php`)
+	modelPathRe    = lazyre.New(`^/([a-z0-9-]+)\.php$`)
 	// The site's own pages, which are not models.
 	reservedPages = map[string]bool{
 		"bondage-videos": true, "bondage-girls": true, "bondage-categories": true,
@@ -236,17 +236,17 @@ type listItem struct {
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class='update'>`)
-	cardLinkRe  = regexp.MustCompile(`href="(bondage-video/([a-z0-9-]+)\.php)"`)
-	cardTitleRe = regexp.MustCompile(`(?s)<div class='updateTitle'>\s*<a[^>]*>(.*?)</a>`)
-	cardThumbRe = regexp.MustCompile(`<img[^>]+src="(images/[^"]+)"`)
-	cardModelRe = regexp.MustCompile(`(?s)<div class='updateModels'>(.*?)</div>`)
-	cardCatRe   = regexp.MustCompile(`(?s)<div class='updateCategories'>(.*?)</div>`)
+	cardStartRe = lazyre.New(`<div class='update'>`)
+	cardLinkRe  = lazyre.New(`href="(bondage-video/([a-z0-9-]+)\.php)"`)
+	cardTitleRe = lazyre.New(`(?s)<div class='updateTitle'>\s*<a[^>]*>(.*?)</a>`)
+	cardThumbRe = lazyre.New(`<img[^>]+src="(images/[^"]+)"`)
+	cardModelRe = lazyre.New(`(?s)<div class='updateModels'>(.*?)</div>`)
+	cardCatRe   = lazyre.New(`(?s)<div class='updateCategories'>(.*?)</div>`)
 
-	detailDurRe  = regexp.MustCompile(`(?s)<div class='updateVideoDuration'>\s*(\d+)\s*Minute`)
-	detailDescRe = regexp.MustCompile(`(?s)<div class='updateDescription'>.*?</div>\s*<b>(.*?)</b>`)
-	anchorRe     = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe   = regexp.MustCompile(`<[^>]*>`)
+	detailDurRe  = lazyre.New(`(?s)<div class='updateVideoDuration'>\s*(\d+)\s*Minute`)
+	detailDescRe = lazyre.New(`(?s)<div class='updateDescription'>.*?</div>\s*<b>(.*?)</b>`)
+	anchorRe     = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe   = lazyre.New(`<[^>]*>`)
 )
 
 func parseListing(body []byte) []listItem {

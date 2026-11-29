@@ -9,13 +9,13 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -30,27 +30,27 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?giga-web\.jp(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?giga-web\.jp(?:/|$)`)
 
-	cardSplitRe = regexp.MustCompile(`class="col s6 m4 l3 center thumBox"`)
-	cardIDRe    = regexp.MustCompile(`product_id=(\d+)`)
-	cardTitleRe = regexp.MustCompile(`(?s)<span style="font-weight:bold;">(.*?)</span>`)
-	cardCodeRe  = regexp.MustCompile(`</a>\s*（([^）<]+)）`)
-	cardThumbRe = regexp.MustCompile(`<img src="([^"]+)"`)
-	cardDateRe  = regexp.MustCompile(`リリース日[\s　]*(\d{4}-\d{2}-\d{2})`)
+	cardSplitRe = lazyre.New(`class="col s6 m4 l3 center thumBox"`)
+	cardIDRe    = lazyre.New(`product_id=(\d+)`)
+	cardTitleRe = lazyre.New(`(?s)<span style="font-weight:bold;">(.*?)</span>`)
+	cardCodeRe  = lazyre.New(`</a>\s*（([^）<]+)）`)
+	cardThumbRe = lazyre.New(`<img src="([^"]+)"`)
+	cardDateRe  = lazyre.New(`リリース日[\s　]*(\d{4}-\d{2}-\d{2})`)
 
-	commentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
-	tagStrip  = regexp.MustCompile(`<[^>]+>`)
+	commentRe = lazyre.New(`(?s)<!--.*?-->`)
+	tagStrip  = lazyre.New(`<[^>]+>`)
 
-	detailTitleRe = regexp.MustCompile(`(?s)<h5[^>]*>(.*?)</h5>`)
-	detailThumbRe = regexp.MustCompile(`<img src="([^"]+/pac_s\.jpg)"`)
-	storyRe       = regexp.MustCompile(`(?s)<dt>ストーリー</dt>.*?<li class="story_window">(.*?)<span>`)
-	fieldRe       = regexp.MustCompile(`(?s)<li><dl><dt>([^<]+)</dt><dd>(.*?)</dd></dl></li>`)
-	actorRe       = regexp.MustCompile(`(?s)actor_id=\d+"[^>]*>(.*?)</a>`)
-	tagItemRe     = regexp.MustCompile(`(?s)<a href="\.\./search/index\.php\?tag_id=\d+"[^>]*>(.*?)</a>`)
-	runtimeRe     = regexp.MustCompile(`本編(\d+)分`)
-	anyMinutesRe  = regexp.MustCompile(`(\d+)分`)
-	releaseDateRe = regexp.MustCompile(`(\d{4})/(\d{2})/(\d{2})`)
+	detailTitleRe = lazyre.New(`(?s)<h5[^>]*>(.*?)</h5>`)
+	detailThumbRe = lazyre.New(`<img src="([^"]+/pac_s\.jpg)"`)
+	storyRe       = lazyre.New(`(?s)<dt>ストーリー</dt>.*?<li class="story_window">(.*?)<span>`)
+	fieldRe       = lazyre.New(`(?s)<li><dl><dt>([^<]+)</dt><dd>(.*?)</dd></dl></li>`)
+	actorRe       = lazyre.New(`(?s)actor_id=\d+"[^>]*>(.*?)</a>`)
+	tagItemRe     = lazyre.New(`(?s)<a href="\.\./search/index\.php\?tag_id=\d+"[^>]*>(.*?)</a>`)
+	runtimeRe     = lazyre.New(`本編(\d+)分`)
+	anyMinutesRe  = lazyre.New(`(\d+)分`)
+	releaseDateRe = lazyre.New(`(\d{4})/(\d{2})/(\d{2})`)
 
 	// Filter parameters the listing honours; everything else (sort, narrow,
 	// cp, paging) is rebuilt per request.

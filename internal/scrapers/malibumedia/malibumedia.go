@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -141,31 +142,31 @@ func (s *Scraper) ListScenes(ctx context.Context, _ string, opts scraper.ListOpt
 var (
 	// xartCardRe pulls the slug (scene ID) and title from each Bootstrap
 	// listing card. The /videos/ link has no trailing slash on X-Art.
-	xartCardRe = regexp.MustCompile(`(?s)<a href="https?://[^/]+/videos/([a-z0-9+._-]+)">\s*<div class="item d-flex[^>]*>\s*<div class="item-img">\s*<img src="([^"]+)" alt="([^"]*)"`)
+	xartCardRe = lazyre.New(`(?s)<a href="https?://[^/]+/videos/([a-z0-9+._-]+)">\s*<div class="item d-flex[^>]*>\s*<div class="item-img">\s*<img src="([^"]+)" alt="([^"]*)"`)
 	// xartMaxPageRe finds /videos/all/{N} pagination links for a total estimate.
-	xartMaxPageRe = regexp.MustCompile(`/videos/all/(\d+)`)
+	xartMaxPageRe = lazyre.New(`/videos/all/(\d+)`)
 
 	// coletteCardRe pulls the slug (scene ID) from each Foundation list card.
 	// The /videos/ link has a trailing slash on Colette.
-	coletteCardRe = regexp.MustCompile(`<a href="https?://[^/]+/videos/([a-z0-9+._-]+)/">`)
+	coletteCardRe = lazyre.New(`<a href="https?://[^/]+/videos/([a-z0-9+._-]+)/">`)
 
 	// Detail-page parsing (shared by both sites).
-	detailTitleRe = regexp.MustCompile(`(?s)<h1>([^<]+)</h1>`)
-	detailOGDesc  = regexp.MustCompile(`<meta property="og:description" content="([^"]*)"`)
+	detailTitleRe = lazyre.New(`(?s)<h1>([^<]+)</h1>`)
+	detailOGDesc  = lazyre.New(`<meta property="og:description" content="([^"]*)"`)
 	// detailPDescRe is the fallback description: the first <p>…</p> inside the
 	// scene "info" column (Colette has no og:description meta). Inner tags are
 	// stripped by stripTags.
-	detailPDescRe = regexp.MustCompile(`(?s)class="[^"]*columns info"[^>]*>\s*<p>(.*?)</p>`)
+	detailPDescRe = lazyre.New(`(?s)class="[^"]*columns info"[^>]*>\s*<p>(.*?)</p>`)
 	// detailDateRe matches the standalone "<h2>Mon DD, YYYY </h2>" line.
-	detailDateRe = regexp.MustCompile(`<h2>\s*([A-Z][a-z]{2} \d{1,2}, \d{4})\s*</h2>`)
+	detailDateRe = lazyre.New(`<h2>\s*([A-Z][a-z]{2} \d{1,2}, \d{4})\s*</h2>`)
 	// detailFeaturingRe isolates the "featuring" <h2> block holding model links.
-	detailFeaturingRe = regexp.MustCompile(`(?s)<span>featuring</span>(.*?)</h2>`)
-	detailModelRe     = regexp.MustCompile(`<a [^>]*href=['"][^'"]*/models/[^'"]+['"][^>]*>([^<]+)</a>`)
+	detailFeaturingRe = lazyre.New(`(?s)<span>featuring</span>(.*?)</h2>`)
+	detailModelRe     = lazyre.New(`<a [^>]*href=['"][^'"]*/models/[^'"]+['"][^>]*>([^<]+)</a>`)
 	// detailThumbRe pulls the large scene preview image from the detail page.
-	detailThumbRe = regexp.MustCompile(`<img[^>]+src="(https?://[^"]+/videos/[^"]+\.jpg)(?:\?[^"]*)?"`)
+	detailThumbRe = lazyre.New(`<img[^>]+src="(https?://[^"]+/videos/[^"]+\.jpg)(?:\?[^"]*)?"`)
 	// tagStripRe / wsRe clean inner HTML out of the fallback description.
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
-	wsRe       = regexp.MustCompile(`\s+`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
+	wsRe       = lazyre.New(`\s+`)
 )
 
 type listItem struct {

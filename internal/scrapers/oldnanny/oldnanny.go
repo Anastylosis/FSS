@@ -9,12 +9,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -41,23 +41,23 @@ var siteNames = map[string]string{
 }
 
 var (
-	oldNannyRe = regexp.MustCompile(`^https?://(?:www\.)?oldnanny\.com(?:/|$|\?)`)
-	agedLoveRe = regexp.MustCompile(`^https?://(?:www\.)?agedlove\.com(?:/|$|\?)`)
-	filterRe   = regexp.MustCompile(`/tour2/scenes/(site|model|tag)/([^?#]+)`)
+	oldNannyRe = lazyre.New(`^https?://(?:www\.)?oldnanny\.com(?:/|$|\?)`)
+	agedLoveRe = lazyre.New(`^https?://(?:www\.)?agedlove\.com(?:/|$|\?)`)
+	filterRe   = lazyre.New(`/tour2/scenes/(site|model|tag)/([^?#]+)`)
 
-	cardSplitRe = regexp.MustCompile(`<article class="public-tour-card">`)
-	cardLinkRe  = regexp.MustCompile(`href="(/[a-z]{2}/tour2/video/([^/"]+)/[^"]+)"`)
-	cardThumbRe = regexp.MustCompile(`(?s)public-tour-card__media".*?<img src="([^"]+)"`)
-	cardTitleRe = regexp.MustCompile(`(?s)<h3><a[^>]*>(.*?)</a></h3>`)
-	cardModelRe = regexp.MustCompile(`href="/[a-z]{2}/tour2/scenes/model/[^"]+">([^<]+)</a>`)
-	cardDateRe  = regexp.MustCompile(`public-tour-card__date">([^<]+)<`)
+	cardSplitRe = lazyre.New(`<article class="public-tour-card">`)
+	cardLinkRe  = lazyre.New(`href="(/[a-z]{2}/tour2/video/([^/"]+)/[^"]+)"`)
+	cardThumbRe = lazyre.New(`(?s)public-tour-card__media".*?<img src="([^"]+)"`)
+	cardTitleRe = lazyre.New(`(?s)<h3><a[^>]*>(.*?)</a></h3>`)
+	cardModelRe = lazyre.New(`href="/[a-z]{2}/tour2/scenes/model/[^"]+">([^<]+)</a>`)
+	cardDateRe  = lazyre.New(`public-tour-card__date">([^<]+)<`)
 
-	ldRe       = regexp.MustCompile(`(?s)<script type="application/ld\+json">(\{[^<]*"@type":"VideoObject"[^<]*\})</script>`)
-	durRe      = regexp.MustCompile(`"duration":"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?"`)
-	uploadRe   = regexp.MustCompile(`"uploadDate":"(\d{4}-\d{2}-\d{2})`)
-	detSiteRe  = regexp.MustCompile(`(?s)<dt>Site</dt>.*?scenes/site/([A-Za-z0-9_-]+)">([^<]*)</a>`)
-	detTagRe   = regexp.MustCompile(`public-media-detail__tag"[^>]*>([^<]+)</a>`)
-	detModelRe = regexp.MustCompile(`public-media-detail__model[^"]*"[^>]*>([^<]+)</a>`)
+	ldRe       = lazyre.New(`(?s)<script type="application/ld\+json">(\{[^<]*"@type":"VideoObject"[^<]*\})</script>`)
+	durRe      = lazyre.New(`"duration":"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?"`)
+	uploadRe   = lazyre.New(`"uploadDate":"(\d{4}-\d{2}-\d{2})`)
+	detSiteRe  = lazyre.New(`(?s)<dt>Site</dt>.*?scenes/site/([A-Za-z0-9_-]+)">([^<]*)</a>`)
+	detTagRe   = lazyre.New(`public-media-detail__tag"[^>]*>([^<]+)</a>`)
+	detModelRe = lazyre.New(`public-media-detail__model[^"]*"[^>]*>([^<]+)</a>`)
 )
 
 var cardDateLayouts = []string{"Jan 2, 2006", "Jan 02, 2006"}

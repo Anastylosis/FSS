@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -28,7 +28,7 @@ const (
 	siteBase   = "https://www.footfetishdaily.com"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?footfetishdaily\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?footfetishdaily\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -164,8 +164,8 @@ func (s *Scraper) enqueue(ctx context.Context, scenes []listingScene, opts scrap
 }
 
 var (
-	updateLinkRe = regexp.MustCompile(`href="(/update/(\d+)/([^"]+))"`)
-	modelLinkRe  = regexp.MustCompile(`href="/model/\d+/[^"]*"[^>]*>([^<]+)</a>`)
+	updateLinkRe = lazyre.New(`href="(/update/(\d+)/([^"]+))"`)
+	modelLinkRe  = lazyre.New(`href="/model/\d+/[^"]*"[^>]*>([^<]+)</a>`)
 )
 
 // parseListing extracts the /update/{id}/{slug} link from each card, deduped

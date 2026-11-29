@@ -13,11 +13,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -34,15 +34,15 @@ const (
 var siteBase = "https://tiedvirgins.com"
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:www\.)?tiedvirgins\.com(?:/|$)`)
+	matchRe   = lazyre.New(`^https?://(?:www\.)?tiedvirgins\.com(?:/|$)`)
 	tableMark = "<table border=0 cellpadding=0 cellspacing=0"
 	boxMark   = `<div class="centeredbox">`
-	imgRe     = regexp.MustCompile(`src="(/awizicon/[^"]+)"`)
-	dateRe    = regexp.MustCompile(`font-weight:bold;font-color-white;">([^<]+)</span>`)
-	titleRe   = regexp.MustCompile(`class="title">([^<]*)</span>`)
-	descRe    = regexp.MustCompile(`(?s)class=descrip>(.*?)</div>`)
-	slugStrip = regexp.MustCompile(`[^a-z0-9]+`)
-	tagStrip  = regexp.MustCompile(`<[^>]*>`)
+	imgRe     = lazyre.New(`src="(/awizicon/[^"]+)"`)
+	dateRe    = lazyre.New(`font-weight:bold;font-color-white;">([^<]+)</span>`)
+	titleRe   = lazyre.New(`class="title">([^<]*)</span>`)
+	descRe    = lazyre.New(`(?s)class=descrip>(.*?)</div>`)
+	slugStrip = lazyre.New(`[^a-z0-9]+`)
+	tagStrip  = lazyre.New(`<[^>]*>`)
 )
 
 type Scraper struct {

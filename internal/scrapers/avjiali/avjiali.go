@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/wputil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
@@ -26,15 +26,15 @@ const (
 )
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?avjiali\.com(?:/|$)`)
-	titleRe    = regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`)
-	ogDescRe   = regexp.MustCompile(`<meta name="description" content="([^"]*)"`)
-	ogImageRe  = regexp.MustCompile(`<meta property="og:image" content="([^"]*)"`)
-	durationRe = regexp.MustCompile(`(?s)class="video-duration"[^>]*>.*?(\d{1,2}:\d{2}(?::\d{2})?)`)
-	dateRe     = regexp.MustCompile(`(?s)class="video-date"[^>]*>.*?([A-Z][a-z]+ \d{1,2})[a-z]{2}, (\d{4})`)
-	modelRe    = regexp.MustCompile(`href="[^"]*?/models?/([^"/]+)/?"[^>]*>\s*([^<]{2,40}?)\s*<`)
-	scriptRe   = regexp.MustCompile(`(?s)<script.*?</script>`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?avjiali\.com(?:/|$)`)
+	titleRe    = lazyre.New(`(?s)<h1[^>]*>(.*?)</h1>`)
+	ogDescRe   = lazyre.New(`<meta name="description" content="([^"]*)"`)
+	ogImageRe  = lazyre.New(`<meta property="og:image" content="([^"]*)"`)
+	durationRe = lazyre.New(`(?s)class="video-duration"[^>]*>.*?(\d{1,2}:\d{2}(?::\d{2})?)`)
+	dateRe     = lazyre.New(`(?s)class="video-date"[^>]*>.*?([A-Z][a-z]+ \d{1,2})[a-z]{2}, (\d{4})`)
+	modelRe    = lazyre.New(`href="[^"]*?/models?/([^"/]+)/?"[^>]*>\s*([^<]{2,40}?)\s*<`)
+	scriptRe   = lazyre.New(`(?s)<script.*?</script>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

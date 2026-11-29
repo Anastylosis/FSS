@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -58,7 +58,7 @@ func (s *Scraper) Patterns() []string {
 
 // Only the whole catalogue is supported: the site's performer and DVD pages
 // link to the wrong scenes, so they are deliberately not matched.
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?clubfilly\.com(?:/(?:home\.(?:php|html)|scenes(?:-\d+)?\.html|index\.(?:php|html)|sitemap\.html)?)?/?(?:[?#].*)?$`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?clubfilly\.com(?:/(?:home\.(?:php|html)|scenes(?:-\d+)?\.html|index\.(?:php|html)|sitemap\.html)?)?/?(?:[?#].*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -69,14 +69,14 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	sitemapSceneRe = regexp.MustCompile(`href="/scenefocus-V(\d+)\.html">Club Filly - Video - `)
-	titleRe        = regexp.MustCompile(`(?s)<div class="boxVidDetail">.*?<h1><span>(.*?)</span></h1>`)
-	dateRe         = regexp.MustCompile(`Release Date\s*:\s*(\d{4}-\d{2}-\d{2})`)
-	descRe         = regexp.MustCompile(`(?s)<p class="description"><span>Description:</span>(.*?)</p>`)
-	starringRe     = regexp.MustCompile(`(?s)<p class="starring"><span>Starring:</span>(.*?)</p>`)
-	focusImgRe     = regexp.MustCompile(`(?s)<ul id="lstSceneFocus">(.*?)</ul>`)
-	imgSrcRe       = regexp.MustCompile(`<img src="([^"]+)"`)
-	tagRe          = regexp.MustCompile(`<[^>]*>`)
+	sitemapSceneRe = lazyre.New(`href="/scenefocus-V(\d+)\.html">Club Filly - Video - `)
+	titleRe        = lazyre.New(`(?s)<div class="boxVidDetail">.*?<h1><span>(.*?)</span></h1>`)
+	dateRe         = lazyre.New(`Release Date\s*:\s*(\d{4}-\d{2}-\d{2})`)
+	descRe         = lazyre.New(`(?s)<p class="description"><span>Description:</span>(.*?)</p>`)
+	starringRe     = lazyre.New(`(?s)<p class="starring"><span>Starring:</span>(.*?)</p>`)
+	focusImgRe     = lazyre.New(`(?s)<ul id="lstSceneFocus">(.*?)</ul>`)
+	imgSrcRe       = lazyre.New(`<img src="([^"]+)"`)
+	tagRe          = lazyre.New(`<[^>]*>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

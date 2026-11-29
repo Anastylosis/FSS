@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -47,10 +48,10 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	matchRe     = regexp.MustCompile(`^https?://(?:www\.)?fratx\.com(?:/|$)`)
-	categoryURL = regexp.MustCompile(`category\.php\?id=(\d+)`)
-	setsURL     = regexp.MustCompile(`sets\.php\?id=(\d+)`)
-	trailerURL  = regexp.MustCompile(`trailer\.php\?id=(\d+)`)
+	matchRe     = lazyre.New(`^https?://(?:www\.)?fratx\.com(?:/|$)`)
+	categoryURL = lazyre.New(`category\.php\?id=(\d+)`)
+	setsURL     = lazyre.New(`sets\.php\?id=(\d+)`)
+	trailerURL  = lazyre.New(`trailer\.php\?id=(\d+)`)
 )
 
 func (s *Scraper) ID() string { return siteID }
@@ -357,8 +358,8 @@ type listEntry struct {
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="video-item">`)
-	cardLinkRe  = regexp.MustCompile(`href="[^"]*trailer\.php\?id=(\d+)"`)
+	cardSplitRe = lazyre.New(`<div class="video-item">`)
+	cardLinkRe  = lazyre.New(`href="[^"]*trailer\.php\?id=(\d+)"`)
 	cardThumbRe = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
 	cardTitleRe = regexp.MustCompile(`(?s)<span class="video-title">(.*?)</span>`)
 	cardDateRe  = regexp.MustCompile(`(?s)<span class="video-date">(.*?)</span>`)
@@ -400,16 +401,16 @@ type detail struct {
 }
 
 var (
-	scriptRe   = regexp.MustCompile(`(?s)<script.*?</script>`)
+	scriptRe   = lazyre.New(`(?s)<script.*?</script>`)
 	infoWrapRe = regexp.MustCompile(`(?s)<div class="VideoInfoWrap">(.*?)<!-- END VideoInfoWrap -->`)
-	tagTextRe  = regexp.MustCompile(`(?s)<span class="tag-text">(.*?)</span>`)
+	tagTextRe  = lazyre.New(`(?s)<span class="tag-text">(.*?)</span>`)
 	modelsRe   = regexp.MustCompile(`(?s)<ul class="ModelNames">(.*?)</ul>`)
-	anchorRe   = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	anchorRe   = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 	nameRe     = regexp.MustCompile(`(?s)<div class="name">\s*<span>(.*?)</span>`)
 	descRe     = regexp.MustCompile(`(?s)<div class="VideoDescription">(.*?)</div>`)
 	posterRe   = regexp.MustCompile(`poster="([^"]+)"`)
 	// The description opens with the publication date: "September 10th, 2025 - ".
-	descDateRe = regexp.MustCompile(`^\s*([A-Z][a-z]+\s+\d{1,2})(?:st|nd|rd|th)?,\s*(\d{4})\s*-\s*`)
+	descDateRe = lazyre.New(`^\s*([A-Z][a-z]+\s+\d{1,2})(?:st|nd|rd|th)?,\s*(\d{4})\s*-\s*`)
 )
 
 func parseDetail(body string) detail {
@@ -451,7 +452,7 @@ func parseDetail(body string) detail {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

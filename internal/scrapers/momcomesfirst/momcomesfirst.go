@@ -3,11 +3,11 @@ package momcomesfirst
 import (
 	"context"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/wputil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -39,7 +39,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"momcomesfirst.com"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?momcomesfirst\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?momcomesfirst\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -61,7 +61,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 // siteSuffixRe strips the site name from the og:title, whose format is
 // "Title - tag1, tag2, performer - Mom Comes First".
-var siteSuffixRe = regexp.MustCompile(`\s*-\s*Mom Comes First\s*$`)
+var siteSuffixRe = lazyre.New(`\s*-\s*Mom Comes First\s*$`)
 
 // stripTitleSuffix removes the site name and the tag list the og:title carries.
 // The segments are separated by a spaced hyphen, which a hyphenated tag

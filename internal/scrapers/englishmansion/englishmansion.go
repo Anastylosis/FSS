@@ -13,11 +13,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -43,7 +43,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"theenglishmansion.com", "theenglishmansion.com/updates.html"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?theenglishmansion\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?theenglishmansion\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -54,15 +54,15 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	blockRe    = regexp.MustCompile(`(?s)class="update-block-recent">(.*?)</table>`)
-	titleRe    = regexp.MustCompile(`(?s)class="block-title-2"[^>]*>(.*?)</td>`)
-	lengthRe   = regexp.MustCompile(`class="block-title-1"[^>]*>\s*Length:\s*([0-9:]+)`)
-	featRe     = regexp.MustCompile(`(?s)class="featuring">\s*(?:Featuring\s*)?(.*?)</p>`)
-	synRe      = regexp.MustCompile(`(?s)class="synopsis"[^>]*>(.*?)</p>`)
-	posterRe   = regexp.MustCompile(`class="cover"><img src=['"]([^'"]+)['"]`)
-	slugRe     = regexp.MustCompile(`/still/\d+/[^/]+/([^/]+)/`)
-	splitRe    = regexp.MustCompile(`(?i)\s*(?:&amp;|&|,| and )\s*`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	blockRe    = lazyre.New(`(?s)class="update-block-recent">(.*?)</table>`)
+	titleRe    = lazyre.New(`(?s)class="block-title-2"[^>]*>(.*?)</td>`)
+	lengthRe   = lazyre.New(`class="block-title-1"[^>]*>\s*Length:\s*([0-9:]+)`)
+	featRe     = lazyre.New(`(?s)class="featuring">\s*(?:Featuring\s*)?(.*?)</p>`)
+	synRe      = lazyre.New(`(?s)class="synopsis"[^>]*>(.*?)</p>`)
+	posterRe   = lazyre.New(`class="cover"><img src=['"]([^'"]+)['"]`)
+	slugRe     = lazyre.New(`/still/\d+/[^/]+/([^/]+)/`)
+	splitRe    = lazyre.New(`(?i)\s*(?:&amp;|&|,| and )\s*`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -150,7 +150,7 @@ func absURL(p string) string {
 	return siteBase + "/" + strings.TrimPrefix(p, "/")
 }
 
-var slugStripRe = regexp.MustCompile(`[^a-z0-9]+`)
+var slugStripRe = lazyre.New(`[^a-z0-9]+`)
 
 func slugify(s string) string {
 	s = strings.ToLower(s)

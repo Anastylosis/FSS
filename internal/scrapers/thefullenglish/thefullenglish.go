@@ -11,11 +11,11 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -29,17 +29,17 @@ const (
 var siteBase = "https://www.thefullenglish.net"
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?thefullenglish\.net(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?thefullenglish\.net(?:/|$)`)
 
-	articleRe   = regexp.MustCompile(`(?s)<article id="post-(\d+)".*?</article>`)
-	cardLinkRe  = regexp.MustCompile(`<a href="([^"]*/updates/[^"]+)" title="([^"]*)"`)
-	cardDateRe  = regexp.MustCompile(`</strong>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
-	cardImageRe = regexp.MustCompile(`class="entry-featured-image" src="([^"]+)"`)
-	cardTextRe  = regexp.MustCompile(`(?s)class="entry-content">(.*?)<hr`)
-	detailRe    = regexp.MustCompile(`(?s)class="update_view_content">.*?<h1[^>]*>(.*?)</h1>(.*?)<div class="call-to-action-button"`)
-	modelLinkRe = regexp.MustCompile(`href="[^"]*/models/([^"/]+)">\s*<img[^>]*>\s*<span>([^<]*)</span>`)
-	nextRe      = regexp.MustCompile(`rel="next"`)
-	tagRe       = regexp.MustCompile(`<[^>]+>`)
+	articleRe   = lazyre.New(`(?s)<article id="post-(\d+)".*?</article>`)
+	cardLinkRe  = lazyre.New(`<a href="([^"]*/updates/[^"]+)" title="([^"]*)"`)
+	cardDateRe  = lazyre.New(`</strong>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	cardImageRe = lazyre.New(`class="entry-featured-image" src="([^"]+)"`)
+	cardTextRe  = lazyre.New(`(?s)class="entry-content">(.*?)<hr`)
+	detailRe    = lazyre.New(`(?s)class="update_view_content">.*?<h1[^>]*>(.*?)</h1>(.*?)<div class="call-to-action-button"`)
+	modelLinkRe = lazyre.New(`href="[^"]*/models/([^"/]+)">\s*<img[^>]*>\s*<span>([^<]*)</span>`)
+	nextRe      = lazyre.New(`rel="next"`)
+	tagRe       = lazyre.New(`<[^>]+>`)
 )
 
 const videoIcon = `icon-facetime-video"`

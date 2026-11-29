@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -26,24 +27,24 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?laceystarr\.com(?:/|$)`)
-	modelRe = regexp.MustCompile(`/granny/model-([^/?#]+)\.php`)
-	dvdRe   = regexp.MustCompile(`/granny/dvd-(\d+)\.php`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?laceystarr\.com(?:/|$)`)
+	modelRe = lazyre.New(`/granny/model-([^/?#]+)\.php`)
+	dvdRe   = lazyre.New(`/granny/dvd-(\d+)\.php`)
 
-	commentRe  = regexp.MustCompile(`(?s)<!--.*?-->`)
+	commentRe  = lazyre.New(`(?s)<!--.*?-->`)
 	cardRe     = regexp.MustCompile(`<div class="otherScene">`)
 	dvdCardRe  = regexp.MustCompile(`<div class="dvdScene clear">`)
-	thumbRe    = regexp.MustCompile(`src="([^"]*/contentthumbs/(\d+)\.jpg)"`)
-	h4TitleRe  = regexp.MustCompile(`(?s)<h4>(.*?)</h4>`)
-	h3TitleRe  = regexp.MustCompile(`(?s)<h3>(.*?)</h3>`)
-	minutesRe  = regexp.MustCompile(`(\d+)\s*min\b`)
-	dateRe     = regexp.MustCompile(`fa-calendar"></i>\s*([^<]+)`)
-	descRe     = regexp.MustCompile(`data-desc="([^"]*)"`)
-	dvdDescRe  = regexp.MustCompile(`(?s)class="dvdDescription">(.*?)</p>`)
-	starringRe = regexp.MustCompile(`(?s)Starring:(.*?)</p>`)
-	performRe  = regexp.MustCompile(`<a href="model-([^"]+)\.php">([^<]+)</a>`)
-	nextRe     = regexp.MustCompile(`class="next page-numbers"`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	thumbRe    = lazyre.New(`src="([^"]*/contentthumbs/(\d+)\.jpg)"`)
+	h4TitleRe  = lazyre.New(`(?s)<h4>(.*?)</h4>`)
+	h3TitleRe  = lazyre.New(`(?s)<h3>(.*?)</h3>`)
+	minutesRe  = lazyre.New(`(\d+)\s*min\b`)
+	dateRe     = lazyre.New(`fa-calendar"></i>\s*([^<]+)`)
+	descRe     = lazyre.New(`data-desc="([^"]*)"`)
+	dvdDescRe  = lazyre.New(`(?s)class="dvdDescription">(.*?)</p>`)
+	starringRe = lazyre.New(`(?s)Starring:(.*?)</p>`)
+	performRe  = lazyre.New(`<a href="model-([^"]+)\.php">([^<]+)</a>`)
+	nextRe     = lazyre.New(`class="next page-numbers"`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 // Scraper implements scraper.StudioScraper for laceystarr.com.

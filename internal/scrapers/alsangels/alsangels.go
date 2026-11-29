@@ -12,11 +12,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -57,7 +57,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?alsangels\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?alsangels\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -142,21 +142,21 @@ var (
 	// the "Upcoming" marker are HTML-commented out, so they never match here
 	// (FindAll only sees uncommented <tr>...</tr> spans because commented rows
 	// are wrapped in <!-- ... -->; we additionally guard on the marker below).
-	upcomingMarkerRe = regexp.MustCompile(`(?s)\^\^\^\^\^\^ Upcoming \^\^\^\^\^\^`)
-	blockRe          = regexp.MustCompile(`(?s)<tr>(.*?)</tr>`)
+	upcomingMarkerRe = lazyre.New(`(?s)\^\^\^\^\^\^ Upcoming \^\^\^\^\^\^`)
+	blockRe          = lazyre.New(`(?s)<tr>(.*?)</tr>`)
 
 	// thumbStemRe captures the per-scene thumbnail stem (e.g. "onyxreign002"),
 	// which is unique across the catalogue and used as the scene ID.
-	thumbStemRe = regexp.MustCompile(`class="videothumbnail">.*?<img src="graphics/videos/([^"]+?)(?:-nn)?\.jpg"`)
+	thumbStemRe = lazyre.New(`class="videothumbnail">.*?<img src="graphics/videos/([^"]+?)(?:-nn)?\.jpg"`)
 	// bannerRe captures the larger banner image from the popImage() handler.
-	bannerRe = regexp.MustCompile(`popImage\('graphics/videos/([^']+\.jpg)'`)
+	bannerRe = lazyre.New(`popImage\('graphics/videos/([^']+\.jpg)'`)
 
-	modelLinkRe = regexp.MustCompile(`<a href="(profiles/[^"]+)"(?:\s+name="([^"]*)")?><h2 class="videomodel">([^<]*)</h2>`)
-	typeRe      = regexp.MustCompile(`class="videotype">Video Type:\s*([^<]*)</span>`)
-	lengthRe    = regexp.MustCompile(`class="videolength">Length:\s*([^<]*)</span>`)
-	numbersRe   = regexp.MustCompile(`class="videonumbers">([^<]*)</span>`)
-	dateRe      = regexp.MustCompile(`class="videodate">([^<]*)</span>`)
-	descRe      = regexp.MustCompile(`(?s)class="videodescription">(.*?)</span>`)
+	modelLinkRe = lazyre.New(`<a href="(profiles/[^"]+)"(?:\s+name="([^"]*)")?><h2 class="videomodel">([^<]*)</h2>`)
+	typeRe      = lazyre.New(`class="videotype">Video Type:\s*([^<]*)</span>`)
+	lengthRe    = lazyre.New(`class="videolength">Length:\s*([^<]*)</span>`)
+	numbersRe   = lazyre.New(`class="videonumbers">([^<]*)</span>`)
+	dateRe      = lazyre.New(`class="videodate">([^<]*)</span>`)
+	descRe      = lazyre.New(`(?s)class="videodescription">(.*?)</span>`)
 )
 
 type item struct {

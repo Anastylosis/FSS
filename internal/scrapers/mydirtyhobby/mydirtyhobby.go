@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -76,10 +76,10 @@ func (s *Scraper) Patterns() []string {
 }
 
 // matchRe gates MatchesURL to only mydirtyhobby.com URLs.
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?mydirtyhobby\.com/profil/\d+-`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?mydirtyhobby\.com/profil/\d+-`)
 
 // profileRe extracts the user ID and nick from any URL containing /profil/{id}-{nick}.
-var profileRe = regexp.MustCompile(`/profil/(\d+)-([^/?]+)`)
+var profileRe = lazyre.New(`/profil/(\d+)-([^/?]+)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)

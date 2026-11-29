@@ -10,7 +10,6 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -33,22 +33,22 @@ const (
 )
 
 var (
-	cardRe     = regexp.MustCompile(`(?s)<a href="([^"]+/video/[^"]+\.html)" title="([^"]*)" class="videos__element">(.*?)</a>`)
-	videoIDRe  = regexp.MustCompile(`/video/.*?-(\d+)\.html$`)
-	cardImgRe  = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	cardTextRe = regexp.MustCompile(`(?s)<p class="videos__text">(.*?)</p>`)
+	cardRe     = lazyre.New(`(?s)<a href="([^"]+/video/[^"]+\.html)" title="([^"]*)" class="videos__element">(.*?)</a>`)
+	videoIDRe  = lazyre.New(`/video/.*?-(\d+)\.html$`)
+	cardImgRe  = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	cardTextRe = lazyre.New(`(?s)<p class="videos__text">(.*?)</p>`)
 
-	detailTagsRe = regexp.MustCompile(`(?s)<div class="video__tags">(.*?)</div>`)
-	tagLinkRe    = regexp.MustCompile(`(?s)<a[^>]*class="tag"[^>]*>(.*?)</a>`)
-	detailDescRe = regexp.MustCompile(`(?s)<p class="video__desc">(.*?)</p>`)
-	priceRe      = regexp.MustCompile(`(?s)<div class="video__tokens">.*?<span>\s*\$\s*([\d.]+)\s*</span>`)
+	detailTagsRe = lazyre.New(`(?s)<div class="video__tags">(.*?)</div>`)
+	tagLinkRe    = lazyre.New(`(?s)<a[^>]*class="tag"[^>]*>(.*?)</a>`)
+	detailDescRe = lazyre.New(`(?s)<p class="video__desc">(.*?)</p>`)
+	priceRe      = lazyre.New(`(?s)<div class="video__tokens">.*?<span>\s*\$\s*([\d.]+)\s*</span>`)
 
-	modelLinkRe = regexp.MustCompile(`href="([^"]*/models/([^"/]+)\.html)"`)
-	pageFileRe  = regexp.MustCompile(`^page\d+$`)
-	titleRe     = regexp.MustCompile(`(?s)<h1 class="videos__topTitle">(.*?)</h1>`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	modelLinkRe = lazyre.New(`href="([^"]*/models/([^"/]+)\.html)"`)
+	pageFileRe  = lazyre.New(`^page\d+$`)
+	titleRe     = lazyre.New(`(?s)<h1 class="videos__topTitle">(.*?)</h1>`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?mindundermaster\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?mindundermaster\.com(?:/|$)`)
 )
 
 // Scraper implements scraper.StudioScraper for mindundermaster.com.

@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -18,7 +18,7 @@ import (
 
 const siteID = "bamvisions"
 
-var matchRe = regexp.MustCompile(`^https?://(?:tour\.)?bamvisions\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:tour\.)?bamvisions\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -54,16 +54,16 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	episodeRe  = regexp.MustCompile(`(?s)<div class="item-episode">(.+?)</div><!--//item-episode-->`)
-	setIDRe    = regexp.MustCompile(`id="set-target-(\d+)"`)
-	titleRe    = regexp.MustCompile(`(?s)<h3>\s*<a[^>]+title="([^"]+)"`)
-	sceneURLRe = regexp.MustCompile(`<a\s+href="([^"]*?/trailers/[^"]+\.html)"`)
-	thumbRe    = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	dateRe     = regexp.MustCompile(`Release Date:\s*</strong>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
-	durationRe = regexp.MustCompile(`Length:\s*</strong>\s*(\d+:\d{2})`)
-	perfLinkRe = regexp.MustCompile(`<a[^>]+>([^<]+)</a>`)
-	lastPageRe = regexp.MustCompile(`/categories/movies/(\d+)/latest/">&gt;&gt;`)
-	modelRe    = regexp.MustCompile(`/models/[^/]+\.html`)
+	episodeRe  = lazyre.New(`(?s)<div class="item-episode">(.+?)</div><!--//item-episode-->`)
+	setIDRe    = lazyre.New(`id="set-target-(\d+)"`)
+	titleRe    = lazyre.New(`(?s)<h3>\s*<a[^>]+title="([^"]+)"`)
+	sceneURLRe = lazyre.New(`<a\s+href="([^"]*?/trailers/[^"]+\.html)"`)
+	thumbRe    = lazyre.New(`src0_1x="([^"]+)"`)
+	dateRe     = lazyre.New(`Release Date:\s*</strong>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	durationRe = lazyre.New(`Length:\s*</strong>\s*(\d+:\d{2})`)
+	perfLinkRe = lazyre.New(`<a[^>]+>([^<]+)</a>`)
+	lastPageRe = lazyre.New(`/categories/movies/(\d+)/latest/">&gt;&gt;`)
+	modelRe    = lazyre.New(`/models/[^/]+\.html`)
 )
 
 type sceneItem struct {

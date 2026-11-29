@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -52,7 +52,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?kinkacademy\.com(?:/|$)`)
+var matchRe = lazyre.New(`(?i)^https?://(?:www\.)?kinkacademy\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -142,7 +142,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 // tagRe strips HTML tags from rendered excerpt/content.
-var tagRe = regexp.MustCompile(`<[^>]+>`)
+var tagRe = lazyre.New(`<[^>]+>`)
 
 func (s *Scraper) toScene(p wpPost, studioURL string, now time.Time) models.Scene {
 	sc := models.Scene{

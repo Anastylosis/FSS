@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -43,7 +43,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?ifeelmyself\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?ifeelmyself\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -54,9 +54,9 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	artistPageRe = regexp.MustCompile(`artist_id=([A-Za-z0-9]+)`)
-	searchPageRe = regexp.MustCompile(`[?&]keyword=([^&]+)`)
-	artistLinkRe = regexp.MustCompile(`artist_id=([A-Za-z0-9]+)'[^>]*>([^<]+)</a>`)
+	artistPageRe = lazyre.New(`artist_id=([A-Za-z0-9]+)`)
+	searchPageRe = lazyre.New(`[?&]keyword=([^&]+)`)
+	artistLinkRe = lazyre.New(`artist_id=([A-Za-z0-9]+)'[^>]*>([^<]+)</a>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -310,15 +310,15 @@ func (s *Scraper) postSearch(ctx context.Context, keyword string, offset int) ([
 }
 
 var (
-	cardRe      = regexp.MustCompile(`(?s)<table[^>]*class="ThumbTab ppss-scene"[^>]*data-scene-id="(\d+)"[^>]*data-scene-price="([^"]*)"[^>]*>.*?</TABLE>`)
-	performerRe = regexp.MustCompile(`artist_bio&amp;artist_id=([A-Za-z0-9]+)'[^>]*>([^<]+)</a>|artist_bio&artist_id=([A-Za-z0-9]+)'[^>]*>([^<]+)</a>`)
-	titleRe     = regexp.MustCompile(`&nbsp;in&nbsp;\s*\n?\s*"([^"]+)"`)
-	durationRe  = regexp.MustCompile(`(?:4K|HD|SD)\s+Video,\s*(\d+):(\d+)\s*min`)
-	dateRe      = regexp.MustCompile(`(\d{2}\s+\w+\s+\d{4})`)
-	thumbRe     = regexp.MustCompile(`(?i:src)='(https://bcdn\.ifeelmyself\.com/[^']+)'`)
-	categoryRe  = regexp.MustCompile(`(?s)<b>Categories:</b>(.*?)</table>`)
-	catItemRe   = regexp.MustCompile(`>\s*([A-Za-z][A-Za-z ]+?)\s*<`)
-	tagsRe      = regexp.MustCompile(`class="tags-list-item-tag">([^<]+)<`)
+	cardRe      = lazyre.New(`(?s)<table[^>]*class="ThumbTab ppss-scene"[^>]*data-scene-id="(\d+)"[^>]*data-scene-price="([^"]*)"[^>]*>.*?</TABLE>`)
+	performerRe = lazyre.New(`artist_bio&amp;artist_id=([A-Za-z0-9]+)'[^>]*>([^<]+)</a>|artist_bio&artist_id=([A-Za-z0-9]+)'[^>]*>([^<]+)</a>`)
+	titleRe     = lazyre.New(`&nbsp;in&nbsp;\s*\n?\s*"([^"]+)"`)
+	durationRe  = lazyre.New(`(?:4K|HD|SD)\s+Video,\s*(\d+):(\d+)\s*min`)
+	dateRe      = lazyre.New(`(\d{2}\s+\w+\s+\d{4})`)
+	thumbRe     = lazyre.New(`(?i:src)='(https://bcdn\.ifeelmyself\.com/[^']+)'`)
+	categoryRe  = lazyre.New(`(?s)<b>Categories:</b>(.*?)</table>`)
+	catItemRe   = lazyre.New(`>\s*([A-Za-z][A-Za-z ]+?)\s*<`)
+	tagsRe      = lazyre.New(`class="tags-list-item-tag">([^<]+)<`)
 )
 
 func (s *Scraper) fetchPage(ctx context.Context, pageURL, studioURL string) ([]models.Scene, error) {
@@ -487,7 +487,7 @@ func parseListingPage(body []byte, studioURL string) []models.Scene {
 	return scenes
 }
 
-var blockSplitRe = regexp.MustCompile(`(?s)<div class="ThumbRec">`)
+var blockSplitRe = lazyre.New(`(?s)<div class="ThumbRec">`)
 
 func splitBlocks(body []byte) [][]byte {
 	locs := blockSplitRe.FindAllIndex(body, -1)

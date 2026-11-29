@@ -7,13 +7,13 @@ import (
 	"errors"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -32,26 +32,26 @@ var labels = map[string]string{
 }
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:(?:www|shop)\.)?digital-ark\.com(?:/|$)`)
-	categoryRe = regexp.MustCompile(`/view/category/([\w-]+)`)
-	cardRe     = regexp.MustCompile(`<li class="item-list">`)
-	itemRe     = regexp.MustCompile(`href="/view/item/(\d+)`)
-	imgRe      = regexp.MustCompile(`<img src="([^"]+)"`)
-	nameRe     = regexp.MustCompile(`(?s)class="item-list-name"><a [^>]*>(.*?)</a>`)
-	priceRe    = regexp.MustCompile(`item-list-price">￥([\d,]+)`)
-	totalRe    = regexp.MustCompile(`全(\d+)件中`)
-	titleRe    = regexp.MustCompile(`(?s)<h1 class="item-name">(.*?)</h1>`)
-	seriesRe   = regexp.MustCompile(`(?s)<p class="item-category-name"><a [^>]*>(.*?)</a>`)
-	infoRe     = regexp.MustCompile(`(?s)<ul class="dvdlist-info">(.*?)</ul>`)
-	fieldRe    = regexp.MustCompile(`(?s)<li>([^：<]+)：(.*?)</li>`)
-	hrefRe     = regexp.MustCompile(`href="/view/category/([\w-]+)"`)
-	dateRe     = regexp.MustCompile(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
-	minutesRe  = regexp.MustCompile(`(\d+)分`)
-	descRe     = regexp.MustCompile(`(?s)<p class="item-description">(.*?)</p>`)
-	castRe     = regexp.MustCompile(`(?s)<!-- キーワード用 -->\s*<div class="item-description-wrap">\s*<div class="keyword-links" data-keywords="([^"]*)"`)
-	tagsRe     = regexp.MustCompile(`(?s)<!-- スタッフ名用 -->\s*<div class="item-description-wrap">\s*<div class="keyword-links" data-keywords="([^"]*)"`)
-	ogImageRe  = regexp.MustCompile(`<meta property="og:image" content="([^"]+)"`)
-	stripRe    = regexp.MustCompile(`<[^>]+>`)
+	matchRe    = lazyre.New(`^https?://(?:(?:www|shop)\.)?digital-ark\.com(?:/|$)`)
+	categoryRe = lazyre.New(`/view/category/([\w-]+)`)
+	cardRe     = lazyre.New(`<li class="item-list">`)
+	itemRe     = lazyre.New(`href="/view/item/(\d+)`)
+	imgRe      = lazyre.New(`<img src="([^"]+)"`)
+	nameRe     = lazyre.New(`(?s)class="item-list-name"><a [^>]*>(.*?)</a>`)
+	priceRe    = lazyre.New(`item-list-price">￥([\d,]+)`)
+	totalRe    = lazyre.New(`全(\d+)件中`)
+	titleRe    = lazyre.New(`(?s)<h1 class="item-name">(.*?)</h1>`)
+	seriesRe   = lazyre.New(`(?s)<p class="item-category-name"><a [^>]*>(.*?)</a>`)
+	infoRe     = lazyre.New(`(?s)<ul class="dvdlist-info">(.*?)</ul>`)
+	fieldRe    = lazyre.New(`(?s)<li>([^：<]+)：(.*?)</li>`)
+	hrefRe     = lazyre.New(`href="/view/category/([\w-]+)"`)
+	dateRe     = lazyre.New(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	minutesRe  = lazyre.New(`(\d+)分`)
+	descRe     = lazyre.New(`(?s)<p class="item-description">(.*?)</p>`)
+	castRe     = lazyre.New(`(?s)<!-- キーワード用 -->\s*<div class="item-description-wrap">\s*<div class="keyword-links" data-keywords="([^"]*)"`)
+	tagsRe     = lazyre.New(`(?s)<!-- スタッフ名用 -->\s*<div class="item-description-wrap">\s*<div class="keyword-links" data-keywords="([^"]*)"`)
+	ogImageRe  = lazyre.New(`<meta property="og:image" content="([^"]+)"`)
+	stripRe    = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -58,19 +59,19 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	itemmRe   = regexp.MustCompile(`<div class="itemm"`)
-	idRe      = regexp.MustCompile(`data-id="(\d+)"`)
-	linkRe    = regexp.MustCompile(`class="bloc-link[^"]*"\s+href="/movies/([^/"]+)/"\s+title='([^']*)'`)
-	coverRe   = regexp.MustCompile(`alt="0%"\s+src="([^"]+)"`)
-	dateRe    = regexp.MustCompile(`nm-date">([^<]+)<`)
-	nameRe    = regexp.MustCompile(`nm-name[^>]*>([^<]+)<`)
-	lengthRe  = regexp.MustCompile(`<p>Length:\s*([0-9:]+)`)
-	titleRe   = regexp.MustCompile(`(?s)<title>(.*?)</title>`)
-	descRe    = regexp.MustCompile(`(?s)<p class="mg-md">(.*?)</p>`)
-	modelsRe  = regexp.MustCompile(`(?s)Featured model\(s\):</h4>(.*?)</div>`)
-	modelRe   = regexp.MustCompile(`href='/models/[^']+/'>([^<]+)</a>`)
-	tagRe     = regexp.MustCompile(`href='/movies\?tag\[\]=[^']*'>([^<]+)</a>`)
-	tagStripR = regexp.MustCompile(`<[^>]+>`)
+	itemmRe   = lazyre.New(`<div class="itemm"`)
+	idRe      = lazyre.New(`data-id="(\d+)"`)
+	linkRe    = lazyre.New(`class="bloc-link[^"]*"\s+href="/movies/([^/"]+)/"\s+title='([^']*)'`)
+	coverRe   = lazyre.New(`alt="0%"\s+src="([^"]+)"`)
+	dateRe    = lazyre.New(`nm-date">([^<]+)<`)
+	nameRe    = lazyre.New(`nm-name[^>]*>([^<]+)<`)
+	lengthRe  = lazyre.New(`<p>Length:\s*([0-9:]+)`)
+	titleRe   = lazyre.New(`(?s)<title>(.*?)</title>`)
+	descRe    = lazyre.New(`(?s)<p class="mg-md">(.*?)</p>`)
+	modelsRe  = lazyre.New(`(?s)Featured model\(s\):</h4>(.*?)</div>`)
+	modelRe   = lazyre.New(`href='/models/[^']+/'>([^<]+)</a>`)
+	tagRe     = lazyre.New(`href='/movies\?tag\[\]=[^']*'>([^<]+)</a>`)
+	tagStripR = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

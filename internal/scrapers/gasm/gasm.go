@@ -9,13 +9,13 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -42,7 +42,7 @@ var domainToSlug = map[string]string{
 	"theundercoverlover.com": "theundercoverlover",
 }
 
-var profileRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?gasm\.com/studio/profile/([\w-]+)`)
+var profileRe = lazyre.New(`(?i)^https?://(?:www\.)?gasm\.com/studio/profile/([\w-]+)`)
 
 type Scraper struct {
 	client *http.Client
@@ -239,8 +239,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 const maxPages = 500
 
 var (
-	ajaxParamsRe = regexp.MustCompile(`data-ajax-params="([^"]+)"`)
-	videoCountRe = regexp.MustCompile(`data-tab="videos">\s*VIDEOS\s*<span>\((\d+)\)</span>`)
+	ajaxParamsRe = lazyre.New(`data-ajax-params="([^"]+)"`)
+	videoCountRe = lazyre.New(`data-tab="videos">\s*VIDEOS\s*<span>\((\d+)\)</span>`)
 )
 
 type ajaxParams struct {
@@ -260,7 +260,7 @@ func (s *Scraper) bootstrap(ctx context.Context, slug string) (userID, videoCoun
 // site to visitors in jurisdictions with age-verification laws. It is not a
 // parse failure, and saying "data-ajax-params not found" sends the reader
 // looking for a broken regex instead of a geo block.
-var sfwGateRe = regexp.MustCompile(`(?i)sfw\.gasm\.com|Age Verification laws`)
+var sfwGateRe = lazyre.New(`(?i)sfw\.gasm\.com|Age Verification laws`)
 
 func parseProfile(body []byte, slug string) (userID, videoCount int, err error) {
 	m := ajaxParamsRe.FindSubmatch(body)
@@ -288,11 +288,11 @@ func parseProfile(body []byte, slug string) (userID, videoCount int, err error) 
 }
 
 var (
-	postIDRe   = regexp.MustCompile(`data-post-id="(\d+)"`)
-	titleRe    = regexp.MustCompile(`class="post_title"[^>]*title="([^"]*)"`)
-	posterRe   = regexp.MustCompile(`data-media-poster="([^"]+)"`)
-	durationRe = regexp.MustCompile(`<b>(\d+:\d+)</b>`)
-	lastPageRe = regexp.MustCompile(`data-page="(\d+)"[^>]*title="last"`)
+	postIDRe   = lazyre.New(`data-post-id="(\d+)"`)
+	titleRe    = lazyre.New(`class="post_title"[^>]*title="([^"]*)"`)
+	posterRe   = lazyre.New(`data-media-poster="([^"]+)"`)
+	durationRe = lazyre.New(`<b>(\d+:\d+)</b>`)
+	lastPageRe = lazyre.New(`data-page="(\d+)"[^>]*title="last"`)
 )
 
 type listItem struct {
@@ -417,7 +417,7 @@ type devSpanData struct {
 	} `json:"tags"`
 }
 
-var devSpanRe = regexp.MustCompile(`dev-span="([^"]+)"`)
+var devSpanRe = lazyre.New(`dev-span="([^"]+)"`)
 
 func (s *Scraper) fetchDetail(ctx context.Context, id, studioURL, slug string) (models.Scene, error) {
 	detailURL := siteBase + "/post/details/" + id

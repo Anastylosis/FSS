@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -40,7 +41,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?ladyfyre\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?ladyfyre\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -268,13 +269,13 @@ func (s *Scraper) processEntries(ctx context.Context, studioURL string, entries 
 }
 
 var (
-	linkRe      = regexp.MustCompile(`href="([^"]*?/tour/updates/([^"]+)\.html)"`)
+	linkRe      = lazyre.New(`href="([^"]*?/tour/updates/([^"]+)\.html)"`)
 	titleRe     = regexp.MustCompile(`(?s)<h4>\s*<a[^>]*>\s*(.*?)\s*</a>\s*</h4>`)
-	performerRe = regexp.MustCompile(`<a href="[^"]*?/tour/models/[^"]*">([^<]+)</a>`)
+	performerRe = lazyre.New(`<a href="[^"]*?/tour/models/[^"]*">([^<]+)</a>`)
 	dateRe      = regexp.MustCompile(`<span>(\d{2}/\d{2}/\d{4})</span>`)
-	thumbRe     = regexp.MustCompile(`class="stdimage[^"]*"\s+src="([^"]+)"`)
-	priceRe     = regexp.MustCompile(`Buy\s+\$([0-9.]+)`)
-	maxPageRe   = regexp.MustCompile(`movies_(\d+)_d\.html`)
+	thumbRe     = lazyre.New(`class="stdimage[^"]*"\s+src="([^"]+)"`)
+	priceRe     = lazyre.New(`Buy\s+\$([0-9.]+)`)
+	maxPageRe   = lazyre.New(`movies_(\d+)_d\.html`)
 
 	// Model-page variants of the two patterns the templates do not share.
 	modelTitleRe = regexp.MustCompile(`(?s)<span class="update_title">\s*(.*?)\s*</span>`)
@@ -374,8 +375,8 @@ func hasNextPage(body []byte, current int) bool {
 }
 
 var (
-	updateTags = regexp.MustCompile(`(?s)<span class="update_tags">\s*(?:Tags:)?\s*(.*?)</span>`)
-	tagLinkRe  = regexp.MustCompile(`<a href="[^"]*?/tour/categories/[^"]*">([^<]+)</a>`)
+	updateTags = lazyre.New(`(?s)<span class="update_tags">\s*(?:Tags:)?\s*(.*?)</span>`)
+	tagLinkRe  = lazyre.New(`<a href="[^"]*?/tour/categories/[^"]*">([^<]+)</a>`)
 )
 
 func (s *Scraper) resolveURL(rawURL string) string {

@@ -11,11 +11,11 @@ import (
 	"html"
 	"net/http"
 	"net/http/cookiejar"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -44,7 +44,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"femjoy.com", "femjoy.com/videos", "femjoy.com/gallery/{id}"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?femjoy\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?femjoy\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -55,14 +55,14 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="post_item video"`)
-	postIDRe    = regexp.MustCompile(`data-post-id="(\d+)"`)
-	posterRe    = regexp.MustCompile(`data-media-poster="([^"]+)"`)
-	dateRe      = regexp.MustCompile(`class="posted_on">([^<]+)</span>`)
-	durationRe  = regexp.MustCompile(`fa-video"></i>\s*([0-9:]+)`)
-	titleRe     = regexp.MustCompile(`<h1><a[^>]+title="([^"]+)"`)
-	h2Re        = regexp.MustCompile(`(?s)<h2>(.*?)</h2>`)
-	h2LinkRe    = regexp.MustCompile(`<a[^>]+title="([^"]+)"`)
+	cardSplitRe = lazyre.New(`<div class="post_item video"`)
+	postIDRe    = lazyre.New(`data-post-id="(\d+)"`)
+	posterRe    = lazyre.New(`data-media-poster="([^"]+)"`)
+	dateRe      = lazyre.New(`class="posted_on">([^<]+)</span>`)
+	durationRe  = lazyre.New(`fa-video"></i>\s*([0-9:]+)`)
+	titleRe     = lazyre.New(`<h1><a[^>]+title="([^"]+)"`)
+	h2Re        = lazyre.New(`(?s)<h2>(.*?)</h2>`)
+	h2LinkRe    = lazyre.New(`<a[^>]+title="([^"]+)"`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

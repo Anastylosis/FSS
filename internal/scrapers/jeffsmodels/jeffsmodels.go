@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -56,7 +56,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?jeffsmodels\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?jeffsmodels\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -69,10 +69,10 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // ---- runner ----
 
 var (
-	urlBlockRe = regexp.MustCompile(`(?s)<url>(.*?)</url>`)
-	locRe      = regexp.MustCompile(`<loc>\s*([^<]+?)\s*</loc>`)
-	lastmodRe  = regexp.MustCompile(`<lastmod>\s*([^<]+?)\s*</lastmod>`)
-	updateIDRe = regexp.MustCompile(`/update/(\d+)/`)
+	urlBlockRe = lazyre.New(`(?s)<url>(.*?)</url>`)
+	locRe      = lazyre.New(`<loc>\s*([^<]+?)\s*</loc>`)
+	lastmodRe  = lazyre.New(`<lastmod>\s*([^<]+?)\s*</lastmod>`)
+	updateIDRe = lazyre.New(`/update/(\d+)/`)
 )
 
 type sitemapItem struct {
@@ -198,12 +198,12 @@ func (s *Scraper) fetchSitemap(ctx context.Context) ([]sitemapItem, error) {
 // ---- detail parsing ----
 
 var (
-	h1Re        = regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`)
-	modelNameRe = regexp.MustCompile(`class="model-name[^"]*"[^>]*>([^<]+)</a>`)
-	readMoreRe  = regexp.MustCompile(`(?s)<p class="read-more">(.*?)</p>`)
-	bannerRe    = regexp.MustCompile(`<img[^>]+src="([^"]+)"[^>]*class="video-banner"`)
-	updatedAtRe = regexp.MustCompile(`class="updated-at">([^<]+)</`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	h1Re        = lazyre.New(`(?s)<h1[^>]*>(.*?)</h1>`)
+	modelNameRe = lazyre.New(`class="model-name[^"]*"[^>]*>([^<]+)</a>`)
+	readMoreRe  = lazyre.New(`(?s)<p class="read-more">(.*?)</p>`)
+	bannerRe    = lazyre.New(`<img[^>]+src="([^"]+)"[^>]*class="video-banner"`)
+	updatedAtRe = lazyre.New(`class="updated-at">([^<]+)</`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) fetchScene(ctx context.Context, studioURL string, it sitemapItem, now time.Time) (models.Scene, error) {

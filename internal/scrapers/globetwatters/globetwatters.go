@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -29,7 +30,7 @@ type SiteConfig struct {
 // perPage is WP's maximum page size.
 const perPage = 100
 
-var tagStripRe = regexp.MustCompile(`<[^>]+>`)
+var tagStripRe = lazyre.New(`<[^>]+>`)
 
 type Scraper struct {
 	cfg     SiteConfig

@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -59,7 +59,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?amateurallure\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?amateurallure\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -70,14 +70,14 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="update_details"`)
-	sceneURLRe  = regexp.MustCompile(`href="(https?://[^"]*/tour/scenes/([^"/]+)_vids\.html)"`)
-	dateRe      = regexp.MustCompile(`<strong>Added:</strong>\s*([0-9]{2}/[0-9]{2}/[0-9]{4})`)
-	thumbRe     = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	altTitleRe  = regexp.MustCompile(`alt="([^"]*)"`)
-	modelLinkRe = regexp.MustCompile(`/tour/models/([^"/]+)\.html`)
+	cardSplitRe = lazyre.New(`<div class="update_details"`)
+	sceneURLRe  = lazyre.New(`href="(https?://[^"]*/tour/scenes/([^"/]+)_vids\.html)"`)
+	dateRe      = lazyre.New(`<strong>Added:</strong>\s*([0-9]{2}/[0-9]{2}/[0-9]{4})`)
+	thumbRe     = lazyre.New(`src0_1x="([^"]+)"`)
+	altTitleRe  = lazyre.New(`alt="([^"]*)"`)
+	modelLinkRe = lazyre.New(`/tour/models/([^"/]+)\.html`)
 
-	xxxVideosSuffixRe = regexp.MustCompile(`(?i)-xxx-videos$`)
+	xxxVideosSuffixRe = lazyre.New(`(?i)-xxx-videos$`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

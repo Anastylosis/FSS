@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -34,7 +34,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?grandparentsx\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?grandparentsx\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -99,12 +99,12 @@ type sceneItem struct {
 }
 
 var (
-	blockRe    = regexp.MustCompile(`(?s)<div class='video-wrapper[^']*'>(.*?)</div>\s*</div>\s*</div>`)
-	galleryRe  = regexp.MustCompile(`galleryId=(\d+)`)
-	titleRe    = regexp.MustCompile(`<span class="featuring">([^<]+)</span>`)
-	thumbRe    = regexp.MustCompile(`data-image="([^"]+)"`)
-	dateRe     = regexp.MustCompile(`<div class="featuring2">([^<]+)</div>`)
-	durationRe = regexp.MustCompile(`fa-clock-o"></i>\s*(\d+)\s*min`)
+	blockRe    = lazyre.New(`(?s)<div class='video-wrapper[^']*'>(.*?)</div>\s*</div>\s*</div>`)
+	galleryRe  = lazyre.New(`galleryId=(\d+)`)
+	titleRe    = lazyre.New(`<span class="featuring">([^<]+)</span>`)
+	thumbRe    = lazyre.New(`data-image="([^"]+)"`)
+	dateRe     = lazyre.New(`<div class="featuring2">([^<]+)</div>`)
+	durationRe = lazyre.New(`fa-clock-o"></i>\s*(\d+)\s*min`)
 )
 
 func parseScenes(body []byte) []sceneItem {

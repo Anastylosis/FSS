@@ -21,13 +21,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -42,7 +42,7 @@ const (
 // baseURL is a var so tests can point it at an httptest server.
 var baseURL = "https://wifeysworld.com"
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?wifeysworld\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?wifeysworld\.com(?:/|$)`)
 
 type Scraper struct {
 	Client *http.Client
@@ -74,21 +74,21 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardRe      = regexp.MustCompile(`(?s)<div class="d1-card">(.*?)</div>\s*</div>\s*</div>`)
-	cardSlugRe  = regexp.MustCompile(`/store/product\.php\?slug=([^"&]+)`)
-	cardTitleRe = regexp.MustCompile(`(?s)<div class="d1-card-title"><a [^>]*>(.*?)</a>`)
-	cardImgRe   = regexp.MustCompile(`<img src="([^"]+)"`)
-	cardPriceRe = regexp.MustCompile(`<span class="d1-price">\s*\$([0-9.,]+)`)
+	cardRe      = lazyre.New(`(?s)<div class="d1-card">(.*?)</div>\s*</div>\s*</div>`)
+	cardSlugRe  = lazyre.New(`/store/product\.php\?slug=([^"&]+)`)
+	cardTitleRe = lazyre.New(`(?s)<div class="d1-card-title"><a [^>]*>(.*?)</a>`)
+	cardImgRe   = lazyre.New(`<img src="([^"]+)"`)
+	cardPriceRe = lazyre.New(`<span class="d1-price">\s*\$([0-9.,]+)`)
 
-	detailTitleRe = regexp.MustCompile(`(?s)<h1 class="d1-pd-title">(.*?)</h1>`)
-	detailPriceRe = regexp.MustCompile(`<span class="d1-pd-price">\s*\$([0-9.,]+)`)
-	detailDescRe  = regexp.MustCompile(`(?s)<div class="d1-pd-desc">(.*?)</div>`)
-	detailImgRe   = regexp.MustCompile(`<img id="pdMain" src="([^"]+)"`)
-	detailTypeRe  = regexp.MustCompile(`(?s)<div class="d1-pd-type">(.*?)</div>`)
-	detailSKURe   = regexp.MustCompile(`(?s)<strong>SKU:</strong>\s*([^<]+)<`)
+	detailTitleRe = lazyre.New(`(?s)<h1 class="d1-pd-title">(.*?)</h1>`)
+	detailPriceRe = lazyre.New(`<span class="d1-pd-price">\s*\$([0-9.,]+)`)
+	detailDescRe  = lazyre.New(`(?s)<div class="d1-pd-desc">(.*?)</div>`)
+	detailImgRe   = lazyre.New(`<img id="pdMain" src="([^"]+)"`)
+	detailTypeRe  = lazyre.New(`(?s)<div class="d1-pd-type">(.*?)</div>`)
+	detailSKURe   = lazyre.New(`(?s)<strong>SKU:</strong>\s*([^<]+)<`)
 
-	productURLRe = regexp.MustCompile(`/store/product\.php\?slug=([^&?#]+)`)
-	tagStripRe   = regexp.MustCompile(`<[^>]*>`)
+	productURLRe = lazyre.New(`/store/product\.php\?slug=([^&?#]+)`)
+	tagStripRe   = lazyre.New(`<[^>]*>`)
 )
 
 // listingURL turns what the operator pointed at into the category listing to

@@ -9,12 +9,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -54,7 +54,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?pinupfiles\.com(?:/|$)`)
+var matchRe = lazyre.New(`(?i)^https?://(?:www\.)?pinupfiles\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -64,7 +64,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	return out, nil
 }
 
-var modelPageRe = regexp.MustCompile(`(?i)/models/[^/]+\.html`)
+var modelPageRe = lazyre.New(`(?i)/models/[^/]+\.html`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -155,30 +155,30 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, pageURL string, opts scr
 var (
 	// cardRe captures a single video card. Photo cards use item-photo and are
 	// excluded by requiring item-video in the class list.
-	cardRe = regexp.MustCompile(`(?s)<div class="item-update[^"]*\bitem-video\b[^"]*">.*?</div><!--//item-->`)
+	cardRe = lazyre.New(`(?s)<div class="item-update[^"]*\bitem-video\b[^"]*">.*?</div><!--//item-->`)
 
 	// cardLinkRe pulls the /trailers/{slug}.html detail link and its title.
-	cardLinkRe = regexp.MustCompile(`<a href="https?://[^"]*?/trailers/([^"]+)\.html" title="([^"]*)" class="item-thumb-link"`)
+	cardLinkRe = lazyre.New(`<a href="https?://[^"]*?/trailers/([^"]+)\.html" title="([^"]*)" class="item-thumb-link"`)
 
 	// cardThumbRe pulls the real (non-placeholder) thumbnail from src0_1x.
-	cardThumbRe = regexp.MustCompile(`class="update_thumb thumbs stdimage"[^>]*?src0_1x="([^"]+)"`)
+	cardThumbRe = lazyre.New(`class="update_thumb thumbs stdimage"[^>]*?src0_1x="([^"]+)"`)
 
 	// cardDateDurRe pulls "MM:SS | <i ...></i> Mon D, YYYY" from item-date.
-	cardDateDurRe = regexp.MustCompile(`(?s)<div class="item-date">\s*([0-9:]+)\s*\|[^>]*></i>\s*([A-Za-z]{3,} \d{1,2}, \d{4})`)
+	cardDateDurRe = lazyre.New(`(?s)<div class="item-date">\s*([0-9:]+)\s*\|[^>]*></i>\s*([A-Za-z]{3,} \d{1,2}, \d{4})`)
 
 	// cardStarsRe matches the item-stars block; filled stars are counted below.
-	cardStarsRe = regexp.MustCompile(`(?s)<div class="item-stars">(.*?)</div>`)
+	cardStarsRe = lazyre.New(`(?s)<div class="item-stars">(.*?)</div>`)
 
 	// cardModelRe pulls each performer from /models/{slug}.html links in the card.
-	cardModelRe = regexp.MustCompile(`<a href="https?://[^"]*?/models/[^"]+\.html">([^<]+)</a>`)
+	cardModelRe = lazyre.New(`<a href="https?://[^"]*?/models/[^"]+\.html">([^<]+)</a>`)
 
-	starRe = regexp.MustCompile(`fa-star\b`)
+	starRe = lazyre.New(`fa-star\b`)
 
 	// pageNumRe finds /categories/movies/{N}/latest/ links for total estimation.
-	pageNumRe = regexp.MustCompile(`/categories/movies/(\d+)/latest/`)
+	pageNumRe = lazyre.New(`/categories/movies/(\d+)/latest/`)
 
 	// nextPageRe detects the "next page" control in the pager.
-	nextPageRe = regexp.MustCompile(`class="next"`)
+	nextPageRe = lazyre.New(`class="next"`)
 )
 
 type listItem struct {
@@ -259,13 +259,13 @@ func hasNextPage(body []byte) bool { return nextPageRe.Match(body) }
 // ---- detail parsing ----
 
 var (
-	detailTitleRe = regexp.MustCompile(`(?s)<h1>([^<]+)</h1>`)
-	detailDescRe  = regexp.MustCompile(`(?s)<h3>Description:</h3>\s*(.*?)\s*</div>`)
-	detailRuntime = regexp.MustCompile(`(?s)<strong>Runtime:</strong>\s*([0-9:]+)`)
-	detailAddedRe = regexp.MustCompile(`(?s)<strong>Added:</strong>\s*([A-Za-z]+ \d{1,2}, \d{4})`)
-	detailTagsRe  = regexp.MustCompile(`(?s)<h3>Tags:</h3>\s*<ul class="tags">(.*?)</ul>`)
-	tagLinkRe     = regexp.MustCompile(`<a href="[^"]*">([^<]+)</a>`)
-	tagStripRe    = regexp.MustCompile(`<[^>]+>`)
+	detailTitleRe = lazyre.New(`(?s)<h1>([^<]+)</h1>`)
+	detailDescRe  = lazyre.New(`(?s)<h3>Description:</h3>\s*(.*?)\s*</div>`)
+	detailRuntime = lazyre.New(`(?s)<strong>Runtime:</strong>\s*([0-9:]+)`)
+	detailAddedRe = lazyre.New(`(?s)<strong>Added:</strong>\s*([A-Za-z]+ \d{1,2}, \d{4})`)
+	detailTagsRe  = lazyre.New(`(?s)<h3>Tags:</h3>\s*<ul class="tags">(.*?)</ul>`)
+	tagLinkRe     = lazyre.New(`<a href="[^"]*">([^<]+)</a>`)
+	tagStripRe    = lazyre.New(`<[^>]+>`)
 )
 
 type detailData struct {

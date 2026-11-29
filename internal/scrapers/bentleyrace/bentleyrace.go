@@ -9,12 +9,12 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -34,16 +34,16 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?bentleyrace\.com(?:[/?#]|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?bentleyrace\.com(?:[/?#]|$)`)
 
-	modelPathRe    = regexp.MustCompile(`^/model/([^/]+)`)
-	categoryPathRe = regexp.MustCompile(`^/category/(?:[^/]+/)*([^/]+)`)
-	tagPathRe      = regexp.MustCompile(`^/tag/([^/]+)`)
+	modelPathRe    = lazyre.New(`^/model/([^/]+)`)
+	categoryPathRe = lazyre.New(`^/category/(?:[^/]+/)*([^/]+)`)
+	tagPathRe      = lazyre.New(`^/tag/([^/]+)`)
 
-	articleRe = regexp.MustCompile(`<article class="([^"]*)"`)
-	postIDRe  = regexp.MustCompile(`\bpost-(\d+)\b`)
-	nextRe    = regexp.MustCompile(`<link rel="next"`)
-	htmlTagRe = regexp.MustCompile(`<[^>]+>`)
+	articleRe = lazyre.New(`<article class="([^"]*)"`)
+	postIDRe  = lazyre.New(`\bpost-(\d+)\b`)
+	nextRe    = lazyre.New(`<link rel="next"`)
+	htmlTagRe = lazyre.New(`<[^>]+>`)
 )
 
 // Scraper implements scraper.StudioScraper for bentleyrace.com.

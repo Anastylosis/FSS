@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -24,8 +24,8 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:tour\.|www\.)?girlsoutwest\.com(?:/|$)`)
-	modelRe = regexp.MustCompile(`/models/([^/?#]+)\.html`)
+	matchRe = lazyre.New(`^https?://(?:tour\.|www\.)?girlsoutwest\.com(?:/|$)`)
+	modelRe = lazyre.New(`/models/([^/?#]+)\.html`)
 )
 
 type Scraper struct {
@@ -340,15 +340,15 @@ type listingScene struct {
 }
 
 var (
-	sceneStartRe = regexp.MustCompile(`<div class="iLatestScene">`)
-	titleLinkRe  = regexp.MustCompile(`<a href="([^"]*?/trailers/[^"]+\.html)"[^>]*title="([^"]*)"`)
-	featuringRe  = regexp.MustCompile(`(?s)<div class="featuring">Featuring:\s*(.*?)</div>`)
-	modelLinkRe  = regexp.MustCompile(`<a href="[^"]*?/models/[^"]+">([^<]+)</a>`)
-	clockRe      = regexp.MustCompile(`fa-clock"></i>\s*(\d+:\d+(?::\d+)?)`)
-	calendarRe   = regexp.MustCompile(`fa-calendar"></i>\s*([^<]+)`)
-	starRatingRe = regexp.MustCompile(`fa-star"></i>\s*([\d.]+)`)
-	thumbRe      = regexp.MustCompile(`(?:poster|src)="([^"]+contentthumbs/[^"]+)"`)
-	pageHrefRe   = regexp.MustCompile(`_(\d+)_d\.html`)
+	sceneStartRe = lazyre.New(`<div class="iLatestScene">`)
+	titleLinkRe  = lazyre.New(`<a href="([^"]*?/trailers/[^"]+\.html)"[^>]*title="([^"]*)"`)
+	featuringRe  = lazyre.New(`(?s)<div class="featuring">Featuring:\s*(.*?)</div>`)
+	modelLinkRe  = lazyre.New(`<a href="[^"]*?/models/[^"]+">([^<]+)</a>`)
+	clockRe      = lazyre.New(`fa-clock"></i>\s*(\d+:\d+(?::\d+)?)`)
+	calendarRe   = lazyre.New(`fa-calendar"></i>\s*([^<]+)`)
+	starRatingRe = lazyre.New(`fa-star"></i>\s*([\d.]+)`)
+	thumbRe      = lazyre.New(`(?:poster|src)="([^"]+contentthumbs/[^"]+)"`)
+	pageHrefRe   = lazyre.New(`_(\d+)_d\.html`)
 )
 
 func parseListingPage(body []byte, base string) []listingScene {
@@ -427,7 +427,7 @@ func parseListingEntry(block, base string) listingScene {
 	return ls
 }
 
-var slugIDRe = regexp.MustCompile(`/trailers/([^/.]+)\.html`)
+var slugIDRe = lazyre.New(`/trailers/([^/.]+)\.html`)
 
 func extractSlugID(u string) string {
 	if m := slugIDRe.FindStringSubmatch(u); m != nil {
@@ -470,14 +470,14 @@ type detailData struct {
 }
 
 var (
-	detDescRe    = regexp.MustCompile(`(?s)<div class="description">\s*<h4>Description</h4>\s*<p>(.*?)</p>`)
-	detDateRe    = regexp.MustCompile(`(?s)<h5>Added:</h5>\s*<p>([^<]+)</p>`)
-	detDurRe     = regexp.MustCompile(`(?s)<h5>Runtime:</h5>\s*(\S+)`)
-	detTagSecRe  = regexp.MustCompile(`(?s)<h5>Tags:</h5>\s*<ul[^>]*>(.*?)</ul>`)
-	detTagRe     = regexp.MustCompile(`<a href="[^"]*categories/[^"]*">(?:<i[^>]*></i>)?([^<]+)</a>`)
-	detFeatSecRe = regexp.MustCompile(`(?s)<h5>Featuring:</h5>\s*<ul[^>]*>(.*?)</ul>`)
-	detModelRe   = regexp.MustCompile(`<a href="[^"]*models/[^"]*">(?:<i[^>]*></i>)?([^<]+)</a>`)
-	htmlTagRe    = regexp.MustCompile(`<[^>]+>`)
+	detDescRe    = lazyre.New(`(?s)<div class="description">\s*<h4>Description</h4>\s*<p>(.*?)</p>`)
+	detDateRe    = lazyre.New(`(?s)<h5>Added:</h5>\s*<p>([^<]+)</p>`)
+	detDurRe     = lazyre.New(`(?s)<h5>Runtime:</h5>\s*(\S+)`)
+	detTagSecRe  = lazyre.New(`(?s)<h5>Tags:</h5>\s*<ul[^>]*>(.*?)</ul>`)
+	detTagRe     = lazyre.New(`<a href="[^"]*categories/[^"]*">(?:<i[^>]*></i>)?([^<]+)</a>`)
+	detFeatSecRe = lazyre.New(`(?s)<h5>Featuring:</h5>\s*<ul[^>]*>(.*?)</ul>`)
+	detModelRe   = lazyre.New(`<a href="[^"]*models/[^"]*">(?:<i[^>]*></i>)?([^<]+)</a>`)
+	htmlTagRe    = lazyre.New(`<[^>]+>`)
 )
 
 func parseDetailPage(body []byte) detailData {
@@ -521,8 +521,8 @@ func parseDetailPage(body []byte) detailData {
 // ---- model page helpers ----
 
 var (
-	modelNameRe = regexp.MustCompile(`(?s)<div class="bioInfo">.*?<h1>([^<]+)</h1>`)
-	modelIDRe   = regexp.MustCompile(`sets\.php\?id=(\d+)`)
+	modelNameRe = lazyre.New(`(?s)<div class="bioInfo">.*?<h1>([^<]+)</h1>`)
+	modelIDRe   = lazyre.New(`sets\.php\?id=(\d+)`)
 )
 
 func parseModelName(body []byte) string {

@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -71,7 +71,7 @@ var reservedSegments = map[string]bool{
 // matchRe accepts the bare profile plus its /premium tab. xfollow.com is the
 // site's former domain and 301s to xxxfollow.com, but StashDB and older links
 // still carry it, so both hosts are matched.
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:xxxfollow|xfollow)\.com/([a-zA-Z0-9_.-]+)(?:/premium(?:/(best-sellers))?)?/?$`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:xxxfollow|xfollow)\.com/([a-zA-Z0-9_.-]+)(?:/premium(?:/(best-sellers))?)?/?$`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	m := matchRe.FindStringSubmatch(u)

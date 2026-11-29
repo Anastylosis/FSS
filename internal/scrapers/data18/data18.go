@@ -6,13 +6,13 @@ import (
 	"html"
 	"net/http"
 	"net/http/cookiejar"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -53,7 +53,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlMatchRe = regexp.MustCompile(`^https?://(?:www\.)?data18\.com/(studios|name|tags)/`)
+var urlMatchRe = lazyre.New(`^https?://(?:www\.)?data18\.com/(studios|name|tags)/`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return urlMatchRe.MatchString(u)
@@ -83,10 +83,10 @@ type listingConfig struct {
 }
 
 var (
-	studioSubRe  = regexp.MustCompile(`data18\.com/studios/([^/?#]+)/([^/?#]+)`)
-	studioPathRe = regexp.MustCompile(`data18\.com/studios/([^/?#]+)`)
-	namePathRe   = regexp.MustCompile(`data18\.com/name/([^/?#]+)`)
-	tagPathRe    = regexp.MustCompile(`data18\.com/tags/([^/?#]+)`)
+	studioSubRe  = lazyre.New(`data18\.com/studios/([^/?#]+)/([^/?#]+)`)
+	studioPathRe = lazyre.New(`data18\.com/studios/([^/?#]+)`)
+	namePathRe   = lazyre.New(`data18\.com/name/([^/?#]+)`)
+	tagPathRe    = lazyre.New(`data18\.com/tags/([^/?#]+)`)
 )
 
 func classifyURL(rawURL string) listingConfig {
@@ -274,17 +274,17 @@ func (s *Scraper) sendEntries(ctx context.Context, entries []listEntry, opts scr
 
 // Listing page parsing.
 var (
-	totalRe   = regexp.MustCompile(`<b>([\d,]+)\s+Scenes?</b>`)
-	maxPageRe = regexp.MustCompile(`class="spagemanual"[^>]*\bmax="(\d+)"`)
-	itemDivRe = regexp.MustCompile(`<div\s+id="item\d+"`)
+	totalRe   = lazyre.New(`<b>([\d,]+)\s+Scenes?</b>`)
+	maxPageRe = lazyre.New(`class="spagemanual"[^>]*\bmax="(\d+)"`)
+	itemDivRe = lazyre.New(`<div\s+id="item\d+"`)
 
-	sceneURLRe       = regexp.MustCompile(`href="(?:https?://(?:www\.)?data18\.com)?/scenes/(\d+)`)
-	sceneTitleRe     = regexp.MustCompile(`class="gen12[^"]*bold[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
-	dateTextRe       = regexp.MustCompile(`((?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+\d{4})`)
-	thumbDataSrcRe   = regexp.MustCompile(`data-src="(https?://cdn\.dt18\.com/[^"]+)"`)
-	thumbSrcRe       = regexp.MustCompile(`src="(https?://cdn\.dt18\.com/media/[^"]+)"`)
-	performerLinkRe  = regexp.MustCompile(`<a\s+href="(?:https?://(?:www\.)?data18\.com)?/name/[^"]*"[^>]*>([^<]+)</a>`)
-	listStudioLinkRe = regexp.MustCompile(`(?:Webserie|Site):\s*<a\s+href="(?:https?://(?:www\.)?data18\.com)?/studios/[^"]*"[^>]*>([^<]+)</a>`)
+	sceneURLRe       = lazyre.New(`href="(?:https?://(?:www\.)?data18\.com)?/scenes/(\d+)`)
+	sceneTitleRe     = lazyre.New(`class="gen12[^"]*bold[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
+	dateTextRe       = lazyre.New(`((?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+\d{4})`)
+	thumbDataSrcRe   = lazyre.New(`data-src="(https?://cdn\.dt18\.com/[^"]+)"`)
+	thumbSrcRe       = lazyre.New(`src="(https?://cdn\.dt18\.com/media/[^"]+)"`)
+	performerLinkRe  = lazyre.New(`<a\s+href="(?:https?://(?:www\.)?data18\.com)?/name/[^"]*"[^>]*>([^<]+)</a>`)
+	listStudioLinkRe = lazyre.New(`(?:Webserie|Site):\s*<a\s+href="(?:https?://(?:www\.)?data18\.com)?/studios/[^"]*"[^>]*>([^<]+)</a>`)
 )
 
 func parseSceneCards(base string, body []byte) []listEntry {
@@ -374,14 +374,14 @@ func extractMaxPage(body []byte) int {
 
 // Detail page parsing.
 var (
-	detailDurationRe  = regexp.MustCompile(`Duration:\s*<b>\s*(\d+)\s*min(?:,?\s*(\d+)\s*sec)?`)
-	detailDescRe      = regexp.MustCompile(`(?s)class="[^"]*boxdesc[^"]*">\s*(.*?)\s*</div>`)
-	detailTagRe       = regexp.MustCompile(`<a\s+href="(?:https?://(?:www\.)?data18\.com)?/tags/[^"]*"[^>]*>([^<]+)</a>`)
-	detailPerformerRe = regexp.MustCompile(`<a\s+href="(?:https?://(?:www\.)?data18\.com)?/name/[^"]*"[^>]*class="[^"]*bold[^"]*"[^>]*>([^<]+)</a>`)
-	detailStudioRe    = regexp.MustCompile(`<b>Studio</b>:\s*<a[^>]*>([^<]+)</a>`)
-	detailDateFullRe  = regexp.MustCompile(`Release date</b>:\s*((?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4})`)
-	detailDateMonthRe = regexp.MustCompile(`Release date</b>:\s*((?:January|February|March|April|May|June|July|August|September|October|November|December),?\s+\d{4})`)
-	stripTagsRe       = regexp.MustCompile(`<[^>]+>`)
+	detailDurationRe  = lazyre.New(`Duration:\s*<b>\s*(\d+)\s*min(?:,?\s*(\d+)\s*sec)?`)
+	detailDescRe      = lazyre.New(`(?s)class="[^"]*boxdesc[^"]*">\s*(.*?)\s*</div>`)
+	detailTagRe       = lazyre.New(`<a\s+href="(?:https?://(?:www\.)?data18\.com)?/tags/[^"]*"[^>]*>([^<]+)</a>`)
+	detailPerformerRe = lazyre.New(`<a\s+href="(?:https?://(?:www\.)?data18\.com)?/name/[^"]*"[^>]*class="[^"]*bold[^"]*"[^>]*>([^<]+)</a>`)
+	detailStudioRe    = lazyre.New(`<b>Studio</b>:\s*<a[^>]*>([^<]+)</a>`)
+	detailDateFullRe  = lazyre.New(`Release date</b>:\s*((?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4})`)
+	detailDateMonthRe = lazyre.New(`Release date</b>:\s*((?:January|February|March|April|May|June|July|August|September|October|November|December),?\s+\d{4})`)
+	stripTagsRe       = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, studioURL string) (models.Scene, error) {

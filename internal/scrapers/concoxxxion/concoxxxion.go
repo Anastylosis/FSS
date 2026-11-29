@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -70,7 +71,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:hornyhousehold|conorcoxxx)\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:hornyhousehold|conorcoxxx)\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -89,7 +90,7 @@ type target struct {
 	mode       mode
 }
 
-var performerPathRe = regexp.MustCompile(`^/(?:scenes/)?(\d+)/([^/]+)-streaming-pornstar-videos\.html$`)
+var performerPathRe = lazyre.New(`^/(?:scenes/)?(\d+)/([^/]+)-streaming-pornstar-videos\.html$`)
 
 func resolveTarget(studioURL string) target {
 	u, err := url.Parse(studioURL)
@@ -177,12 +178,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 var (
 	// The CMS wraps attributes across lines, so pairs tolerate any whitespace.
-	cardRe      = regexp.MustCompile(`<div class="grid-item"\s+id="ascene_(\d+)"`)
-	linkRe      = regexp.MustCompile(`<a class="scene-img"\s+href="(/[^"]+)"`)
-	cardTitleRe = regexp.MustCompile(`(?s)<a class="scene-title".*?<h6>\s*(.*?)\s*</h6>`)
-	cardPerfRe  = regexp.MustCompile(`(?s)<p class="scene-performer-names">\s*(.*?)\s*</p>`)
-	cardLenRe   = regexp.MustCompile(`(?s)<p class="scene-length">\s*([^<]+)`)
-	thumbRe     = regexp.MustCompile(`data-srcset="(https://[^"\s]+)\s+700w`)
+	cardRe      = lazyre.New(`<div class="grid-item"\s+id="ascene_(\d+)"`)
+	linkRe      = lazyre.New(`<a class="scene-img"\s+href="(/[^"]+)"`)
+	cardTitleRe = lazyre.New(`(?s)<a class="scene-title".*?<h6>\s*(.*?)\s*</h6>`)
+	cardPerfRe  = lazyre.New(`(?s)<p class="scene-performer-names">\s*(.*?)\s*</p>`)
+	cardLenRe   = lazyre.New(`(?s)<p class="scene-length">\s*([^<]+)`)
+	thumbRe     = lazyre.New(`data-srcset="(https://[^"\s]+)\s+700w`)
 )
 
 type listItem struct {
@@ -231,10 +232,10 @@ func parseListing(body []byte, base string) []listItem {
 }
 
 var (
-	movieCardRe  = regexp.MustCompile(`<div id="item_(\d+)"><div class="grid-item">`)
-	movieLinkRe  = regexp.MustCompile(`<a class="boxcover"\s+href="/shop/(\d+)/([^"]+)-porn-videos\.html"`)
-	movieTitleRe = regexp.MustCompile(`alt="[^"]*"\s+title="([^"]*)"`)
-	movieThumbRe = regexp.MustCompile(`data-src="(https://[^"\s]+/movie/\d+\?w=500)"`)
+	movieCardRe  = lazyre.New(`<div id="item_(\d+)"><div class="grid-item">`)
+	movieLinkRe  = lazyre.New(`<a class="boxcover"\s+href="/shop/(\d+)/([^"]+)-porn-videos\.html"`)
+	movieTitleRe = lazyre.New(`alt="[^"]*"\s+title="([^"]*)"`)
+	movieThumbRe = lazyre.New(`data-src="(https://[^"\s]+/movie/\d+\?w=500)"`)
 )
 
 // parseMovies reads the boxcover grid of the movie list. Movies get the
@@ -304,20 +305,20 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	titleRe     = regexp.MustCompile(`(?s)<h1 class="description">\s*(.*?)\s*</h1>`)
-	synopsisRe  = regexp.MustCompile(`(?s)<div class="synopsis">\s*(.*?)\s*</div>`)
-	releasedRe  = regexp.MustCompile(`(?s)Released:</span\s*>\s*([A-Z][a-z]{2} \d{1,2}, \d{4})`)
-	lengthRe    = regexp.MustCompile(`(?s)Length:</span>\s*([^<]+)`)
-	directorRe  = regexp.MustCompile(`(?s)Director:</span>\s*(?:<a[^>]*>)?\s*([^<]+?)\s*<`)
-	studioRe    = regexp.MustCompile(`(?s)Studio:</span>\s*<(?:span|a[^>]*)>\s*([^<]+?)\s*</`)
+	titleRe     = lazyre.New(`(?s)<h1 class="description">\s*(.*?)\s*</h1>`)
+	synopsisRe  = lazyre.New(`(?s)<div class="synopsis">\s*(.*?)\s*</div>`)
+	releasedRe  = lazyre.New(`(?s)Released:</span\s*>\s*([A-Z][a-z]{2} \d{1,2}, \d{4})`)
+	lengthRe    = lazyre.New(`(?s)Length:</span>\s*([^<]+)`)
+	directorRe  = lazyre.New(`(?s)Director:</span>\s*(?:<a[^>]*>)?\s*([^<]+?)\s*<`)
+	studioRe    = lazyre.New(`(?s)Studio:</span>\s*<(?:span|a[^>]*)>\s*([^<]+?)\s*</`)
 	perfRe      = regexp.MustCompile(`(?s)<div class="performer-name">\s*(.*?)\s*</div>`)
-	scenePerfRe = regexp.MustCompile(`<p class="scene-performer-names">(?s:(.*?))</p>`)
+	scenePerfRe = lazyre.New(`<p class="scene-performer-names">(?s:(.*?))</p>`)
 	perfLinkRe  = regexp.MustCompile(`-streaming-pornstar-videos\.html">\s*([^<]+?)\s*</a>`)
 	tagRe       = regexp.MustCompile(`data-Label="Tag"[^>]*>\s*([^<]+?)\s*</a>`)
 	categoryRe  = regexp.MustCompile(`data-Label="Category - [^"]*">\s*([^<]+?)\s*</a>`)
-	markupRe    = regexp.MustCompile(`<[^>]+>`)
-	hoursRe     = regexp.MustCompile(`(\d+)\s*h`)
-	minutesRe   = regexp.MustCompile(`(\d+)\s*min`)
+	markupRe    = lazyre.New(`<[^>]+>`)
+	hoursRe     = lazyre.New(`(\d+)\s*h`)
+	minutesRe   = lazyre.New(`(\d+)\s*min`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

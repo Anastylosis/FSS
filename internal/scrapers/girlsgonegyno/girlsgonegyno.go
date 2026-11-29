@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -142,7 +143,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	loadHashRe        = regexp.MustCompile(`\.load\("(content/pages/[a-z0-9_]+\.list\.htm)"\)`)
+	loadHashRe        = lazyre.New(`\.load\("(content/pages/[a-z0-9_]+\.list\.htm)"\)`)
 	cardSplitRe       = regexp.MustCompile(`<div class='col-sm-4 img-portfolio'>`)
 	inlineCardSplitRe = regexp.MustCompile(`<div class="col-12 col-sm-6 col-md-4 pl-2 pr-2 pb-4">`)
 )
@@ -199,15 +200,15 @@ func (s *Scraper) fetchBody(ctx context.Context, u string) (string, error) {
 }
 
 var (
-	ridRe        = regexp.MustCompile(`data-rid="([a-z0-9]+)"`)
-	trailerRe    = regexp.MustCompile(`\?mb=([A-Za-z0-9+/=]+)`)
-	titleRe      = regexp.MustCompile(`(?s)<h[45][^>]*>\s*<a[^>]+>([^<]+)</a>`)
-	thumbRe      = regexp.MustCompile(`<img class=["'][^"']*thumbvideo[^"']*["'][^>]*src=["']([^"']+)["']`)
-	modelBlockRe = regexp.MustCompile(`(?s)<strong>Model:\s*</strong>(.*?)(?:<br>|</p>)`)
-	performerRe  = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
-	postedRe     = regexp.MustCompile(`<strong>Posted:\s*</strong>\s*([^<]+)`)
-	lengthRe     = regexp.MustCompile(`<strong>Length:\s*</strong>([0-9:]+)`)
-	viewsRe      = regexp.MustCompile(`<strong>Views:\s*</strong>([0-9,]+)`)
+	ridRe        = lazyre.New(`data-rid="([a-z0-9]+)"`)
+	trailerRe    = lazyre.New(`\?mb=([A-Za-z0-9+/=]+)`)
+	titleRe      = lazyre.New(`(?s)<h[45][^>]*>\s*<a[^>]+>([^<]+)</a>`)
+	thumbRe      = lazyre.New(`<img class=["'][^"']*thumbvideo[^"']*["'][^>]*src=["']([^"']+)["']`)
+	modelBlockRe = lazyre.New(`(?s)<strong>Model:\s*</strong>(.*?)(?:<br>|</p>)`)
+	performerRe  = lazyre.New(`<a[^>]*>([^<]+)</a>`)
+	postedRe     = lazyre.New(`<strong>Posted:\s*</strong>\s*([^<]+)`)
+	lengthRe     = lazyre.New(`<strong>Length:\s*</strong>([0-9:]+)`)
+	viewsRe      = lazyre.New(`<strong>Views:\s*</strong>([0-9,]+)`)
 )
 
 func (s *Scraper) toScene(studioURL, card string, now time.Time) (models.Scene, bool) {

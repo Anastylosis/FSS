@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -84,21 +85,21 @@ var (
 	// next match's start (or end of document) — Go RE2 has no
 	// look-ahead so we slice manually instead of capturing the body in
 	// the regex.
-	cardStartRe = regexp.MustCompile(`<div id="wb_Card(\d+)"[^>]*class="card"[^>]*>`)
+	cardStartRe = lazyre.New(`<div id="wb_Card(\d+)"[^>]*class="card"[^>]*>`)
 	// hrefRe — the scene's detail-page anchor inside the card.
-	hrefRe = regexp.MustCompile(`<a\s+href="(https?://[^"]+/([A-Z][A-Z0-9_]*)\.html)"`)
+	hrefRe = lazyre.New(`<a\s+href="(https?://[^"]+/([A-Z][A-Z0-9_]*)\.html)"`)
 	// imgRe — the card's thumbnail.
-	imgRe = regexp.MustCompile(`<img[^>]*\bsrc="([^"]+)"`)
+	imgRe = lazyre.New(`<img[^>]*\bsrc="([^"]+)"`)
 	// itemRe — Card{N}-card-item{0..3} text. Multiple items per card.
-	itemRe = regexp.MustCompile(`(?s)<div id="Card\d+-card-item(\d+)"[^>]*>(.*?)</div>`)
+	itemRe = lazyre.New(`(?s)<div id="Card\d+-card-item(\d+)"[^>]*>(.*?)</div>`)
 	// dateRe — recognises WWB date headers like "UPDATE FEBRUARY 15TH, 2025" or
 	// "UPDATE :  MAY 15TH , 2026". The `UPDATE` token is optional so
 	// item1 lines that are just the date also parse.
-	dateRe = regexp.MustCompile(`(?i)(?:UPDATE\s*:?\s*)?(\w+)\s+(\d{1,2})(?:ST|ND|RD|TH)?\s*,\s*(\d{4})`)
+	dateRe = lazyre.New(`(?i)(?:UPDATE\s*:?\s*)?(\w+)\s+(\d{1,2})(?:ST|ND|RD|TH)?\s*,\s*(\d{4})`)
 	// stripTagsRe — strip inline HTML formatting (<span>, <br>) from
 	// captured item text.
-	stripTagsRe = regexp.MustCompile(`<[^>]+>`)
-	wsRe        = regexp.MustCompile(`\s+`)
+	stripTagsRe = lazyre.New(`<[^>]+>`)
+	wsRe        = lazyre.New(`\s+`)
 )
 
 type cardScene struct {

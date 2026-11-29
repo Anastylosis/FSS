@@ -7,12 +7,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -49,7 +49,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlRe = regexp.MustCompile(`^https?://(?:www\.)?rawhole\.com(?:/.*)?$`)
+var urlRe = lazyre.New(`^https?://(?:www\.)?rawhole\.com(?:/.*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return urlRe.MatchString(u) }
 
@@ -68,8 +68,8 @@ type urlset struct {
 }
 
 var (
-	videoPathRe = regexp.MustCompile(`(?i)/free-video/([^/"?]+)\.html`)
-	categoryRe  = regexp.MustCompile(`(?i)^/([a-z0-9-]+)/free-videos\.html$`)
+	videoPathRe = lazyre.New(`(?i)/free-video/([^/"?]+)\.html`)
+	categoryRe  = lazyre.New(`(?i)^/([a-z0-9-]+)/free-videos\.html$`)
 )
 
 // videoURLs lists every scene page. `/free-videos.html` shows 24 cards and its
@@ -252,16 +252,16 @@ func (s *Scraper) fetchChunk(ctx context.Context, urls []string, studioURL strin
 // ---- parsing ----
 
 var (
-	h1Re       = regexp.MustCompile(`(?is)<h1[^>]*>(.*?)</h1>`)
-	descRe     = regexp.MustCompile(`(?is)<div class="description">(.*?)</div>`)
-	addedRe    = regexp.MustCompile(`(?i)Added:\s*([A-Za-z]+\.? \d{1,2}, \d{4})`)
-	lengthRe   = regexp.MustCompile(`(?i)Length:\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
-	catBlockRe = regexp.MustCompile(`(?is)<li class="list-group-item clearfix cat">(.*?)</li>`)
-	catLinkRe  = regexp.MustCompile(`(?is)<a[^>]*>#?\s*(.*?)</a>`)
-	modelRe    = regexp.MustCompile(`(?is)<div class="model-v">.*?<h1[^>]*>(.*?)</h1>`)
-	ogImageRe  = regexp.MustCompile(`(?i)<meta property="og:image" content="([^"]+)"`)
-	tagStripRe = regexp.MustCompile(`(?s)<[^>]*>`)
-	wsRe       = regexp.MustCompile(`\s+`)
+	h1Re       = lazyre.New(`(?is)<h1[^>]*>(.*?)</h1>`)
+	descRe     = lazyre.New(`(?is)<div class="description">(.*?)</div>`)
+	addedRe    = lazyre.New(`(?i)Added:\s*([A-Za-z]+\.? \d{1,2}, \d{4})`)
+	lengthRe   = lazyre.New(`(?i)Length:\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
+	catBlockRe = lazyre.New(`(?is)<li class="list-group-item clearfix cat">(.*?)</li>`)
+	catLinkRe  = lazyre.New(`(?is)<a[^>]*>#?\s*(.*?)</a>`)
+	modelRe    = lazyre.New(`(?is)<div class="model-v">.*?<h1[^>]*>(.*?)</h1>`)
+	ogImageRe  = lazyre.New(`(?i)<meta property="og:image" content="([^"]+)"`)
+	tagStripRe = lazyre.New(`(?s)<[^>]*>`)
+	wsRe       = lazyre.New(`\s+`)
 )
 
 func parseScene(body []byte, sceneURL, studioURL string) (*models.Scene, error) {
@@ -347,7 +347,7 @@ var apMonths = map[string]time.Month{
 	"dec": time.December, "december": time.December,
 }
 
-var apDateRe = regexp.MustCompile(`(?i)^([A-Za-z]+)\.?\s+(\d{1,2}),\s*(\d{4})$`)
+var apDateRe = lazyre.New(`(?i)^([A-Za-z]+)\.?\s+(\d{1,2}),\s*(\d{4})$`)
 
 func parseAPDate(s string) (time.Time, bool) {
 	m := apDateRe.FindStringSubmatch(strings.TrimSpace(s))

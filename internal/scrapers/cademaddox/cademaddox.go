@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -25,16 +26,16 @@ const (
 )
 
 var (
-	matchRe     = regexp.MustCompile(`^https?://(?:www\.)?cademaddox\.com(?:/|$)`)
-	cardStartRe = regexp.MustCompile(`<div[^>]*class="updateDetails"`)
-	urlRe       = regexp.MustCompile(`<a\s+href="([^"]*/updates/([^"/]+)\.html)"`)
-	titleRe     = regexp.MustCompile(`(?s)<h4>\s*(.*?)\s*</h4>`)
+	matchRe     = lazyre.New(`^https?://(?:www\.)?cademaddox\.com(?:/|$)`)
+	cardStartRe = lazyre.New(`<div[^>]*class="updateDetails"`)
+	urlRe       = lazyre.New(`<a\s+href="([^"]*/updates/([^"/]+)\.html)"`)
+	titleRe     = lazyre.New(`(?s)<h4>\s*(.*?)\s*</h4>`)
 	// Both the date and the runtime are rendered in an `availdate` span.
-	availRe    = regexp.MustCompile(`class="availdate"[^>]*>\s*([^<]{3,40}?)\s*</span>`)
-	runtimeRe  = regexp.MustCompile(`^(\d{1,2}:\d{2}(?::\d{2})?)\s*min`)
+	availRe    = lazyre.New(`class="availdate"[^>]*>\s*([^<]{3,40}?)\s*</span>`)
+	runtimeRe  = lazyre.New(`^(\d{1,2}:\d{2}(?::\d{2})?)\s*min`)
 	thumbRes   = []*regexp.Regexp{regexp.MustCompile(`src0_1x="([^"]+)"`), regexp.MustCompile(`<img[^>]+src="([^"]+)"`)}
-	setIDRe    = regexp.MustCompile(`id="set-target-(\d+)"`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	setIDRe    = lazyre.New(`id="set-target-(\d+)"`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

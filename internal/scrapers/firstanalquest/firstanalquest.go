@@ -11,11 +11,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -50,7 +50,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?firstanalquest\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?firstanalquest\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -61,16 +61,16 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<li class="thumb">`)
-	urlRe       = regexp.MustCompile(`href="(https?://[^"]*?/videos/[^"]+)"\s+class="thumb-img"`)
-	idRe        = regexp.MustCompile(`-(\d+)/?$`)
-	titleRe     = regexp.MustCompile(`thumb-title">([^<]+)</span>`)
-	durationRe  = regexp.MustCompile(`thumb-duration">\s*([0-9:]+)\s*</span>`)
-	qualityRe   = regexp.MustCompile(`thumb-quality">\s*([^<]+?)\s*</span>`)
-	imgRe       = regexp.MustCompile(`<img\s+src="([^"]+)"`)
-	addedRe     = regexp.MustCompile(`thumb-added">\s*([^<]+?)\s*</span>`)
-	modelsRe    = regexp.MustCompile(`(?s)thumb-models">(.*?)</span>`)
-	modelLinkRe = regexp.MustCompile(`/models/[^"]+/">([^<]+)</a>`)
+	cardSplitRe = lazyre.New(`<li class="thumb">`)
+	urlRe       = lazyre.New(`href="(https?://[^"]*?/videos/[^"]+)"\s+class="thumb-img"`)
+	idRe        = lazyre.New(`-(\d+)/?$`)
+	titleRe     = lazyre.New(`thumb-title">([^<]+)</span>`)
+	durationRe  = lazyre.New(`thumb-duration">\s*([0-9:]+)\s*</span>`)
+	qualityRe   = lazyre.New(`thumb-quality">\s*([^<]+?)\s*</span>`)
+	imgRe       = lazyre.New(`<img\s+src="([^"]+)"`)
+	addedRe     = lazyre.New(`thumb-added">\s*([^<]+?)\s*</span>`)
+	modelsRe    = lazyre.New(`(?s)thumb-models">(.*?)</span>`)
+	modelLinkRe = lazyre.New(`/models/[^"]+/">([^<]+)</a>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

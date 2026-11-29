@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -401,8 +402,8 @@ func parseRatio(s string) (w, h int, ok bool) {
 // ---- Helpers ----
 
 var (
-	htmlTagRe = regexp.MustCompile(`<[^>]+>`)
-	wsRe      = regexp.MustCompile(`\s+`)
+	htmlTagRe = lazyre.New(`<[^>]+>`)
+	wsRe      = lazyre.New(`\s+`)
 )
 
 func cleanHTML(s string) string {

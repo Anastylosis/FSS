@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -30,18 +30,18 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?alexsisfaye\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?alexsisfaye\.com(?:/|$)`)
 
 	// Cards are sliced at the wrapper that opens each one; the date precedes
 	// the link, so splitting at the link would lose it.
-	cardSplitRe = regexp.MustCompile(`<div class="boxed-clean">`)
-	dateRe      = regexp.MustCompile(`(?s)added_and_likes.*?(\d{2}/\d{2}/\d{4})`)
-	linkRe      = regexp.MustCompile(`<a href="/videos/([^"/?#]+)" class="photo-preview"\s+title="([^"]*)"`)
-	thumbRe     = regexp.MustCompile(`background-image:\s*url\('([^']+)'\)`)
-	durationRe  = regexp.MustCompile(`Full video:</strong>\s*(?:(\d+)\s*min)?\s*(?:(\d+)\s*sec)?`)
+	cardSplitRe = lazyre.New(`<div class="boxed-clean">`)
+	dateRe      = lazyre.New(`(?s)added_and_likes.*?(\d{2}/\d{2}/\d{4})`)
+	linkRe      = lazyre.New(`<a href="/videos/([^"/?#]+)" class="photo-preview"\s+title="([^"]*)"`)
+	thumbRe     = lazyre.New(`background-image:\s*url\('([^']+)'\)`)
+	durationRe  = lazyre.New(`Full video:</strong>\s*(?:(\d+)\s*min)?\s*(?:(\d+)\s*sec)?`)
 
-	descRe     = regexp.MustCompile(`(?s)<div class="media-description-content">(.*?)</div>`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	descRe     = lazyre.New(`(?s)<div class="media-description-content">(.*?)</div>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 // Scraper implements scraper.StudioScraper for alexsisfaye.com.

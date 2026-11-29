@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -56,7 +56,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?japanboyz\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?japanboyz\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -99,12 +99,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	cardRe  = regexp.MustCompile(`class="[^"]*\bv-item\b[^"]*"`)
-	titleRe = regexp.MustCompile(`<div class="title[^"]*"><a href="([^"]+/scenes/[^"]+_vids\.html)">([^<]+)</a>`)
-	idRe    = regexp.MustCompile(`data-type="set" data-id="(\d+)"`)
-	dateRe  = regexp.MustCompile(`fa-calendar"></i>\s*(?:<span[^>]*>)?\s*(\d{1,2} [A-Za-z]{3} \d{2})`)
-	durRe   = regexp.MustCompile(`(?s)fa-clock[^>]*></i>\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
-	thumbRe = regexp.MustCompile(`<img src="([^"]+contentthumbs[^"]+)"`)
+	cardRe  = lazyre.New(`class="[^"]*\bv-item\b[^"]*"`)
+	titleRe = lazyre.New(`<div class="title[^"]*"><a href="([^"]+/scenes/[^"]+_vids\.html)">([^<]+)</a>`)
+	idRe    = lazyre.New(`data-type="set" data-id="(\d+)"`)
+	dateRe  = lazyre.New(`fa-calendar"></i>\s*(?:<span[^>]*>)?\s*(\d{1,2} [A-Za-z]{3} \d{2})`)
+	durRe   = lazyre.New(`(?s)fa-clock[^>]*></i>\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
+	thumbRe = lazyre.New(`<img src="([^"]+contentthumbs[^"]+)"`)
 )
 
 type listItem struct {
@@ -206,10 +206,10 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 }
 
 var (
-	descRe     = regexp.MustCompile(`(?s)<div class="description[^"]*">(.*?)</div>`)
-	tagStripRe = regexp.MustCompile(`(?s)<[^>]+>`)
-	tagRe      = regexp.MustCompile(`<a class="mr-2" href="[^"]*/categories/[^"]+">#([^<]+)</a>`)
-	modelRe    = regexp.MustCompile(`<div class="m-name[^"]*"><a href="[^"]*/models/[^"]+">([^<]+)</a>`)
+	descRe     = lazyre.New(`(?s)<div class="description[^"]*">(.*?)</div>`)
+	tagStripRe = lazyre.New(`(?s)<[^>]+>`)
+	tagRe      = lazyre.New(`<a class="mr-2" href="[^"]*/categories/[^"]+">#([^<]+)</a>`)
+	modelRe    = lazyre.New(`<div class="m-name[^"]*"><a href="[^"]*/models/[^"]+">([^<]+)</a>`)
 )
 
 func applyDetail(scene *models.Scene, detail string) {

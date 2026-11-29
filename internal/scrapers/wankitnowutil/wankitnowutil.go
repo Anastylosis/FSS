@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -52,7 +53,7 @@ func (s *Scraper) siteBase() string {
 	return "https://www." + s.cfg.Domain
 }
 
-var modelSlugRe = regexp.MustCompile(`/models/([^/?#]+)`)
+var modelSlugRe = lazyre.New(`/models/([^/?#]+)`)
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
@@ -91,7 +92,7 @@ type modelSlugEntry struct {
 	Slug string `json:"slug"`
 }
 
-var buildIDRe = regexp.MustCompile(`"buildId"\s*:\s*"([^"]+)"`)
+var buildIDRe = lazyre.New(`"buildId"\s*:\s*"([^"]+)"`)
 
 func (s *Scraper) fetchBuildID(ctx context.Context) (string, error) {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{

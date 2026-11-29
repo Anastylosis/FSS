@@ -51,6 +51,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -119,52 +120,52 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 var (
 	// `<div class="col-… sceneTourBase" data-setid="{id}">`
-	natsCardStartRe = regexp.MustCompile(`<div class="[^"]*sceneTourBase" data-setid="(\d+)"`)
+	natsCardStartRe = lazyre.New(`<div class="[^"]*sceneTourBase" data-setid="(\d+)"`)
 	// `<a href="https://{site}/videos/{slug}.html" class="control_thumb">`
-	natsDetailURLRe = regexp.MustCompile(`<a[^>]+href="(https?://[^"]+/videos/[^"]+\.html)"[^>]*class="control_thumb"`)
+	natsDetailURLRe = lazyre.New(`<a[^>]+href="(https?://[^"]+/videos/[^"]+\.html)"[^>]*class="control_thumb"`)
 	// Title from the `<h4>` inside updateDetails. The card has *two* <h4>s
 	// (siteName + title); we want the one inside updateDetails. Anchoring
 	// on `updateDetails` first guarantees that.
-	natsTitleRe = regexp.MustCompile(`(?s)<div class="updateDetails">\s*<h4>\s*([^<]+?)\s*</h4>`)
+	natsTitleRe = lazyre.New(`(?s)<div class="updateDetails">\s*<h4>\s*([^<]+?)\s*</h4>`)
 	// Some brands nest `<span class="sceneTitle">` inside the h4 beside the series
 	// and chapter, which natsTitleRe cannot match.
-	natsH4Re         = regexp.MustCompile(`(?s)<div class="updateDetails">\s*<h4>(.*?)</h4>`)
-	natsSceneTitleRe = regexp.MustCompile(`<span class="sceneTitle">\s*([^<]+?)\s*</span>`)
+	natsH4Re         = lazyre.New(`(?s)<div class="updateDetails">\s*<h4>(.*?)</h4>`)
+	natsSceneTitleRe = lazyre.New(`<span class="sceneTitle">\s*([^<]+?)\s*</span>`)
 	// Performers — `<span><div>Starring Name1 and Name2</div></span>`
-	natsPerformerRe = regexp.MustCompile(`(?s)<div class="updateDetails">.*?Starring\s+([^<]+?)\s*</div>`)
+	natsPerformerRe = lazyre.New(`(?s)<div class="updateDetails">.*?Starring\s+([^<]+?)\s*</div>`)
 	// Thumbnail — the `<video … poster="…">` attribute. The webp variant is
 	// served first; we accept any extension.
-	natsPosterRe = regexp.MustCompile(`<video[^>]+poster="([^"]+)"`)
+	natsPosterRe = lazyre.New(`<video[^>]+poster="([^"]+)"`)
 	// Preview MP4 — `<source src="…">` inside the video element.
-	natsSourceRe = regexp.MustCompile(`<source[^>]+src="([^"]+\.mp4[^"]*)"`)
+	natsSourceRe = lazyre.New(`<source[^>]+src="([^"]+\.mp4[^"]*)"`)
 	// Pagination — highest `movies_{N}_d.html` reference.
-	natsPageLinkRe = regexp.MustCompile(`movies_(\d+)_d\.html`)
+	natsPageLinkRe = lazyre.New(`movies_(\d+)_d\.html`)
 )
 
 // ---- Variant Grid (carnalplus.com portal) regexes ----
 
 var (
-	gridCardStartRe = regexp.MustCompile(`<div class="grid-(?:item-eight|vid-item)[^"]*">`)
+	gridCardStartRe = lazyre.New(`<div class="grid-(?:item-eight|vid-item)[^"]*">`)
 	// ID is encoded in the thumbnail filename: `contentthumbs/{A}/{B}/{id}-1x.jpg`.
-	gridIDRe = regexp.MustCompile(`contentthumbs/\d+/\d+/(\d+)-1x`)
+	gridIDRe = lazyre.New(`contentthumbs/\d+/\d+/(\d+)-1x`)
 	// Detail URL — `<a href="https://carnalplus.com/videos/{slug}.html" class="control_thumb">`.
-	gridDetailURLRe = regexp.MustCompile(`<a[^>]+href="(https?://[^"]+/videos/[^"]+\.html)"[^>]+class="control_thumb"`)
+	gridDetailURLRe = lazyre.New(`<a[^>]+href="(https?://[^"]+/videos/[^"]+\.html)"[^>]+class="control_thumb"`)
 	// Title — `<span class='update-title'>{title}</span>` (single-quoted attrs).
-	gridTitleRe = regexp.MustCompile(`<span class='update-title'>\s*([^<]+?)\s*</span>`)
+	gridTitleRe = lazyre.New(`<span class='update-title'>\s*([^<]+?)\s*</span>`)
 	// Series — `<span class='update-series'>{series}</span>`.
-	gridSeriesRe = regexp.MustCompile(`<span class='update-series'>\s*([^<]+?)\s*</span>`)
+	gridSeriesRe = lazyre.New(`<span class='update-series'>\s*([^<]+?)\s*</span>`)
 	// Full-movie cards use neither span and put the name straight in the
 	// heading, so without this fallback they arrive with an empty Title.
-	gridHeadingRe  = regexp.MustCompile(`(?s)<h4 class="[^"]*titleBlockF[^"]*">(.*?)</h4>`)
-	gridTagStripRe = regexp.MustCompile(`<[^>]*>`)
+	gridHeadingRe  = lazyre.New(`(?s)<h4 class="[^"]*titleBlockF[^"]*">(.*?)</h4>`)
+	gridTagStripRe = lazyre.New(`<[^>]*>`)
 	// Source sub-site — `<a href="{slug}/"><img … alt="{slug} minilogo" …></a>`.
 	// The href is relative (`scoutboys/`), the alt has the slug. We use alt
 	// because it's a deterministic single field.
-	gridSubsiteRe = regexp.MustCompile(`<img[^>]+alt="([a-z]+) minilogo"`)
+	gridSubsiteRe = lazyre.New(`<img[^>]+alt="([a-z]+) minilogo"`)
 	// Thumb — picture > img src.
-	gridThumbRe = regexp.MustCompile(`<img[^>]+class="img-fluid"[^>]+src="([^"]+)"`)
+	gridThumbRe = lazyre.New(`<img[^>]+class="img-fluid"[^>]+src="([^"]+)"`)
 	// Preview MP4 — `data-video-src="…"`.
-	gridPreviewRe = regexp.MustCompile(`data-video-src="([^"]+\.mp4[^"]*)"`)
+	gridPreviewRe = lazyre.New(`data-video-src="([^"]+\.mp4[^"]*)"`)
 )
 
 // ---- Variant WordPress (growlboys) types ----
@@ -612,8 +613,8 @@ var subsiteDisplay = map[string]string{
 }
 
 var (
-	htmlTagRe = regexp.MustCompile(`<[^>]+>`)
-	wsRe      = regexp.MustCompile(`\s+`)
+	htmlTagRe = lazyre.New(`<[^>]+>`)
+	wsRe      = lazyre.New(`\s+`)
 )
 
 func cleanHTML(s string) string {

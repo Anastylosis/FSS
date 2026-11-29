@@ -61,6 +61,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -104,20 +105,20 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 // Card parsing. cardStartRe anchors each card on its data-setid div.
 var (
-	cardStartRe = regexp.MustCompile(`<div class="latestUpdateB"\s+data-setid="(\d+)"`)
+	cardStartRe = lazyre.New(`<div class="latestUpdateB"\s+data-setid="(\d+)"`)
 	// Thumbnail — src0_1x is the listing's lazy-load attribute.
-	thumbRe = regexp.MustCompile(`src0_1x="([^"]+)"`)
+	thumbRe = lazyre.New(`src0_1x="([^"]+)"`)
 	// description-right paragraph holds the scene description and doubles as
 	// our synthesised title (first sentence).
-	descRe = regexp.MustCompile(`(?s)<p class="description-right">(.*?)</p>`)
+	descRe = lazyre.New(`(?s)<p class="description-right">(.*?)</p>`)
 	// Performer link — inside `<a class="link_bright infolink" href="…/models/…">`.
-	performerAnchorRe = regexp.MustCompile(
+	performerAnchorRe = lazyre.New(
 		`<a[^>]+class="[^"]*infolink[^"]*"[^>]+href="[^"]*/models/[^"]+"[^>]*>([^<]+)</a>`,
 	)
 	// Duration "24 min" inside <li class="text_med"><i class="fas fa-video"></i>NN min</li>.
-	durationRe = regexp.MustCompile(`fa-video[^>]*></i>\s*(\d+)\s*min`)
+	durationRe = lazyre.New(`fa-video[^>]*></i>\s*(\d+)\s*min`)
 	// Pagination — max page number from any updates_N_p.html link on the page.
-	maxPageRe = regexp.MustCompile(`updates_(\d+)_p\.html`)
+	maxPageRe = lazyre.New(`updates_(\d+)_p\.html`)
 )
 
 type sceneItem struct {
@@ -268,8 +269,8 @@ func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {
 }
 
 var (
-	htmlTagRe = regexp.MustCompile(`<[^>]+>`)
-	wsRe      = regexp.MustCompile(`\s+`)
+	htmlTagRe = lazyre.New(`<[^>]+>`)
+	wsRe      = lazyre.New(`\s+`)
 )
 
 // cleanHTML strips HTML tags, decodes entities, and collapses whitespace.

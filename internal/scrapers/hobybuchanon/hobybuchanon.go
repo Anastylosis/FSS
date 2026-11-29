@@ -20,12 +20,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -53,8 +53,8 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?hobybuchanon\.com(?:/|$)`)
-	modelRe = regexp.MustCompile(`/hobyshotties/([^/?#]+)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?hobybuchanon\.com(?:/|$)`)
+	modelRe = lazyre.New(`/hobyshotties/([^/?#]+)`)
 )
 
 func (s *Scraper) ID() string { return siteID }
@@ -156,7 +156,7 @@ func (s *Scraper) runModel(ctx context.Context, studioURL, base, slug string, ou
 
 // --- payload ---
 
-var nextDataRe = regexp.MustCompile(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
+var nextDataRe = lazyre.New(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
 
 type pageProps struct {
 	Contents      contents      `json:"contents"`
@@ -311,7 +311,7 @@ func cleanNames(in []string) []string {
 	return out
 }
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

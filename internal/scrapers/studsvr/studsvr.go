@@ -10,13 +10,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -30,24 +30,24 @@ const (
 )
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?studsvr\.com(?:/|$|\?)`)
-	starRe     = regexp.MustCompile(`^/pornstar/([^/?#]+)`)
-	categoryRe = regexp.MustCompile(`^/category/([^/?#]+)`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?studsvr\.com(?:/|$|\?)`)
+	starRe     = lazyre.New(`^/pornstar/([^/?#]+)`)
+	categoryRe = lazyre.New(`^/category/([^/?#]+)`)
 
-	rowSplitRe  = regexp.MustCompile(`<div class="row feed-row">`)
-	sceneHref   = regexp.MustCompile(`href="([^"]*/scene/[^"?#]*-(\d+))(?:\?[^"]*)?"`)
-	titleRe     = regexp.MustCompile(`(?s)class="h5 feed-title">\s*<a href="[^"]*/scene/[^"]*">(.*?)</a>`)
-	anchorRe    = regexp.MustCompile(`(?s)<a [^>]*>.*?</a>`)
-	thumbRe     = regexp.MustCompile(`(?s)class="col col-6 feed-thumb">.*?<img src="([^"]+)"`)
-	durationRe  = regexp.MustCompile(`class="video-duration">\s*(\d+)\s*min`)
-	excerptRe   = regexp.MustCompile(`(?s)class="feed-excerpt">(.*?)</p>`)
-	synopsisRe  = regexp.MustCompile(`(?s)class="video-synopsis">(.*?)</p>`)
-	categoryTag = regexp.MustCompile(`(?s)class="video-category"[^>]*>(.*?)</a>`)
-	profileRe   = regexp.MustCompile(`(?s)<a href="[^"]*/pornstar/[^"]*">.*?<span>(.*?)</span>`)
-	h1Re        = regexp.MustCompile(`(?s)class="h5 video-title">(.*?)</h1>`)
-	starLinkRe  = regexp.MustCompile(`(?s)<a href="[^"]*/pornstar/[^"]*">(.*?)</a>`)
-	ldJSONRe    = regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	rowSplitRe  = lazyre.New(`<div class="row feed-row">`)
+	sceneHref   = lazyre.New(`href="([^"]*/scene/[^"?#]*-(\d+))(?:\?[^"]*)?"`)
+	titleRe     = lazyre.New(`(?s)class="h5 feed-title">\s*<a href="[^"]*/scene/[^"]*">(.*?)</a>`)
+	anchorRe    = lazyre.New(`(?s)<a [^>]*>.*?</a>`)
+	thumbRe     = lazyre.New(`(?s)class="col col-6 feed-thumb">.*?<img src="([^"]+)"`)
+	durationRe  = lazyre.New(`class="video-duration">\s*(\d+)\s*min`)
+	excerptRe   = lazyre.New(`(?s)class="feed-excerpt">(.*?)</p>`)
+	synopsisRe  = lazyre.New(`(?s)class="video-synopsis">(.*?)</p>`)
+	categoryTag = lazyre.New(`(?s)class="video-category"[^>]*>(.*?)</a>`)
+	profileRe   = lazyre.New(`(?s)<a href="[^"]*/pornstar/[^"]*">.*?<span>(.*?)</span>`)
+	h1Re        = lazyre.New(`(?s)class="h5 video-title">(.*?)</h1>`)
+	starLinkRe  = lazyre.New(`(?s)<a href="[^"]*/pornstar/[^"]*">(.*?)</a>`)
+	ldJSONRe    = lazyre.New(`(?s)<script type="application/ld\+json">(.*?)</script>`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 // Scraper implements scraper.StudioScraper for studsvr.com.

@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -43,7 +43,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?seemomsuck\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?seemomsuck\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -193,21 +193,21 @@ func (ps parsedScene) toScene(siteBase, studioURL string, now time.Time) models.
 
 var (
 	// /videos listing cards.
-	listingCardStartRe = regexp.MustCompile(`<div class="flex flex-col md:flex-row md:items-start gap-6 lg:gap-10 mb-10 md:mb-12 py-2 md:py-4 lg:py-6">`)
-	listingTitleRe     = regexp.MustCompile(`(?s)<h2[^>]*>\s*<a[^>]*>([^<]*)</a>`)
-	publishedViewsRe   = regexp.MustCompile(`Published\s+([A-Za-z]+ \d{1,2},\s*\d{4})\s*\S\s*([\d,]+)\s*views`)
-	descriptionRe      = regexp.MustCompile(`(?s)class="mt-4 mb-4 md:mb-6 leading-relaxed[^"]*">\s*(.*?)\s*</p>`)
+	listingCardStartRe = lazyre.New(`<div class="flex flex-col md:flex-row md:items-start gap-6 lg:gap-10 mb-10 md:mb-12 py-2 md:py-4 lg:py-6">`)
+	listingTitleRe     = lazyre.New(`(?s)<h2[^>]*>\s*<a[^>]*>([^<]*)</a>`)
+	publishedViewsRe   = lazyre.New(`Published\s+([A-Za-z]+ \d{1,2},\s*\d{4})\s*\S\s*([\d,]+)\s*views`)
+	descriptionRe      = lazyre.New(`(?s)class="mt-4 mb-4 md:mb-6 leading-relaxed[^"]*">\s*(.*?)\s*</p>`)
 
 	// /models/{slug} cards.
-	modelCardStartRe = regexp.MustCompile(`<div class="group cursor-pointer hover-video"`)
-	modelTitleRe     = regexp.MustCompile(`(?s)<h3[^>]*>\s*([^<]+?)\s*</h3>`)
-	modelNameRe      = regexp.MustCompile(`(?s)<h1\s+class="text-3xl lg:text-4xl font-bold text-white mb-8 tracking-wide uppercase"\s*>\s*([^<]+?)\s*</h1>`)
+	modelCardStartRe = lazyre.New(`<div class="group cursor-pointer hover-video"`)
+	modelTitleRe     = lazyre.New(`(?s)<h3[^>]*>\s*([^<]+?)\s*</h3>`)
+	modelNameRe      = lazyre.New(`(?s)<h1\s+class="text-3xl lg:text-4xl font-bold text-white mb-8 tracking-wide uppercase"\s*>\s*([^<]+?)\s*</h1>`)
 
 	// Shared across both card types.
-	videoLinkRe     = regexp.MustCompile(`href="[^"]*/video/(\d+)"`)
-	performerLinkRe = regexp.MustCompile(`href="[^"]*/models/[^"]+"[^>]*>\s*([^<]+?)\s*</a>`)
-	thumbRe         = regexp.MustCompile(`<img\s+src="([^"]+)"`)
-	pageNumRe       = regexp.MustCompile(`page=(\d+)`)
+	videoLinkRe     = lazyre.New(`href="[^"]*/video/(\d+)"`)
+	performerLinkRe = lazyre.New(`href="[^"]*/models/[^"]+"[^>]*>\s*([^<]+?)\s*</a>`)
+	thumbRe         = lazyre.New(`<img\s+src="([^"]+)"`)
+	pageNumRe       = lazyre.New(`page=(\d+)`)
 )
 
 func parseListingCards(body []byte) []parsedScene {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -42,7 +43,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(
+var matchRe = lazyre.New(
 	`^https?://(?:www\.)?km-produce\.com` +
 		`(?:/?$` +
 		`|/works(?:-(?:vr|sell))?(?:/page/\d+)?/?$` +
@@ -237,7 +238,7 @@ func (s *Scraper) singlePageList(ctx context.Context, pageURL string, opts scrap
 
 // ---- URL helpers ----
 
-var pagePathRe = regexp.MustCompile(`/page/\d+/?$`)
+var pagePathRe = lazyre.New(`/page/\d+/?$`)
 
 func normalizeListURL(rawURL string) string {
 	base, query := splitQuery(rawURL)
@@ -297,7 +298,7 @@ func resolveListingURLs(studioURL string) (urls []string, paginated bool) {
 
 // ---- listing page parsing ----
 
-var cardImgRe = regexp.MustCompile(`src="/img/title0/([^"/.]+)\.jpg"`)
+var cardImgRe = lazyre.New(`src="/img/title0/([^"/.]+)\.jpg"`)
 
 func parseListingItems(body []byte) []listingItem {
 	matches := cardImgRe.FindAllSubmatchIndex(body, -1)
@@ -317,7 +318,7 @@ func parseListingItems(body []byte) []listingItem {
 	return items
 }
 
-var totalRe = regexp.MustCompile(`全\s+(\d+)\s+タイトル`)
+var totalRe = lazyre.New(`全\s+(\d+)\s+タイトル`)
 
 func extractTotal(body []byte) int {
 	m := totalRe.FindSubmatch(body)
@@ -328,7 +329,7 @@ func extractTotal(body []byte) int {
 	return n
 }
 
-var nextPageRe = regexp.MustCompile(`class="next"`)
+var nextPageRe = lazyre.New(`class="next"`)
 
 func hasNextPage(body []byte) bool {
 	return nextPageRe.Match(body)
@@ -337,16 +338,16 @@ func hasNextPage(body []byte) bool {
 // ---- detail page parsing ----
 
 var (
-	titleH1Re    = regexp.MustCompile(`<h1>([^<]+)</h1>`)
-	coverRe      = regexp.MustCompile(`id="fulljk"[^>]*>\s*<a[^>]*href="([^"]+)"`)
-	descRe       = regexp.MustCompile(`(?s)class="intro">(.*?)</p>`)
-	dateRe       = regexp.MustCompile(`発売日</dt>\s*<dd>\s*(\d{4})/(\d{1,2})/(\d{1,2})`)
-	durationRe   = regexp.MustCompile(`収録時間</dt>\s*<dd>\s*(\d+)分`)
-	priceRe      = regexp.MustCompile(`定価</dt>\s*<dd>\s*(\d+)円`)
+	titleH1Re    = lazyre.New(`<h1>([^<]+)</h1>`)
+	coverRe      = lazyre.New(`id="fulljk"[^>]*>\s*<a[^>]*href="([^"]+)"`)
+	descRe       = lazyre.New(`(?s)class="intro">(.*?)</p>`)
+	dateRe       = lazyre.New(`発売日</dt>\s*<dd>\s*(\d{4})/(\d{1,2})/(\d{1,2})`)
+	durationRe   = lazyre.New(`収録時間</dt>\s*<dd>\s*(\d+)分`)
+	priceRe      = lazyre.New(`定価</dt>\s*<dd>\s*(\d+)円`)
 	actressDDRe  = regexp.MustCompile(`(?s)出演女優</dt>\s*<dd[^>]*>(.*?)</dd>`)
 	directorDDRe = regexp.MustCompile(`(?s)監督</dt>\s*<dd[^>]*>(.*?)</dd>`)
 	genreDDRe    = regexp.MustCompile(`(?s)ジャンル</dt>\s*<dd[^>]*>(.*?)</dd>`)
-	linkTextRe   = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
+	linkTextRe   = lazyre.New(`<a[^>]*>([^<]+)</a>`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem, detailURL string, delay time.Duration) (models.Scene, error) {

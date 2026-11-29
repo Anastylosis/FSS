@@ -11,12 +11,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -30,14 +30,14 @@ const (
 var siteBase = "https://planetplus.jp/wp01"
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?planetplus\.jp(?:/|$)`)
-	labelRe = regexp.MustCompile(`/category/label/([^/?#]+)`)
-	rowRe   = regexp.MustCompile(`(?s)<tr>\s*<td[^>]*>([^<]+)</td>\s*<td[^>]*>\s*<div[^>]*>(.*?)</div>\s*</td>\s*</tr>`)
-	dateRe  = regexp.MustCompile(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
-	minRe   = regexp.MustCompile(`(\d+)\s*分`)
-	yenRe   = regexp.MustCompile(`([\d,]+)\s*円`)
-	stripRe = regexp.MustCompile(`<[^>]+>`)
-	splitRe = regexp.MustCompile(`[、,／/]\s*`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?planetplus\.jp(?:/|$)`)
+	labelRe = lazyre.New(`/category/label/([^/?#]+)`)
+	rowRe   = lazyre.New(`(?s)<tr>\s*<td[^>]*>([^<]+)</td>\s*<td[^>]*>\s*<div[^>]*>(.*?)</div>\s*</td>\s*</tr>`)
+	dateRe  = lazyre.New(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	minRe   = lazyre.New(`(\d+)\s*分`)
+	yenRe   = lazyre.New(`([\d,]+)\s*円`)
+	stripRe = lazyre.New(`<[^>]+>`)
+	splitRe = lazyre.New(`[、,／/]\s*`)
 )
 
 type Scraper struct {

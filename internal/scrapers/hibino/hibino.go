@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -26,7 +26,7 @@ const (
 
 var siteBase = "https://av-hibino.com"
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?av-hibino\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?av-hibino\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -124,17 +124,17 @@ type item struct {
 }
 
 var (
-	liRe     = regexp.MustCompile(`(?s)<li class="gall_li.*?</li>`)
-	wrIDRe   = regexp.MustCompile(`wr_id=(\d+)`)
-	titleRe  = regexp.MustCompile(`(?s)<a [^>]*class="bo_tit"[^>]*>(.*?)</a>`)
-	thumbRe  = regexp.MustCompile(`<i class="imgAr"><img src="([^"]+)"`)
-	infoRe   = regexp.MustCompile(`(?s)<div class="gall_textMv">\s*<em>(.*?)</em>`)
-	detailDe = regexp.MustCompile(`(?s)class="sbjB1">.*?</div>\s*<ul>\s*<li>(.*?)</li>`)
-	coverRe  = regexp.MustCompile(`(?s)<ul id='bigphoto'>\s*<li><a><img src="([^"]+)"`)
-	tagRe    = regexp.MustCompile(`<[^>]*>`)
-	dateRe   = regexp.MustCompile(`(\d{4})/0*(\d{1,2})/0*(\d{1,2})`)
-	minRe    = regexp.MustCompile(`(\d+)\s*分`)
-	splitRe  = regexp.MustCompile(`[、,，/／]`)
+	liRe     = lazyre.New(`(?s)<li class="gall_li.*?</li>`)
+	wrIDRe   = lazyre.New(`wr_id=(\d+)`)
+	titleRe  = lazyre.New(`(?s)<a [^>]*class="bo_tit"[^>]*>(.*?)</a>`)
+	thumbRe  = lazyre.New(`<i class="imgAr"><img src="([^"]+)"`)
+	infoRe   = lazyre.New(`(?s)<div class="gall_textMv">\s*<em>(.*?)</em>`)
+	detailDe = lazyre.New(`(?s)class="sbjB1">.*?</div>\s*<ul>\s*<li>(.*?)</li>`)
+	coverRe  = lazyre.New(`(?s)<ul id='bigphoto'>\s*<li><a><img src="([^"]+)"`)
+	tagRe    = lazyre.New(`<[^>]*>`)
+	dateRe   = lazyre.New(`(\d{4})/0*(\d{1,2})/0*(\d{1,2})`)
+	minRe    = lazyre.New(`(\d+)\s*分`)
+	splitRe  = lazyre.New(`[、,，/／]`)
 )
 
 func parseList(body string) []item {

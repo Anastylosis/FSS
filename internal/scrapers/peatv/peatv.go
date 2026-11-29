@@ -8,13 +8,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -36,7 +36,7 @@ func New() *Scraper {
 
 func init() { scraper.Register(New()) }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?pea-tv\.jp(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?pea-tv\.jp(?:/|$)`)
 
 func (s *Scraper) ID() string { return "peatv" }
 func (s *Scraper) Patterns() []string {
@@ -242,12 +242,12 @@ func emptyFirstPageErr(body []byte) error {
 }
 
 var (
-	codeRe     = regexp.MustCompile(`monthly_detail\.php\?code=([^"&]+)`)
-	altRe      = regexp.MustCompile(`alt="([^"]+)"`)
-	thumbSrcRe = regexp.MustCompile(`src="\./?(pic_base/product/[^"]+)"`)
-	durMinRe   = regexp.MustCompile(`■(\d+)分`)
-	totalRe    = regexp.MustCompile(`(\d+)\s*件中`)
-	lastPageRe = regexp.MustCompile(`href="[^"]*[?&](?:amp;)?p=(\d+)"[^>]*title="last page"`)
+	codeRe     = lazyre.New(`monthly_detail\.php\?code=([^"&]+)`)
+	altRe      = lazyre.New(`alt="([^"]+)"`)
+	thumbSrcRe = lazyre.New(`src="\./?(pic_base/product/[^"]+)"`)
+	durMinRe   = lazyre.New(`■(\d+)分`)
+	totalRe    = lazyre.New(`(\d+)\s*件中`)
+	lastPageRe = lazyre.New(`href="[^"]*[?&](?:amp;)?p=(\d+)"[^>]*title="last page"`)
 	cardSep    = []byte(`<div class="hori5">`)
 )
 
@@ -300,10 +300,10 @@ func parseListingPage(body []byte) ([]listItem, int, int) {
 // ---- Detail page parsing ----
 
 var (
-	streamDateRe = regexp.MustCompile(`配信開始日</td><td[^>]*>([^<]+)</td>`)
-	mailDateRe   = regexp.MustCompile(`通販開始日</td><td[^>]*>([^<]+)</td>`)
-	jpDateRe     = regexp.MustCompile(`(\d+)年(\d+)月(\d+)日`)
-	descRe       = regexp.MustCompile(`(?s)<p class="text-justify">(.*?)</p>`)
+	streamDateRe = lazyre.New(`配信開始日</td><td[^>]*>([^<]+)</td>`)
+	mailDateRe   = lazyre.New(`通販開始日</td><td[^>]*>([^<]+)</td>`)
+	jpDateRe     = lazyre.New(`(\d+)年(\d+)月(\d+)日`)
+	descRe       = lazyre.New(`(?s)<p class="text-justify">(.*?)</p>`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, item listItem, studioURL string) (models.Scene, error) {

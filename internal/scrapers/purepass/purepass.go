@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -61,7 +62,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 }
 
-var catSlugRe = regexp.MustCompile(`/categories/([^_/]+)_\d+_d\.html`)
+var catSlugRe = lazyre.New(`/categories/([^_/]+)_\d+_d\.html`)
 
 func extractSlug(studioURL string) string {
 	if m := catSlugRe.FindStringSubmatch(studioURL); m != nil {
@@ -167,13 +168,13 @@ func (item sceneItem) toScene(cfg SiteConfig, studioURL string, now time.Time) m
 }
 
 var (
-	blockRe     = regexp.MustCompile(`data-setid="(\d+)"`)
-	titleRe     = regexp.MustCompile(`(?s)<a[^>]*(?:href="/join/"|onclick="tload\([^)]*\)")[^>]*>\s*([^<]+?)\s*</a>`)
-	performerRe = regexp.MustCompile(`href="[^"]*models/[^"]*">([^<]+)</a>`)
-	dateValRe   = regexp.MustCompile(`([A-Z][a-z]+ \d{1,2}, \d{4})`)
-	durationRe  = regexp.MustCompile(`(\d+)\s*(?:&nbsp;)*\s*minute`)
-	thumbRe     = regexp.MustCompile(`class="update_thumb[^"]*"[^>]*src="([^"]+)"`)
-	maxPageRe   = regexp.MustCompile(`_(\d+)_d\.html`)
+	blockRe     = lazyre.New(`data-setid="(\d+)"`)
+	titleRe     = lazyre.New(`(?s)<a[^>]*(?:href="/join/"|onclick="tload\([^)]*\)")[^>]*>\s*([^<]+?)\s*</a>`)
+	performerRe = lazyre.New(`href="[^"]*models/[^"]*">([^<]+)</a>`)
+	dateValRe   = lazyre.New(`([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	durationRe  = lazyre.New(`(\d+)\s*(?:&nbsp;)*\s*minute`)
+	thumbRe     = lazyre.New(`class="update_thumb[^"]*"[^>]*src="([^"]+)"`)
+	maxPageRe   = lazyre.New(`_(\d+)_d\.html`)
 )
 
 func parseListingPage(body []byte, base string) []sceneItem {
@@ -243,14 +244,14 @@ func estimateTotal(body []byte, perPage int) int {
 }
 
 var (
-	modelBlockRe = regexp.MustCompile(`class="update_block"`)
-	modelIDRe    = regexp.MustCompile(`id="set-target-(\d+)-`)
-	modelTitleRe = regexp.MustCompile(`(?s)class="update_title"[^>]*>(.*?)</span>`)
-	modelDateRe  = regexp.MustCompile(`(?s)class="update_date"[^>]*>\s*(.*?)\s*</span>`)
-	modelDescRe  = regexp.MustCompile(`(?s)class="latest_update_description"[^>]*>(.*?)</span>`)
-	modelTagsRe  = regexp.MustCompile(`(?s)class="tour_update_tags"[^>]*>(.*?)</span>`)
-	tagLinkRe    = regexp.MustCompile(`>([^<]+)</a>`)
-	modelThumbRe = regexp.MustCompile(`class="large_update_thumb[^"]*"[^>]*src="([^"]+)"`)
+	modelBlockRe = lazyre.New(`class="update_block"`)
+	modelIDRe    = lazyre.New(`id="set-target-(\d+)-`)
+	modelTitleRe = lazyre.New(`(?s)class="update_title"[^>]*>(.*?)</span>`)
+	modelDateRe  = lazyre.New(`(?s)class="update_date"[^>]*>\s*(.*?)\s*</span>`)
+	modelDescRe  = lazyre.New(`(?s)class="latest_update_description"[^>]*>(.*?)</span>`)
+	modelTagsRe  = lazyre.New(`(?s)class="tour_update_tags"[^>]*>(.*?)</span>`)
+	tagLinkRe    = lazyre.New(`>([^<]+)</a>`)
+	modelThumbRe = lazyre.New(`class="large_update_thumb[^"]*"[^>]*src="([^"]+)"`)
 )
 
 func parseModelPage(body []byte, base string) []sceneItem {

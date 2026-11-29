@@ -3,9 +3,9 @@ package teamskeet
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/teamskeetutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -64,14 +64,14 @@ var sites = []teamskeetutil.SiteConfig{
 
 type siteScraper struct {
 	config  teamskeetutil.SiteConfig
-	matchRe *regexp.Regexp
+	matchRe *lazyre.Regexp
 	inner   *teamskeetutil.Scraper
 }
 
 var _ scraper.StudioScraper = (*siteScraper)(nil)
 
 func newSiteScraper(cfg teamskeetutil.SiteConfig) *siteScraper {
-	re := regexp.MustCompile(fmt.Sprintf(`^https?://(?:www\.)?%s(?:/|$)`, strings.ReplaceAll(cfg.Domain, ".", `\.`)))
+	re := lazyre.New(fmt.Sprintf(`^https?://(?:www\.)?%s(?:/|$)`, strings.ReplaceAll(cfg.Domain, ".", `\.`)))
 	return &siteScraper{
 		config:  cfg,
 		matchRe: re,

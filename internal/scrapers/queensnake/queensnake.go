@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -39,7 +39,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"queensnake.com"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?queensnake\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?queensnake\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -143,15 +143,15 @@ type parsedScene struct {
 }
 
 var (
-	blockStartRe = regexp.MustCompile(`<div\s+class="contentFilmNameSeal"\s+data-filmid="([^"]+)"\s+data-isonline="[^"]*"\s*"?\s*data-onlinedate="([^"]*)"`)
-	titleRe      = regexp.MustCompile(`class="contentFilmName">\s*([^<]+)`)
-	dateDurRe    = regexp.MustCompile(`class="contentFileDate">\s*([^<]+)`)
-	descRe       = regexp.MustCompile(`(?s)class="contentPreviewDescription">\s*(.*?)\s*</div>`)
-	tagRe        = regexp.MustCompile(`class="contentPreviewTags">([^§]*?)</div>`)
-	tagLinkRe    = regexp.MustCompile(`>([^<]+)</a>`)
-	thumbRe      = regexp.MustCompile(`preview/([^/]+)/[^"]*-prev0\.jpg\?v=([^"&\s]+)`)
-	pagerMaxRe   = regexp.MustCompile(`previewmovies/(\d+)`)
-	nextPageRe   = regexp.MustCompile(`class="pagerarrowRight"`)
+	blockStartRe = lazyre.New(`<div\s+class="contentFilmNameSeal"\s+data-filmid="([^"]+)"\s+data-isonline="[^"]*"\s*"?\s*data-onlinedate="([^"]*)"`)
+	titleRe      = lazyre.New(`class="contentFilmName">\s*([^<]+)`)
+	dateDurRe    = lazyre.New(`class="contentFileDate">\s*([^<]+)`)
+	descRe       = lazyre.New(`(?s)class="contentPreviewDescription">\s*(.*?)\s*</div>`)
+	tagRe        = lazyre.New(`class="contentPreviewTags">([^§]*?)</div>`)
+	tagLinkRe    = lazyre.New(`>([^<]+)</a>`)
+	thumbRe      = lazyre.New(`preview/([^/]+)/[^"]*-prev0\.jpg\?v=([^"&\s]+)`)
+	pagerMaxRe   = lazyre.New(`previewmovies/(\d+)`)
+	nextPageRe   = lazyre.New(`class="pagerarrowRight"`)
 )
 
 func parseSceneBlocks(body []byte) []parsedScene {
@@ -256,8 +256,8 @@ func extractPerformers(title string, tags []string) []string {
 	return performers
 }
 
-var brRe = regexp.MustCompile(`(?i)<br\s*/?>`)
-var multiNlRe = regexp.MustCompile(`\n{3,}`)
+var brRe = lazyre.New(`(?i)<br\s*/?>`)
+var multiNlRe = lazyre.New(`\n{3,}`)
 
 func cleanDescription(s string) string {
 	s = brRe.ReplaceAllString(s, "\n")

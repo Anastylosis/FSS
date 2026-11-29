@@ -7,12 +7,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -53,7 +53,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlRe = regexp.MustCompile(`^https?://(?:www\.)?indigowhitetv\.com(?:/.*)?$`)
+var urlRe = lazyre.New(`^https?://(?:www\.)?indigowhitetv\.com(?:/.*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return urlRe.MatchString(u) }
 
@@ -238,8 +238,8 @@ func clean(in []string) []string {
 }
 
 var (
-	tagStripRe = regexp.MustCompile(`(?s)<[^>]*>`)
-	wsRe       = regexp.MustCompile(`\s+`)
+	tagStripRe = lazyre.New(`(?s)<[^>]*>`)
+	wsRe       = lazyre.New(`\s+`)
 )
 
 func cleanText(s string) string {

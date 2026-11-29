@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -52,7 +52,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?nudolls\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?nudolls\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -65,7 +65,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // ---- runner ----
 
 // videoLinkRe matches a scene link "/something-video-{id}.html" (videos only).
-var videoLinkRe = regexp.MustCompile(`href="(/[A-Za-z0-9-]*-video-(\d+)\.html)"`)
+var videoLinkRe = lazyre.New(`href="(/[A-Za-z0-9-]*-video-(\d+)\.html)"`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -151,10 +151,10 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 // ---- detail parsing ----
 
 var (
-	h1Re       = regexp.MustCompile(`<h1[^>]*>([^<]+)</h1>`)
-	titleTagRe = regexp.MustCompile(`<title>([^<]*)</title>`)
-	modelRe    = regexp.MustCompile(`/[A-Za-z0-9-]+-model-\d+\.html"[^>]*>\s*([^<]+?)\s*</a>`)
-	coverRe    = regexp.MustCompile(`class="cover"><a[^>]*><img[^>]+src="([^"]+)"`)
+	h1Re       = lazyre.New(`<h1[^>]*>([^<]+)</h1>`)
+	titleTagRe = lazyre.New(`<title>([^<]*)</title>`)
+	modelRe    = lazyre.New(`/[A-Za-z0-9-]+-model-\d+\.html"[^>]*>\s*([^<]+?)\s*</a>`)
+	coverRe    = lazyre.New(`class="cover"><a[^>]*><img[^>]+src="([^"]+)"`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

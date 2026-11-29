@@ -4,21 +4,21 @@ package gamma
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/gammautil"
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 )
 
 func newTestScraper(cfg siteConfig) *siteScraper {
-	var re *regexp.Regexp
+	var re *lazyre.Regexp
 	if cfg.MatchRe != "" {
-		re = regexp.MustCompile(cfg.MatchRe)
+		re = lazyre.New(cfg.MatchRe)
 	} else {
 		escaped := strings.ReplaceAll(cfg.Domain, ".", `\.`)
-		re = regexp.MustCompile(fmt.Sprintf(`^https?://(?:www\.)?%s`, escaped))
+		re = lazyre.New(fmt.Sprintf(`^https?://(?:www\.)?%s`, escaped))
 	}
 
 	siteName := cfg.SiteName

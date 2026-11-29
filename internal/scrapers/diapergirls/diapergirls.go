@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -26,16 +26,16 @@ const (
 var siteBase = "https://www.diapergirls.com"
 
 var (
-	matchRe  = regexp.MustCompile(`^https?://(?:www\.)?(?:uk)?diapergirls\.com(?:/|$)`)
-	itemRe   = regexp.MustCompile(`<div class="updateItem">`)
-	idRe     = regexp.MustCompile(`alt="content/([^/"]+)/`)
-	thumbRe  = regexp.MustCompile(`<img[^>]*?[\s"]src="([^"]+)"`)
-	titleRe  = regexp.MustCompile(`(?s)<h4>\s*<a[^>]*>\s*(.*?)\s*</a>`)
-	modelsRe = regexp.MustCompile(`(?s)tour_update_models">(.*?)</span>`)
-	nameRe   = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	dateRe   = regexp.MustCompile(`<span>(\d{2})/(\d{2})/(\d{4})</span>`)
-	pagesRe  = regexp.MustCompile(`Page \d+ of (\d+)`)
-	stripRe  = regexp.MustCompile(`<[^>]+>`)
+	matchRe  = lazyre.New(`^https?://(?:www\.)?(?:uk)?diapergirls\.com(?:/|$)`)
+	itemRe   = lazyre.New(`<div class="updateItem">`)
+	idRe     = lazyre.New(`alt="content/([^/"]+)/`)
+	thumbRe  = lazyre.New(`<img[^>]*?[\s"]src="([^"]+)"`)
+	titleRe  = lazyre.New(`(?s)<h4>\s*<a[^>]*>\s*(.*?)\s*</a>`)
+	modelsRe = lazyre.New(`(?s)tour_update_models">(.*?)</span>`)
+	nameRe   = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	dateRe   = lazyre.New(`<span>(\d{2})/(\d{2})/(\d{4})</span>`)
+	pagesRe  = lazyre.New(`Page \d+ of (\d+)`)
+	stripRe  = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

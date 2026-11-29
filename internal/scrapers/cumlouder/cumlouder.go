@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -40,7 +40,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?cumlouder\.com/(?:site|girl)/[^/]+`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?cumlouder\.com/(?:site|girl)/[^/]+`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -56,21 +56,21 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 const maxPages = 500
 
 var (
-	cardRe       = regexp.MustCompile(`(?s)<a\s+class="muestra-escena"\s+href="([^"]+)"[^>]*>(.*?)</a>`)
-	imgSrcRe     = regexp.MustCompile(`data-src="([^"]+)"`)
-	imgAltRe     = regexp.MustCompile(`alt="([^"]*)"`)
-	viewsRe      = regexp.MustCompile(`ico-vistas[^<]*</span>\s*(\d[\d,]*)\s*views`)
-	relDateRe    = regexp.MustCompile(`ico-fecha[^<]*</span>\s*([^<]+)<`)
-	durationRe   = regexp.MustCompile(`ico-minutos[^<]*</span>\s*([^<]+)<`)
-	totalRe      = regexp.MustCompile(`ico-videos[^<]*</span>\s*(\d[\d,]*)\s*Videos`)
-	titleH2Re    = regexp.MustCompile(`<h2>\s*(?:<span[^>]*>[^<]*</span>\s*)?([^<]+)</h2>`)
-	detailDescRe = regexp.MustCompile(`(?is)<p>\s*<strong>Description:</strong>\s*(.*?)</p>`)
-	detailTagRe  = regexp.MustCompile(`<a\s+class="tag-link"[^>]+>([^<]+)</a>`)
-	detailPerfRe = regexp.MustCompile(`<a\s+class="pornstar-link"[^>]+>([^<]+)</a>`)
-	detailDurRe  = regexp.MustCompile(`(?s)class="duracion"[^>]*>.*?(\d+:\d+\s*[mh])`)
-	detailViewRe = regexp.MustCompile(`Views:\s*(\d[\d,]*)`)
-	posterRe     = regexp.MustCompile(`poster='([^']+)'`)
-	approxDateRe = regexp.MustCompile(`(\d+)\s+(year|month|week|day|hour|minute)s?\s+ago`)
+	cardRe       = lazyre.New(`(?s)<a\s+class="muestra-escena"\s+href="([^"]+)"[^>]*>(.*?)</a>`)
+	imgSrcRe     = lazyre.New(`data-src="([^"]+)"`)
+	imgAltRe     = lazyre.New(`alt="([^"]*)"`)
+	viewsRe      = lazyre.New(`ico-vistas[^<]*</span>\s*(\d[\d,]*)\s*views`)
+	relDateRe    = lazyre.New(`ico-fecha[^<]*</span>\s*([^<]+)<`)
+	durationRe   = lazyre.New(`ico-minutos[^<]*</span>\s*([^<]+)<`)
+	totalRe      = lazyre.New(`ico-videos[^<]*</span>\s*(\d[\d,]*)\s*Videos`)
+	titleH2Re    = lazyre.New(`<h2>\s*(?:<span[^>]*>[^<]*</span>\s*)?([^<]+)</h2>`)
+	detailDescRe = lazyre.New(`(?is)<p>\s*<strong>Description:</strong>\s*(.*?)</p>`)
+	detailTagRe  = lazyre.New(`<a\s+class="tag-link"[^>]+>([^<]+)</a>`)
+	detailPerfRe = lazyre.New(`<a\s+class="pornstar-link"[^>]+>([^<]+)</a>`)
+	detailDurRe  = lazyre.New(`(?s)class="duracion"[^>]*>.*?(\d+:\d+\s*[mh])`)
+	detailViewRe = lazyre.New(`Views:\s*(\d[\d,]*)`)
+	posterRe     = lazyre.New(`poster='([^']+)'`)
+	approxDateRe = lazyre.New(`(\d+)\s+(year|month|week|day|hour|minute)s?\s+ago`)
 )
 
 type listItem struct {

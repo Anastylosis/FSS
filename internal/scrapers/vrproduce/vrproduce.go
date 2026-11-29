@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -32,18 +32,18 @@ const (
 var siteBase = "http://www.vr-produce.co.jp"
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:www\.)?vr-produce\.co\.jp(?:/|$)`)
-	genreRe   = regexp.MustCompile(`/genrecat/([^/?#]+)`)
-	workRe    = regexp.MustCompile(`/works/([a-z]+-\d+)/`)
-	titleRe   = regexp.MustCompile(`(?s)<h2 class="title">(.*?)</h2>`)
-	descRe    = regexp.MustCompile(`(?s)<p class="txt">(.*?)</p>`)
-	specRe    = regexp.MustCompile(`(?s)<dt><img[^>]*alt="([^"]+)"[^>]*></dt>\s*<dd>(.*?)</dd>`)
-	linkRe    = regexp.MustCompile(`<a [^>]*>([^<]+)</a>`)
-	jacketRe  = regexp.MustCompile(`<div class="jacketzoom">\s*<a href="([^"]+)"`)
-	dateRe    = regexp.MustCompile(`(\d{4})/(\d{1,2})/(\d{1,2})`)
-	minutesRe = regexp.MustCompile(`(\d+)\s*分`)
-	yenRe     = regexp.MustCompile(`([\d,]+)円`)
-	stripRe   = regexp.MustCompile(`<[^>]+>`)
+	matchRe   = lazyre.New(`^https?://(?:www\.)?vr-produce\.co\.jp(?:/|$)`)
+	genreRe   = lazyre.New(`/genrecat/([^/?#]+)`)
+	workRe    = lazyre.New(`/works/([a-z]+-\d+)/`)
+	titleRe   = lazyre.New(`(?s)<h2 class="title">(.*?)</h2>`)
+	descRe    = lazyre.New(`(?s)<p class="txt">(.*?)</p>`)
+	specRe    = lazyre.New(`(?s)<dt><img[^>]*alt="([^"]+)"[^>]*></dt>\s*<dd>(.*?)</dd>`)
+	linkRe    = lazyre.New(`<a [^>]*>([^<]+)</a>`)
+	jacketRe  = lazyre.New(`<div class="jacketzoom">\s*<a href="([^"]+)"`)
+	dateRe    = lazyre.New(`(\d{4})/(\d{1,2})/(\d{1,2})`)
+	minutesRe = lazyre.New(`(\d+)\s*分`)
+	yenRe     = lazyre.New(`([\d,]+)円`)
+	stripRe   = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

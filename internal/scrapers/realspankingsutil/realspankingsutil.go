@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -249,7 +249,7 @@ func encodeBase64(s string) string {
 	return base64.StdEncoding.EncodeToString([]byte(s))
 }
 
-var thumbIDRe = regexp.MustCompile(`updates/(\d+)_\d+\.jpg`)
+var thumbIDRe = lazyre.New(`updates/(\d+)_\d+\.jpg`)
 
 func extractThumbID(thumbPath string) string {
 	m := thumbIDRe.FindStringSubmatch(thumbPath)
@@ -265,7 +265,7 @@ func (s *Scraper) buildRSIURL(page int) string {
 	return fmt.Sprintf("%s/updates.php?v=%s", s.base, encodeBase64(fmt.Sprintf("page=%d", page)))
 }
 
-var rsiRe = regexp.MustCompile(`(?s)<a href="update_images\.php\?v=[^"]*"><img src="(updates/\d+_\d+\.jpg)"[^>]*></a>` +
+var rsiRe = lazyre.New(`(?s)<a href="update_images\.php\?v=[^"]*"><img src="(updates/\d+_\d+\.jpg)"[^>]*></a>` +
 	`.*?<a href="update_images\.php\?v=[^"]*">(.*?)\s*<br>\s*(.*?)</a>`)
 
 func parseRSI(body []byte, base string) []listingItem {
@@ -307,11 +307,11 @@ func (s *Scraper) buildSCURL(page int) string {
 }
 
 var (
-	scBlockRe = regexp.MustCompile(`(?s)class="searchResults(?:First|Middle)">(.*?)<div style="clear: both;">`)
-	scThumbRe = regexp.MustCompile(`src="(updates/\d+_\d+\.jpg)"`)
-	scTitleRe = regexp.MustCompile(`(?s)class="episodeTitle"[^>]*>(.*?)</div>`)
-	scDescRe  = regexp.MustCompile(`(?s)class="episodeDescription"[^>]*>(.*?)</div>`)
-	scDateRe  = regexp.MustCompile(`(?s)class="episodeUpdate">Updated:\s*(.*?)</div>`)
+	scBlockRe = lazyre.New(`(?s)class="searchResults(?:First|Middle)">(.*?)<div style="clear: both;">`)
+	scThumbRe = lazyre.New(`src="(updates/\d+_\d+\.jpg)"`)
+	scTitleRe = lazyre.New(`(?s)class="episodeTitle"[^>]*>(.*?)</div>`)
+	scDescRe  = lazyre.New(`(?s)class="episodeDescription"[^>]*>(.*?)</div>`)
+	scDateRe  = lazyre.New(`(?s)class="episodeUpdate">Updated:\s*(.*?)</div>`)
 )
 
 func parseSpankedCoeds(body []byte, base string) []listingItem {
@@ -358,7 +358,7 @@ func parseSpankedCoeds(body []byte, base string) []listingItem {
 
 // STB: spankingteenbrandi.com
 
-var stbRe = regexp.MustCompile(`(?s)<a href="viewImage\.php\?v=[^"]*"><img src="(updates/\d+_\d+\.jpg)"[^>]*></a></div>\s*` +
+var stbRe = lazyre.New(`(?s)<a href="viewImage\.php\?v=[^"]*"><img src="(updates/\d+_\d+\.jpg)"[^>]*></a></div>\s*` +
 	`<div[^>]*>\s*<div[^>]*>(.*?)</div>\s*<div[^>]*font-style:\s*italic[^>]*>(.*?)</div>`)
 
 func parseSTB(body []byte, base string) []listingItem {
@@ -398,7 +398,7 @@ func (s *Scraper) buildSTJURL(page int) string {
 	return fmt.Sprintf("%s/updates.php?v=%s", s.base, encodeBase64(fmt.Sprintf("id=&page=%d", page)))
 }
 
-var stjRe = regexp.MustCompile(`(?s)<a href="image_view\.php\?v=[^"]*"><img src="(updates/\d+_\d+\.jpg)"[^>]*></a>` +
+var stjRe = lazyre.New(`(?s)<a href="image_view\.php\?v=[^"]*"><img src="(updates/\d+_\d+\.jpg)"[^>]*></a>` +
 	`.*?<b><span[^>]*>(.*?)</span></b>.*?Updated on (\d{2}/\d{2}/\d{2})`)
 
 func parseSTJ(body []byte, base string) []listingItem {
@@ -434,7 +434,7 @@ func parseSTJ(body []byte, base string) []listingItem {
 
 // Bailey: spankingbailey.com
 
-var baileyRe = regexp.MustCompile(`(?s)<a href="freeImage\.php\?v=[^"]*"[^>]*><img src="(updates/\d+_[^"]+\.jpg)"[^>]*alt="([^"]*)"[^>]*/?>` +
+var baileyRe = lazyre.New(`(?s)<a href="freeImage\.php\?v=[^"]*"[^>]*><img src="(updates/\d+_[^"]+\.jpg)"[^>]*alt="([^"]*)"[^>]*/?>` +
 	`</a>\s*<div class="mainText10b">[^<]*</div>\s*<div class="mainText12Bb">(.*?)</div>`)
 
 func parseBailey(body []byte, base string) []listingItem {

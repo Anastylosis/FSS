@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -85,7 +86,7 @@ type setRef struct {
 	title string
 }
 
-var modelURLRe = regexp.MustCompile(`^https?://[^/]+/models/([^/?#]+)`)
+var modelURLRe = lazyre.New(`^https?://[^/]+/models/([^/?#]+)`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -286,24 +287,24 @@ func (s *Scraper) fetchPage(ctx context.Context, pageURL string) ([]byte, error)
 // ---- parsing ----
 
 var (
-	setLinkRe    = regexp.MustCompile(`href="(/[a-z-]+-gallery/([A-Za-z0-9_-]+)\.html)"`)
+	setLinkRe    = lazyre.New(`href="(/[a-z-]+-gallery/([A-Za-z0-9_-]+)\.html)"`)
 	photosetRe   = regexp.MustCompile(`<div class="photoset">`)
-	timeRe       = regexp.MustCompile(`<time datetime="(\d{4}-\d{2}-\d{2})"`)
-	spanTitleRe  = regexp.MustCompile(`(?s)</time>:\s*<span>(.*?)</span>`)
-	setTitleRe   = regexp.MustCompile(`(?s)<td class="settitle"><a [^>]*>(.*?)</a>`)
-	setDivRe     = regexp.MustCompile(`<div class="set">`)
+	timeRe       = lazyre.New(`<time datetime="(\d{4}-\d{2}-\d{2})"`)
+	spanTitleRe  = lazyre.New(`(?s)</time>:\s*<span>(.*?)</span>`)
+	setTitleRe   = lazyre.New(`(?s)<td class="settitle"><a [^>]*>(.*?)</a>`)
+	setDivRe     = lazyre.New(`<div class="set">`)
 	modelSetRe   = regexp.MustCompile(`<div class="modelrecentset">`)
-	setDateRe    = regexp.MustCompile(`<td class="setdate">(\d{4}-\d{2}-\d{2})</td>`)
-	modelLinkRe  = regexp.MustCompile(`href="/models/([^"/?#]+)"`)
-	h1Re         = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
-	plainPRe     = regexp.MustCompile(`(?s)<p>(.*?)</p>`)
-	modelsCellRe = regexp.MustCompile(`(?s)Models:</td>\s*<td>(.*?)</td>`)
-	anchorTextRe = regexp.MustCompile(`(?s)<a [^>]*>(.*?)</a>`)
-	videoRe      = regexp.MustCompile(`(?s)Video:</td>\s*<td>([^<]+)`)
-	galleryRe    = regexp.MustCompile(`src="(/gallery/\d{4}/\d{2}/(\d{4}-\d{2}-\d{2})_[^/"]+/preview/video-preview\.jpg)"`)
-	hoursRe      = regexp.MustCompile(`(\d+)\s*hours?`)
-	minsRe       = regexp.MustCompile(`(\d+)\s*mins?`)
-	tagStripRe   = regexp.MustCompile(`<[^>]*>`)
+	setDateRe    = lazyre.New(`<td class="setdate">(\d{4}-\d{2}-\d{2})</td>`)
+	modelLinkRe  = lazyre.New(`href="/models/([^"/?#]+)"`)
+	h1Re         = lazyre.New(`(?s)<h1>(.*?)</h1>`)
+	plainPRe     = lazyre.New(`(?s)<p>(.*?)</p>`)
+	modelsCellRe = lazyre.New(`(?s)Models:</td>\s*<td>(.*?)</td>`)
+	anchorTextRe = lazyre.New(`(?s)<a [^>]*>(.*?)</a>`)
+	videoRe      = lazyre.New(`(?s)Video:</td>\s*<td>([^<]+)`)
+	galleryRe    = lazyre.New(`src="(/gallery/\d{4}/\d{2}/(\d{4}-\d{2}-\d{2})_[^/"]+/preview/video-preview\.jpg)"`)
+	hoursRe      = lazyre.New(`(\d+)\s*hours?`)
+	minsRe       = lazyre.New(`(\d+)\s*mins?`)
+	tagStripRe   = lazyre.New(`<[^>]*>`)
 )
 
 // blocks splits body at each match of start.

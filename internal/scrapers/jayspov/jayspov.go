@@ -15,13 +15,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -62,7 +62,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?jayspov\.net(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?jayspov\.net(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -207,13 +207,13 @@ type listingScene struct {
 }
 
 var (
-	cardRe      = regexp.MustCompile(`(?s)<div class="grid-item" id="ascene_(\d+)">(.*?)</article>`)
-	cardLinkRe  = regexp.MustCompile(`href="(/\d+/[^"]*streaming-scene-video\.html)"`)
-	cardTitleRe = regexp.MustCompile(`alt="Image of[^"]*"\s+title="([^"]+)"`)
-	cardDateRe  = regexp.MustCompile(`(?s)<span class="date">\s*(.*?)\s*</span>`)
-	cardPerfRe  = regexp.MustCompile(`(?s)<h5>\s*(.*?)\s*</h5>`)
-	cardThumbRe = regexp.MustCompile(`data-src="(https://imgs1cdn[^"]+)"`)
-	pageNumRe   = regexp.MustCompile(`[?&]page=(\d+)`)
+	cardRe      = lazyre.New(`(?s)<div class="grid-item" id="ascene_(\d+)">(.*?)</article>`)
+	cardLinkRe  = lazyre.New(`href="(/\d+/[^"]*streaming-scene-video\.html)"`)
+	cardTitleRe = lazyre.New(`alt="Image of[^"]*"\s+title="([^"]+)"`)
+	cardDateRe  = lazyre.New(`(?s)<span class="date">\s*(.*?)\s*</span>`)
+	cardPerfRe  = lazyre.New(`(?s)<h5>\s*(.*?)\s*</h5>`)
+	cardThumbRe = lazyre.New(`data-src="(https://imgs1cdn[^"]+)"`)
+	pageNumRe   = lazyre.New(`[?&]page=(\d+)`)
 )
 
 func parseListingPage(body []byte, base string) []listingScene {
@@ -271,11 +271,11 @@ func hasNextPage(body []byte, current int) bool {
 // ---- detail page ----
 
 var (
-	detReleasedRe = regexp.MustCompile(`(?s)Released:</span>\s*(.*?)\s*</div>`)
-	detLengthRe   = regexp.MustCompile(`Length:</span>\s*(\d+)\s*min`)
-	detSeriesRe   = regexp.MustCompile(`(?s)Series:</span>\s*<a[^>]*>\s*(.*?)\s*</a>`)
-	detTagsRe     = regexp.MustCompile(`(?s)Tags:</span>(.*?)</div>`)
-	detTagLinkRe  = regexp.MustCompile(`>([^<]+)</a>`)
+	detReleasedRe = lazyre.New(`(?s)Released:</span>\s*(.*?)\s*</div>`)
+	detLengthRe   = lazyre.New(`Length:</span>\s*(\d+)\s*min`)
+	detSeriesRe   = lazyre.New(`(?s)Series:</span>\s*<a[^>]*>\s*(.*?)\s*</a>`)
+	detTagsRe     = lazyre.New(`(?s)Tags:</span>(.*?)</div>`)
+	detTagLinkRe  = lazyre.New(`>([^<]+)</a>`)
 )
 
 type detailData struct {

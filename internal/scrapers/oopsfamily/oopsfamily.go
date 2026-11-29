@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -41,7 +41,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?oopsfamily\.com(/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?oopsfamily\.com(/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -54,8 +54,8 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // ---- URL routing ----
 
 var (
-	modelPathRe = regexp.MustCompile(`/model/([\w-]+)`)
-	tagPathRe   = regexp.MustCompile(`/tag/([\w-]+)`)
+	modelPathRe = lazyre.New(`/model/([\w-]+)`)
+	tagPathRe   = lazyre.New(`/tag/([\w-]+)`)
 )
 
 func (s *Scraper) resolveListingBase(studioURL string) string {
@@ -160,17 +160,17 @@ type listingCard struct {
 }
 
 var (
-	cardBlockRe  = regexp.MustCompile(`(?s)<div class="video-card__item"[^>]*>(.*?)<div class="video-card__icons">`)
-	cardURLRe    = regexp.MustCompile(`href="([^"]+/video/[^"]+)" class="video-card__title"`)
-	cardTitleRe  = regexp.MustCompile(`(?s)class="video-card__title">\s*(.+?)\s*</a>`)
-	cardThumbRe  = regexp.MustCompile(`class="image-container"[^>]*>\s*<img src="([^"]+)"`)
-	cardDurRe    = regexp.MustCompile(`video-card__quality">\s*(?:<img[^>]*>)?\s*(\d+):(\d+)`)
-	cardPerfsRe  = regexp.MustCompile(`(?s)video-card__actors[^>]*>(.*?)</div>`)
-	cardPerfRe   = regexp.MustCompile(`(?s)<a[^>]*>\s*(.+?)\s*</a>`)
-	nextActiveRe = regexp.MustCompile(`pagination__next icon-right-arr"`)
+	cardBlockRe  = lazyre.New(`(?s)<div class="video-card__item"[^>]*>(.*?)<div class="video-card__icons">`)
+	cardURLRe    = lazyre.New(`href="([^"]+/video/[^"]+)" class="video-card__title"`)
+	cardTitleRe  = lazyre.New(`(?s)class="video-card__title">\s*(.+?)\s*</a>`)
+	cardThumbRe  = lazyre.New(`class="image-container"[^>]*>\s*<img src="([^"]+)"`)
+	cardDurRe    = lazyre.New(`video-card__quality">\s*(?:<img[^>]*>)?\s*(\d+):(\d+)`)
+	cardPerfsRe  = lazyre.New(`(?s)video-card__actors[^>]*>(.*?)</div>`)
+	cardPerfRe   = lazyre.New(`(?s)<a[^>]*>\s*(.+?)\s*</a>`)
+	nextActiveRe = lazyre.New(`pagination__next icon-right-arr"`)
 )
 
-var sceneIDRe = regexp.MustCompile(`/video/[\w-]+-(\w+)$`)
+var sceneIDRe = lazyre.New(`/video/[\w-]+-(\w+)$`)
 
 func extractID(rawURL string) string {
 	if m := sceneIDRe.FindStringSubmatch(rawURL); m != nil {
@@ -254,7 +254,7 @@ type jsonLD struct {
 	Genre      any    `json:"genre"`
 }
 
-var jsonLDRe = regexp.MustCompile(`(?s)<script type="application/ld\+json">\s*(\{.*?})\s*</script>`)
+var jsonLDRe = lazyre.New(`(?s)<script type="application/ld\+json">\s*(\{.*?})\s*</script>`)
 
 func parseDetailPage(body []byte) detailData {
 	d := detailData{}

@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -100,7 +101,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 // nextDataBlockRe captures the JSON inside the Next.js hydration tag.
-var nextDataBlockRe = regexp.MustCompile(
+var nextDataBlockRe = lazyre.New(
 	`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`,
 )
 
@@ -295,9 +296,9 @@ func (s *Scraper) toScene(e sceneEntry, studioURL string, now time.Time) models.
 var (
 	// htmlTagRe matches any HTML tag (well-formed enough for these descriptions —
 	// no script/style/comment edge cases on this CMS).
-	htmlTagRe = regexp.MustCompile(`<[^>]+>`)
+	htmlTagRe = lazyre.New(`<[^>]+>`)
 	// wsRe collapses any run of whitespace into a single space.
-	wsRe = regexp.MustCompile(`\s+`)
+	wsRe = lazyre.New(`\s+`)
 )
 
 // cleanHTML strips HTML tags from a string, decodes entities, and collapses

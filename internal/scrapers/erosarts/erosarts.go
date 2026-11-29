@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -138,18 +139,18 @@ func (c listingCard) toScene(cfg SiteConfig, studioURL string, now time.Time) mo
 }
 
 var (
-	cardBlockRe = regexp.MustCompile(`(?s)<div class="curvy">\s*<span id="ctl">.*?</table>\s*</div>`)
-	videoURLRe  = regexp.MustCompile(`<a href="/videos/(\d+)/">`)
-	thumbRe     = regexp.MustCompile(`<img src="(/cover_images/[^"]+)" class="photo"`)
-	titleRe     = regexp.MustCompile(`<div class="title">([^<]+)</div>`)
-	descRe      = regexp.MustCompile(`(?s)<p>(.*?)(?:&nbsp;)?<a href="/videos/\d+/">more</a></p>`)
-	dateRe      = regexp.MustCompile(`Date Added:\s*(\d{2}/\d{2}/\d{4})`)
-	starringRe  = regexp.MustCompile(`(?s)Starring:\s*(.*?)<br>`)
-	perfLinkRe  = regexp.MustCompile(`>([^<]+)</a>`)
-	durationRe  = regexp.MustCompile(`Running Time:\s*(\d+)\s+mins`)
-	keywordsRe  = regexp.MustCompile(`(?s)<div class="keywords">\s*(.*?)</div>`)
-	kwLinkRe    = regexp.MustCompile(`>([^<]+)</a>`)
-	totalRe     = regexp.MustCompile(`(\d+)\s+Video\(s\) Found`)
+	cardBlockRe = lazyre.New(`(?s)<div class="curvy">\s*<span id="ctl">.*?</table>\s*</div>`)
+	videoURLRe  = lazyre.New(`<a href="/videos/(\d+)/">`)
+	thumbRe     = lazyre.New(`<img src="(/cover_images/[^"]+)" class="photo"`)
+	titleRe     = lazyre.New(`<div class="title">([^<]+)</div>`)
+	descRe      = lazyre.New(`(?s)<p>(.*?)(?:&nbsp;)?<a href="/videos/\d+/">more</a></p>`)
+	dateRe      = lazyre.New(`Date Added:\s*(\d{2}/\d{2}/\d{4})`)
+	starringRe  = lazyre.New(`(?s)Starring:\s*(.*?)<br>`)
+	perfLinkRe  = lazyre.New(`>([^<]+)</a>`)
+	durationRe  = lazyre.New(`Running Time:\s*(\d+)\s+mins`)
+	keywordsRe  = lazyre.New(`(?s)<div class="keywords">\s*(.*?)</div>`)
+	kwLinkRe    = lazyre.New(`>([^<]+)</a>`)
+	totalRe     = lazyre.New(`(\d+)\s+Video\(s\) Found`)
 )
 
 func parseListingPage(body []byte, base string) ([]listingCard, int) {

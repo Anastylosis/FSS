@@ -3,11 +3,11 @@ package familytherapy
 import (
 	"context"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/wputil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -37,7 +37,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"familytherapyxxx.com"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?familytherapyxxx\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?familytherapyxxx\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -58,12 +58,12 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 // Title format: "Title - Performer1, Performer2 - Family Therapy XXX"
-var titlePerformersRe = regexp.MustCompile(`^(.+)\s+-\s+(.+?)\s+-\s+Family Therapy XXX$`)
-var titleSuffixRe = regexp.MustCompile(`\s+-\s+Family Therapy XXX$`)
+var titlePerformersRe = lazyre.New(`^(.+)\s+-\s+(.+?)\s+-\s+Family Therapy XXX$`)
+var titleSuffixRe = lazyre.New(`\s+-\s+Family Therapy XXX$`)
 
 // partMarkerRe recognises the part/episode markers the site puts where the
 // cast normally goes. Reading one as a performer filed "Part 2" as a person.
-var partMarkerRe = regexp.MustCompile(`(?i)^(?:part|pt\.?|episode|ep\.?|vol\.?|chapter)\s*\d+$`)
+var partMarkerRe = lazyre.New(`(?i)^(?:part|pt\.?|episode|ep\.?|vol\.?|chapter)\s*\d+$`)
 
 func parsePage(studioURL, pageURL string, body []byte, now time.Time) (models.Scene, bool, error) {
 	meta := wputil.ParseMeta(body, "")

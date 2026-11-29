@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -20,12 +20,12 @@ const (
 	perPage = 1000
 )
 
-var matchRe = regexp.MustCompile(
+var matchRe = lazyre.New(
 	`^https?://(?:www\.)?(africanbucks|africancasting|africanfucktour|africanlesbians|` +
 		`africansextrip|africangf|analfucktour|blackfucktour|facefucktour|fuckmyjeans|` +
 		`latinacasting|latinafucktour|realafricans|ripherup|sexpacker)\.com(?:/|$)`)
 
-var thumbDateRe = regexp.MustCompile(`(\d{4}-\d{2}-\d{2})-`)
+var thumbDateRe = lazyre.New(`(\d{4}-\d{2}-\d{2})-`)
 
 type Scraper struct {
 	client *http.Client

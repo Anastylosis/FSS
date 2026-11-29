@@ -12,11 +12,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -50,19 +50,19 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?showybeauty\.com(?:/|$)`)
-	modelRe = regexp.MustCompile(`/model_(\d+)\.html`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?showybeauty\.com(?:/|$)`)
+	modelRe = lazyre.New(`/model_(\d+)\.html`)
 
-	itemSplitRe  = regexp.MustCompile(`<div class="item">`)
-	coverRe      = regexp.MustCompile(`<a href="/?cover_(\d+)\.html"[^>]*class="title">([^<]*)</a>`)
-	thumbRe      = regexp.MustCompile(`<img src="(/cm_cvl/[^"]+)"`)
-	addedRe      = regexp.MustCompile(`class="added">\s*Added\s+(\d{4}-\d{2}-\d{2})`)
-	resolutionRe = regexp.MustCompile(`class="resolution">([^<]*)<`)
-	photogRe     = regexp.MustCompile(`BY <a href="/photographer_\d+\.html"[^>]*>([^<]+)</a>`)
-	countRe      = regexp.MustCompile(`class="count">\s*(\d{1,2}(?::\d{2}){1,2})\s*min`)
-	performerRe  = regexp.MustCompile(`(?i)<a href='/model_\d+\.html'>([^<]+)</a>`)
-	modelNameRe  = regexp.MustCompile(`<strong>Name:</strong>\s*([^<]+)<`)
-	videoSuffix  = regexp.MustCompile(`(?i)\s+video$`)
+	itemSplitRe  = lazyre.New(`<div class="item">`)
+	coverRe      = lazyre.New(`<a href="/?cover_(\d+)\.html"[^>]*class="title">([^<]*)</a>`)
+	thumbRe      = lazyre.New(`<img src="(/cm_cvl/[^"]+)"`)
+	addedRe      = lazyre.New(`class="added">\s*Added\s+(\d{4}-\d{2}-\d{2})`)
+	resolutionRe = lazyre.New(`class="resolution">([^<]*)<`)
+	photogRe     = lazyre.New(`BY <a href="/photographer_\d+\.html"[^>]*>([^<]+)</a>`)
+	countRe      = lazyre.New(`class="count">\s*(\d{1,2}(?::\d{2}){1,2})\s*min`)
+	performerRe  = lazyre.New(`(?i)<a href='/model_\d+\.html'>([^<]+)</a>`)
+	modelNameRe  = lazyre.New(`<strong>Name:</strong>\s*([^<]+)<`)
+	videoSuffix  = lazyre.New(`(?i)\s+video$`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }

@@ -9,11 +9,11 @@ import (
 	"html"
 	"net/http"
 	"net/http/cookiejar"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -24,16 +24,16 @@ const siteID = "salierixxx"
 var siteBase = "https://salierixxx.com"
 
 var (
-	matchRe     = regexp.MustCompile(`^https?://(?:www\.)?salierixxx\.com(?:/|$)`)
-	filterRe    = regexp.MustCompile(`[?&](genere|categoria)=(\d+)`)
-	cardSplit   = regexp.MustCompile(`<div class="programma[^"]*">`)
-	idRe        = regexp.MustCompile(`pages/video/(\d+)/([\w-]+)`)
-	titleRe     = regexp.MustCompile(`class="hp_box_scene_title_sc"[^>]*>([^<]*)<`)
-	thumbRe     = regexp.MustCompile(`<img src="([^"]*uploads/content/[^"]+)"`)
-	actorsRe    = regexp.MustCompile(`(?s)class="hp_box_scene_actors_sc"[^>]*>(.*?)</div>`)
-	actorRe     = regexp.MustCompile(`<a [^>]*>([^<]+)</a>`)
-	dateRe      = regexp.MustCompile(`fa-calendar"></i>\s*(\d{2}/\d{2}/\d{4})`)
-	enterRe     = regexp.MustCompile(`href="(\?accept=[^"]+)"`)
+	matchRe     = lazyre.New(`^https?://(?:www\.)?salierixxx\.com(?:/|$)`)
+	filterRe    = lazyre.New(`[?&](genere|categoria)=(\d+)`)
+	cardSplit   = lazyre.New(`<div class="programma[^"]*">`)
+	idRe        = lazyre.New(`pages/video/(\d+)/([\w-]+)`)
+	titleRe     = lazyre.New(`class="hp_box_scene_title_sc"[^>]*>([^<]*)<`)
+	thumbRe     = lazyre.New(`<img src="([^"]*uploads/content/[^"]+)"`)
+	actorsRe    = lazyre.New(`(?s)class="hp_box_scene_actors_sc"[^>]*>(.*?)</div>`)
+	actorRe     = lazyre.New(`<a [^>]*>([^<]+)</a>`)
+	dateRe      = lazyre.New(`fa-calendar"></i>\s*(\d{2}/\d{2}/\d{4})`)
+	enterRe     = lazyre.New(`href="(\?accept=[^"]+)"`)
 	minFullPage = 20
 )
 

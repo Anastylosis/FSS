@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -51,7 +51,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.|teen\.)?pornbox\.com/application/(?:studio|model)/\d+`)
+var matchRe = lazyre.New(`^https?://(?:www\.|teen\.)?pornbox\.com/application/(?:studio|model)/\d+`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -71,8 +71,8 @@ const (
 )
 
 var (
-	studioURLRe = regexp.MustCompile(`/application/studio/(\d+)`)
-	modelURLRe  = regexp.MustCompile(`/application/model/(\d+)`)
+	studioURLRe = lazyre.New(`/application/studio/(\d+)`)
+	modelURLRe  = lazyre.New(`/application/model/(\d+)`)
 )
 
 func classifyURL(u string) (urlMode, string) {

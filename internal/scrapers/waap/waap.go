@@ -6,7 +6,6 @@ import (
 	"html"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 	"golang.org/x/text/encoding/japanese"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -38,7 +38,7 @@ func New() *Scraper {
 
 func init() { scraper.Register(New()) }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:waap\.co\.jp|dt01\.co\.jp)(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:waap\.co\.jp|dt01\.co\.jp)(?:/|$)`)
 
 func (s *Scraper) ID() string { return siteID }
 func (s *Scraper) Patterns() []string {
@@ -60,8 +60,8 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // ---- listing page parsing ----
 
 var (
-	totalRe    = regexp.MustCompile(`検索結果：(\d+)件`)
-	itemcodeRe = regexp.MustCompile(`href="item\.php\?itemcode=([^"]+)"`)
+	totalRe    = lazyre.New(`検索結果：(\d+)件`)
+	itemcodeRe = lazyre.New(`href="item\.php\?itemcode=([^"]+)"`)
 )
 
 type listingItem struct {
@@ -88,20 +88,20 @@ func parseListingPage(body string) (items []listingItem, total int) {
 // ---- detail page parsing ----
 
 var (
-	twitterTitleRe = regexp.MustCompile(`twitter:title"\s+content="([^"]+)"`)
-	twitterImgRe   = regexp.MustCompile(`twitter:image"\s+content="([^"]+)"`)
-	durationRe     = regexp.MustCompile(`収録時間.*?<span>(\d+)分</span>`)
-	releaseDateRe  = regexp.MustCompile(`発売月.*?(\d{4})年(\d{2})月`)
-	performerRe    = regexp.MustCompile(`serch=2[^>]*>([^<]+)</a>`)
-	genreRe        = regexp.MustCompile(`ジャンル[^：]*：[^<]*</span><span[^>]*>(.*?)</span></li>`)
-	genreLinkRe    = regexp.MustCompile(`serch=3[^>]*>([^<]+)</a>`)
-	labelRe        = regexp.MustCompile(`レーベル[^：]*：[^<]*</span><span[^>]*>(.*?)</span></li>`)
-	labelLinkRe    = regexp.MustCompile(`serch=8[^>]*>([^<]+)</a>`)
-	makerRe        = regexp.MustCompile(`メーカー[^：]*：[^<]*</span><span[^>]*>(.*?)</span></li>`)
-	makerLinkRe    = regexp.MustCompile(`serch=10[^>]*>([^<]+)</a>`)
-	seriesRe       = regexp.MustCompile(`シリーズ[^：]*：[^<]*</span><span[^>]*>(.*?)</span></li>`)
-	seriesLinkRe   = regexp.MustCompile(`serch=4[^>]*>([^<]+)</a>`)
-	descRe         = regexp.MustCompile(`(?s)<div id="title_cmt_all">(.*?)</div>`)
+	twitterTitleRe = lazyre.New(`twitter:title"\s+content="([^"]+)"`)
+	twitterImgRe   = lazyre.New(`twitter:image"\s+content="([^"]+)"`)
+	durationRe     = lazyre.New(`収録時間.*?<span>(\d+)分</span>`)
+	releaseDateRe  = lazyre.New(`発売月.*?(\d{4})年(\d{2})月`)
+	performerRe    = lazyre.New(`serch=2[^>]*>([^<]+)</a>`)
+	genreRe        = lazyre.New(`ジャンル[^：]*：[^<]*</span><span[^>]*>(.*?)</span></li>`)
+	genreLinkRe    = lazyre.New(`serch=3[^>]*>([^<]+)</a>`)
+	labelRe        = lazyre.New(`レーベル[^：]*：[^<]*</span><span[^>]*>(.*?)</span></li>`)
+	labelLinkRe    = lazyre.New(`serch=8[^>]*>([^<]+)</a>`)
+	makerRe        = lazyre.New(`メーカー[^：]*：[^<]*</span><span[^>]*>(.*?)</span></li>`)
+	makerLinkRe    = lazyre.New(`serch=10[^>]*>([^<]+)</a>`)
+	seriesRe       = lazyre.New(`シリーズ[^：]*：[^<]*</span><span[^>]*>(.*?)</span></li>`)
+	seriesLinkRe   = lazyre.New(`serch=4[^>]*>([^<]+)</a>`)
+	descRe         = lazyre.New(`(?s)<div id="title_cmt_all">(.*?)</div>`)
 )
 
 type detailData struct {
@@ -338,13 +338,13 @@ func (s *Scraper) enqueueItems(ctx context.Context, listURL string, opts scraper
 
 // newestSortRe recognises the "newest first" sort in a listing URL; any other
 // sort makes the KnownIDs early-stop meaningless.
-var newestSortRe = regexp.MustCompile(`[?&]onrls=new(&|$)`)
+var newestSortRe = lazyre.New(`[?&]onrls=new(&|$)`)
 
 // maxPages bounds the listing walk at 45 items per page — well past the whole
 // catalogue, and a backstop against a listing that never reports an end.
 const maxPages = 500
 
-var pgRe = regexp.MustCompile(`pg=\d+`)
+var pgRe = lazyre.New(`pg=\d+`)
 
 func setPageParam(u string, page int) string {
 	if pgRe.MatchString(u) {
@@ -413,7 +413,7 @@ func (s *Scraper) fetchShiftJIS(ctx context.Context, rawURL string) (string, err
 	return decodeShiftJIS(raw, resp.Header.Get("Content-Type")), nil
 }
 
-var metaShiftJISRe = regexp.MustCompile(`(?i)<meta[^>]+charset\s*=\s*["']?\s*shift[-_]?jis`)
+var metaShiftJISRe = lazyre.New(`(?i)<meta[^>]+charset\s*=\s*["']?\s*shift[-_]?jis`)
 
 // decodeShiftJIS converts a page body to UTF-8. The charset is taken from the
 // Content-Type header when it names one, from the page's own <meta> tag when it

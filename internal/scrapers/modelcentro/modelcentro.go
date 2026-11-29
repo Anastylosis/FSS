@@ -2,9 +2,9 @@ package modelcentro
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/modelcentroutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -84,17 +84,17 @@ var sites = []siteConfig{
 }
 
 // matchReFor accepts the site's own domain plus any alias that redirects to it.
-func matchReFor(cfg siteConfig) *regexp.Regexp {
+func matchReFor(cfg siteConfig) *lazyre.Regexp {
 	domains := append([]string{cfg.Domain}, cfg.Aliases...)
 	for i, d := range domains {
 		domains[i] = strings.ReplaceAll(d, ".", `\.`)
 	}
-	return regexp.MustCompile(fmt.Sprintf(`^https?://(?:www\.)?(?:%s)(?:/videos)?/?(?:\?.*)?$`, strings.Join(domains, "|")))
+	return lazyre.New(fmt.Sprintf(`^https?://(?:www\.)?(?:%s)(?:/videos)?/?(?:\?.*)?$`, strings.Join(domains, "|")))
 }
 
 type siteScraper struct {
 	*modelcentroutil.Scraper
-	matchRe *regexp.Regexp
+	matchRe *lazyre.Regexp
 }
 
 var _ scraper.StudioScraper = (*siteScraper)(nil)

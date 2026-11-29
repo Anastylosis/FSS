@@ -7,12 +7,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -59,8 +59,8 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?iwantclips\.com/store/\d+/`)
-var storeRe = regexp.MustCompile(`/store/(\d+)/([^/?]+)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?iwantclips\.com/store/\d+/`)
+var storeRe = lazyre.New(`/store/(\d+)/([^/?]+)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -129,9 +129,9 @@ func (s *Scraper) run(ctx context.Context, studioURL, memberID string, opts scra
 
 // ---- page fetch (store HTML → Typesense key) ----
 
-var apiKeyRe = regexp.MustCompile(`apiKey:\s*'([^']+)'`)
-var tsHostRe = regexp.MustCompile(`host:\s*'([^']+)'`)
-var tsProtoRe = regexp.MustCompile(`protocol:\s*'([^']+)'`)
+var apiKeyRe = lazyre.New(`apiKey:\s*'([^']+)'`)
+var tsHostRe = lazyre.New(`host:\s*'([^']+)'`)
+var tsProtoRe = lazyre.New(`protocol:\s*'([^']+)'`)
 
 func (s *Scraper) fetchAPIKey(ctx context.Context, studioURL string) (apiKey, tsBase string, err error) {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{

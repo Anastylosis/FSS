@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -256,14 +257,14 @@ func (s *Scraper) scrapeListingPage(ctx context.Context, pageURL string, opts sc
 }
 
 var (
-	videoThumbRe = regexp.MustCompile(`videothumb_(\d+)`)
-	titleRe      = regexp.MustCompile(`<h4><a\s+href="([^"]+)">([^<]+)</a></h4>`)
-	performersRe = regexp.MustCompile(`(?s)<span class="tour_update_models">(.*?)</span>`)
-	performerRe  = regexp.MustCompile(`>([^<]+)</a>`)
-	thumbRe      = regexp.MustCompile(`data-src="([^"]+)"`)
-	previewRe    = regexp.MustCompile(`src="([^"]*\.mp4[^"]*)"`)
+	videoThumbRe = lazyre.New(`videothumb_(\d+)`)
+	titleRe      = lazyre.New(`<h4><a\s+href="([^"]+)">([^<]+)</a></h4>`)
+	performersRe = lazyre.New(`(?s)<span class="tour_update_models">(.*?)</span>`)
+	performerRe  = lazyre.New(`>([^<]+)</a>`)
+	thumbRe      = lazyre.New(`data-src="([^"]+)"`)
+	previewRe    = lazyre.New(`src="([^"]*\.mp4[^"]*)"`)
 
-	catRe = regexp.MustCompile(`/categories/([A-Za-z0-9_-]+)_(\d+)_([dnopuz])\.html`)
+	catRe = lazyre.New(`/categories/([A-Za-z0-9_-]+)_(\d+)_([dnopuz])\.html`)
 )
 
 func (s *Scraper) parseListingPage(ctx context.Context, pageURL string) ([]workItem, error) {
@@ -347,10 +348,10 @@ func (s *Scraper) parseVideoBlock(block string) workItem {
 }
 
 var (
-	detailDateRe     = regexp.MustCompile(`(?si)class="sceneDateP"><span>(\d{2}/\d{2}/\d{4}),</span>.*?(\d+)(?:\s|&nbsp;)*min`)
-	detailDescRe     = regexp.MustCompile(`(?s)Description:</span>\s*(?:<h2[^>]*>)?\s*(.*?)\s*(?:</h2>|</p>)`)
-	detailKeywordsRe = regexp.MustCompile(`<meta\s+name="keywords"\s+content="([^"]*)"`)
-	detailIDRe       = regexp.MustCompile(`data-id="(\d+)"`)
+	detailDateRe     = lazyre.New(`(?si)class="sceneDateP"><span>(\d{2}/\d{2}/\d{4}),</span>.*?(\d+)(?:\s|&nbsp;)*min`)
+	detailDescRe     = lazyre.New(`(?s)Description:</span>\s*(?:<h2[^>]*>)?\s*(.*?)\s*(?:</h2>|</p>)`)
+	detailKeywordsRe = lazyre.New(`<meta\s+name="keywords"\s+content="([^"]*)"`)
+	detailIDRe       = lazyre.New(`data-id="(\d+)"`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL string, delay time.Duration) (models.Scene, error) {

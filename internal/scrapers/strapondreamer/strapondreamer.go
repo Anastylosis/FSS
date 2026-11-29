@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -29,13 +29,13 @@ const (
 var siteBase = "https://strapondreamer.com"
 
 var (
-	matchRe  = regexp.MustCompile(`^https?://(?:www\.)?strapondreamer\.com(?:/|$)`)
-	cardRe   = regexp.MustCompile(`href="(/videos/(NV\d+)/[^"]+)"`)
-	h1Re     = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
-	detailRe = regexp.MustCompile(`(?s)<div class="details dimmed">([^<:]+):\s*</div>\s*<div class="details medium">([^<]*)</div>`)
-	descRe   = regexp.MustCompile(`(?s)<div id="description"[^>]*>(.*?)</div>`)
-	coverRe  = regexp.MustCompile(`(?s)<div class="videoCover">\s*<img src="([^"]+)"`)
-	tagStrip = regexp.MustCompile(`<[^>]+>`)
+	matchRe  = lazyre.New(`^https?://(?:www\.)?strapondreamer\.com(?:/|$)`)
+	cardRe   = lazyre.New(`href="(/videos/(NV\d+)/[^"]+)"`)
+	h1Re     = lazyre.New(`(?s)<h1>(.*?)</h1>`)
+	detailRe = lazyre.New(`(?s)<div class="details dimmed">([^<:]+):\s*</div>\s*<div class="details medium">([^<]*)</div>`)
+	descRe   = lazyre.New(`(?s)<div id="description"[^>]*>(.*?)</div>`)
+	coverRe  = lazyre.New(`(?s)<div class="videoCover">\s*<img src="([^"]+)"`)
+	tagStrip = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -146,16 +147,16 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 // ---- listing ----
 
 var (
-	cardStartRe  = regexp.MustCompile(`<article class="scene-widget[^"]*"`)
-	sceneIDRe    = regexp.MustCompile(`data-scene-id="(\d+)"`)
-	sceneHrefRe  = regexp.MustCompile(`href="([^"]*streaming-scene-video\.html)"`)
-	sceneTitleRe = regexp.MustCompile(`(?is)class="scene-title"[^>]*>\s*<h6>\s*(.*?)\s*</h6>`)
-	thumbRe      = regexp.MustCompile(`(?is)<img[^>]*class="screenshot[^"]*"[^>]*\sdata-src="([^"]+)"`)
-	perfRe       = regexp.MustCompile(`(?is)class="scene-performer-names"[^>]*>(.*?)</p>`)
-	cardLenRe    = regexp.MustCompile(`(?is)class="scene-length"[^>]*>\s*(\d+)\s*min`)
-	pagerRe      = regexp.MustCompile(`title="Go To Page (\d+)"`)
-	tagStripRe   = regexp.MustCompile(`(?s)<[^>]*>`)
-	wsRe         = regexp.MustCompile(`\s+`)
+	cardStartRe  = lazyre.New(`<article class="scene-widget[^"]*"`)
+	sceneIDRe    = lazyre.New(`data-scene-id="(\d+)"`)
+	sceneHrefRe  = lazyre.New(`href="([^"]*streaming-scene-video\.html)"`)
+	sceneTitleRe = lazyre.New(`(?is)class="scene-title"[^>]*>\s*<h6>\s*(.*?)\s*</h6>`)
+	thumbRe      = lazyre.New(`(?is)<img[^>]*class="screenshot[^"]*"[^>]*\sdata-src="([^"]+)"`)
+	perfRe       = lazyre.New(`(?is)class="scene-performer-names"[^>]*>(.*?)</p>`)
+	cardLenRe    = lazyre.New(`(?is)class="scene-length"[^>]*>\s*(\d+)\s*min`)
+	pagerRe      = lazyre.New(`title="Go To Page (\d+)"`)
+	tagStripRe   = lazyre.New(`(?s)<[^>]*>`)
+	wsRe         = lazyre.New(`\s+`)
 )
 
 type sceneRef struct {
@@ -238,11 +239,11 @@ func parseCard(card, base, studioName string) (sceneRef, bool) {
 // ---- detail ----
 
 var (
-	releasedRe = regexp.MustCompile(`(?is)Released:</span>\s*([^<]+)`)
-	lengthRe   = regexp.MustCompile(`(?is)Length:</span>\s*(\d+)\s*min`)
-	seriesRe   = regexp.MustCompile(`(?is)Series:</span>\s*<a[^>]*>\s*(.*?)\s*</a>`)
-	directorRe = regexp.MustCompile(`(?is)Director:</span>\s*<a[^>]*>\s*(.*?)\s*</a>`)
-	studioRe   = regexp.MustCompile(`(?is)Studio:</span>\s*<a[^>]*>\s*(.*?)\s*</a>`)
+	releasedRe = lazyre.New(`(?is)Released:</span>\s*([^<]+)`)
+	lengthRe   = lazyre.New(`(?is)Length:</span>\s*(\d+)\s*min`)
+	seriesRe   = lazyre.New(`(?is)Series:</span>\s*<a[^>]*>\s*(.*?)\s*</a>`)
+	directorRe = lazyre.New(`(?is)Director:</span>\s*<a[^>]*>\s*(.*?)\s*</a>`)
+	studioRe   = lazyre.New(`(?is)Studio:</span>\s*<a[^>]*>\s*(.*?)\s*</a>`)
 )
 
 // applyDetail fills in what the listing card cannot carry. The storefront
@@ -276,7 +277,7 @@ func applyDetail(sc *models.Scene, body []byte) {
 
 // ---- run ----
 
-var studioParamRe = regexp.MustCompile(`(?i)^\d+$`)
+var studioParamRe = lazyre.New(`(?i)^\d+$`)
 
 // filtersFor resolves which `?studio=` ids a run covers. A bare site URL walks
 // every studio the storefront is the official site for; an explicit

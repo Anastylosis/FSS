@@ -10,13 +10,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -34,8 +34,8 @@ var labelIDs = []string{"1", "2", "3", "4", "5"}
 var siteBase = "https://www.i-dol.tv"
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?i-dol\.tv(?:/|$)`)
-	labelRe = regexp.MustCompile(`/works/list/label/(\d+)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?i-dol\.tv(?:/|$)`)
+	labelRe = lazyre.New(`/works/list/label/(\d+)`)
 )
 
 type Scraper struct {
@@ -156,21 +156,21 @@ func (s *Scraper) fetch(ctx context.Context, u string) ([]byte, error) {
 type card struct{ id, title, thumb, label string }
 
 var (
-	itemRe      = regexp.MustCompile(`(?s)<li class="c-works-list-item-wrap">.*?</li>`)
-	itemIDRe    = regexp.MustCompile(`href="/works/detail/([^/"]+)/"`)
-	itemImgRe   = regexp.MustCompile(`<img src="([^"]+)"`)
-	itemTitleRe = regexp.MustCompile(`(?s)works-list-item-ttl[^>]*>(.*?)</a>`)
-	itemLblRe   = regexp.MustCompile(`(?s)works-list-item-label"[^>]*>(.*?)</a>`)
-	countRe     = regexp.MustCompile(`<title>[^<（(]*[（(](\d+)本`)
-	tagRe       = regexp.MustCompile(`<[^>]*>`)
-	h1Re        = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
-	commentRe   = regexp.MustCompile(`(?s)works-info-comment">\s*<p>(.*?)</p>`)
-	dlRe        = regexp.MustCompile(`(?s)<dt class="works-info-def">(.*?)</dt>\s*<dd[^>]*>(.*?)</dd>`)
-	anchorRe    = regexp.MustCompile(`(?s)<a [^>]*>(.*?)</a>`)
-	dateRe      = regexp.MustCompile(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
-	minRe       = regexp.MustCompile(`(\d+)分`)
-	videoRe     = regexp.MustCompile(`<video src="([^"]+)"`)
-	ogImgRe     = regexp.MustCompile(`<meta property="og:image" content="([^"]+)"`)
+	itemRe      = lazyre.New(`(?s)<li class="c-works-list-item-wrap">.*?</li>`)
+	itemIDRe    = lazyre.New(`href="/works/detail/([^/"]+)/"`)
+	itemImgRe   = lazyre.New(`<img src="([^"]+)"`)
+	itemTitleRe = lazyre.New(`(?s)works-list-item-ttl[^>]*>(.*?)</a>`)
+	itemLblRe   = lazyre.New(`(?s)works-list-item-label"[^>]*>(.*?)</a>`)
+	countRe     = lazyre.New(`<title>[^<（(]*[（(](\d+)本`)
+	tagRe       = lazyre.New(`<[^>]*>`)
+	h1Re        = lazyre.New(`(?s)<h1>(.*?)</h1>`)
+	commentRe   = lazyre.New(`(?s)works-info-comment">\s*<p>(.*?)</p>`)
+	dlRe        = lazyre.New(`(?s)<dt class="works-info-def">(.*?)</dt>\s*<dd[^>]*>(.*?)</dd>`)
+	anchorRe    = lazyre.New(`(?s)<a [^>]*>(.*?)</a>`)
+	dateRe      = lazyre.New(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	minRe       = lazyre.New(`(\d+)分`)
+	videoRe     = lazyre.New(`<video src="([^"]+)"`)
+	ogImgRe     = lazyre.New(`<meta property="og:image" content="([^"]+)"`)
 )
 
 func parseList(body string) ([]card, int) {

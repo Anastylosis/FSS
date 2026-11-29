@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -26,7 +26,7 @@ const (
 	siteBase   = "https://meanawolf.com"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?meanawolf\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?meanawolf\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -189,17 +189,17 @@ func (s *Scraper) enqueue(ctx context.Context, scenes []listingScene, opts scrap
 }
 
 var (
-	cardRe   = regexp.MustCompile(`data-setid="\d+"`)
-	sceneRe  = regexp.MustCompile(`href="((?:https?://[^"]*)?/?scenes/([A-Za-z0-9_-]+)_vids\.html)"`)
-	posterRe = regexp.MustCompile(`data-videoposter="([^"]+)"`)
+	cardRe   = lazyre.New(`data-setid="\d+"`)
+	sceneRe  = lazyre.New(`href="((?:https?://[^"]*)?/?scenes/([A-Za-z0-9_-]+)_vids\.html)"`)
+	posterRe = lazyre.New(`data-videoposter="([^"]+)"`)
 
-	h1Re        = regexp.MustCompile(`<h1[^>]*>([^<]+)</h1>`)
-	runtimeRe   = regexp.MustCompile(`RUNTIME:</span>\s*([0-9:]+)`)
-	featuredRe  = regexp.MustCompile(`FEATURED:</span>\s*([A-Za-z]+ \d{1,2}, \d{4})`)
-	featuringRe = regexp.MustCompile(`(?s)FEATURING:</span>(.*?)</li>`)
-	categoryRe  = regexp.MustCompile(`(?s)CATEGORIES:</span>(.*?)</li>`)
-	modelLinkRe = regexp.MustCompile(`href="[^"]*models/[^"]*"[^>]*>([^<]+)</a>`)
-	tagLinkRe   = regexp.MustCompile(`href="[^"]*categories/[^"]*"[^>]*>([^<]+)</a>`)
+	h1Re        = lazyre.New(`<h1[^>]*>([^<]+)</h1>`)
+	runtimeRe   = lazyre.New(`RUNTIME:</span>\s*([0-9:]+)`)
+	featuredRe  = lazyre.New(`FEATURED:</span>\s*([A-Za-z]+ \d{1,2}, \d{4})`)
+	featuringRe = lazyre.New(`(?s)FEATURING:</span>(.*?)</li>`)
+	categoryRe  = lazyre.New(`(?s)CATEGORIES:</span>(.*?)</li>`)
+	modelLinkRe = lazyre.New(`href="[^"]*models/[^"]*"[^>]*>([^<]+)</a>`)
+	tagLinkRe   = lazyre.New(`href="[^"]*categories/[^"]*"[^>]*>([^<]+)</a>`)
 )
 
 // parseListing extracts the scene URL + poster thumbnail from each card.

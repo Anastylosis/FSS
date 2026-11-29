@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -38,7 +38,7 @@ func New() *Scraper {
 
 func init() { scraper.Register(New()) }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:mercury\.diary\.to|mercury-2005\.com)(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:mercury\.diary\.to|mercury-2005\.com)(?:/|$)`)
 
 func (s *Scraper) ID() string { return "mercury" }
 func (s *Scraper) Patterns() []string {
@@ -174,8 +174,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	catPageRe     = regexp.MustCompile(`cat_(\d+)\.html`)
-	mercury2005Re = regexp.MustCompile(`(?i)(?:^https?://(?:www\.)?|://)mercury-2005\.com(?:/|$)`)
+	catPageRe     = lazyre.New(`cat_(\d+)\.html`)
+	mercury2005Re = lazyre.New(`(?i)(?:^https?://(?:www\.)?|://)mercury-2005\.com(?:/|$)`)
 )
 
 func resolveListingBase(studioURL string) string {
@@ -208,13 +208,13 @@ func pageURL(base string, page int) string {
 // ---- Listing page parsing ----
 
 var (
-	articleBlockRe = regexp.MustCompile(`(?s)articles\.push\(\{(.+?)\}\)`)
-	fieldIDRe      = regexp.MustCompile(`\bid\s*:\s*'?(\d+)'?`)
-	fieldLinkRe    = regexp.MustCompile(`permalink\s*:\s*["']([^"']+)["']`)
-	fieldTitleRe   = regexp.MustCompile(`title\s*:\s*["']((?:[^"'\\]|\\.)*)["']`)
-	fieldDateRe    = regexp.MustCompile(`date\s*:\s*["']([^"']+)["']`)
-	fieldCatRe     = regexp.MustCompile(`categories\s*:\s*\[([^\]]+)\]`)
-	catNameRe      = regexp.MustCompile(`name\s*:\s*["']([^"']+)["']`)
+	articleBlockRe = lazyre.New(`(?s)articles\.push\(\{(.+?)\}\)`)
+	fieldIDRe      = lazyre.New(`\bid\s*:\s*'?(\d+)'?`)
+	fieldLinkRe    = lazyre.New(`permalink\s*:\s*["']([^"']+)["']`)
+	fieldTitleRe   = lazyre.New(`title\s*:\s*["']((?:[^"'\\]|\\.)*)["']`)
+	fieldDateRe    = lazyre.New(`date\s*:\s*["']([^"']+)["']`)
+	fieldCatRe     = lazyre.New(`categories\s*:\s*\[([^\]]+)\]`)
+	catNameRe      = lazyre.New(`name\s*:\s*["']([^"']+)["']`)
 )
 
 func parseListingPage(body []byte) []listItem {
@@ -256,12 +256,12 @@ func parseListingPage(body []byte) []listItem {
 // ---- Detail page parsing ----
 
 var (
-	productCodeAltRe  = regexp.MustCompile(`alt="([A-Z]+-\d+)"`)
-	productCodeTextRe = regexp.MustCompile(`品番[：:]\s*([A-Za-z]+-\d+)`)
-	durationRe        = regexp.MustCompile(`収録時間[：:]\s*(\d+)\s*分`)
-	priceTaxRe        = regexp.MustCompile(`税込\s*([\d,]+)\s*円`)
-	priceBaseRe       = regexp.MustCompile(`価格[：:]\s*([\d,]+)\s*円`)
-	tagLinkRe         = regexp.MustCompile(`<a[^>]*>#([^<]+)</a>`)
+	productCodeAltRe  = lazyre.New(`alt="([A-Z]+-\d+)"`)
+	productCodeTextRe = lazyre.New(`品番[：:]\s*([A-Za-z]+-\d+)`)
+	durationRe        = lazyre.New(`収録時間[：:]\s*(\d+)\s*分`)
+	priceTaxRe        = lazyre.New(`税込\s*([\d,]+)\s*円`)
+	priceBaseRe       = lazyre.New(`価格[：:]\s*([\d,]+)\s*円`)
+	tagLinkRe         = lazyre.New(`<a[^>]*>#([^<]+)</a>`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, item listItem, studioURL string) (models.Scene, bool, error) {

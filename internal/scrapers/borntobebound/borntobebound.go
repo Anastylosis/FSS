@@ -6,12 +6,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -49,7 +49,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlRe = regexp.MustCompile(`^https?://(?:www\.)?borntobebound\.com(?:/.*)?$`)
+var urlRe = lazyre.New(`^https?://(?:www\.)?borntobebound\.com(?:/.*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return urlRe.MatchString(u) }
 
@@ -269,18 +269,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- parsing ----
 
 var (
-	videoRe     = regexp.MustCompile(`(?i)\.(?:mp4|wmv|mov|m4v)\b`)
-	runTimeRe   = regexp.MustCompile(`(?i)run\s*time`)
-	durColonRe  = regexp.MustCompile(`(?i)run\s*time\s*:?\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
-	durMinRe    = regexp.MustCompile(`(?i)run\s*time\s*:?\s*(?:is\s*)?(?:about\s*)?(\d+)\s*(?:minutes?|mins?\b)`)
-	durHourRe   = regexp.MustCompile(`(?i)run\s*time\s*:?\s*(?:is\s*)?(?:about\s*)?(\d+)\s*hours?(?:\s*(?:and\s*)?(\d+)\s*(?:minutes?|mins?))?`)
-	thumbRe     = regexp.MustCompile(`(?i)<a[^>]+href=['"]([^'"]*/wp-content/uploads/[^'"]+\.(?:jpe?g|png|webp))['"]`)
-	thumbImgRe  = regexp.MustCompile(`(?i)<img[^>]+src=['"]([^'"]*/wp-content/uploads/[^'"]+\.(?:jpe?g|png|webp))['"]`)
-	paraRe      = regexp.MustCompile(`(?is)<p[^>]*>(.*?)</p>`)
-	tagStripRe  = regexp.MustCompile(`(?s)<[^>]*>`)
-	wsRe        = regexp.MustCompile(`\s+`)
-	starringRe  = regexp.MustCompile(`(?i)\bstarring\s+(.+)$`)
-	splitCastRe = regexp.MustCompile(`(?i)\s*(?:,|\band\b|&amp;|&)\s*`)
+	videoRe     = lazyre.New(`(?i)\.(?:mp4|wmv|mov|m4v)\b`)
+	runTimeRe   = lazyre.New(`(?i)run\s*time`)
+	durColonRe  = lazyre.New(`(?i)run\s*time\s*:?\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
+	durMinRe    = lazyre.New(`(?i)run\s*time\s*:?\s*(?:is\s*)?(?:about\s*)?(\d+)\s*(?:minutes?|mins?\b)`)
+	durHourRe   = lazyre.New(`(?i)run\s*time\s*:?\s*(?:is\s*)?(?:about\s*)?(\d+)\s*hours?(?:\s*(?:and\s*)?(\d+)\s*(?:minutes?|mins?))?`)
+	thumbRe     = lazyre.New(`(?i)<a[^>]+href=['"]([^'"]*/wp-content/uploads/[^'"]+\.(?:jpe?g|png|webp))['"]`)
+	thumbImgRe  = lazyre.New(`(?i)<img[^>]+src=['"]([^'"]*/wp-content/uploads/[^'"]+\.(?:jpe?g|png|webp))['"]`)
+	paraRe      = lazyre.New(`(?is)<p[^>]*>(.*?)</p>`)
+	tagStripRe  = lazyre.New(`(?s)<[^>]*>`)
+	wsRe        = lazyre.New(`\s+`)
+	starringRe  = lazyre.New(`(?i)\bstarring\s+(.+)$`)
+	splitCastRe = lazyre.New(`(?i)\s*(?:,|\band\b|&amp;|&)\s*`)
 )
 
 func hasVideo(content string) bool {

@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -28,22 +28,22 @@ const (
 var siteBase = "https://www.aventertainments.com"
 
 var (
-	hostRe      = regexp.MustCompile(`^https?://(?:www\.)?aventertainments\.com/`)
-	studioIDRe  = regexp.MustCompile(`(?i)[?&]studio(?:id)?=(\d+)`)
-	legacyRe    = regexp.MustCompile(`^https?://(?:www\.)?aventertainments\.com/(\d+)/(\d+)/\d+/studio_products`)
-	deptRe      = regexp.MustCompile(`(?i)[?&](?:cat|dept_id)=(\d+)`)
-	cardRe      = regexp.MustCompile(`(?s)<div class="single-slider-product grid-view-product">(.*?)<!--=+\s*End of grid view product`)
-	proRe       = regexp.MustCompile(`detail\?pro=(\d+)`)
-	cardImgRe   = regexp.MustCompile(`<img src="([^"]+)" width="190"`)
-	cardTitleRe = regexp.MustCompile(`(?s)class="product-title"><a [^>]*>(.*?)</a>`)
-	priceRe     = regexp.MustCompile(`class='discounted-price'>\$([\d.,]+)`)
-	infoRe      = regexp.MustCompile(`(?s)<span class="title">([^<]+)</span>\s*<span class="value[^"]*">(.*?)</span>\s*</div>`)
-	catBlockRe  = regexp.MustCompile(`(?s)<span class="value-category">(.*?)</span>`)
-	anchorRe    = regexp.MustCompile(`(?s)<a [^>]*>(.*?)</a>`)
-	dateRe      = regexp.MustCompile(`(\d{1,2})/(\d{1,2})/(\d{4})`)
-	minRe       = regexp.MustCompile(`(\d+)\s*Min`)
-	ldRe        = regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`)
-	stripRe     = regexp.MustCompile(`<[^>]+>`)
+	hostRe      = lazyre.New(`^https?://(?:www\.)?aventertainments\.com/`)
+	studioIDRe  = lazyre.New(`(?i)[?&]studio(?:id)?=(\d+)`)
+	legacyRe    = lazyre.New(`^https?://(?:www\.)?aventertainments\.com/(\d+)/(\d+)/\d+/studio_products`)
+	deptRe      = lazyre.New(`(?i)[?&](?:cat|dept_id)=(\d+)`)
+	cardRe      = lazyre.New(`(?s)<div class="single-slider-product grid-view-product">(.*?)<!--=+\s*End of grid view product`)
+	proRe       = lazyre.New(`detail\?pro=(\d+)`)
+	cardImgRe   = lazyre.New(`<img src="([^"]+)" width="190"`)
+	cardTitleRe = lazyre.New(`(?s)class="product-title"><a [^>]*>(.*?)</a>`)
+	priceRe     = lazyre.New(`class='discounted-price'>\$([\d.,]+)`)
+	infoRe      = lazyre.New(`(?s)<span class="title">([^<]+)</span>\s*<span class="value[^"]*">(.*?)</span>\s*</div>`)
+	catBlockRe  = lazyre.New(`(?s)<span class="value-category">(.*?)</span>`)
+	anchorRe    = lazyre.New(`(?s)<a [^>]*>(.*?)</a>`)
+	dateRe      = lazyre.New(`(\d{1,2})/(\d{1,2})/(\d{4})`)
+	minRe       = lazyre.New(`(\d+)\s*Min`)
+	ldRe        = lazyre.New(`(?s)<script type="application/ld\+json">(.*?)</script>`)
+	stripRe     = lazyre.New(`<[^>]+>`)
 	skipTags    = map[string]bool{"New Release": true, "Pre Release": true, "Editor's Pick": true, "Sample Movie": true, "Uncensored": true}
 )
 

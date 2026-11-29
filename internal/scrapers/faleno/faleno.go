@@ -5,20 +5,20 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
 const siteID = "faleno"
 
-var matchRe = regexp.MustCompile(
+var matchRe = lazyre.New(
 	`^https?://(?:www\.)?(falenogroup\.com|dahlia-av\.jp)(?:/|$)`)
 
 type Scraper struct {
@@ -55,8 +55,8 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	makerRe   = regexp.MustCompile(`/(?:makers/([^/]+)|botan|noskn)/?$`)
-	actressRe = regexp.MustCompile(`/actress/[^/]+/?$`)
+	makerRe   = lazyre.New(`/(?:makers/([^/]+)|botan|noskn)/?$`)
+	actressRe = lazyre.New(`/actress/[^/]+/?$`)
 )
 
 func siteBase(studioURL string) string {
@@ -276,9 +276,9 @@ func (s *Scraper) fetchAndParseDetail(ctx context.Context, detailURL, studioURL,
 // HTML parsing.
 
 var (
-	workURLRe  = regexp.MustCompile(`href="(https?://[^"]+/works/[^"]+/)"`)
-	lastPageRe = regexp.MustCompile(`class="last"[^>]+href="[^"]*page/(\d+)/"`)
-	pagesRe    = regexp.MustCompile(`class='pages'>(\d+)\s*/\s*(\d+)</span>`)
+	workURLRe  = lazyre.New(`href="(https?://[^"]+/works/[^"]+/)"`)
+	lastPageRe = lazyre.New(`class="last"[^>]+href="[^"]*page/(\d+)/"`)
+	pagesRe    = lazyre.New(`class='pages'>(\d+)\s*/\s*(\d+)</span>`)
 )
 
 func parseWorkURLs(body []byte, _ string) []string {
@@ -315,11 +315,11 @@ func codeFromURL(u string) string {
 }
 
 var (
-	h1Re    = regexp.MustCompile(`<h1[^>]*>(.*?)</h1>`)
-	coverRe = regexp.MustCompile(`(?s)<div class="box_works01_img">.*?<img[^>]+src="([^"]+)"`)
-	descRe  = regexp.MustCompile(`(?s)<div class="box_works01_text">\s*<p>(.*?)</p>`)
-	metaRe  = regexp.MustCompile(`(?s)<li class="clearfix"><span>([^<]+)</span>\s*<p>(.*?)</p>`)
-	genreRe = regexp.MustCompile(`href=['"][^'"]*?/genre/[^'"]+['"][^>]*>([^<]+)<`)
+	h1Re    = lazyre.New(`<h1[^>]*>(.*?)</h1>`)
+	coverRe = lazyre.New(`(?s)<div class="box_works01_img">.*?<img[^>]+src="([^"]+)"`)
+	descRe  = lazyre.New(`(?s)<div class="box_works01_text">\s*<p>(.*?)</p>`)
+	metaRe  = lazyre.New(`(?s)<li class="clearfix"><span>([^<]+)</span>\s*<p>(.*?)</p>`)
+	genreRe = lazyre.New(`href=['"][^'"]*?/genre/[^'"]+['"][^>]*>([^<]+)<`)
 )
 
 type detailData struct {
@@ -400,7 +400,7 @@ func splitPerformers(s string) []string {
 	return result
 }
 
-var durationMinRe = regexp.MustCompile(`(\d+)分`)
+var durationMinRe = lazyre.New(`(\d+)分`)
 
 func parseDurationMin(s string) int {
 	if m := durationMinRe.FindStringSubmatch(s); m != nil {

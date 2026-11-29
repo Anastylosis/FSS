@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -28,8 +28,8 @@ const (
 var siteBase = "https://putricinta.com"
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?putricinta\.com(?:/|$)`)
-	filmSuffix = regexp.MustCompile(`\s*\(Film\)\s*$`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?putricinta\.com(?:/|$)`)
+	filmSuffix = lazyre.New(`\s*\(Film\)\s*$`)
 )
 
 type Scraper struct {

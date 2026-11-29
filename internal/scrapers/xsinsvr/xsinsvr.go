@@ -23,12 +23,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -70,10 +70,10 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?xsinsvr\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?xsinsvr\.com(?:/|$)`)
 	// Model, studio and tag pages list their own results and have no /{N}
 	// pagination of the /videos kind.
-	singlePageRe = regexp.MustCompile(`/(?:model|studio)/[^/]+/?$|/tag/scene/[^/]+/?$`)
+	singlePageRe = lazyre.New(`/(?:model|studio)/[^/]+/?$|/tag/scene/[^/]+/?$`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -159,17 +159,17 @@ func (s *Scraper) runSinglePage(ctx context.Context, workers int, studioURL stri
 // ---- listing ----
 
 var (
-	cardRe = regexp.MustCompile(`<div class="tn-video">`)
+	cardRe = lazyre.New(`<div class="tn-video">`)
 	// The template emits `class="main-image"src="…"` with no space before the
 	// attribute, so the regex must not require one.
-	nameRe    = regexp.MustCompile(`class="tn-video-name" href="/video/([^"]+)"[^>]*>([^<]*)</a>`)
-	imageRe   = regexp.MustCompile(`class="main-image"\s*src="([^"]+)"`)
-	previewRe = regexp.MustCompile(`<source type="video/mp4"\s*src="([^"]+)"`)
-	propsRe   = regexp.MustCompile(`class="tn-video-props">(.*?)</div>`)
-	clockRe   = regexp.MustCompile(`(\d{1,2}:\d{2}(?::\d{2})?)`)
-	authorRe  = regexp.MustCompile(`class="author" href="/studio/[^"]*"[^>]*>\s*(?:By:)?\s*([^<]+?)\s*</a>`)
-	modelsRe  = regexp.MustCompile(`(?s)class="tn-video-models">(.*?)</div>`)
-	modelRe   = regexp.MustCompile(`href="/model/[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
+	nameRe    = lazyre.New(`class="tn-video-name" href="/video/([^"]+)"[^>]*>([^<]*)</a>`)
+	imageRe   = lazyre.New(`class="main-image"\s*src="([^"]+)"`)
+	previewRe = lazyre.New(`<source type="video/mp4"\s*src="([^"]+)"`)
+	propsRe   = lazyre.New(`class="tn-video-props">(.*?)</div>`)
+	clockRe   = lazyre.New(`(\d{1,2}:\d{2}(?::\d{2})?)`)
+	authorRe  = lazyre.New(`class="author" href="/studio/[^"]*"[^>]*>\s*(?:By:)?\s*([^<]+?)\s*</a>`)
+	modelsRe  = lazyre.New(`(?s)class="tn-video-models">(.*?)</div>`)
+	modelRe   = lazyre.New(`href="/model/[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
 )
 
 type listItem struct {
@@ -272,16 +272,16 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	sceneIDRe    = regexp.MustCompile(`data-scene="(\d+)"`)
-	dl8TitleRe   = regexp.MustCompile(`<dl8-video[^>]*title="([^"]*)"`)
-	releasedRe   = regexp.MustCompile(`(?s)<strong>Released</strong>\s*<span>\s*<time>\s*([^<]+?)\s*</time>`)
-	starringRe   = regexp.MustCompile(`(?s)<strong>Starring</strong>\s*<span>(.*?)</span>`)
-	tinyLinkRe   = regexp.MustCompile(`href="/model/[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
-	studioBlkRe  = regexp.MustCompile(`(?s)<strong>Studio</strong>\s*<span>.*?/studio/[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
-	specsRe      = regexp.MustCompile(`(?s)<strong>Specifications</strong>\s*<span>\s*([^<]+?)\s*</span>`)
-	detailDescRe = regexp.MustCompile(`(?s)class="[^"]*video-detail__desc[^"]*"[^>]*>.*?<div class="small">(.*?)</div>`)
-	tagRe        = regexp.MustCompile(`href="/tag/scene/[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	sceneIDRe    = lazyre.New(`data-scene="(\d+)"`)
+	dl8TitleRe   = lazyre.New(`<dl8-video[^>]*title="([^"]*)"`)
+	releasedRe   = lazyre.New(`(?s)<strong>Released</strong>\s*<span>\s*<time>\s*([^<]+?)\s*</time>`)
+	starringRe   = lazyre.New(`(?s)<strong>Starring</strong>\s*<span>(.*?)</span>`)
+	tinyLinkRe   = lazyre.New(`href="/model/[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
+	studioBlkRe  = lazyre.New(`(?s)<strong>Studio</strong>\s*<span>.*?/studio/[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
+	specsRe      = lazyre.New(`(?s)<strong>Specifications</strong>\s*<span>\s*([^<]+?)\s*</span>`)
+	detailDescRe = lazyre.New(`(?s)class="[^"]*video-detail__desc[^"]*"[^>]*>.*?<div class="small">(.*?)</div>`)
+	tagRe        = lazyre.New(`href="/tag/scene/[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 // toScene fetches the detail page, which is where the scene id lives — without

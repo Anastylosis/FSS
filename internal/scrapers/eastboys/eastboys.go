@@ -11,13 +11,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -57,7 +57,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?eastboys\.com(?:/|$)`)
+var matchRe = lazyre.New(`(?i)^https?://(?:www\.)?eastboys\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -221,14 +221,14 @@ type card struct {
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`class="item col-xl-3`)
-	cardLinkRe  = regexp.MustCompile(`/tour/eastboys-trailer/(\d+)/([^"?#]+)`)
-	cardTitleRe = regexp.MustCompile(`(?s)<h3>.*?<a href="/tour/eastboys-trailer/\d+/[^"]+">([^<]+)</a>\s*</h3>`)
-	cardThumbRe = regexp.MustCompile(`class="nahledak"[^>]*src="([^"]+)"`)
-	cardDurRe   = regexp.MustCompile(`<li>\s*([\d:]+)\s*Minutes\s*</li>`)
-	cardDateRe  = regexp.MustCompile(`<span>\s*(\d{2}-\d{2}-\d{4})\s*</span>`)
-	pageNumRe   = regexp.MustCompile(`[?&]page=(\d+)`)
-	catRe       = regexp.MustCompile(`class="kat-single"><a href="/tour/categories/\d+/[^"]+">([^<]+)</a>`)
+	cardSplitRe = lazyre.New(`class="item col-xl-3`)
+	cardLinkRe  = lazyre.New(`/tour/eastboys-trailer/(\d+)/([^"?#]+)`)
+	cardTitleRe = lazyre.New(`(?s)<h3>.*?<a href="/tour/eastboys-trailer/\d+/[^"]+">([^<]+)</a>\s*</h3>`)
+	cardThumbRe = lazyre.New(`class="nahledak"[^>]*src="([^"]+)"`)
+	cardDurRe   = lazyre.New(`<li>\s*([\d:]+)\s*Minutes\s*</li>`)
+	cardDateRe  = lazyre.New(`<span>\s*(\d{2}-\d{2}-\d{4})\s*</span>`)
+	pageNumRe   = lazyre.New(`[?&]page=(\d+)`)
+	catRe       = lazyre.New(`class="kat-single"><a href="/tour/categories/\d+/[^"]+">([^<]+)</a>`)
 )
 
 // parseCards splits a listing page into scene cards and extracts the

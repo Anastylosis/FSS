@@ -6,12 +6,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -23,18 +23,18 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?fetishnetwork\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?fetishnetwork\.com(?:/|$)`)
 
-	cardStartRe = regexp.MustCompile(`<!-- start_link -->`)
-	sceneIDRe   = regexp.MustCompile(`refstat\.php\?lid=(\d+)&sid=\d+`)
-	titleRe     = regexp.MustCompile(`(?s)class="text-infos img-name">\s*<a[^>]+>([^<]+)</a>`)
-	thumbRe     = regexp.MustCompile(`<img[^>]+src="(faceimages/[^"]+)"`)
-	dateRe      = regexp.MustCompile(`class="text-infos date-info">([^<]+)<`)
-	siteNameRe  = regexp.MustCompile(`(?s)sub-content-left">\s*<p class="text-infos (?:type-of-sex|website-name)">\s*<a[^>]+>([^<]+)</a>`)
-	categoryRe  = regexp.MustCompile(`(?s)sub-content-right">\s*<p class="text-infos type-of-sex">\s*<a[^>]+>([^<]+)</a>`)
-	maxPageRe   = regexp.MustCompile(`a=\d+_(\d+)`)
+	cardStartRe = lazyre.New(`<!-- start_link -->`)
+	sceneIDRe   = lazyre.New(`refstat\.php\?lid=(\d+)&sid=\d+`)
+	titleRe     = lazyre.New(`(?s)class="text-infos img-name">\s*<a[^>]+>([^<]+)</a>`)
+	thumbRe     = lazyre.New(`<img[^>]+src="(faceimages/[^"]+)"`)
+	dateRe      = lazyre.New(`class="text-infos date-info">([^<]+)<`)
+	siteNameRe  = lazyre.New(`(?s)sub-content-left">\s*<p class="text-infos (?:type-of-sex|website-name)">\s*<a[^>]+>([^<]+)</a>`)
+	categoryRe  = lazyre.New(`(?s)sub-content-right">\s*<p class="text-infos type-of-sex">\s*<a[^>]+>([^<]+)</a>`)
+	maxPageRe   = lazyre.New(`a=\d+_(\d+)`)
 
-	catIDRe = regexp.MustCompile(`[?&]a=(\d+)`)
+	catIDRe = lazyre.New(`[?&]a=(\d+)`)
 )
 
 const cardEnd = "<!-- end_link -->"

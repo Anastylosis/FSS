@@ -6,13 +6,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -39,7 +39,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(
+var matchRe = lazyre.New(
 	`^https?://(?:www\.)?venus-av\.com(?:/?$|/all(?:/|$)|/new-release(?:/|$))`,
 )
 
@@ -202,12 +202,12 @@ func buildDetailURL(studioURL, path string) string {
 // ---- listing page parsing ----
 
 var (
-	liBlockRe       = regexp.MustCompile(`(?s)<li>(.*?)</li>`)
-	codeFromImgRe   = regexp.MustCompile(`/uploads/old/([^"/.]+)\.jpg`)
-	detailPathRe    = regexp.MustCompile(`href="[^"]*?(/products/[^"]+)"`)
-	titleListRe     = regexp.MustCompile(`(?s)topNewreleaseListTtl">\s*(.*?)\s*</p>`)
-	performerListRe = regexp.MustCompile(`(?s)topNewreleaseListName">\s*<div>\s*(.*?)\s*</div>`)
-	dateListStrRe   = regexp.MustCompile(`(?s)発売日[：:]\s*(.*?)\s*</p>`)
+	liBlockRe       = lazyre.New(`(?s)<li>(.*?)</li>`)
+	codeFromImgRe   = lazyre.New(`/uploads/old/([^"/.]+)\.jpg`)
+	detailPathRe    = lazyre.New(`href="[^"]*?(/products/[^"]+)"`)
+	titleListRe     = lazyre.New(`(?s)topNewreleaseListTtl">\s*(.*?)\s*</p>`)
+	performerListRe = lazyre.New(`(?s)topNewreleaseListName">\s*<div>\s*(.*?)\s*</div>`)
+	dateListStrRe   = lazyre.New(`(?s)発売日[：:]\s*(.*?)\s*</p>`)
 )
 
 func parseListingItems(body []byte) []listingItem {
@@ -245,7 +245,7 @@ func parseListingItems(body []byte) []listingItem {
 	return items
 }
 
-var dateParseRe = regexp.MustCompile(`(\d{4})[年月]\s*(\d{1,2})月\s*(\d{1,2})日`)
+var dateParseRe = lazyre.New(`(\d{4})[年月]\s*(\d{1,2})月\s*(\d{1,2})日`)
 
 func parseDate(s string) time.Time {
 	m := dateParseRe.FindStringSubmatch(s)
@@ -259,8 +259,8 @@ func parseDate(s string) time.Time {
 }
 
 var (
-	lastPageRe = regexp.MustCompile(`class="last"[^>]*href="[^"]*?/page/(\d+)/?"`)
-	nextPageRe = regexp.MustCompile(`class="nextpostslink"`)
+	lastPageRe = lazyre.New(`class="last"[^>]*href="[^"]*?/page/(\d+)/?"`)
+	nextPageRe = lazyre.New(`class="nextpostslink"`)
 )
 
 func extractTotal(body []byte) int {
@@ -279,11 +279,11 @@ func hasNextPage(body []byte) bool {
 // ---- detail page parsing ----
 
 var (
-	titleH1Re = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
-	descDLRe  = regexp.MustCompile(`(?s)<dt>作品紹介</dt>\s*<dd>(.*?)</dd>`)
-	perfDLRe  = regexp.MustCompile(`(?s)<dt>出演女優</dt>\s*<dd>(.*?)</dd>`)
-	labelDLRe = regexp.MustCompile(`(?s)<dt>レーベル</dt>\s*<dd>(.*?)</dd>`)
-	dateDLRe  = regexp.MustCompile(`(?s)<dt>発売日</dt>\s*<dd>(.*?)</dd>`)
+	titleH1Re = lazyre.New(`(?s)<h1>(.*?)</h1>`)
+	descDLRe  = lazyre.New(`(?s)<dt>作品紹介</dt>\s*<dd>(.*?)</dd>`)
+	perfDLRe  = lazyre.New(`(?s)<dt>出演女優</dt>\s*<dd>(.*?)</dd>`)
+	labelDLRe = lazyre.New(`(?s)<dt>レーベル</dt>\s*<dd>(.*?)</dd>`)
+	dateDLRe  = lazyre.New(`(?s)<dt>発売日</dt>\s*<dd>(.*?)</dd>`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem, detailURL string, delay time.Duration) (models.Scene, error) {

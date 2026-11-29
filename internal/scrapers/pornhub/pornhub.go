@@ -7,12 +7,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -51,9 +51,9 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:[a-z]{2,3}\.)?pornhub\.(?:com|org)/(?:pornstar|channels|model)/[\w-]+`)
-var listingRe = regexp.MustCompile(`/(pornstar|channels|model)/([\w-]+)`)
-var pornhubHostRe = regexp.MustCompile(`^(?:[a-z]{2,3}\.)?pornhub\.(?:com|org)$`)
+var matchRe = lazyre.New(`^https?://(?:[a-z]{2,3}\.)?pornhub\.(?:com|org)/(?:pornstar|channels|model)/[\w-]+`)
+var listingRe = lazyre.New(`/(pornstar|channels|model)/([\w-]+)`)
+var pornhubHostRe = lazyre.New(`^(?:[a-z]{2,3}\.)?pornhub\.(?:com|org)$`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -160,8 +160,8 @@ func withPage(q url.Values, page int) string {
 // ---- page fetch ----
 
 var (
-	liRe      = regexp.MustCompile(`(?s)<li[^>]*pcVideoListItem[^>]*>.*?</li>`)
-	sectionRe = regexp.MustCompile(`<ul[^>]*\sid="(\w+)"`)
+	liRe      = lazyre.New(`(?s)<li[^>]*pcVideoListItem[^>]*>.*?</li>`)
+	sectionRe = lazyre.New(`<ul[^>]*\sid="(\w+)"`)
 )
 
 // listingSections are the lists holding the studio's own videos. Every page
@@ -216,14 +216,14 @@ func (s *Scraper) fetchPage(ctx context.Context, rawURL string) ([]phItem, int, 
 // ---- parsing ----
 
 var (
-	vkeyRe       = regexp.MustCompile(`data-video-vkey="([\w]+)"`)
-	titleRe      = regexp.MustCompile(`href="/view_video\.php\?viewkey=[^"]*"\s+title="([^"]+)"`)
-	thumbSrcRe   = regexp.MustCompile(`<img[^>]+src="(https://[^"]+)"`)
-	durRe        = regexp.MustCompile(`<var[^>]*duration[^>]*>([^<]+)</var>`)
-	cdnDateRe    = regexp.MustCompile(`/videos/(\d{4})(\d{2})/(\d{2})/`)
-	uploaderRe   = regexp.MustCompile(`(?s)class="usernameWrap"[^>]*>.*?<a[^>]+>([^<]+)</a>`)
-	channelRe    = regexp.MustCompile(`<v-more-action-menu[^>]*\sis-channel="1"[^>]*\stitle="([^"]+)"`)
-	videoCountRe = regexp.MustCompile(`showingCounter">\s*(\d[\d,]*)`)
+	vkeyRe       = lazyre.New(`data-video-vkey="([\w]+)"`)
+	titleRe      = lazyre.New(`href="/view_video\.php\?viewkey=[^"]*"\s+title="([^"]+)"`)
+	thumbSrcRe   = lazyre.New(`<img[^>]+src="(https://[^"]+)"`)
+	durRe        = lazyre.New(`<var[^>]*duration[^>]*>([^<]+)</var>`)
+	cdnDateRe    = lazyre.New(`/videos/(\d{4})(\d{2})/(\d{2})/`)
+	uploaderRe   = lazyre.New(`(?s)class="usernameWrap"[^>]*>.*?<a[^>]+>([^<]+)</a>`)
+	channelRe    = lazyre.New(`<v-more-action-menu[^>]*\sis-channel="1"[^>]*\stitle="([^"]+)"`)
+	videoCountRe = lazyre.New(`showingCounter">\s*(\d[\d,]*)`)
 )
 
 type phItem struct {

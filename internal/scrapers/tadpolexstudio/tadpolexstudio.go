@@ -16,12 +16,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -59,7 +59,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?tadpolexstudio\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?tadpolexstudio\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -108,17 +108,17 @@ func listingURL(page int) string {
 // ---- listing ----
 
 var (
-	cardRe = regexp.MustCompile(`<div class="latestUpdateB" data-setid="(\d+)">`)
+	cardRe = lazyre.New(`<div class="latestUpdateB" data-setid="(\d+)">`)
 	// Only the scene filename is captured so the URL is rebuilt against
 	// siteBase — cards link absolutely.
-	titleRe = regexp.MustCompile(`(?s)<h4 class="link_bright">\s*<a\s+href="[^"]*/scenes/([^"/]+\.html)"\s*>\s*(.*?)\s*</a>`)
-	modelRe = regexp.MustCompile(`class="link_bright infolink" href="[^"]*/models/[^"]*\.html">([^<]+)</a>`)
+	titleRe = lazyre.New(`(?s)<h4 class="link_bright">\s*<a\s+href="[^"]*/scenes/([^"/]+\.html)"\s*>\s*(.*?)\s*</a>`)
+	modelRe = lazyre.New(`class="link_bright infolink" href="[^"]*/models/[^"]*\.html">([^<]+)</a>`)
 	// "<!-- Date --> 07/21/2026" — the value trails an HTML comment.
-	dateRe = regexp.MustCompile(`<!-- Date -->\s*(\d{2}/\d{2}/\d{4})`)
+	dateRe = lazyre.New(`<!-- Date -->\s*(\d{2}/\d{2}/\d{4})`)
 	// "24 min"
-	durationRe = regexp.MustCompile(`(\d+)\s*min\b`)
-	thumbRe    = regexp.MustCompile(`src0_4x="([^"]+)"`)
-	thumbAltRe = regexp.MustCompile(`src0_1x="([^"]+)"`)
+	durationRe = lazyre.New(`(\d+)\s*min\b`)
+	thumbRe    = lazyre.New(`src0_4x="([^"]+)"`)
+	thumbAltRe = lazyre.New(`src0_1x="([^"]+)"`)
 )
 
 type listItem struct {
@@ -216,7 +216,7 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 
 // tagRe matches the scene's category links. The listing category ("movies") is
 // the section itself, not a tag, and is filtered out.
-var tagRe = regexp.MustCompile(`/categories/([a-z0-9-]+)\.html"[^>]*>([^<]+)</a>`)
+var tagRe = lazyre.New(`/categories/([a-z0-9-]+)\.html"[^>]*>([^<]+)</a>`)
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {
 	scene := models.Scene{

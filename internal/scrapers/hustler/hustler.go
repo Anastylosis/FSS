@@ -11,13 +11,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -46,7 +46,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?hustlerunlimited\.com(?:/?$|/?\?|/videos/?(?:$|\?)|/model/[^/?#]+/?(?:$|\?))`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?hustlerunlimited\.com(?:/?$|/?\?|/videos/?(?:$|\?)|/model/[^/?#]+/?(?:$|\?))`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -56,7 +56,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	return out, nil
 }
 
-var modelPathRe = regexp.MustCompile(`^/model/([^/]+)/?$`)
+var modelPathRe = lazyre.New(`^/model/([^/]+)/?$`)
 
 // listingFilter turns the operator's URL into the Search & Filter query the
 // /videos/ listing understands. A performer page maps onto the hu_actors
@@ -219,10 +219,10 @@ type listItem struct {
 }
 
 var (
-	itemCoverRe   = regexp.MustCompile(`class="coverlink" href="([^"]+)">([^<]*)</a>`)
-	itemImgRe     = regexp.MustCompile(`<img src="([^"]+)"`)
-	itemChannelRe = regexp.MustCompile(`(?s)<a href="/videos/\?_sft_video_channels=[^"]*">\s*(?:<i[^>]*></i>)?\s*([^<]*?)\s*</a>`)
-	lastPageRe    = regexp.MustCompile(`sf_paged=(\d+)`)
+	itemCoverRe   = lazyre.New(`class="coverlink" href="([^"]+)">([^<]*)</a>`)
+	itemImgRe     = lazyre.New(`<img src="([^"]+)"`)
+	itemChannelRe = lazyre.New(`(?s)<a href="/videos/\?_sft_video_channels=[^"]*">\s*(?:<i[^>]*></i>)?\s*([^<]*?)\s*</a>`)
+	lastPageRe    = lazyre.New(`sf_paged=(\d+)`)
 )
 
 func parseListing(body []byte) []listItem {
@@ -286,9 +286,9 @@ type detail struct {
 }
 
 var (
-	postIDRe    = regexp.MustCompile(`\bpostid-(\d+)\b`)
-	publishedRe = regexp.MustCompile(`"datePublished":"([^"]+)"`)
-	performerRe = regexp.MustCompile(`<h5 class="fs-heading-6">([^<]+)</h5>`)
+	postIDRe    = lazyre.New(`\bpostid-(\d+)\b`)
+	publishedRe = lazyre.New(`"datePublished":"([^"]+)"`)
+	performerRe = lazyre.New(`<h5 class="fs-heading-6">([^<]+)</h5>`)
 )
 
 func parseDetail(body []byte) (detail, error) {

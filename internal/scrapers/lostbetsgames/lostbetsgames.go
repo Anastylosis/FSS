@@ -28,11 +28,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -63,7 +63,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"lostbetsgames.com", "lostbetsgames.com/site/index"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?lostbetsgames\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?lostbetsgames\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -153,17 +153,17 @@ type listItem struct {
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="col-md-4 col-sm-4 col-xs-12 content-box">`)
-	cardTitleRe = regexp.MustCompile(`(?s)<h2 class="title">(.*?)</h2>`)
-	cardLinkRe  = regexp.MustCompile(`(?s)<a\s+href="([^"]*/(?:site/videoPreview/id|video)/(\d+)/[^"]*)"`)
-	cardClipRe  = regexp.MustCompile(`miniclip="([^"]+\.mp4)"`)
-	cardThumbRe = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	cardDurRe   = regexp.MustCompile(`<time>\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*</time>`)
+	cardStartRe = lazyre.New(`<div class="col-md-4 col-sm-4 col-xs-12 content-box">`)
+	cardTitleRe = lazyre.New(`(?s)<h2 class="title">(.*?)</h2>`)
+	cardLinkRe  = lazyre.New(`(?s)<a\s+href="([^"]*/(?:site/videoPreview/id|video)/(\d+)/[^"]*)"`)
+	cardClipRe  = lazyre.New(`miniclip="([^"]+\.mp4)"`)
+	cardThumbRe = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	cardDurRe   = lazyre.New(`<time>\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*</time>`)
 	// The machine-readable date is on the <time> element; the text beside it
 	// carries an English ordinal.
-	cardDateRe = regexp.MustCompile(`datetime="(\d{4}-\d{2}-\d{2})"`)
-	pageNumRe  = regexp.MustCompile(`/site/index/p/(\d+)`)
-	tagStripRe = regexp.MustCompile(`<[^>]*>`)
+	cardDateRe = lazyre.New(`datetime="(\d{4}-\d{2}-\d{2})"`)
+	pageNumRe  = lazyre.New(`/site/index/p/(\d+)`)
+	tagStripRe = lazyre.New(`<[^>]*>`)
 )
 
 func parseListing(body []byte) []listItem {

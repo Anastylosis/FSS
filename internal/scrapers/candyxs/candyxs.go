@@ -5,8 +5,8 @@ package candyxs
 
 import (
 	"context"
-	"regexp"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/mymemberutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -38,7 +38,7 @@ func (s *Scraper) Patterns() []string {
 
 // matchRe accepts both the platform path and the vanity domain that redirects
 // to it, so either spelling reaches this scraper.
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:mymember\.site/candyxs|candyxs\.com)(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:mymember\.site/candyxs|candyxs\.com)(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 

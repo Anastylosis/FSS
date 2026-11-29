@@ -13,12 +13,12 @@ import (
 	"html"
 	"net/http"
 	"net/http/cookiejar"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -53,7 +53,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?tokyo-hot\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?tokyo-hot\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -64,15 +64,15 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	productLinkRe = regexp.MustCompile(`href="/product/([A-Za-z0-9]+)/"`)
-	titleRe       = regexp.MustCompile(`(?s)<title>(.*?)</title>`)
-	ogTitleRe     = regexp.MustCompile(`<meta property="og:title" content="([^"]*)"`)
-	posterRe      = regexp.MustCompile(`<video poster="(https://my\.cdn\.tokyo-hot\.com[^"]+)"`)
-	listImageRe   = regexp.MustCompile(`https://my\.cdn\.tokyo-hot\.com/media/([A-Za-z0-9]+)/list_image/[^"]*820x462[^"]*\.jpg`)
-	infoRe        = regexp.MustCompile(`(?s)<dl class="info".*?</dl>`)
-	rowRe         = regexp.MustCompile(`(?s)<dt>(.*?)</dt>\s*<dd>(.*?)</dd>`)
-	anchorRe      = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe    = regexp.MustCompile(`<[^>]+>`)
+	productLinkRe = lazyre.New(`href="/product/([A-Za-z0-9]+)/"`)
+	titleRe       = lazyre.New(`(?s)<title>(.*?)</title>`)
+	ogTitleRe     = lazyre.New(`<meta property="og:title" content="([^"]*)"`)
+	posterRe      = lazyre.New(`<video poster="(https://my\.cdn\.tokyo-hot\.com[^"]+)"`)
+	listImageRe   = lazyre.New(`https://my\.cdn\.tokyo-hot\.com/media/([A-Za-z0-9]+)/list_image/[^"]*820x462[^"]*\.jpg`)
+	infoRe        = lazyre.New(`(?s)<dl class="info".*?</dl>`)
+	rowRe         = lazyre.New(`(?s)<dt>(.*?)</dt>\s*<dd>(.*?)</dd>`)
+	anchorRe      = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe    = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

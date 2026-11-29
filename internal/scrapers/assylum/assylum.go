@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -80,8 +81,8 @@ func init() {
 var (
 	// Session links carry a free-text path before the id, which the site does
 	// not require: `/session//{id}` serves the same page.
-	sessionLinkRe = regexp.MustCompile(`\./session/[^"]*?(\d+)"`)
-	sessionURLRe  = regexp.MustCompile(`/session/[^?#]*?(\d+)/?$`)
+	sessionLinkRe = lazyre.New(`\./session/[^"]*?(\d+)"`)
+	sessionURLRe  = lazyre.New(`/session/[^?#]*?(\d+)/?$`)
 )
 
 func (s *Scraper) ID() string { return s.site.id }
@@ -293,14 +294,14 @@ type sessionData struct {
 }
 
 var (
-	scriptRe = regexp.MustCompile(`(?s)<script.*?</script>`)
+	scriptRe = lazyre.New(`(?s)<script.*?</script>`)
 	lidRe    = regexp.MustCompile(`data-lid="(\d+)"`)
 	titleRe  = regexp.MustCompile(`(?s)<h3 class="mas_title">(.*?)</h3>`)
 	// "Nuria Millan, July 24, 2026" — cast then date, in one span.
 	infoRe   = regexp.MustCompile(`(?s)<span class="lc_info mas_description">(.*?)</span>`)
 	longDesc = regexp.MustCompile(`(?s)<p class="mas_longdescription">(.*?)</p>`)
 	faceImg  = regexp.MustCompile(`src="(faceimages/[^"]+)"`)
-	dateRe   = regexp.MustCompile(`([A-Z][a-z]+\s+\d{1,2},\s*\d{4})`)
+	dateRe   = lazyre.New(`([A-Z][a-z]+\s+\d{1,2},\s*\d{4})`)
 )
 
 func parseSession(body string) sessionData {
@@ -342,7 +343,7 @@ func stripRoleLabel(s string) string {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -29,7 +29,7 @@ const (
 // baseURL is a var so tests can point it at an httptest server.
 var baseURL = "https://hookuphotshot.com"
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?hookuphotshot\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?hookuphotshot\.com(?:/|$)`)
 
 type Scraper struct {
 	Client *http.Client
@@ -59,12 +59,12 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="item-video`)
-	trailerRe   = regexp.MustCompile(`<a\s+href="([^"]*/trailers/[^"]+\.html)"[^>]*title="([^"]*)"`)
-	thumbRe     = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	contentIDRe = regexp.MustCompile(`/contentthumbs/\d+/\d+/(\d+)`)
-	dateRe      = regexp.MustCompile(`class="date">\s*(\d{4}-\d{2}-\d{2})`)
-	modelRe     = regexp.MustCompile(`/models/[A-Za-z0-9_-]+\.html"[^>]*>([^<]+)<`)
+	cardSplitRe = lazyre.New(`<div class="item-video`)
+	trailerRe   = lazyre.New(`<a\s+href="([^"]*/trailers/[^"]+\.html)"[^>]*title="([^"]*)"`)
+	thumbRe     = lazyre.New(`src0_1x="([^"]+)"`)
+	contentIDRe = lazyre.New(`/contentthumbs/\d+/\d+/(\d+)`)
+	dateRe      = lazyre.New(`class="date">\s*(\d{4}-\d{2}-\d{2})`)
+	modelRe     = lazyre.New(`/models/[A-Za-z0-9_-]+\.html"[^>]*>([^<]+)<`)
 )
 
 type listItem struct {

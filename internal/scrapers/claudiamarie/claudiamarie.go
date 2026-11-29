@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -61,7 +62,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?claudiamarie\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?claudiamarie\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -109,23 +110,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 var (
 	// Every field is read from inside an update_block: the page also renders a
 	// future-dated "coming soon" sidebar that reuses the update_date class.
-	blockRe = regexp.MustCompile(`<div class="update_block">`)
+	blockRe = lazyre.New(`<div class="update_block">`)
 	// The content slug is the only stable id — there is no numeric one.
-	slugRe    = regexp.MustCompile(`tload\('/trailers/([A-Za-z0-9_-]+)\.mp4'\)`)
-	altSlugRe = regexp.MustCompile(`src="content/([A-Za-z0-9_-]+)/\d+\.jpg"`)
-	titleRe   = regexp.MustCompile(`<h2 class="update_title">([^<]+)</h2>`)
-	dateRe    = regexp.MustCompile(`<span class="update_date">(\d{2}/\d{2}/\d{4})</span>`)
+	slugRe    = lazyre.New(`tload\('/trailers/([A-Za-z0-9_-]+)\.mp4'\)`)
+	altSlugRe = lazyre.New(`src="content/([A-Za-z0-9_-]+)/\d+\.jpg"`)
+	titleRe   = lazyre.New(`<h2 class="update_title">([^<]+)</h2>`)
+	dateRe    = lazyre.New(`<span class="update_date">(\d{2}/\d{2}/\d{4})</span>`)
 	// The visible description is truncated with a trailing "..."; the anchor's
 	// title attribute holds the full text.
-	fullDescRe  = regexp.MustCompile(`title="([^"]{40,})"\s*alt=`)
-	shortDescRe = regexp.MustCompile(`<span class="latest_update_description">([^<]*)</span>`)
-	modelsRe    = regexp.MustCompile(`(?s)<span class="tour_update_models">(.*?)</span>`)
+	fullDescRe  = lazyre.New(`title="([^"]{40,})"\s*alt=`)
+	shortDescRe = lazyre.New(`<span class="latest_update_description">([^<]*)</span>`)
+	modelsRe    = lazyre.New(`(?s)<span class="tour_update_models">(.*?)</span>`)
 	modelLinkRe = regexp.MustCompile(`/models/[^"]*\.html">([^<]+)</a>`)
-	tagsRe      = regexp.MustCompile(`(?s)<span class="tour_update_tags">(.*?)</span>`)
+	tagsRe      = lazyre.New(`(?s)<span class="tour_update_tags">(.*?)</span>`)
 	tagLinkRe   = regexp.MustCompile(`/categories/[^"]*\.html">([^<]+)</a>`)
-	thumbRe     = regexp.MustCompile(`src="(content/[A-Za-z0-9_-]+/\d+\.jpg)"`)
+	thumbRe     = lazyre.New(`src="(content/[A-Za-z0-9_-]+/\d+\.jpg)"`)
 	// "30&nbsp;Photos, 21&nbsp;minute(s)&nbsp;of video"
-	durationRe = regexp.MustCompile(`(\d+)&nbsp;minute\(s\)`)
+	durationRe = lazyre.New(`(\d+)&nbsp;minute\(s\)`)
 )
 
 type listItem struct {

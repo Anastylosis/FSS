@@ -20,12 +20,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -65,7 +65,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?boynapped\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?boynapped\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -107,15 +107,15 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- listing ----
 
 var (
-	cardRe = regexp.MustCompile(`<div class="content-item`)
+	cardRe = lazyre.New(`<div class="content-item`)
 	// The slug is the scene id; it is also the movie URL's last segment.
-	titleRe  = regexp.MustCompile(`(?s)<h3 class="title">\s*<a href="[^"]*/ultimatekink/movie/([^"]+)"\s*>\s*(.*?)\s*</a>`)
-	modelsRe = regexp.MustCompile(`(?s)<h4 class="models">(.*?)</h4>`)
-	modelRe  = regexp.MustCompile(`/ultimatekink/model/\d+/[^"]*"\s*>\s*([^<]+?)\s*</a>`)
-	dateRe   = regexp.MustCompile(`(?s)class="pub-date">.*?&nbsp;\s*([A-Z][a-z]{2} \d{1,2}, \d{4})`)
-	durRe    = regexp.MustCompile(`(?s)class="video-duration">.*?&nbsp;\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
+	titleRe  = lazyre.New(`(?s)<h3 class="title">\s*<a href="[^"]*/ultimatekink/movie/([^"]+)"\s*>\s*(.*?)\s*</a>`)
+	modelsRe = lazyre.New(`(?s)<h4 class="models">(.*?)</h4>`)
+	modelRe  = lazyre.New(`/ultimatekink/model/\d+/[^"]*"\s*>\s*([^<]+?)\s*</a>`)
+	dateRe   = lazyre.New(`(?s)class="pub-date">.*?&nbsp;\s*([A-Z][a-z]{2} \d{1,2}, \d{4})`)
+	durRe    = lazyre.New(`(?s)class="video-duration">.*?&nbsp;\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
 	// The big thumbnail is protocol-relative.
-	thumbRe = regexp.MustCompile(`class="thumb-big" data-image="([^"]+)"`)
+	thumbRe = lazyre.New(`class="thumb-big" data-image="([^"]+)"`)
 )
 
 type listItem struct {
@@ -212,10 +212,10 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	descRe     = regexp.MustCompile(`(?s)<div class="description">.*?<p>(.*?)</p>`)
-	tagsBlkRe  = regexp.MustCompile(`(?s)<div class="tags">(.*?)</div>`)
-	tagRe      = regexp.MustCompile(`/ultimatekink/movies/category/\d+"\s*>\s*([^<]+?)\s*</a>`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	descRe     = lazyre.New(`(?s)<div class="description">.*?<p>(.*?)</p>`)
+	tagsBlkRe  = lazyre.New(`(?s)<div class="tags">(.*?)</div>`)
+	tagRe      = lazyre.New(`/ultimatekink/movies/category/\d+"\s*>\s*([^<]+?)\s*</a>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

@@ -6,13 +6,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -257,7 +257,7 @@ func (s *Scraper) enqueueListingPages(ctx context.Context, delay time.Duration, 
 	scraper.Debugf(1, "%s: stopped at the %d-page cap", s.cfg.SiteID, maxListingPages)
 }
 
-var categoryPathRe = regexp.MustCompile(`/categories/([^/?#]+?)(?:_\d+_d)?\.html`)
+var categoryPathRe = lazyre.New(`/categories/([^/?#]+?)(?:_\d+_d)?\.html`)
 
 // categoryName returns the category slug a studio URL points at, defaulting
 // to the full "movies" catalogue.
@@ -432,10 +432,10 @@ func (s *Scraper) enqueueDVDPages(ctx context.Context, delay time.Duration, opts
 // --- shared regexes ---
 
 var (
-	sceneURLRe  = regexp.MustCompile(`href="([^"]*scenes/[^"]*_vids\.html)"`)
-	slugRe      = regexp.MustCompile(`/scenes/([^/]+?)_vids\.html`)
-	performerRe = regexp.MustCompile(`href="[^"]*models/[^"]*">([^<]+)</a>`)
-	thumbRe     = regexp.MustCompile(`<img[^>]*id="set-target-\d+"[^>]*src(?:0_1x)?="([^"]+)"`)
+	sceneURLRe  = lazyre.New(`href="([^"]*scenes/[^"]*_vids\.html)"`)
+	slugRe      = lazyre.New(`/scenes/([^/]+?)_vids\.html`)
+	performerRe = lazyre.New(`href="[^"]*models/[^"]*">([^<]+)</a>`)
+	thumbRe     = lazyre.New(`<img[^>]*id="set-target-\d+"[^>]*src(?:0_1x)?="([^"]+)"`)
 )
 
 // --- template dispatch ---
@@ -542,11 +542,11 @@ func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL stri
 // ========== JJ Template ==========
 
 var (
-	jjCardRe    = regexp.MustCompile(`class="jj-content-card"`)
-	jjTitleRe   = regexp.MustCompile(`class="jj-card-title"[^>]*>([^<]+)<`)
-	jjDateRe    = regexp.MustCompile(`class="jj-card-date"[^>]*>Released:\s*([^<]+)<`)
-	jjThumbRe   = regexp.MustCompile(`class="jj-thumb-img[^"]*"[^>]*src="([^"]+)"`)
-	jjMaxPageRe = regexp.MustCompile(`movies_(\d+)_d\.html`)
+	jjCardRe    = lazyre.New(`class="jj-content-card"`)
+	jjTitleRe   = lazyre.New(`class="jj-card-title"[^>]*>([^<]+)<`)
+	jjDateRe    = lazyre.New(`class="jj-card-date"[^>]*>Released:\s*([^<]+)<`)
+	jjThumbRe   = lazyre.New(`class="jj-thumb-img[^"]*"[^>]*src="([^"]+)"`)
+	jjMaxPageRe = lazyre.New(`movies_(\d+)_d\.html`)
 )
 
 func parseListingJJ(body []byte, base string) []workItem {
@@ -611,11 +611,11 @@ func extractMaxPageJJ(body []byte) int {
 }
 
 var (
-	jjDetailTitleRe   = regexp.MustCompile(`class="scene-title"[^>]*>([^<]+)<`)
-	jjDetailDescRe    = regexp.MustCompile(`(?s)class="scene-desc"[^>]*>(.*?)</div>`)
-	jjCatTagRe        = regexp.MustCompile(`class="cat-tag"[^>]*>([^<]+)</a>`)
-	jjStarringBlockRe = regexp.MustCompile(`(?s)"lbl">Starring</div>\s*<div class="val"[^>]*>(.*?)</div>`)
-	jjDetailDateRe    = regexp.MustCompile(`(?s)"lbl">Released</div>\s*<div class="val"[^>]*>([^<]+)<`)
+	jjDetailTitleRe   = lazyre.New(`class="scene-title"[^>]*>([^<]+)<`)
+	jjDetailDescRe    = lazyre.New(`(?s)class="scene-desc"[^>]*>(.*?)</div>`)
+	jjCatTagRe        = lazyre.New(`class="cat-tag"[^>]*>([^<]+)</a>`)
+	jjStarringBlockRe = lazyre.New(`(?s)"lbl">Starring</div>\s*<div class="val"[^>]*>(.*?)</div>`)
+	jjDetailDateRe    = lazyre.New(`(?s)"lbl">Released</div>\s*<div class="val"[^>]*>([^<]+)<`)
 )
 
 func parseDetailJJ(body []byte) detailData {
@@ -653,10 +653,10 @@ func parseDetailJJ(body []byte) detailData {
 // ========== Classic Template (manuelferrara, girlgirl, spermswallowers) ==========
 
 var (
-	classicCardRe    = regexp.MustCompile(`class="update_details"`)
-	classicTitleRe   = regexp.MustCompile(`(?s)<a[^>]*href="[^"]*scenes/[^"]*_vids\.html"[^>]*>\s*([^<]+?)\s*</a>`)
-	classicDateRe    = regexp.MustCompile(`class="[^"]*update_date[^"]*"[^>]*>[^<]*?(\d{2}/\d{2}/\d{4})`)
-	classicMaxPageRe = regexp.MustCompile(`Page \d+ of (\d+)`)
+	classicCardRe    = lazyre.New(`class="update_details"`)
+	classicTitleRe   = lazyre.New(`(?s)<a[^>]*href="[^"]*scenes/[^"]*_vids\.html"[^>]*>\s*([^<]+?)\s*</a>`)
+	classicDateRe    = lazyre.New(`class="[^"]*update_date[^"]*"[^>]*>[^<]*?(\d{2}/\d{2}/\d{4})`)
+	classicMaxPageRe = lazyre.New(`Page \d+ of (\d+)`)
 )
 
 func parseListingClassic(body []byte, base string) []workItem {
@@ -720,12 +720,12 @@ func extractMaxPageClassic(body []byte) int {
 }
 
 var (
-	classicDetailTitleRe = regexp.MustCompile(`(?s)class="title_bar_hilite"[^>]*>(.*?)</span>`)
-	classicDetailDescRe  = regexp.MustCompile(`(?s)class="update_description"[^>]*>(.*?)</span>`)
-	classicTagRe         = regexp.MustCompile(`<a[^>]*href="[^"]*categories/[^"]*"[^>]*>([^<]+)</a>`)
-	classicSeriesRe      = regexp.MustCompile(`(?s)class="update_dvds"[^>]*>.*?<a[^>]*>([^<]+)</a>`)
-	modelsBlockRe        = regexp.MustCompile(`(?s)<span class="update_models">(.*?)</span>`)
-	tagStripRe           = regexp.MustCompile(`<[^>]+>`)
+	classicDetailTitleRe = lazyre.New(`(?s)class="title_bar_hilite"[^>]*>(.*?)</span>`)
+	classicDetailDescRe  = lazyre.New(`(?s)class="update_description"[^>]*>(.*?)</span>`)
+	classicTagRe         = lazyre.New(`<a[^>]*href="[^"]*categories/[^"]*"[^>]*>([^<]+)</a>`)
+	classicSeriesRe      = lazyre.New(`(?s)class="update_dvds"[^>]*>.*?<a[^>]*>([^<]+)</a>`)
+	modelsBlockRe        = lazyre.New(`(?s)<span class="update_models">(.*?)</span>`)
+	tagStripRe           = lazyre.New(`<[^>]+>`)
 )
 
 func parseDetailClassic(body []byte) detailData {
@@ -760,11 +760,11 @@ func parseDetailClassic(body []byte) detailData {
 // ========== Modern Template (theassfactory) ==========
 
 var (
-	modernCardRe        = regexp.MustCompile(`class="grid-item"`)
-	modernImgAltRe      = regexp.MustCompile(`<img[^>]*id="set-target-\d+"[^>]*alt="([^"]+)"`)
-	modernDetailTitleRe = regexp.MustCompile(`class="movie_title"[^>]*>([^<]+)<`)
-	modernDescRe        = regexp.MustCompile(`(?s)>Description:</span>\s*(.*?)</div>`)
-	modernDateRe        = regexp.MustCompile(`>Date:</span>\s*(\d{4}-\d{2}-\d{2})`)
+	modernCardRe        = lazyre.New(`class="grid-item"`)
+	modernImgAltRe      = lazyre.New(`<img[^>]*id="set-target-\d+"[^>]*alt="([^"]+)"`)
+	modernDetailTitleRe = lazyre.New(`class="movie_title"[^>]*>([^<]+)<`)
+	modernDescRe        = lazyre.New(`(?s)>Description:</span>\s*(.*?)</div>`)
+	modernDateRe        = lazyre.New(`>Date:</span>\s*(\d{4}-\d{2}-\d{2})`)
 )
 
 func parseListingModern(body []byte, base string) []workItem {
@@ -840,7 +840,7 @@ func parseDetailModern(body []byte) detailData {
 
 // ========== DVD Parsing ==========
 
-var jjDVDRe = regexp.MustCompile(`(?s)<a href="([^"]*)"[^>]*class="dvd-listing-card"[^>]*>.*?class="dvd-listing-name"[^>]*>([^<]+)<`)
+var jjDVDRe = lazyre.New(`(?s)<a href="([^"]*)"[^>]*class="dvd-listing-card"[^>]*>.*?class="dvd-listing-name"[^>]*>([^<]+)<`)
 
 func parseDVDListingJJ(body []byte) []dvdEntry {
 	var entries []dvdEntry
@@ -853,7 +853,7 @@ func parseDVDListingJJ(body []byte) []dvdEntry {
 	return entries
 }
 
-var genericDVDRe = regexp.MustCompile(`<a[^>]*href="([^"]*dvds/[^"]+\.html)"[^>]*>([^<]+)</a>`)
+var genericDVDRe = lazyre.New(`<a[^>]*href="([^"]*dvds/[^"]+\.html)"[^>]*>([^<]+)</a>`)
 
 func parseDVDListingGeneric(body []byte) []dvdEntry {
 	var entries []dvdEntry

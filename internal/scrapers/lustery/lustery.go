@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -49,7 +49,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?lustery\.com(?:/|$)`)
+var matchRe = lazyre.New(`(?i)^https?://(?:www\.)?lustery\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -130,7 +130,7 @@ func send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneRe
 	}
 }
 
-var sitemapVideoRe = regexp.MustCompile(`<loc>\s*https?://[^/<]+/video/([^/<\s]+)\s*</loc>`)
+var sitemapVideoRe = lazyre.New(`<loc>\s*https?://[^/<]+/video/([^/<\s]+)\s*</loc>`)
 
 func (s *Scraper) fetchSitemap(ctx context.Context) ([]string, error) {
 	u := s.base + "/sitemap.xml"

@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -61,9 +62,9 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:w{2,4}\.)?joannajet\.com(?:/|$)`)
-	sceneRe   = regexp.MustCompile(`scene_m\.php\?[^"'\s]*vid=(\d+)`)
-	movieIDRe = regexp.MustCompile(`movies_m\.php\?action=display&(?:amp;)?movieid=(\d+)`)
+	matchRe   = lazyre.New(`^https?://(?:w{2,4}\.)?joannajet\.com(?:/|$)`)
+	sceneRe   = lazyre.New(`scene_m\.php\?[^"'\s]*vid=(\d+)`)
+	movieIDRe = lazyre.New(`movies_m\.php\?action=display&(?:amp;)?movieid=(\d+)`)
 )
 
 func (s *Scraper) ID() string { return siteID }
@@ -278,8 +279,8 @@ type sceneData struct {
 }
 
 var (
-	scriptRe = regexp.MustCompile(`(?s)<script.*?</script>`)
-	styleRe  = regexp.MustCompile(`(?s)<style.*?</style>`)
+	scriptRe = lazyre.New(`(?s)<script.*?</script>`)
+	styleRe  = lazyre.New(`(?s)<style.*?</style>`)
 	// The title is only in <title>, behind a fixed prefix.
 	pageTitleRe = regexp.MustCompile(`(?s)<title>(.*?)</title>`)
 	releasedRe  = regexp.MustCompile(`Released:\s*<strong>\s*([0-9]{1,2}\s+[A-Za-z]+\s+[0-9]{4})\s*</strong>`)
@@ -289,7 +290,7 @@ var (
 	// Every scene page ends with a "More Videos" rail of other scenes, each
 	// with its own title, date and quality. Cutting the page there is what
 	// keeps a neighbour's fields out of this one.
-	moreVideosRe = regexp.MustCompile(`(?i)<div class="moreHeader"|More Videos`)
+	moreVideosRe = lazyre.New(`(?i)<div class="moreHeader"|More Videos`)
 )
 
 // titlePrefixRe strips the fixed prefix every scene page's <title> carries.
@@ -297,7 +298,7 @@ var (
 // collapsing leaves a vid the site does not have reading exactly
 // "Joanna Jet | Scene Preview -", which a literal trim does not empty — and it
 // was then stored as a scene titled that.
-var titlePrefixRe = regexp.MustCompile(`^Joanna Jet\s*\|\s*Scene Preview\s*-?\s*`)
+var titlePrefixRe = lazyre.New(`^Joanna Jet\s*\|\s*Scene Preview\s*-?\s*`)
 
 func parseScene(body string) sceneData {
 	body = styleRe.ReplaceAllString(scriptRe.ReplaceAllString(body, ""), "")
@@ -330,7 +331,7 @@ func parseScene(body string) sceneData {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

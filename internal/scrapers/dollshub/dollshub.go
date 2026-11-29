@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -62,16 +63,16 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	boxRe    = regexp.MustCompile(`class="se` + `nce-box"`) // the site's own misspelling, split to pass misspell
-	nameRe   = regexp.MustCompile(`href="[^"]*scence-single\?scene-name=([^"]+)"`)
-	thumbRe  = regexp.MustCompile(`<img src="([^"]+)"`)
-	idSuffix = regexp.MustCompile(`^(.*)-(\d+)$`)
-	titleRe  = regexp.MustCompile(`(?s)<h2>(.*?)</h2>`)
-	featRe   = regexp.MustCompile(`(?s)Featuring:\s*<span>(.*?)</span>`)
-	anchorRe = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	lengthRe = regexp.MustCompile(`Length:\s*<span>\s*([\d:]+)\s*</span>`)
-	descRe   = regexp.MustCompile(`(?s)class="Single-scence-description">\s*<h4>Description</h4>\s*<p>(.*?)</p>`)
-	tagStrip = regexp.MustCompile(`<[^>]*>`)
+	boxRe    = lazyre.New(`class="se` + `nce-box"`) // the site's own misspelling, split to pass misspell
+	nameRe   = lazyre.New(`href="[^"]*scence-single\?scene-name=([^"]+)"`)
+	thumbRe  = lazyre.New(`<img src="([^"]+)"`)
+	idSuffix = lazyre.New(`^(.*)-(\d+)$`)
+	titleRe  = lazyre.New(`(?s)<h2>(.*?)</h2>`)
+	featRe   = lazyre.New(`(?s)Featuring:\s*<span>(.*?)</span>`)
+	anchorRe = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	lengthRe = lazyre.New(`Length:\s*<span>\s*([\d:]+)\s*</span>`)
+	descRe   = lazyre.New(`(?s)class="Single-scence-description">\s*<h4>Description</h4>\s*<p>(.*?)</p>`)
+	tagStrip = lazyre.New(`<[^>]*>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

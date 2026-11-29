@@ -22,12 +22,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -58,7 +58,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"xxxjobinterviews.com", "xxxjobinterviews.com/videos/"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?xxxjobinterviews\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?xxxjobinterviews\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -199,20 +199,20 @@ type listItem struct {
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="thumbnail-card">`)
-	cardLinkRe  = regexp.MustCompile(`href="([^"]*/video/[a-z0-9-]+-(\d+)\.html)"`)
-	cardTitleRe = regexp.MustCompile(`(?s)<div class="description"><a[^>]*>(.*?)</a>`)
-	cardThumbRe = regexp.MustCompile(`<img src="([^"]+)"`)
-	durationRe  = regexp.MustCompile(`<span>\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*</span>`)
+	cardStartRe = lazyre.New(`<div class="thumbnail-card">`)
+	cardLinkRe  = lazyre.New(`href="([^"]*/video/[a-z0-9-]+-(\d+)\.html)"`)
+	cardTitleRe = lazyre.New(`(?s)<div class="description"><a[^>]*>(.*?)</a>`)
+	cardThumbRe = lazyre.New(`<img src="([^"]+)"`)
+	durationRe  = lazyre.New(`<span>\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*</span>`)
 	// The date carries an English ordinal: "August 22nd, 2026".
-	dateRe    = regexp.MustCompile(`<span>\s*([A-Z][a-z]+ \d{1,2}(?:st|nd|rd|th), \d{4})\s*</span>`)
-	pageNumRe = regexp.MustCompile(`href="page/(\d+)"`)
+	dateRe    = lazyre.New(`<span>\s*([A-Z][a-z]+ \d{1,2}(?:st|nd|rd|th), \d{4})\s*</span>`)
+	pageNumRe = lazyre.New(`href="page/(\d+)"`)
 
-	detailPerfRe = regexp.MustCompile(`href="[^"]*/pornstars/([a-z0-9-]+)-\d+\.html"`)
-	detailPrevRe = regexp.MustCompile(`<source src="([^"]+\.mp4)"`)
-	metaDescRe   = regexp.MustCompile(`<meta name="description" content="([^"]*)"`)
-	metaKeysRe   = regexp.MustCompile(`<meta name="keywords" content="([^"]*)"`)
-	tagStripRe   = regexp.MustCompile(`<[^>]*>`)
+	detailPerfRe = lazyre.New(`href="[^"]*/pornstars/([a-z0-9-]+)-\d+\.html"`)
+	detailPrevRe = lazyre.New(`<source src="([^"]+\.mp4)"`)
+	metaDescRe   = lazyre.New(`<meta name="description" content="([^"]*)"`)
+	metaKeysRe   = lazyre.New(`<meta name="keywords" content="([^"]*)"`)
+	tagStripRe   = lazyre.New(`<[^>]*>`)
 )
 
 func parseListing(body []byte) []listItem {

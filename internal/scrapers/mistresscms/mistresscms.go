@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -74,20 +75,20 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe  = regexp.MustCompile(`<div class="col-md-4 text-center video">`)
-	cardLinkRe   = regexp.MustCompile(`<a href="([^"]+/store/videos/v/[^"]+)" class="videotitle">([^<]*)</a>`)
-	cardDateRe   = regexp.MustCompile(`<div class="videodate">(\d{4}-\d{2}-\d{2})</div>`)
-	cardPriceRe  = regexp.MustCompile(`<div class="videoprice"><strong>([\d.,]+)€</strong>`)
-	cardPosterRe = regexp.MustCompile(`poster="([^"]+)"`)
-	productIDRe  = regexp.MustCompile(`product_id=(\d+)`)
-	totalRe      = regexp.MustCompile(`(\d+)\s+products`)
+	cardSplitRe  = lazyre.New(`<div class="col-md-4 text-center video">`)
+	cardLinkRe   = lazyre.New(`<a href="([^"]+/store/videos/v/[^"]+)" class="videotitle">([^<]*)</a>`)
+	cardDateRe   = lazyre.New(`<div class="videodate">(\d{4}-\d{2}-\d{2})</div>`)
+	cardPriceRe  = lazyre.New(`<div class="videoprice"><strong>([\d.,]+)€</strong>`)
+	cardPosterRe = lazyre.New(`poster="([^"]+)"`)
+	productIDRe  = lazyre.New(`product_id=(\d+)`)
+	totalRe      = lazyre.New(`(\d+)\s+products`)
 
-	lengthRe   = regexp.MustCompile(`Video-Length:\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?`)
-	descRe     = regexp.MustCompile(`(?s)<div class="col-md-12 videodescription">(.*?)</div>`)
-	tagBlockRe = regexp.MustCompile(`(?s)<div class="col-md-12 videotags">(.*?)</div>`)
-	tagRe      = regexp.MustCompile(`<a [^>]*>([^<]+)</a>`)
-	ogImageRe  = regexp.MustCompile(`<meta name="og:image" content="([^"]+)"`)
-	stripRe    = regexp.MustCompile(`<[^>]+>`)
+	lengthRe   = lazyre.New(`Video-Length:\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?`)
+	descRe     = lazyre.New(`(?s)<div class="col-md-12 videodescription">(.*?)</div>`)
+	tagBlockRe = lazyre.New(`(?s)<div class="col-md-12 videotags">(.*?)</div>`)
+	tagRe      = lazyre.New(`<a [^>]*>([^<]+)</a>`)
+	ogImageRe  = lazyre.New(`<meta name="og:image" content="([^"]+)"`)
+	stripRe    = lazyre.New(`<[^>]+>`)
 )
 
 type card struct {

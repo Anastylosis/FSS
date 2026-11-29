@@ -13,13 +13,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -56,7 +56,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?plushies\.tv(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?plushies\.tv(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -99,11 +99,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	cardRe  = regexp.MustCompile(`<div class="latestUpdateB" data-setid="(\d+)"`)
-	titleRe = regexp.MustCompile(`(?s)<h4 class="link_bright">\s*<a\s+href="([^"]+/scenes/[^"]+_vids\.html)"[^>]*>\s*(.*?)\s*</a>`)
-	perfRe  = regexp.MustCompile(`href="[^"]*/models/[^"]+\.html">([^<]+)</a>`)
-	durRe   = regexp.MustCompile(`fa-video"></i>\s*(\d+)\s*min`)
-	thumbRe = regexp.MustCompile(`src0_2x="([^"]+)"`)
+	cardRe  = lazyre.New(`<div class="latestUpdateB" data-setid="(\d+)"`)
+	titleRe = lazyre.New(`(?s)<h4 class="link_bright">\s*<a\s+href="([^"]+/scenes/[^"]+_vids\.html)"[^>]*>\s*(.*?)\s*</a>`)
+	perfRe  = lazyre.New(`href="[^"]*/models/[^"]+\.html">([^<]+)</a>`)
+	durRe   = lazyre.New(`fa-video"></i>\s*(\d+)\s*min`)
+	thumbRe = lazyre.New(`src0_2x="([^"]+)"`)
 )
 
 type listItem struct {
@@ -209,10 +209,10 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 }
 
 var (
-	uploadDateRe = regexp.MustCompile(`/upload/(\d{4})_(\d{2})_(\d{2})_`)
-	descBlockRe  = regexp.MustCompile(`(?s)<div class="vidImgContent[^"]*">(.*?)<!-- List Of Keyword Tags -->`)
-	tagStripRe   = regexp.MustCompile(`(?s)<[^>]+>`)
-	tagRe        = regexp.MustCompile(`href="[^"]*/categories/[^"]+\.html"><i class="[^"]*"></i>([^<]+)</a>`)
+	uploadDateRe = lazyre.New(`/upload/(\d{4})_(\d{2})_(\d{2})_`)
+	descBlockRe  = lazyre.New(`(?s)<div class="vidImgContent[^"]*">(.*?)<!-- List Of Keyword Tags -->`)
+	tagStripRe   = lazyre.New(`(?s)<[^>]+>`)
+	tagRe        = lazyre.New(`href="[^"]*/categories/[^"]+\.html"><i class="[^"]*"></i>([^<]+)</a>`)
 )
 
 func applyDetail(scene *models.Scene, detail string) {

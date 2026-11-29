@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -28,20 +29,20 @@ const (
 )
 
 var (
-	categoryRe  = regexp.MustCompile(`^/scenes/category/[^/?#]+$`)
-	profileRe   = regexp.MustCompile(`^/profile/[^/?#]+$`)
-	cardSplitRe = regexp.MustCompile(`<div class="scene_container`)
-	cardLinkRe  = regexp.MustCompile(`href="/scene/(\d+)-([^"?#]+)"`)
-	cardThumbRe = regexp.MustCompile(`<img src="([^"]+)"[^>]*class="img-responsive"`)
-	cardTitleRe = regexp.MustCompile(`(?s)<div class="wrapperSceneTitle">\s*<a[^>]*>(.*?)</a>`)
-	cardModelRe = regexp.MustCompile(`(?s)<h4>(.*?)</h4>`)
-	cardMinsRe  = regexp.MustCompile(`(\d+)\s*min`)
-	cardLikesRe = regexp.MustCompile(`class="[^"]*likesLbl[^"]*"[^>]*>(\d+)</span>`)
+	categoryRe  = lazyre.New(`^/scenes/category/[^/?#]+$`)
+	profileRe   = lazyre.New(`^/profile/[^/?#]+$`)
+	cardSplitRe = lazyre.New(`<div class="scene_container`)
+	cardLinkRe  = lazyre.New(`href="/scene/(\d+)-([^"?#]+)"`)
+	cardThumbRe = lazyre.New(`<img src="([^"]+)"[^>]*class="img-responsive"`)
+	cardTitleRe = lazyre.New(`(?s)<div class="wrapperSceneTitle">\s*<a[^>]*>(.*?)</a>`)
+	cardModelRe = lazyre.New(`(?s)<h4>(.*?)</h4>`)
+	cardMinsRe  = lazyre.New(`(\d+)\s*min`)
+	cardLikesRe = lazyre.New(`class="[^"]*likesLbl[^"]*"[^>]*>(\d+)</span>`)
 
-	detailDescRe = regexp.MustCompile(`(?s)<div class="p-5">\s*<p>(.*?)</p>`)
-	detailCatsRe = regexp.MustCompile(`(?s)<h5 class="strong">Categories:(.*?)</h5>`)
-	anchorTextRe = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	detailDescRe = lazyre.New(`(?s)<div class="p-5">\s*<p>(.*?)</p>`)
+	detailCatsRe = lazyre.New(`(?s)<h5 class="strong">Categories:(.*?)</h5>`)
+	anchorTextRe = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 // SiteConfig is one tour on the Pothos Media CMS.

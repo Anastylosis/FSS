@@ -5,13 +5,13 @@ import (
 	"context"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -45,7 +45,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?fighting-dolls\.com(?:/(?:all-fighting-dolls-videos/?(?:\d+/?)?)?)?(?:[?#].*)?$`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?fighting-dolls\.com(?:/(?:all-fighting-dolls-videos/?(?:\d+/?)?)?)?(?:[?#].*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -135,10 +135,10 @@ type card struct {
 }
 
 var (
-	cardRe      = regexp.MustCompile(`(?s)<div class="card-image">(.*?)<div class="card-download`)
-	cardLinkRe  = regexp.MustCompile(`<a href="(/movies/[^"]*?-(\d+)/)" title="([^"]*)"><img src="([^"]+)"`)
-	cardMetaRe  = regexp.MustCompile(`<span>[A-Z]*\d+ / ([\d:]+)</span>`)
-	cardBlurbRe = regexp.MustCompile(`(?s)<div class="card-section">\s*<p>(.*?)</p>`)
+	cardRe      = lazyre.New(`(?s)<div class="card-image">(.*?)<div class="card-download`)
+	cardLinkRe  = lazyre.New(`<a href="(/movies/[^"]*?-(\d+)/)" title="([^"]*)"><img src="([^"]+)"`)
+	cardMetaRe  = lazyre.New(`<span>[A-Z]*\d+ / ([\d:]+)</span>`)
+	cardBlurbRe = lazyre.New(`(?s)<div class="card-section">\s*<p>(.*?)</p>`)
 )
 
 func parseListing(body []byte) []card {
@@ -183,10 +183,10 @@ type detail struct {
 }
 
 var (
-	catBlockRe = regexp.MustCompile(`(?s)<div class="categories">(.*?)</div>`)
-	catRe      = regexp.MustCompile(`<a href="/category/[^"]*">([^<]+)</a>`)
-	girlRe     = regexp.MustCompile(`<h3><a href="/girls/[^"]*" title="([^"]+)"`)
-	descRe     = regexp.MustCompile(`(?s)<h3>Movie Description</h3>\s*<hr[^>]*>\s*(.*?)\s*</div>`)
+	catBlockRe = lazyre.New(`(?s)<div class="categories">(.*?)</div>`)
+	catRe      = lazyre.New(`<a href="/category/[^"]*">([^<]+)</a>`)
+	girlRe     = lazyre.New(`<h3><a href="/girls/[^"]*" title="([^"]+)"`)
+	descRe     = lazyre.New(`(?s)<h3>Movie Description</h3>\s*<hr[^>]*>\s*(.*?)\s*</div>`)
 )
 
 func parseDetail(body []byte) detail {
@@ -213,7 +213,7 @@ func applyDetail(sc *models.Scene, d detail) {
 	}
 }
 
-var tagRe = regexp.MustCompile(`<[^>]+>`)
+var tagRe = lazyre.New(`<[^>]+>`)
 
 func clean(s string) string {
 	return strings.Join(strings.Fields(html.UnescapeString(tagRe.ReplaceAllString(s, " "))), " ")

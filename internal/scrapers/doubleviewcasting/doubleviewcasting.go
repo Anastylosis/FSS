@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -52,7 +52,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?doubleviewcasting\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?doubleviewcasting\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -66,14 +66,14 @@ var (
 	// Listing card: <a class="thumb" href="/scene/id/353" title="...">
 	//   <span class="title">Title <span class="date">Added: February 28, 2014</span></span>
 	//   <img src="/contents/scenes/353/thumbnails/295x241.jpg" ... />
-	cardRe  = regexp.MustCompile(`(?s)<a class="thumb" href="/scene/id/(\d+)" title="([^"]*)">(.*?)</a>`)
-	dateRe  = regexp.MustCompile(`class="date">\s*Added:\s*([^<]+?)\s*</span>`)
-	imgRe   = regexp.MustCompile(`<img src="([^"]+)"`)
-	descRe  = regexp.MustCompile(`(?s)<div class="info-description">\s*<p>(.*?)</p>`)
-	durRe   = regexp.MustCompile(`Duration:</span>\s*([0-9:]+)`)
-	girlsRe = regexp.MustCompile(`(?s)<li class="models"><span>[^<]*</span>(.*?)</li>`)
-	tagsRe  = regexp.MustCompile(`(?s)<li class="tags"><span>[^<]*</span>(.*?)</li>`)
-	linkRe  = regexp.MustCompile(`<a [^>]*>([^<]+)</a>`)
+	cardRe  = lazyre.New(`(?s)<a class="thumb" href="/scene/id/(\d+)" title="([^"]*)">(.*?)</a>`)
+	dateRe  = lazyre.New(`class="date">\s*Added:\s*([^<]+?)\s*</span>`)
+	imgRe   = lazyre.New(`<img src="([^"]+)"`)
+	descRe  = lazyre.New(`(?s)<div class="info-description">\s*<p>(.*?)</p>`)
+	durRe   = lazyre.New(`Duration:</span>\s*([0-9:]+)`)
+	girlsRe = lazyre.New(`(?s)<li class="models"><span>[^<]*</span>(.*?)</li>`)
+	tagsRe  = lazyre.New(`(?s)<li class="tags"><span>[^<]*</span>(.*?)</li>`)
+	linkRe  = lazyre.New(`<a [^>]*>([^<]+)</a>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -221,7 +221,7 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 	return httpx.ReadBody(resp.Body)
 }
 
-var tagStripRe = regexp.MustCompile(`<[^>]+>`)
+var tagStripRe = lazyre.New(`<[^>]+>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, "")

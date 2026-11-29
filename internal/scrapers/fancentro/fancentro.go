@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -21,7 +21,7 @@ const (
 	perPage     = 24
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?fancentro\.com/([a-zA-Z0-9_-]+)/?(?:\?.*)?$`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?fancentro\.com/([a-zA-Z0-9_-]+)/?(?:\?.*)?$`)
 
 type Scraper struct {
 	client *http.Client

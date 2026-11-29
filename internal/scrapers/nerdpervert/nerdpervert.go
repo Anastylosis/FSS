@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -25,15 +25,15 @@ const (
 )
 
 var (
-	matchRe     = regexp.MustCompile(`^https?://(?:www\.)?nerdpervert\.com(?:/|$)`)
-	cardStartRe = regexp.MustCompile(`<div class="item video-item">`)
-	titleRe     = regexp.MustCompile(`(?s)<h3 class="item-title"><a[^>]*>(.*?)</a>`)
-	linkRe      = regexp.MustCompile(`/tour/trailers/([^"]+)\.html`)
-	setIDRe     = regexp.MustCompile(`id="set-target-(\d+)"`)
-	thumbRe     = regexp.MustCompile(`src0_1x="([^"]+)"`)
+	matchRe     = lazyre.New(`^https?://(?:www\.)?nerdpervert\.com(?:/|$)`)
+	cardStartRe = lazyre.New(`<div class="item video-item">`)
+	titleRe     = lazyre.New(`(?s)<h3 class="item-title"><a[^>]*>(.*?)</a>`)
+	linkRe      = lazyre.New(`/tour/trailers/([^"]+)\.html`)
+	setIDRe     = lazyre.New(`id="set-target-(\d+)"`)
+	thumbRe     = lazyre.New(`src0_1x="([^"]+)"`)
 	// The publish date is rendered only as an HTML comment in the card.
-	dateRe     = regexp.MustCompile(`<!--\s*(\d{4}-\d{2}-\d{2})\s*-->`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	dateRe     = lazyre.New(`<!--\s*(\d{4}-\d{2}-\d{2})\s*-->`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

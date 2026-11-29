@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -58,7 +59,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 // rowRe captures the 7 quoted fields of one ClipDatabase entry. Fields never
 // contain embedded double quotes; whitespace around commas varies per row.
-var rowRe = regexp.MustCompile(`\[\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\]`)
+var rowRe = lazyre.New(`\[\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\]`)
 
 var dateLayouts = []string{"01-02-06", "01/02/06", "01-02-2006", "01/02/2006"}
 

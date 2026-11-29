@@ -21,12 +21,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -65,10 +65,10 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?peterfever\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?peterfever\.com(?:/|$)`)
 	// modelRe matches a model-profile URL, capturing the model slug. The
 	// all-models index (/models/models.html) is excluded by the caller.
-	modelRe = regexp.MustCompile(`/models/([A-Za-z0-9._-]+)\.html`)
+	modelRe = lazyre.New(`/models/([A-Za-z0-9._-]+)\.html`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -153,10 +153,10 @@ type listItem struct {
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="pi-img-wrapper">`)
-	thumbRe     = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	titleInfoRe = regexp.MustCompile(`(?s)<div class="title-info">\s*<h3 class="vid">\s*<a href="(https?://[^"]*/scenes/([^"/]+)_vids\.html)">([^<]*)</a>\s*<span class="pi-added">.*?</i>\s*([^<]+?)\s*</span>`)
-	h1Re        = regexp.MustCompile(`(?s)<h1[^>]*>\s*([^<]+?)\s*</h1>`)
+	cardSplitRe = lazyre.New(`<div class="pi-img-wrapper">`)
+	thumbRe     = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	titleInfoRe = lazyre.New(`(?s)<div class="title-info">\s*<h3 class="vid">\s*<a href="(https?://[^"]*/scenes/([^"/]+)_vids\.html)">([^<]*)</a>\s*<span class="pi-added">.*?</i>\s*([^<]+?)\s*</span>`)
+	h1Re        = lazyre.New(`(?s)<h1[^>]*>\s*([^<]+?)\s*</h1>`)
 )
 
 func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem, error) {

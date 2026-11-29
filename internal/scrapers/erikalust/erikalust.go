@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -119,9 +120,9 @@ func (s *Scraper) base(studioURL string) string {
 	return "https://" + s.cfg.Domain
 }
 
-var hrefRe = regexp.MustCompile(`href="([^"]+)"`)
+var hrefRe = lazyre.New(`href="([^"]+)"`)
 
-var locRe = regexp.MustCompile(`<loc>\s*([^<\s]+)\s*</loc>`)
+var locRe = lazyre.New(`<loc>\s*([^<\s]+)\s*</loc>`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -407,8 +408,8 @@ type sceneData struct {
 }
 
 var (
-	scriptRe = regexp.MustCompile(`(?s)<script.*?</script>`)
-	styleRe  = regexp.MustCompile(`(?s)<style.*?</style>`)
+	scriptRe = lazyre.New(`(?s)<script.*?</script>`)
+	styleRe  = lazyre.New(`(?s)<style.*?</style>`)
 	nuxtRe   = regexp.MustCompile(`(?s)window\.__NUXT__\s*=\s*(.*?)</script>`)
 
 	// Titles: the film template names its heading, the movie template has no
@@ -421,7 +422,7 @@ var (
 	// The movie template blurs the synopsis rather than withholding it.
 	blurbRe = regexp.MustCompile(`(?s)<div class="text-sm blur-sm[^"]*"[^>]*>(.*?)</div>`)
 
-	catLinkRe  = regexp.MustCompile(`(?s)<a href="/categories/[^"]*"[^>]*>(.*?)</a>`)
+	catLinkRe  = lazyre.New(`(?s)<a href="/categories/[^"]*"[^>]*>(.*?)</a>`)
 	dirLinkRe  = regexp.MustCompile(`(?s)<a href="/(?:collaborators/)?directors/[^"]*"[^>]*>(.*?)</a>`)
 	dirTitleRe = regexp.MustCompile(`<a href="/(?:collaborators/)?directors/[^"]*" title="([^"]*)"`)
 	perfLinkRe = regexp.MustCompile(`(?s)<a href="/performers/[^"]*"[^>]*>(.*?)</a>`)
@@ -437,8 +438,8 @@ var (
 	posterRe    = regexp.MustCompile(`poster_picture\s*[:=]\s*"([^"]+)"`)
 	coverRe     = regexp.MustCompile(`cover_picture\s*[:=]\s*"([^"]+)"`)
 	lengthRe    = regexp.MustCompile(`length\s*[:=]\s*"(\d{1,2}:\d{2}:\d{2})"`)
-	dateLitRe   = regexp.MustCompile(`"(\d{4})-(\d{2})-(\d{2}) \d{2}:\d{2}:\d{2}"`)
-	titleSuffix = regexp.MustCompile(`\s*(?:—|-|\|)\s*[^—\-|]*$`)
+	dateLitRe   = lazyre.New(`"(\d{4})-(\d{2})-(\d{2}) \d{2}:\d{2}:\d{2}"`)
+	titleSuffix = lazyre.New(`\s*(?:—|-|\|)\s*[^—\-|]*$`)
 )
 
 func parseScene(body, studio string) sceneData {
@@ -593,7 +594,7 @@ func allCredited(parts []string, present map[string]bool) bool {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

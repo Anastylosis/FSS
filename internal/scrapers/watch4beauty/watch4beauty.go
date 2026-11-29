@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -24,8 +24,8 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?watch4beauty\.com(?:/|$)`)
-	modelRe = regexp.MustCompile(`/model/([\w-]+)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?watch4beauty\.com(?:/|$)`)
+	modelRe = lazyre.New(`/model/([\w-]+)`)
 )
 
 type Scraper struct {

@@ -16,13 +16,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -35,8 +35,8 @@ const (
 )
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?(?:megasite\.)?meanworld\.com(?:/|$)`)
-	listBaseRe = regexp.MustCompile(`^(https?://megasite\.meanworld\.com(?:/[a-z0-9]+)?)/categories/`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?(?:megasite\.)?meanworld\.com(?:/|$)`)
+	listBaseRe = lazyre.New(`^(https?://megasite\.meanworld\.com(?:/[a-z0-9]+)?)/categories/`)
 )
 
 type Scraper struct {
@@ -185,19 +185,19 @@ func (s *Scraper) enqueueListing(ctx context.Context, base string, opts scraper.
 }
 
 var (
-	cardRe    = regexp.MustCompile(`class="latestUpdateB" data-setid="(\d+)"`)
-	sceneRe   = regexp.MustCompile(`href="((?:https?://[^"]*)?/?scenes/([A-Za-z0-9_-]+)_vids\.html)"`)
-	titleRe   = regexp.MustCompile(`(?s)href="[^"]*scenes/[A-Za-z0-9_-]+_vids\.html"[^>]*>\s*([^<]*?)\s*</a>`)
-	modelRe   = regexp.MustCompile(`href="[^"]*/models/[^"]*"[^>]*>([^<]+)</a>`)
-	posterRe  = regexp.MustCompile(`poster_1x="([^"]+)"`)
-	priceRe   = regexp.MustCompile(`Buy \(\$([0-9.]+)\)`)
-	sectionRe = regexp.MustCompile(`"InternalLabel":"([^"]*?) Section`)
-	pageOfRe  = regexp.MustCompile(`Page \d+ of (\d+)`)
+	cardRe    = lazyre.New(`class="latestUpdateB" data-setid="(\d+)"`)
+	sceneRe   = lazyre.New(`href="((?:https?://[^"]*)?/?scenes/([A-Za-z0-9_-]+)_vids\.html)"`)
+	titleRe   = lazyre.New(`(?s)href="[^"]*scenes/[A-Za-z0-9_-]+_vids\.html"[^>]*>\s*([^<]*?)\s*</a>`)
+	modelRe   = lazyre.New(`href="[^"]*/models/[^"]*"[^>]*>([^<]+)</a>`)
+	posterRe  = lazyre.New(`poster_1x="([^"]+)"`)
+	priceRe   = lazyre.New(`Buy \(\$([0-9.]+)\)`)
+	sectionRe = lazyre.New(`"InternalLabel":"([^"]*?) Section`)
+	pageOfRe  = lazyre.New(`Page \d+ of (\d+)`)
 
-	videoInfoRe  = regexp.MustCompile(`(?s)class="videoInfo"[^>]*>(.*?)</ul>`)
-	detailDateRe = regexp.MustCompile(`(\d{2}/\d{2}/\d{4})`)
-	detailMinRe  = regexp.MustCompile(`(\d+)\s*min`)
-	metaDescRe   = regexp.MustCompile(`name="description" content="([^"]*)"`)
+	videoInfoRe  = lazyre.New(`(?s)class="videoInfo"[^>]*>(.*?)</ul>`)
+	detailDateRe = lazyre.New(`(\d{2}/\d{2}/\d{4})`)
+	detailMinRe  = lazyre.New(`(\d+)\s*min`)
+	metaDescRe   = lazyre.New(`name="description" content="([^"]*)"`)
 )
 
 func parseListing(body []byte) []listingScene {

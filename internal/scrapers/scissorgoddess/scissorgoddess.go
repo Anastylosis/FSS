@@ -19,12 +19,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -60,7 +60,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?scissorgoddess\.net(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?scissorgoddess\.net(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -158,7 +158,7 @@ func (s *Scraper) fetchPage(ctx context.Context, page int) ([]wpProduct, int, in
 
 // ---- scene conversion ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]+>`)
+var tagStripRe = lazyre.New(`<[^>]+>`)
 
 func toScene(studioURL string, p wpProduct, now time.Time) models.Scene {
 	scene := models.Scene{

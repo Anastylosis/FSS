@@ -8,13 +8,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -33,26 +33,26 @@ const (
 )
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?brickyates\.com(?:/|$)`)
-	categoryRe = regexp.MustCompile(`/tour/categories/([^/]+)/`)
-	modelRe    = regexp.MustCompile(`/tour/models/([^/?#]+)\.html`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?brickyates\.com(?:/|$)`)
+	categoryRe = lazyre.New(`/tour/categories/([^/]+)/`)
+	modelRe    = lazyre.New(`/tour/models/([^/?#]+)\.html`)
 
 	// Cards are sliced between their opening markers; the grid shares its
 	// closing tags.
-	cardSplitRe = regexp.MustCompile(`id="set-target-(\d+)"`)
-	cardLinkRe  = regexp.MustCompile(`href="[^"]*(/tour/trailers/[^"?#]+\.html)" title="([^"]*)"`)
-	cardThumbRe = regexp.MustCompile(`src0_1x="([^"]+)"`)
+	cardSplitRe = lazyre.New(`id="set-target-(\d+)"`)
+	cardLinkRe  = lazyre.New(`href="[^"]*(/tour/trailers/[^"?#]+\.html)" title="([^"]*)"`)
+	cardThumbRe = lazyre.New(`src0_1x="([^"]+)"`)
 
-	detailTitleRe = regexp.MustCompile(`(?s)<div class="videoDetails[^"]*">\s*<h1>(.*?)</h1>\s*(?:<p>(.*?)</p>)?`)
-	detailInfoRe  = regexp.MustCompile(`(?s)<div class="videoInfo[^"]*">(.*?)</div>`)
-	dateRe        = regexp.MustCompile(`Date Added:</span>\s*([A-Za-z]+ \d{1,2}, \d{4})`)
-	minutesRe     = regexp.MustCompile(`(\d+)(?:&nbsp;|\s)*minute`)
-	featuringRe   = regexp.MustCompile(`(?s)<div class="featuring[^"]*">(.*?)</div>`)
-	modelItemRe   = regexp.MustCompile(`(?s)<li class="update_models">\s*<a[^>]*>(.*?)</a>`)
-	tagItemRe     = regexp.MustCompile(`(?s)<a[^>]*/tour/categories/[^>]*>(.*?)</a>`)
-	posterRe      = regexp.MustCompile(`poster="([^"]+)"`)
+	detailTitleRe = lazyre.New(`(?s)<div class="videoDetails[^"]*">\s*<h1>(.*?)</h1>\s*(?:<p>(.*?)</p>)?`)
+	detailInfoRe  = lazyre.New(`(?s)<div class="videoInfo[^"]*">(.*?)</div>`)
+	dateRe        = lazyre.New(`Date Added:</span>\s*([A-Za-z]+ \d{1,2}, \d{4})`)
+	minutesRe     = lazyre.New(`(\d+)(?:&nbsp;|\s)*minute`)
+	featuringRe   = lazyre.New(`(?s)<div class="featuring[^"]*">(.*?)</div>`)
+	modelItemRe   = lazyre.New(`(?s)<li class="update_models">\s*<a[^>]*>(.*?)</a>`)
+	tagItemRe     = lazyre.New(`(?s)<a[^>]*/tour/categories/[^>]*>(.*?)</a>`)
+	posterRe      = lazyre.New(`poster="([^"]+)"`)
 
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 // dateLayouts cover the detail page's "January 23, 2024".

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -58,13 +59,13 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<a href="[^"]+" title="[^"]*" class="updatebox"`)
-	hrefRe      = regexp.MustCompile(`<a href="([^"]+)" title="([^"]*)" class="updatebox"`)
-	updateIDRe  = regexp.MustCompile(`data-update-id="(\d+)"`)
-	imgRe       = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	modelRe     = regexp.MustCompile(`href="/\?page=models&model=[^"]*">([^<]+)</a>`)
-	dateRe      = regexp.MustCompile(`fa-clock"></i>\s*(\d{2}/\d{2}/\d{4})`)
-	durationRe  = regexp.MustCompile(`fa-video"></i>\s*(\d+)\s*min`)
+	cardStartRe = lazyre.New(`<a href="[^"]+" title="[^"]*" class="updatebox"`)
+	hrefRe      = lazyre.New(`<a href="([^"]+)" title="([^"]*)" class="updatebox"`)
+	updateIDRe  = lazyre.New(`data-update-id="(\d+)"`)
+	imgRe       = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	modelRe     = lazyre.New(`href="/\?page=models&model=[^"]*">([^<]+)</a>`)
+	dateRe      = lazyre.New(`fa-clock"></i>\s*(\d{2}/\d{2}/\d{4})`)
+	durationRe  = lazyre.New(`fa-video"></i>\s*(\d+)\s*min`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

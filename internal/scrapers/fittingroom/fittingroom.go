@@ -19,12 +19,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -63,7 +63,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?fitting-room\.com(?:/|$)`)
+var matchRe = lazyre.New(`(?i)^https?://(?:www\.)?fitting-room\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -139,11 +139,11 @@ type card struct {
 }
 
 var (
-	cardRe = regexp.MustCompile(`(?s)<a href="([^"]*?/video/(\d+)/[^"]*?)"\s+title="([^"]*)"[^>]*>` +
+	cardRe = lazyre.New(`(?s)<a href="([^"]*?/video/(\d+)/[^"]*?)"\s+title="([^"]*)"[^>]*>` +
 		`.*?data-original="([^"]*)"` +
 		`.*?<div class="duration">([^<]*)</div>` +
 		`.*?<div class="model">(.*?)</div>`)
-	tagRe = regexp.MustCompile(`<[^>]+>`)
+	tagRe = lazyre.New(`<[^>]+>`)
 )
 
 func parseCards(body []byte) []card {

@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -46,7 +46,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?analvids\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?analvids\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -59,26 +59,26 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="card-scene[^"]*"\s*data-content="(\d+)">`)
-	cardIDRe    = regexp.MustCompile(`data-content="(\d+)"`)
+	cardSplitRe = lazyre.New(`<div class="card-scene[^"]*"\s*data-content="(\d+)">`)
+	cardIDRe    = lazyre.New(`data-content="(\d+)"`)
 
-	cardHrefRe  = regexp.MustCompile(`<a href="([^"]*?/watch/\d+/[^"]*)"`)
-	cardTitleRe = regexp.MustCompile(`alt="([^"]*)"`)
-	cardThumbRe = regexp.MustCompile(`data-src="([^"]*)"`)
-	cardDurRe   = regexp.MustCompile(`label--time">([^<]*\bmin\b[^<]*)</div>`)
-	cardDateRe  = regexp.MustCompile(`label--time">(\d{4}-\d{2}-\d{2})</div>`)
+	cardHrefRe  = lazyre.New(`<a href="([^"]*?/watch/\d+/[^"]*)"`)
+	cardTitleRe = lazyre.New(`alt="([^"]*)"`)
+	cardThumbRe = lazyre.New(`data-src="([^"]*)"`)
+	cardDurRe   = lazyre.New(`label--time">([^<]*\bmin\b[^<]*)</div>`)
+	cardDateRe  = lazyre.New(`label--time">(\d{4}-\d{2}-\d{2})</div>`)
 
-	detailPerfRe   = regexp.MustCompile(`href="https?://www\.analvids\.com/model/\d+/[^"]*"[^>]*>([^<]+)</a>`)
-	detailDateRe   = regexp.MustCompile(`bi-calendar3.*?</i>\s*(\d{4}-\d{2}-\d{2})`)
-	detailDurRe    = regexp.MustCompile(`bi-clock.*?</i>\s*(\d+:\d+)`)
-	detailTagRe    = regexp.MustCompile(`<a[^>]*href="/genre/[^"]*"[^>]*>([^<]+)</a>`)
-	detailStudioRe = regexp.MustCompile(`(?s)Studio:.*?<a href="/studios/[^"]*">([^<]+)</a>`)
+	detailPerfRe   = lazyre.New(`href="https?://www\.analvids\.com/model/\d+/[^"]*"[^>]*>([^<]+)</a>`)
+	detailDateRe   = lazyre.New(`bi-calendar3.*?</i>\s*(\d{4}-\d{2}-\d{2})`)
+	detailDurRe    = lazyre.New(`bi-clock.*?</i>\s*(\d+:\d+)`)
+	detailTagRe    = lazyre.New(`<a[^>]*href="/genre/[^"]*"[^>]*>([^<]+)</a>`)
+	detailStudioRe = lazyre.New(`(?s)Studio:.*?<a href="/studios/[^"]*">([^<]+)</a>`)
 
-	studioSlugRe = regexp.MustCompile(`/studios/([^/]+)`)
-	modelPathRe  = regexp.MustCompile(`/model/(\d+/[^/]+)`)
+	studioSlugRe = lazyre.New(`/studios/([^/]+)`)
+	modelPathRe  = lazyre.New(`/model/(\d+/[^/]+)`)
 
-	durationHoursRe = regexp.MustCompile(`(\d+)\s*h`)
-	durationMinsRe  = regexp.MustCompile(`(\d+)\s*min`)
+	durationHoursRe = lazyre.New(`(\d+)\s*h`)
+	durationMinsRe  = lazyre.New(`(\d+)\s*min`)
 )
 
 type listEntry struct {

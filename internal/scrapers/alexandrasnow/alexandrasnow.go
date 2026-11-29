@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -56,7 +56,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?(goddesssnow|alexandrasnow)\.com(?:/|$)`)
+var matchRe = lazyre.New(`(?i)^https?://(?:www\.)?(goddesssnow|alexandrasnow)\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -73,21 +73,21 @@ var (
 	// top of the listing uses a different wrapper, so anchoring on
 	// update_details + data-setid isolates only the grid cards. Cards are split
 	// on these offsets rather than matched whole (RE2 has no lookahead).
-	cardOpenRe = regexp.MustCompile(`<div class="update_details" data-setid="\d+">`)
+	cardOpenRe = lazyre.New(`<div class="update_details" data-setid="\d+">`)
 
-	cardSetIDRe   = regexp.MustCompile(`data-setid="(\d+)"`)
-	cardTitleRe   = regexp.MustCompile(`(?s)<a\s+class="update-title" href="[^"]*"><h4>(.*?)</h4></a>`)
-	cardURLRe     = regexp.MustCompile(`<a\s+class="update-title" href="([^"]+)"`)
-	cardThumbRe   = regexp.MustCompile(`class="update_thumb[^"]*"[^>]*src0_1x="([^"]+)"`)
-	cardDateRe    = regexp.MustCompile(`<span class="date">([^<]+)</span>`)
-	cardDurRe     = regexp.MustCompile(`(?s)<span class="duration">\s*(.*?)</span>`)
-	cardPriceRe   = regexp.MustCompile(`(?s)class="buy_button">\s*<!--Buy-->\s*\$([0-9.]+)`)
-	cardCatPathRe = regexp.MustCompile(`/vod/categories/`)
+	cardSetIDRe   = lazyre.New(`data-setid="(\d+)"`)
+	cardTitleRe   = lazyre.New(`(?s)<a\s+class="update-title" href="[^"]*"><h4>(.*?)</h4></a>`)
+	cardURLRe     = lazyre.New(`<a\s+class="update-title" href="([^"]+)"`)
+	cardThumbRe   = lazyre.New(`class="update_thumb[^"]*"[^>]*src0_1x="([^"]+)"`)
+	cardDateRe    = lazyre.New(`<span class="date">([^<]+)</span>`)
+	cardDurRe     = lazyre.New(`(?s)<span class="duration">\s*(.*?)</span>`)
+	cardPriceRe   = lazyre.New(`(?s)class="buy_button">\s*<!--Buy-->\s*\$([0-9.]+)`)
+	cardCatPathRe = lazyre.New(`/vod/categories/`)
 
 	// detail page category tags (skip the empty movies/photos nav links).
-	detailCatRe  = regexp.MustCompile(`<a href="https?://[^"]*/vod/categories/[^"]+\.html"\s*>([^<]+)</a>`)
-	detailDescRe = regexp.MustCompile(`(?s)<span class="update_description">(.*?)</span>`)
-	durMinRe     = regexp.MustCompile(`(\d+)\s*(?:\x{00a0}|&nbsp;|\s)*min`)
+	detailCatRe  = lazyre.New(`<a href="https?://[^"]*/vod/categories/[^"]+\.html"\s*>([^<]+)</a>`)
+	detailDescRe = lazyre.New(`(?s)<span class="update_description">(.*?)</span>`)
+	durMinRe     = lazyre.New(`(\d+)\s*(?:\x{00a0}|&nbsp;|\s)*min`)
 )
 
 type listItem struct {

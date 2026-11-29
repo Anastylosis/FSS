@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -112,19 +113,19 @@ var (
 	// inline link text. Hrefs use either quote style across the network's
 	// templates, and a single card usually links the same scene twice (title
 	// link + thumbnail link).
-	playLinkRe = regexp.MustCompile(`(?s)<a [^>]*href=["']/play/([A-Za-z0-9=._-]+)/([^"'#?]+)["'][^>]*>(.*?)</a>`)
+	playLinkRe = lazyre.New(`(?s)<a [^>]*href=["']/play/([A-Za-z0-9=._-]+)/([^"'#?]+)["'][^>]*>(.*?)</a>`)
 	// cardImgRe finds the thumbnail <img> (and its alt title) that follows a
 	// /play/ link on the listing page.
-	cardImgRe = regexp.MustCompile(`(?s)<img[^>]+src=["']([^"']+)["'][^>]*\balt=["']([^"']*)["']`)
+	cardImgRe = lazyre.New(`(?s)<img[^>]+src=["']([^"']+)["'][^>]*\balt=["']([^"']*)["']`)
 
 	// episodeCardRe reads the newer "episode-card" template (CollegeBoyPhysicals'
 	// episodes.php), which links player.php?vid={token} and no /play/ href.
 	// Its detail page carries no per-scene data, so the card is the only source.
-	episodeCardRe = regexp.MustCompile(`(?s)<div class="episode-card">.*?<a [^>]*href=["'][^"']*player\.php\?vid=([A-Za-z0-9=._-]+)["'][^>]*>(.*?)</a>.*?(?:<div class="episode-title">(.*?)</div>)?</div>`)
+	episodeCardRe = lazyre.New(`(?s)<div class="episode-card">.*?<a [^>]*href=["'][^"']*player\.php\?vid=([A-Za-z0-9=._-]+)["'][^>]*>(.*?)</a>.*?(?:<div class="episode-title">(.*?)</div>)?</div>`)
 
 	// pageNumRe finds pagination page numbers for a total estimate. The
 	// episode-card template drops s= and html-escapes the &, so match both.
-	pageNumRe = regexp.MustCompile(`episodes\.php\?(?:s=\d+&(?:amp;)?)?page=(\d+)`)
+	pageNumRe = lazyre.New(`episodes\.php\?(?:s=\d+&(?:amp;)?)?page=(\d+)`)
 
 	// Detail-page title selectors, tried in order.
 	detailH1Re    = regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`)
@@ -132,19 +133,19 @@ var (
 	detailTitleRe = regexp.MustCompile(`(?s)<title>(.*?)</title>`)
 
 	// detailMetaDescRe pulls the meta description.
-	detailMetaDescRe = regexp.MustCompile(`<meta name="description" content=["'](.*?)["']\s*/?>`)
+	detailMetaDescRe = lazyre.New(`<meta name="description" content=["'](.*?)["']\s*/?>`)
 	// detailDescBlockRe isolates the on-page description body ("desc" /
 	// "descD" containers), preferred over the meta description when present.
-	detailDescBlockRe = regexp.MustCompile(`(?s)<div class="desc[A-Za-z]*">(.*?)</div>\s*</div>`)
+	detailDescBlockRe = lazyre.New(`(?s)<div class="desc[A-Za-z]*">(.*?)</div>\s*</div>`)
 
 	// Performer selectors. BSB uses /model/{id}/{name}; College Boy Physicals
 	// and Boy Gusher use /modelpage.php?id=N. Both are scoped to the
 	// vid-models / pm-tn block so navigation links are not mistaken for cast.
-	detailVidModelsRe = regexp.MustCompile(`(?s)<div class="vid-models">(.*?)</div>`)
-	detailPmTnRe      = regexp.MustCompile(`(?s)<div class="pm-tn">(.*?)</div>`)
-	modelLinkRe       = regexp.MustCompile(`(?s)<a [^>]*href=["'](?:/model/[^"']+|/modelpage\.php\?[^"']*)["'][^>]*>(.*?)</a>`)
+	detailVidModelsRe = lazyre.New(`(?s)<div class="vid-models">(.*?)</div>`)
+	detailPmTnRe      = lazyre.New(`(?s)<div class="pm-tn">(.*?)</div>`)
+	modelLinkRe       = lazyre.New(`(?s)<a [^>]*href=["'](?:/model/[^"']+|/modelpage\.php\?[^"']*)["'][^>]*>(.*?)</a>`)
 
-	tagStripRe = regexp.MustCompile(`(?s)<[^>]+>`)
+	tagStripRe = lazyre.New(`(?s)<[^>]+>`)
 )
 
 type listItem struct {

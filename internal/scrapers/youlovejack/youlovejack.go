@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -50,7 +50,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlRe = regexp.MustCompile(`^https?://(?:www\.)?youlovejack\.com(?:[/?#]|$)`)
+var urlRe = lazyre.New(`^https?://(?:www\.)?youlovejack\.com(?:[/?#]|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return urlRe.MatchString(u) }
 
@@ -70,9 +70,9 @@ type card struct {
 }
 
 var (
-	commentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
-	nameRe    = regexp.MustCompile(`href="(content/([^/"]+)/[^"]+\.html)"[^>]*class="modelName">([^<]*)<`)
-	thumbRe   = regexp.MustCompile(`href="(content/[^"]+\.html)"[^>]*>\s*<img[^>]+src="([^"]+)"`)
+	commentRe = lazyre.New(`(?s)<!--.*?-->`)
+	nameRe    = lazyre.New(`href="(content/([^/"]+)/[^"]+\.html)"[^>]*class="modelName">([^<]*)<`)
+	thumbRe   = lazyre.New(`href="(content/[^"]+\.html)"[^>]*>\s*<img[^>]+src="([^"]+)"`)
 )
 
 func pageURL(base string, page int) string {
@@ -221,15 +221,15 @@ func (s *Scraper) fetchDetails(ctx context.Context, cards []card, studioURL stri
 // ---- detail ----
 
 var (
-	h1Re         = regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`)
-	describeRe   = regexp.MustCompile(`(?s)<p class="videoDescribe">(.*?)</p>`)
-	metaDescRe   = regexp.MustCompile(`<meta name="description" content="([^"]*)"`)
-	coverRe      = regexp.MustCompile(`<img src="((?:\.\./)*mpreview/[^"]+)"`)
-	minutesRe    = regexp.MustCompile(`(\d+) MINUTE`)
-	recordRe     = regexp.MustCompile(`href="/2257-Q\.html\?[^"]*&([^"&]+)"`)
-	tagRe        = regexp.MustCompile(`(?s)<[^>]*>`)
-	andRe        = regexp.MustCompile(`(?i)\s+(?:and|blows|&)\s+`)
-	possessiveRe = regexp.MustCompile(`(?i)'s\s+\w+$`)
+	h1Re         = lazyre.New(`(?s)<h1[^>]*>(.*?)</h1>`)
+	describeRe   = lazyre.New(`(?s)<p class="videoDescribe">(.*?)</p>`)
+	metaDescRe   = lazyre.New(`<meta name="description" content="([^"]*)"`)
+	coverRe      = lazyre.New(`<img src="((?:\.\./)*mpreview/[^"]+)"`)
+	minutesRe    = lazyre.New(`(\d+) MINUTE`)
+	recordRe     = lazyre.New(`href="/2257-Q\.html\?[^"]*&([^"&]+)"`)
+	tagRe        = lazyre.New(`(?s)<[^>]*>`)
+	andRe        = lazyre.New(`(?i)\s+(?:and|blows|&)\s+`)
+	possessiveRe = lazyre.New(`(?i)'s\s+\w+$`)
 )
 
 func parseDetail(body string, c card, pageURL, studioURL, base string) (*models.Scene, error) {

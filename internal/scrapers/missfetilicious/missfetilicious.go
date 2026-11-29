@@ -2,8 +2,8 @@ package missfetilicious
 
 import (
 	"context"
-	"regexp"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/mymemberutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -34,7 +34,7 @@ func init() {
 func (s *Scraper) ID() string         { return mm.Config().SiteID }
 func (s *Scraper) Patterns() []string { return []string{"fetiliciousfans.com"} }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?fetiliciousfans\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?fetiliciousfans\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)

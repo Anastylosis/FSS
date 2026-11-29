@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -97,7 +98,7 @@ type wpTerm struct {
 
 // ---- runner ----
 
-var tagSlugRe = regexp.MustCompile(`/tag/([^/?#]+)`)
+var tagSlugRe = lazyre.New(`/tag/([^/?#]+)`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -240,8 +241,8 @@ func (s *Scraper) fetchPosts(ctx context.Context, page, tagID int) ([]wpPost, in
 // ---- scene conversion ----
 
 var (
-	imgSrcRe = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	tagStrip = regexp.MustCompile(`<[^>]+>`)
+	imgSrcRe = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	tagStrip = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) postToScene(studioURL string, p wpPost, tagMap, catMap map[int]string, now time.Time) models.Scene {

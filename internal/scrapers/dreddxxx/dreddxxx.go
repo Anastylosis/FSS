@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/wputil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -26,14 +27,14 @@ const (
 )
 
 var (
-	matchRe     = regexp.MustCompile(`^https?://(?:www\.)?officialdreddxxx\.com(?:/|$)`)
+	matchRe     = lazyre.New(`^https?://(?:www\.)?officialdreddxxx\.com(?:/|$)`)
 	performerRe = regexp.MustCompile(`/pornstar/([a-z0-9-]+)/?"[^>]*>([^<]{1,80})<`)
 	categoryRe  = regexp.MustCompile(`/scene-category/([a-z0-9-]+)/?"[^>]*>([^<]{1,80})<`)
-	jsonLDRe    = regexp.MustCompile(`(?s)<script type="application/ld\+json"[^>]*>(.*?)</script>`)
-	titleRe     = regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`)
-	ogDescRe    = regexp.MustCompile(`<meta property="og:description" content="([^"]*)"`)
-	ogImageRe   = regexp.MustCompile(`<meta property="og:image" content="([^"]*)"`)
-	tagRe       = regexp.MustCompile(`<[^>]+>`)
+	jsonLDRe    = lazyre.New(`(?s)<script type="application/ld\+json"[^>]*>(.*?)</script>`)
+	titleRe     = lazyre.New(`(?s)<h1[^>]*>(.*?)</h1>`)
+	ogDescRe    = lazyre.New(`<meta property="og:description" content="([^"]*)"`)
+	ogImageRe   = lazyre.New(`<meta property="og:image" content="([^"]*)"`)
+	tagRe       = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

@@ -25,12 +25,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -71,9 +71,9 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?vrlatina\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?vrlatina\.com(?:/|$)`)
 	// singlePageRe matches the modes that render all results at once.
-	singlePageRe = regexp.MustCompile(`/(?:models|pornstars)/[a-z0-9-]+-\d+\.html|/search/[^/]+/?`)
+	singlePageRe = lazyre.New(`/(?:models|pornstars)/[a-z0-9-]+-\d+\.html|/search/[^/]+/?`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -156,16 +156,16 @@ func (s *Scraper) runSinglePage(ctx context.Context, workers int, studioURL stri
 var (
 	// The CMS brackets each grid card in HTML comments, which makes for a
 	// far more reliable delimiter than matching nested <div>s.
-	cardRe = regexp.MustCompile(`(?s)<!-- item -->(.*?)<!-- item END -->`)
+	cardRe = lazyre.New(`(?s)<!-- item -->(.*?)<!-- item END -->`)
 	// Cards link with absolute URLs. Only the slug and id are captured so the
 	// detail URL can be rebuilt against siteBase — that normalises www/non-www
 	// and keeps the scraper pointed at a single host.
-	videoHrefRe = regexp.MustCompile(`href="https?://[^"]*?/video/([a-z0-9-]+)-(\d+)\.html"`)
-	itemNameRe  = regexp.MustCompile(`<span class="item-name">([^<]*)</span>`)
-	itemTimeRe  = regexp.MustCompile(`(?s)<span class="item-time">.*?(\d{1,2}:\d{2}(?::\d{2})?)`)
-	subLabelRe  = regexp.MustCompile(`<span class="sub-label">([^<]*)</span>`)
-	thumbRe     = regexp.MustCompile(`<img src="(https?://[^"]+)"`)
-	previewRe   = regexp.MustCompile(`data-video="(https?://[^"]+)"`)
+	videoHrefRe = lazyre.New(`href="https?://[^"]*?/video/([a-z0-9-]+)-(\d+)\.html"`)
+	itemNameRe  = lazyre.New(`<span class="item-name">([^<]*)</span>`)
+	itemTimeRe  = lazyre.New(`(?s)<span class="item-time">.*?(\d{1,2}:\d{2}(?::\d{2})?)`)
+	subLabelRe  = lazyre.New(`<span class="sub-label">([^<]*)</span>`)
+	thumbRe     = lazyre.New(`<img src="(https?://[^"]+)"`)
+	previewRe   = lazyre.New(`data-video="(https?://[^"]+)"`)
 )
 
 type card struct {
@@ -272,9 +272,9 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, car
 // related-video cards further down the page carry neither — so scoping buys
 // nothing and costs correctness.
 var (
-	releaseDateRe = regexp.MustCompile(`(?s)Release date:\s*</div>\s*<span class="sub-label">\s*([^<]+?)\s*</span>`)
-	tagRe         = regexp.MustCompile(`class="tag">([^<]+)</a>`)
-	modelRe       = regexp.MustCompile(`<a title="([^"]+)" href="[^"]*/(?:pornstars|models)/[a-z0-9-]+-\d+\.html"`)
+	releaseDateRe = lazyre.New(`(?s)Release date:\s*</div>\s*<span class="sub-label">\s*([^<]+?)\s*</span>`)
+	tagRe         = lazyre.New(`class="tag">([^<]+)</a>`)
+	modelRe       = lazyre.New(`<a title="([^"]+)" href="[^"]*/(?:pornstars|models)/[a-z0-9-]+-\d+\.html"`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now time.Time) models.Scene {

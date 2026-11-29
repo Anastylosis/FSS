@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -25,9 +25,9 @@ const (
 )
 
 var (
-	matchRe      = regexp.MustCompile(`^https?://(?:www\.)?tma\.co\.jp(?:/|$)`)
-	collectionRe = regexp.MustCompile(`/collections/([^/?#]+)`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	matchRe      = lazyre.New(`^https?://(?:www\.)?tma\.co\.jp(?:/|$)`)
+	collectionRe = lazyre.New(`/collections/([^/?#]+)`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 // photoTypes are product types that are not video releases.

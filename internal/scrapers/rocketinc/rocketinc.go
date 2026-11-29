@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -39,7 +40,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?rocket-inc\.net/(?:works/?$|works_actress/[^/]+)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?rocket-inc\.net/(?:works/?$|works_actress/[^/]+)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -149,7 +150,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 // ---- URL helpers ----
 
-var pagePathRe = regexp.MustCompile(`/page/\d+/?$`)
+var pagePathRe = lazyre.New(`/page/\d+/?$`)
 
 func normalizeListURL(u string) string {
 	u = pagePathRe.ReplaceAllString(u, "/")
@@ -180,8 +181,8 @@ func buildDetailURL(studioURL, slug string) string {
 // ---- listing page parsing ----
 
 var (
-	worksItemRe    = regexp.MustCompile(`(?s)<div[^>]*class="works-item"[^>]*>.*?</div>`)
-	slugFromHrefRe = regexp.MustCompile(`href="[^"]*/works/([\w-]+)/"`)
+	worksItemRe    = lazyre.New(`(?s)<div[^>]*class="works-item"[^>]*>.*?</div>`)
+	slugFromHrefRe = lazyre.New(`href="[^"]*/works/([\w-]+)/"`)
 )
 
 func parseListingSlugs(body []byte) []string {
@@ -203,7 +204,7 @@ func parseListingSlugs(body []byte) []string {
 	return slugs
 }
 
-var maxPageRe = regexp.MustCompile(`/page/(\d+)/`)
+var maxPageRe = lazyre.New(`/page/(\d+)/`)
 
 func extractMaxPage(body []byte) int {
 	matches := maxPageRe.FindAllSubmatch(body, -1)
@@ -217,7 +218,7 @@ func extractMaxPage(body []byte) int {
 	return best
 }
 
-var nextPageRe = regexp.MustCompile(`class="next page-numbers"`)
+var nextPageRe = lazyre.New(`class="next page-numbers"`)
 
 func hasNextPage(body []byte) bool {
 	return nextPageRe.Match(body)
@@ -226,17 +227,17 @@ func hasNextPage(body []byte) bool {
 // ---- detail page parsing ----
 
 var (
-	h1Re   = regexp.MustCompile(`<h1[^>]*>([^<]+)</h1>`)
-	descRe = regexp.MustCompile(`(?s)class="[^"]*work-introduction[^"]*"[^>]*>.*?<p>(.*?)</p>`)
+	h1Re   = lazyre.New(`<h1[^>]*>([^<]+)</h1>`)
+	descRe = lazyre.New(`(?s)class="[^"]*work-introduction[^"]*"[^>]*>.*?<p>(.*?)</p>`)
 
 	actressFieldRe    = regexp.MustCompile(`(?s)女優名\s*</th>\s*<td[^>]*>(.*?)</td>`)
 	directorFieldRe   = regexp.MustCompile(`(?s)監督名\s*</th>\s*<td[^>]*>(.*?)</td>`)
 	genreFieldRe      = regexp.MustCompile(`(?s)ジャンル名\s*</th>\s*<td[^>]*>(.*?)</td>`)
 	seriesFieldRe     = regexp.MustCompile(`(?s)シリーズ名\s*</th>\s*<td[^>]*>(.*?)</td>`)
-	durationFieldRe   = regexp.MustCompile(`(?s)収録時間\s*</th>\s*<td[^>]*>\s*(\d+)分`)
-	dvdDateFieldRe    = regexp.MustCompile(`(?s)DVD発売日\s*</th>\s*<td[^>]*>\s*(\d{4})年(\d{1,2})月(\d{1,2})日`)
-	streamDateFieldRe = regexp.MustCompile(`(?s)先行配信日\s*</th>\s*<td[^>]*>\s*(\d{4})年(\d{1,2})月(\d{1,2})日`)
-	linkTextRe        = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
+	durationFieldRe   = lazyre.New(`(?s)収録時間\s*</th>\s*<td[^>]*>\s*(\d+)分`)
+	dvdDateFieldRe    = lazyre.New(`(?s)DVD発売日\s*</th>\s*<td[^>]*>\s*(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	streamDateFieldRe = lazyre.New(`(?s)先行配信日\s*</th>\s*<td[^>]*>\s*(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	linkTextRe        = lazyre.New(`<a[^>]*>([^<]+)</a>`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL, slug, detailURL string, delay time.Duration) (models.Scene, error) {

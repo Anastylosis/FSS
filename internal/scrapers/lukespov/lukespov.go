@@ -5,8 +5,8 @@ package lukespov
 
 import (
 	"context"
-	"regexp"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/mymemberutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -59,7 +59,7 @@ func init() { scraper.Register(New()) }
 func (s *Scraper) ID() string         { return mm.Config().SiteID }
 func (s *Scraper) Patterns() []string { return []string{"lukespov.vip"} }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?lukespov\.vip(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?lukespov\.vip(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 

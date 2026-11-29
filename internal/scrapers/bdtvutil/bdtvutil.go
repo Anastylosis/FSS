@@ -8,13 +8,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -76,8 +76,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	studioIDRe = regexp.MustCompile(`(?:[?&]studio_id=|/display-movies/studio/)(\d+)`)
-	filterRe   = regexp.MustCompile(`^/(?:actor|display-movies/(?:category|director))/\d+/?$`)
+	studioIDRe = lazyre.New(`(?:[?&]studio_id=|/display-movies/studio/)(\d+)`)
+	filterRe   = lazyre.New(`^/(?:actor|display-movies/(?:category|director))/\d+/?$`)
 )
 
 func (s *Scraper) MatchesURL(raw string) bool {
@@ -109,18 +109,18 @@ type card struct {
 }
 
 var (
-	cardRe  = regexp.MustCompile(`<a href='[^']*/movie-details/(\d+)' class="title_x" title="([^"]*)">\s*<img src="([^"]*)"`)
-	totalRe = regexp.MustCompile(`out of <strong>(\d+)</strong> entries`)
+	cardRe  = lazyre.New(`<a href='[^']*/movie-details/(\d+)' class="title_x" title="([^"]*)">\s*<img src="([^"]*)"`)
+	totalRe = lazyre.New(`out of <strong>(\d+)</strong> entries`)
 
-	h1Re       = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
-	castRe     = regexp.MustCompile(`(?s)FULL CAST LIST:</strong>(.*?)<br`)
-	actorRe    = regexp.MustCompile(`(?s)/actor/\d+'>(.*?)</a>`)
-	studioRe   = regexp.MustCompile(`(?s)<strong>STUDIO</strong>:\s*(.*?)<br`)
-	directorRe = regexp.MustCompile(`(?s)DIRECTOR:</strong>\s*<a [^>]*>(.*?)</a>`)
-	dateRe     = regexp.MustCompile(`MOVIE RELEASE DATE:</b>\s*(\d{2}/\d{2}/\d{4})`)
-	categoryRe = regexp.MustCompile(`(?s)/display-movies/category/\d+'>(.*?)</a>`)
-	coverRe    = regexp.MustCompile(`<img src="(/img/movieimages/[^"]+/covers/[^"]+)"`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	h1Re       = lazyre.New(`(?s)<h1>(.*?)</h1>`)
+	castRe     = lazyre.New(`(?s)FULL CAST LIST:</strong>(.*?)<br`)
+	actorRe    = lazyre.New(`(?s)/actor/\d+'>(.*?)</a>`)
+	studioRe   = lazyre.New(`(?s)<strong>STUDIO</strong>:\s*(.*?)<br`)
+	directorRe = lazyre.New(`(?s)DIRECTOR:</strong>\s*<a [^>]*>(.*?)</a>`)
+	dateRe     = lazyre.New(`MOVIE RELEASE DATE:</b>\s*(\d{2}/\d{2}/\d{4})`)
+	categoryRe = lazyre.New(`(?s)/display-movies/category/\d+'>(.*?)</a>`)
+	coverRe    = lazyre.New(`<img src="(/img/movieimages/[^"]+/covers/[^"]+)"`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 // parseListing reads the movie cards and the total. The sidebar's "Top 10"

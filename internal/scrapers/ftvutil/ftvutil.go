@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -69,16 +70,16 @@ type ListingEntry struct {
 }
 
 var (
-	containerRe = regexp.MustCompile(`(?s)<div class="ModelContainer">(.*?)</div><!-- ModelContainer -->`)
-	listNameRe  = regexp.MustCompile(`class="ModelName"><h2>(.*?)</h2>`)
-	listDateRe  = regexp.MustCompile(`class="UpdateDate"><h3>(.*?)</h3>`)
-	listDurRe   = regexp.MustCompile(`(?s)class="VideoTime">.*?<h3>(\d+)\s*mins?</h3>`)
-	listTagRe   = regexp.MustCompile(`updatesCategories/\w+\.png"\s*title="([^"]*)"`)
-	listBioRe   = regexp.MustCompile(`(?s)class="Bio">\s*<p>(.*?)</p>`)
+	containerRe = lazyre.New(`(?s)<div class="ModelContainer">(.*?)</div><!-- ModelContainer -->`)
+	listNameRe  = lazyre.New(`class="ModelName"><h2>(.*?)</h2>`)
+	listDateRe  = lazyre.New(`class="UpdateDate"><h3>(.*?)</h3>`)
+	listDurRe   = lazyre.New(`(?s)class="VideoTime">.*?<h3>(\d+)\s*mins?</h3>`)
+	listTagRe   = lazyre.New(`updatesCategories/\w+\.png"\s*title="([^"]*)"`)
+	listBioRe   = lazyre.New(`(?s)class="Bio">\s*<p>(.*?)</p>`)
 	// Two ID extraction strategies: from thumbnail filename or from link href.
-	thumbIDRe = regexp.MustCompile(`ModelPhotoWide"\s*src="([^"]*tour-(\d+)\.jpg)"`)
-	hrefIDRe  = regexp.MustCompile(`<a\s+href="/update/[^"]*?-(\d+)\.html"><img\s+class="ModelPhotoWide"\s*src="([^"]*)"`)
-	thumbRe   = regexp.MustCompile(`ModelPhotoWide"\s*src="([^"]*)"`)
+	thumbIDRe = lazyre.New(`ModelPhotoWide"\s*src="([^"]*tour-(\d+)\.jpg)"`)
+	hrefIDRe  = lazyre.New(`<a\s+href="/update/[^"]*?-(\d+)\.html"><img\s+class="ModelPhotoWide"\s*src="([^"]*)"`)
+	thumbRe   = lazyre.New(`ModelPhotoWide"\s*src="([^"]*)"`)
 )
 
 func ParseDate(raw string) time.Time {
@@ -148,11 +149,11 @@ type DetailData struct {
 }
 
 var (
-	dataTitleRe = regexp.MustCompile(`data-title="[^"]*<span>([^<]*)</span>[^"]*Age:[^"]*<span>(\d+)</span>[^"]*Figure:[^"]*<span>([^<]*)</span>[^"]*Release date:[^"]*<span>([^<]*)</span>"`)
-	detTitleRe  = regexp.MustCompile(`<title>(.*?) on FTV\w+\.com Released (.*?)!`)
-	detBioRe    = regexp.MustCompile(`(?s)id="Bio">\s*<p>(.*?)</p>`)
-	detThumbRe  = regexp.MustCompile(`id="Magazine"\s*src="([^"]*)"`)
-	detHeightRe = regexp.MustCompile(`Height:</b>\s*([^<]+)`)
+	dataTitleRe = lazyre.New(`data-title="[^"]*<span>([^<]*)</span>[^"]*Age:[^"]*<span>(\d+)</span>[^"]*Figure:[^"]*<span>([^<]*)</span>[^"]*Release date:[^"]*<span>([^<]*)</span>"`)
+	detTitleRe  = lazyre.New(`<title>(.*?) on FTV\w+\.com Released (.*?)!`)
+	detBioRe    = lazyre.New(`(?s)id="Bio">\s*<p>(.*?)</p>`)
+	detThumbRe  = lazyre.New(`id="Magazine"\s*src="([^"]*)"`)
+	detHeightRe = lazyre.New(`Height:</b>\s*([^<]+)`)
 )
 
 func ParseDetailPage(body []byte) DetailData {

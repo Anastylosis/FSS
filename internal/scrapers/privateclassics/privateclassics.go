@@ -41,12 +41,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -84,7 +84,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?privateclassics\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?privateclassics\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -98,24 +98,24 @@ var (
 	// Note the trailing space before the closing `"` — that's how the
 	// site emits the class attribute and the strict match keeps us from
 	// false-positiving on `class="scene"` strings elsewhere in the page.
-	cardStartRe = regexp.MustCompile(`<article class="content video scene `)
+	cardStartRe = lazyre.New(`<article class="content video scene `)
 	// Scene URL — `/en/scene/{Slug-With-Caps}/{id}` on privateclassics.com.
 	// The slug contains mixed case (Liz-Honey-…), so we accept any non-`/`
 	// chars; ID is the numeric tail.
-	sceneURLRe = regexp.MustCompile(
+	sceneURLRe = lazyre.New(
 		`href="(https?://(?:www\.)?privateclassics\.com/en/scene/[^"]+/(\d+))"`,
 	)
 	// Title — `<h1><a href="…/en/scene/…">Title</a></h1>`.
-	titleH1Re = regexp.MustCompile(`(?s)<h1>\s*<a[^>]+href="[^"]+/en/scene/[^"]+/\d+"[^>]*>\s*([^<]+?)\s*</a>\s*</h1>`)
+	titleH1Re = lazyre.New(`(?s)<h1>\s*<a[^>]+href="[^"]+/en/scene/[^"]+/\d+"[^>]*>\s*([^<]+?)\s*</a>\s*</h1>`)
 	// Performer link — `<a href="/en/pornstar/{N}-{slug}">Name</a>` inside
 	// `<ul class="list-models">`.
-	performerRe = regexp.MustCompile(
+	performerRe = lazyre.New(
 		`<a[^>]+href="[^"]*/en/pornstar/\d+-[^"]+"[^>]*>\s*([^<]+?)\s*</a>`,
 	)
 	// Thumbnail — `<img data-src="…">` (lazyload).
-	thumbRe = regexp.MustCompile(`<img[^>]+data-src="(https?://pclassics77\.st-content\.com/[^"]+)"`)
+	thumbRe = lazyre.New(`<img[^>]+data-src="(https?://pclassics77\.st-content\.com/[^"]+)"`)
 	// Largest /en/scenes/{N}/ page number in the pagination block.
-	pageLinkRe = regexp.MustCompile(`href="[^"]*/en/scenes/(\d+)/?"`)
+	pageLinkRe = lazyre.New(`href="[^"]*/en/scenes/(\d+)/?"`)
 )
 
 type sceneItem struct {
@@ -186,7 +186,7 @@ func (s *Scraper) listingURL(page int) string {
 	return fmt.Sprintf("%s/en/scenes/%d/", s.base, page)
 }
 
-var pornstarPathRe = regexp.MustCompile(`/(?:en/)?pornstar/(\d+-[A-Za-z0-9-]+)`)
+var pornstarPathRe = lazyre.New(`/(?:en/)?pornstar/(\d+-[A-Za-z0-9-]+)`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -58,12 +59,12 @@ type Scraper struct {
 }
 
 var (
-	idRe        = regexp.MustCompile(`/videos?/(\d+)/`)
-	listHrefRe  = regexp.MustCompile(`href="[^"]*/videos?/(\d+)/`)
-	listStartRe = regexp.MustCompile(`id="list_videos_common_videos`)
-	listEndRe   = regexp.MustCompile(`id="list_albums_|_webcams_strip"`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
-	localeRe    = regexp.MustCompile(`^[a-z]{2}$`)
+	idRe        = lazyre.New(`/videos?/(\d+)/`)
+	listHrefRe  = lazyre.New(`href="[^"]*/videos?/(\d+)/`)
+	listStartRe = lazyre.New(`id="list_videos_common_videos`)
+	listEndRe   = lazyre.New(`id="list_albums_|_webcams_strip"`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
+	localeRe    = lazyre.New(`^[a-z]{2}$`)
 )
 
 func New(cfg SiteConfig) *Scraper {

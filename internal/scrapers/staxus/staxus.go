@@ -10,11 +10,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -41,7 +41,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?staxus\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?staxus\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -99,13 +99,13 @@ func (s *Scraper) fetchCards(ctx context.Context, pageURL string) ([]string, err
 
 var (
 	// Each listing card opens with this wrapper carrying the numeric set id.
-	cardSplitRe = regexp.MustCompile(`<div class="update_details" data-setid="\d+"`)
-	setIDRe     = regexp.MustCompile(`gallery\.php\?id=(\d+)&type=vids`)
-	titleRe     = regexp.MustCompile(`class="title_bar_movie"[^>]*href="([^"]*type=vids)"[^>]*><span itemprop="name">([^<]*)</span>`)
-	thumbRe     = regexp.MustCompile(`background-image:\s*url\(([^)]+)\)`)
-	modelsRe    = regexp.MustCompile(`(?s)class="update_models">(.*?)</div>`)
-	actorNameRe = regexp.MustCompile(`itemprop="name">([^<]+)</span>`)
-	dateRe      = regexp.MustCompile(`<span>\s*(\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4})\s*</span>`)
+	cardSplitRe = lazyre.New(`<div class="update_details" data-setid="\d+"`)
+	setIDRe     = lazyre.New(`gallery\.php\?id=(\d+)&type=vids`)
+	titleRe     = lazyre.New(`class="title_bar_movie"[^>]*href="([^"]*type=vids)"[^>]*><span itemprop="name">([^<]*)</span>`)
+	thumbRe     = lazyre.New(`background-image:\s*url\(([^)]+)\)`)
+	modelsRe    = lazyre.New(`(?s)class="update_models">(.*?)</div>`)
+	actorNameRe = lazyre.New(`itemprop="name">([^<]+)</span>`)
+	dateRe      = lazyre.New(`<span>\s*(\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4})\s*</span>`)
 )
 
 func toScene(studioURL, card string, now time.Time) (models.Scene, bool) {

@@ -24,13 +24,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -71,7 +71,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?producersfun\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?producersfun\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -90,9 +90,9 @@ type urlset struct {
 }
 
 var (
-	videoURLRe = regexp.MustCompile(`/video/([^/?#]+)$`)
+	videoURLRe = lazyre.New(`/video/([^/?#]+)$`)
 	// The performers index (/performers) is not a performer.
-	performerURLRe = regexp.MustCompile(`/performer/([^/?#]+)$`)
+	performerURLRe = lazyre.New(`/performer/([^/?#]+)$`)
 )
 
 type catalogue struct {
@@ -218,18 +218,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- detail ----
 
 var (
-	h1Re = regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`)
+	h1Re = lazyre.New(`(?s)<h1[^>]*>(.*?)</h1>`)
 	// The description is the paragraph straight after the heading.
-	descRe = regexp.MustCompile(`(?s)</h1>\s*<p>(.*?)</p>`)
+	descRe = lazyre.New(`(?s)</h1>\s*<p>(.*?)</p>`)
 	// One paragraph holds date, runtime and a photo count.
-	metaRe     = regexp.MustCompile(`(?s)<p class="video-date">(.*?)</p>`)
-	dateRe     = regexp.MustCompile(`([A-Z][a-z]+ \d{1,2}(?:st|nd|rd|th), \d{4})`)
-	durationRe = regexp.MustCompile(`(\d{1,2}:\d{2}(?::\d{2})?)`)
-	tagsRe     = regexp.MustCompile(`(?s)<p class=['"]video-tags['"]>(.*?)</p>`)
-	tagRe      = regexp.MustCompile(`<a href=['"][^'"]*tags[^'"]*['"]>([^<]+)</a>`)
+	metaRe     = lazyre.New(`(?s)<p class="video-date">(.*?)</p>`)
+	dateRe     = lazyre.New(`([A-Z][a-z]+ \d{1,2}(?:st|nd|rd|th), \d{4})`)
+	durationRe = lazyre.New(`(\d{1,2}:\d{2}(?::\d{2})?)`)
+	tagsRe     = lazyre.New(`(?s)<p class=['"]video-tags['"]>(.*?)</p>`)
+	tagRe      = lazyre.New(`<a href=['"][^'"]*tags[^'"]*['"]>([^<]+)</a>`)
 	// The player poster is the highest-resolution frame the page exposes.
-	thumbRe    = regexp.MustCompile(`(https://[a-z0-9]+\.cloudfront\.net/videos/[^"'\s]+\.jpg)`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	thumbRe    = lazyre.New(`(https://[a-z0-9]+\.cloudfront\.net/videos/[^"'\s]+\.jpg)`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL, slug string, performers []string, now time.Time) (models.Scene, bool) {

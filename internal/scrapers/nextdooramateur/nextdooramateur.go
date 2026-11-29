@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -124,7 +125,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 // ---- discovery ----
 
-var previewHrefRe = regexp.MustCompile(`(?i)href="([^"]*previews?/[^"]+\.html?)"`)
+var previewHrefRe = lazyre.New(`(?i)href="([^"]*previews?/[^"]+\.html?)"`)
 
 type previewRef struct {
 	id  string
@@ -296,18 +297,18 @@ func (s *Scraper) fetchPreview(ctx context.Context, ref previewRef, studioURL st
 // ---- parsing ----
 
 var (
-	scriptRe  = regexp.MustCompile(`(?is)<(script|style)\b.*?</(?:script|style)>`)
-	commentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
-	tagSplit  = regexp.MustCompile(`<[^>]*>`)
-	wsRe      = regexp.MustCompile(`\s+`)
-	nameRe    = regexp.MustCompile(`(?i)\bName\s*:\s*([A-Za-z][A-Za-z.'\- ]{1,40}?)\s*(?:Age\s*:|From\s*:|Location\s*:|The\s*Story|Gangbang|$)`)
-	imgSrcRe  = regexp.MustCompile(`(?i)<img[^>]+src="([^"]+)"`)
-	datedSlug = regexp.MustCompile(`^(\d{2})(\d{2})(\d{4})_(.+)$`)
+	scriptRe  = lazyre.New(`(?is)<(script|style)\b.*?</(?:script|style)>`)
+	commentRe = lazyre.New(`(?s)<!--.*?-->`)
+	tagSplit  = lazyre.New(`<[^>]*>`)
+	wsRe      = lazyre.New(`\s+`)
+	nameRe    = lazyre.New(`(?i)\bName\s*:\s*([A-Za-z][A-Za-z.'\- ]{1,40}?)\s*(?:Age\s*:|From\s*:|Location\s*:|The\s*Story|Gangbang|$)`)
+	imgSrcRe  = lazyre.New(`(?i)<img[^>]+src="([^"]+)"`)
+	datedSlug = lazyre.New(`^(\d{2})(\d{2})(\d{4})_(.+)$`)
 	// Most of the network suffixes a slug with the shoot's month and day and
 	// no year (`victory_0520`, `dakodabrooks_0630`). It is stripped from a
 	// title built out of the slug, and deliberately not turned into a date:
 	// without a year there is nothing to store.
-	daySuffix = regexp.MustCompile(`_\d{4}$`)
+	daySuffix = lazyre.New(`_\d{4}$`)
 )
 
 // minStoryLen is the shortest text node treated as prose. Every page is a

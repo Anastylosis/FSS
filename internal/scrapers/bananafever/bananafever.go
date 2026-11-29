@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -54,14 +55,14 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?bananafever\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?bananafever\.com(?:/|$)`)
 	// Scene paths are `/video/{slug}-{id}`. The `/cn/video/…` and other
 	// language prefixes address the same scene and are deliberately not
 	// matched — following them would store every scene once per language.
-	scenePathRe = regexp.MustCompile(`^/video/([A-Za-z0-9-]+)$`)
+	scenePathRe = lazyre.New(`^/video/([A-Za-z0-9-]+)$`)
 	// The trailing token of the slug is the site's own short id.
 	sceneIDRe = regexp.MustCompile(`-([A-Za-z0-9]{6})$`)
-	locRe     = regexp.MustCompile(`<loc>\s*([^<\s]+)\s*</loc>`)
+	locRe     = lazyre.New(`<loc>\s*([^<\s]+)\s*</loc>`)
 )
 
 func (s *Scraper) ID() string { return siteID }
@@ -264,7 +265,7 @@ func (s *Scraper) fetch(ctx context.Context, u string) ([]byte, error) {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

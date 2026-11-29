@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -54,16 +54,16 @@ func New(cfg SiteConfig) *Scraper {
 	}
 }
 
-var apiKeyRe = regexp.MustCompile(`"algolia"\s*:\s*\{[^}]*"apiKey"\s*:\s*"([^"]+)"`)
-var actorURLRe = regexp.MustCompile(`/(?:pornstar|model)/view/[^/]+/(\d+)`)
-var serieURLRe = regexp.MustCompile(`/en/serie/(\d+)/`)
+var apiKeyRe = lazyre.New(`"algolia"\s*:\s*\{[^}]*"apiKey"\s*:\s*"([^"]+)"`)
+var actorURLRe = lazyre.New(`/(?:pornstar|model)/view/[^/]+/(\d+)`)
+var serieURLRe = lazyre.New(`/en/serie/(\d+)/`)
 
 // A brand is addressed two ways. `/en/channel/{slug}` and `/en/studio/{slug}`
 // are aliases for the same marketing page (byte-identical responses), and
 // `/en/videos/sites/{slug}` is the sub-site listing the network hubs link to.
 var (
-	channelURLRe = regexp.MustCompile(`/(?:[a-z]{2}/)?(?:channel|studio)/([A-Za-z0-9._-]+)`)
-	siteURLRe    = regexp.MustCompile(`/(?:[a-z]{2}/)?videos/sites/([A-Za-z0-9._-]+)`)
+	channelURLRe = lazyre.New(`/(?:[a-z]{2}/)?(?:channel|studio)/([A-Za-z0-9._-]+)`)
+	siteURLRe    = lazyre.New(`/(?:[a-z]{2}/)?videos/sites/([A-Za-z0-9._-]+)`)
 )
 
 func (s *Scraper) refererBase() string {

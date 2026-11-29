@@ -74,6 +74,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -270,28 +271,28 @@ var (
 	// cardStartRe matches the opening `<div class="item …">` of one
 	// catalogue card. Card body runs to the next match or end of
 	// document.
-	cardStartRe = regexp.MustCompile(`<div class="item no-nth col-12[^"]*">`)
+	cardStartRe = lazyre.New(`<div class="item no-nth col-12[^"]*">`)
 	// urlAndIDRe pulls `/tour/model/{ID}/{slug}.html` out of the card
 	// header anchor.
-	urlAndIDRe = regexp.MustCompile(`<a href="(/tour/model/(\d+)/[^"]+)"\s+class="thumbnail-link"`)
+	urlAndIDRe = lazyre.New(`<a href="(/tour/model/(\d+)/[^"]+)"\s+class="thumbnail-link"`)
 	// thumbRe pulls the pspthumbnails CDN URL out of the card header img.
-	thumbRe = regexp.MustCompile(`<img src="(https://[^"]+/pspthumbnails/\d+\.jpg)"`)
+	thumbRe = lazyre.New(`<img src="(https://[^"]+/pspthumbnails/\d+\.jpg)"`)
 	// titleRe pulls the anchor text from `<div class="video-meta-title">`.
-	titleRe = regexp.MustCompile(`(?s)<div class="video-meta-title">\s*<a[^>]*>([^<]+)</a>`)
+	titleRe = lazyre.New(`(?s)<div class="video-meta-title">\s*<a[^>]*>([^<]+)</a>`)
 	// performerRe pulls the model name from `<div class="marker …">`.
-	performerRe = regexp.MustCompile(`<div class="marker left font-white">\s*([^<]+?)\s*</div>`)
+	performerRe = lazyre.New(`<div class="marker left font-white">\s*([^<]+?)\s*</div>`)
 	// dateRe matches MM/DD/YYYY at the start of `<div class="video-meta right …">`.
-	dateRe = regexp.MustCompile(`<div class="video-meta right font-white">\s*(\d{2}/\d{2}/\d{4})`)
+	dateRe = lazyre.New(`<div class="video-meta right font-white">\s*(\d{2}/\d{2}/\d{4})`)
 	// viewsRe matches the inline view count. The live HTML wraps the
 	// `<i>` tag across two lines (`<i\n class="…">`), so the gap
 	// between `<i` and `class` must be tolerant of whitespace — the
 	// fixture used in unit tests has a single space and would have
 	// matched a stricter regex while production would not.
-	viewsRe = regexp.MustCompile(`<i\s+class="fa fa-eye"></i>(\d+)`)
+	viewsRe = lazyre.New(`<i\s+class="fa fa-eye"></i>(\d+)`)
 	// likesRe captures the like count from `<span class="{ID}-likes">…</span>`.
-	likesRe = regexp.MustCompile(`<span\s+class="\d+-likes">\s*(\d+)\s*</span>`)
+	likesRe = lazyre.New(`<span\s+class="\d+-likes">\s*(\d+)\s*</span>`)
 	// totalPagesRe matches `page=N` references; the highest wins.
-	totalPagesRe = regexp.MustCompile(`page=(\d+)`)
+	totalPagesRe = lazyre.New(`page=(\d+)`)
 
 	// ---- per-site /videos parsers ----
 	//
@@ -302,11 +303,11 @@ var (
 	// We unify on the underlying href pattern — it captures every scene
 	// the page lists across either template — and treat the rest of the
 	// fields as opportunistic enrichments.
-	perSiteHrefRe  = regexp.MustCompile(`href="(?:/)?(?:model|set)/(\d+)/([^"?]+)\.html\?[^"]*"`)
-	perSiteThumbRe = regexp.MustCompile(`<img[^>]+src="((?:https?:)?//[^"]*(?:pspthumbnails|contentthumbs)/+\d+[^"]*\.jpg)"`)
+	perSiteHrefRe  = lazyre.New(`href="(?:/)?(?:model|set)/(\d+)/([^"?]+)\.html\?[^"]*"`)
+	perSiteThumbRe = lazyre.New(`<img[^>]+src="((?:https?:)?//[^"]*(?:pspthumbnails|contentthumbs)/+\d+[^"]*\.jpg)"`)
 
 	// perSiteDateRe captures `Month D, YYYY` from `<div class="sceneDate">…</div>` (Dee template).
-	perSiteDateRe = regexp.MustCompile(`<div class="sceneDate">\s*([A-Z][a-z]+ \d{1,2}, \d{4})\s*</div>`)
+	perSiteDateRe = lazyre.New(`<div class="sceneDate">\s*([A-Z][a-z]+ \d{1,2}, \d{4})\s*</div>`)
 )
 
 type card struct {
@@ -541,12 +542,12 @@ func slugToTitle(slug string) string {
 // synthesise the scene URL as `{base}/#scene-{sceneID}` so each scene
 // has a stable anchor.
 var (
-	tbsmCardStartRe = regexp.MustCompile(`<div class="scenesbgcolor">`)
-	tbsmImgRe       = regexp.MustCompile(`<img[^>]+src="([^"]+)"[^>]+class="[^"]*scene-thumb"`)
-	tbsmThumbIDRe   = regexp.MustCompile(`tbsm_contentthumbs/\d+/\d+/(\d+)`)
-	tbsmTitleRe     = regexp.MustCompile(`(?s)<a[^>]+href="/join">\s*<h4>\s*([^<]+?)\s*</h4>`)
-	tbsmDescRe      = regexp.MustCompile(`<p class="description">\s*([^<]+?)\s*</p>`)
-	tbsmDurationRe  = regexp.MustCompile(`Video:\s*(\d+:\d+)`)
+	tbsmCardStartRe = lazyre.New(`<div class="scenesbgcolor">`)
+	tbsmImgRe       = lazyre.New(`<img[^>]+src="([^"]+)"[^>]+class="[^"]*scene-thumb"`)
+	tbsmThumbIDRe   = lazyre.New(`tbsm_contentthumbs/\d+/\d+/(\d+)`)
+	tbsmTitleRe     = lazyre.New(`(?s)<a[^>]+href="/join">\s*<h4>\s*([^<]+?)\s*</h4>`)
+	tbsmDescRe      = lazyre.New(`<p class="description">\s*([^<]+?)\s*</p>`)
+	tbsmDurationRe  = lazyre.New(`Video:\s*(\d+:\d+)`)
 )
 
 func parsePerSiteCardsTbsm(body []byte, siteBase string) ([]card, int) {
@@ -625,11 +626,11 @@ func parsePerSiteCardsTbsm(body []byte, siteBase string) ([]card, int) {
 // The scene "ID" is the URL slug — there's no numeric content ID
 // exposed. Pagination is `categories/Movies_{N}_d.html`, not `?page=N`.
 var (
-	moviesCardStartRe = regexp.MustCompile(`<div class="updateItem"[^>]*>`)
-	moviesHrefRe      = regexp.MustCompile(`<a\s+href="(https?://[^"]+/updates/([^"./]+)\.html)"`)
-	moviesThumbRe     = regexp.MustCompile(`<img[^>]+class="stdimage[^"]*"[^>]+src="([^"]+)"`)
-	moviesTitleRe     = regexp.MustCompile(`(?s)<h4>\s*<a[^>]*>\s*([^<]+?)\s*</a>\s*</h4>`)
-	moviesPageRe      = regexp.MustCompile(`Movies_(\d+)_d\.html`)
+	moviesCardStartRe = lazyre.New(`<div class="updateItem"[^>]*>`)
+	moviesHrefRe      = lazyre.New(`<a\s+href="(https?://[^"]+/updates/([^"./]+)\.html)"`)
+	moviesThumbRe     = lazyre.New(`<img[^>]+class="stdimage[^"]*"[^>]+src="([^"]+)"`)
+	moviesTitleRe     = lazyre.New(`(?s)<h4>\s*<a[^>]*>\s*([^<]+?)\s*</a>\s*</h4>`)
+	moviesPageRe      = lazyre.New(`Movies_(\d+)_d\.html`)
 )
 
 func parsePerSiteCardsMovies(body []byte, performer string) ([]card, int) {
@@ -700,7 +701,7 @@ func parseDurationColon(s string) int {
 	return 0
 }
 
-var wsRe = regexp.MustCompile(`\s+`)
+var wsRe = lazyre.New(`\s+`)
 
 func cleanText(s string) string {
 	if s == "" {

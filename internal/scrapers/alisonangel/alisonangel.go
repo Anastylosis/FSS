@@ -6,13 +6,13 @@ import (
 	"html"
 	"net/http"
 	neturl "net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -44,7 +44,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?alisonangel\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?alisonangel\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -68,19 +68,19 @@ type listingEntry struct {
 }
 
 var (
-	epboxRe    = regexp.MustCompile(`(?s)<div class="epbox">(.*?)</div>\s*<div class="clear">`)
-	eplistRe   = regexp.MustCompile(`<div class="eplistcell"><a href="(/episode/[^"]+)"`)
-	epTitleRe  = regexp.MustCompile(`<div class="eptitle"><a href="[^"]*">([^<]+)</a></div>`)
-	epDateRe   = regexp.MustCompile(`<strong>Release Date:</strong>\s*(\d{4}-\d{2}-\d{2})`)
-	epDurRe    = regexp.MustCompile(`<strong>Video Length:</strong>\s*(\d+):(\d+)\s*mins?`)
-	epThumbRe  = regexp.MustCompile(`<div class="episodepic2"><a href="[^"]*"><img src="([^"]*)"`)
-	epLinkRe   = regexp.MustCompile(`<a href="(/episode/[^"]+)"`)
-	slugIDRe   = regexp.MustCompile(`-(\d+)\.html$`)
-	detTitleRe = regexp.MustCompile(`<div class="episodetitle"><a[^>]*>([^<]+)</a></div>`)
-	detDurRe   = regexp.MustCompile(`<div class="ep_vids"><strong>(\d+):(\d+)\s*mins?</strong>`)
-	detDescRe  = regexp.MustCompile(`(?s)<div class="epdetails">(.*?)</div>`)
-	detThumbRe = regexp.MustCompile(`<div class="episodepic"><a[^>]*><img src="([^"]*)"`)
-	continueRe = regexp.MustCompile(`<a href="(/episode/[^"]*)"[^>]*><img src="/images/bt_continue1\.jpg"`)
+	epboxRe    = lazyre.New(`(?s)<div class="epbox">(.*?)</div>\s*<div class="clear">`)
+	eplistRe   = lazyre.New(`<div class="eplistcell"><a href="(/episode/[^"]+)"`)
+	epTitleRe  = lazyre.New(`<div class="eptitle"><a href="[^"]*">([^<]+)</a></div>`)
+	epDateRe   = lazyre.New(`<strong>Release Date:</strong>\s*(\d{4}-\d{2}-\d{2})`)
+	epDurRe    = lazyre.New(`<strong>Video Length:</strong>\s*(\d+):(\d+)\s*mins?`)
+	epThumbRe  = lazyre.New(`<div class="episodepic2"><a href="[^"]*"><img src="([^"]*)"`)
+	epLinkRe   = lazyre.New(`<a href="(/episode/[^"]+)"`)
+	slugIDRe   = lazyre.New(`-(\d+)\.html$`)
+	detTitleRe = lazyre.New(`<div class="episodetitle"><a[^>]*>([^<]+)</a></div>`)
+	detDurRe   = lazyre.New(`<div class="ep_vids"><strong>(\d+):(\d+)\s*mins?</strong>`)
+	detDescRe  = lazyre.New(`(?s)<div class="epdetails">(.*?)</div>`)
+	detThumbRe = lazyre.New(`<div class="episodepic"><a[^>]*><img src="([^"]*)"`)
+	continueRe = lazyre.New(`<a href="(/episode/[^"]*)"[^>]*><img src="/images/bt_continue1\.jpg"`)
 )
 
 func parseSlugID(href string) string {

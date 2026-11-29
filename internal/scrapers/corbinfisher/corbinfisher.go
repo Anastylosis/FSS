@@ -11,13 +11,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -53,7 +53,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?corbinfisher\.com(?:/|$)`)
+var matchRe = lazyre.New(`(?i)^https?://(?:www\.)?corbinfisher\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -71,31 +71,31 @@ var (
 	// thumbnail nests enough empty divs to end any non-greedy match early.
 	cardStart = []byte(`<div class="item item-update">`)
 	// cardHrefRe captures the trailer URL inside a card.
-	cardHrefRe = regexp.MustCompile(`href="[^"]*?/tour/trailers/([^"]+)\.html"[^>]*?title="([^"]*)"`)
+	cardHrefRe = lazyre.New(`href="[^"]*?/tour/trailers/([^"]+)\.html"[^>]*?title="([^"]*)"`)
 	// cardThumbRe captures the card thumbnail (token-signed CDN URL).
-	cardThumbRe = regexp.MustCompile(`class="update_thumb thumbs stdimage"[^>]*?src0_1x="([^"]+)"`)
+	cardThumbRe = lazyre.New(`class="update_thumb thumbs stdimage"[^>]*?src0_1x="([^"]+)"`)
 	// cardPlaceholderRe captures the poster of a hover-preview card.
-	cardPlaceholderRe = regexp.MustCompile(`<img src="([^"]+)"[^>]*?class="video_placeholder"`)
+	cardPlaceholderRe = lazyre.New(`<img src="([^"]+)"[^>]*?class="video_placeholder"`)
 	// nextPageRe captures the target of each pagination "next" link.
-	nextPageRe = regexp.MustCompile(`href="[^"]*?/tour/categories/guys/(\d+)/latest/" class="next-page"`)
+	nextPageRe = lazyre.New(`href="[^"]*?/tour/categories/guys/(\d+)/latest/" class="next-page"`)
 	// cardTimeRe captures "MM:SS Minutes" from the item-meta block.
-	cardTimeRe = regexp.MustCompile(`<div class="time">\s*(\d+:\d{2})`)
+	cardTimeRe = lazyre.New(`<div class="time">\s*(\d+:\d{2})`)
 
 	// detailTitleRe captures the scene title from the memberInfo header.
-	detailTitleRe = regexp.MustCompile(`(?s)<div class="blogSpace memberInfo">\s*<h2>([^<]+)</h2>`)
+	detailTitleRe = lazyre.New(`(?s)<div class="blogSpace memberInfo">\s*<h2>([^<]+)</h2>`)
 	// detailDateRe captures the "Added:" date.
-	detailDateRe = regexp.MustCompile(`<span>Added:</span>\s*([^|<]+?)\s*\|`)
+	detailDateRe = lazyre.New(`<span>Added:</span>\s*([^|<]+?)\s*\|`)
 	// detailDurRe captures "Video Length: MM:SS".
-	detailDurRe = regexp.MustCompile(`<span>Video Length:</span>\s*(\d+:\d{2})`)
+	detailDurRe = lazyre.New(`<span>Video Length:</span>\s*(\d+:\d{2})`)
 	// detailFeatBlockRe isolates the "Featuring:" model list.
-	detailFeatBlockRe = regexp.MustCompile(`(?s)<div class="modelFeaturing">(.*?)</div>`)
+	detailFeatBlockRe = lazyre.New(`(?s)<div class="modelFeaturing">(.*?)</div>`)
 	// detailModelRe captures each model name from the featuring block.
-	detailModelRe = regexp.MustCompile(`<a href="[^"]*?/tour/models/[^"]+\.html">([^<]+)</a>`)
+	detailModelRe = lazyre.New(`<a href="[^"]*?/tour/models/[^"]+\.html">([^<]+)</a>`)
 	// detailDescRe captures the description paragraph.
-	detailDescRe = regexp.MustCompile(`(?s)<div class="description">\s*<h4>[^<]*</h4>\s*<p>(.*?)</p>`)
+	detailDescRe = lazyre.New(`(?s)<div class="description">\s*<h4>[^<]*</h4>\s*<p>(.*?)</p>`)
 
 	// modelPageRe detects a model scenes page (/tour/models/{Name}.html).
-	modelPageRe = regexp.MustCompile(`(?i)/tour/models/[^/]+\.html$`)
+	modelPageRe = lazyre.New(`(?i)/tour/models/[^/]+\.html$`)
 )
 
 type listItem struct {
@@ -363,7 +363,7 @@ func parseDetailPage(body []byte) detailData {
 }
 
 // cleanDescription strips <br> tags and collapses whitespace.
-var brRe = regexp.MustCompile(`(?i)<br\s*/?>`)
+var brRe = lazyre.New(`(?i)<br\s*/?>`)
 
 func cleanDescription(s string) string {
 	s = brRe.ReplaceAllString(s, "\n")

@@ -8,11 +8,11 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -25,21 +25,21 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?sheerandlace\.com(?:/|$)`)
-	sortRe  = regexp.MustCompile(`/tour/categories/movies/\d+/([a-z]+)/?`)
-	modelRe = regexp.MustCompile(`/tour/models/([^/?#]+)\.html`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?sheerandlace\.com(?:/|$)`)
+	sortRe  = lazyre.New(`/tour/categories/movies/\d+/([a-z]+)/?`)
+	modelRe = lazyre.New(`/tour/models/([^/?#]+)\.html`)
 
-	cardSplitRe = regexp.MustCompile(`<div class="item-video`)
-	linkRe      = regexp.MustCompile(`(?s)<h4>\s*<a href="([^"]+/trailers/[^"]+)"[^>]*>(.*?)</a>`)
-	thumbRe     = regexp.MustCompile(`<img src="([^"]+)"[^>]*class="video_placeholder"`)
-	thumbIDRe   = regexp.MustCompile(`/(\d+)-1x\.\w+$`)
-	castRe      = regexp.MustCompile(`(?s)<div class="pornstars">(.*?)</div>`)
-	castItemRe  = regexp.MustCompile(`(?s)<a [^>]*>(.*?)</a>`)
-	timeRe      = regexp.MustCompile(`(?s)<div class="time">(.*?)</div>`)
-	clockRe     = regexp.MustCompile(`\d+(?::\d{2}){1,2}\s*$`)
-	dateRe      = regexp.MustCompile(`<div class="date">\s*(\d{4}-\d{2}-\d{2})`)
-	setsIDRe    = regexp.MustCompile(`sets\.php\?id=(\d+)`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	cardSplitRe = lazyre.New(`<div class="item-video`)
+	linkRe      = lazyre.New(`(?s)<h4>\s*<a href="([^"]+/trailers/[^"]+)"[^>]*>(.*?)</a>`)
+	thumbRe     = lazyre.New(`<img src="([^"]+)"[^>]*class="video_placeholder"`)
+	thumbIDRe   = lazyre.New(`/(\d+)-1x\.\w+$`)
+	castRe      = lazyre.New(`(?s)<div class="pornstars">(.*?)</div>`)
+	castItemRe  = lazyre.New(`(?s)<a [^>]*>(.*?)</a>`)
+	timeRe      = lazyre.New(`(?s)<div class="time">(.*?)</div>`)
+	clockRe     = lazyre.New(`\d+(?::\d{2}){1,2}\s*$`)
+	dateRe      = lazyre.New(`<div class="date">\s*(\d{4}-\d{2}-\d{2})`)
+	setsIDRe    = lazyre.New(`sets\.php\?id=(\d+)`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 // Scraper implements scraper.StudioScraper for sheerandlace.com.

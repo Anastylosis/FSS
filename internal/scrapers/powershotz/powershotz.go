@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -56,7 +56,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?powershotz\.com(?:/[^/?#]*)?/?(?:[?#].*)?$`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?powershotz\.com(?:/[^/?#]*)?/?(?:[?#].*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -214,7 +214,7 @@ func modelFromURL(studioURL string) (string, error) {
 	return p, nil
 }
 
-var clipIDRe = regexp.MustCompile(`(?i)^(?:\d+|pzv\d+)$`)
+var clipIDRe = lazyre.New(`(?i)^(?:\d+|pzv\d+)$`)
 
 // performers maps clip ID to performer names for the given clips. The stars
 // endpoint answers per clip or per model; whichever needs fewer requests wins.
@@ -308,7 +308,7 @@ loop:
 
 // trailingDigitsRe strips the shoot counter the site appends to a returning
 // model ("Ally2" is Ally's second set).
-var trailingDigitsRe = regexp.MustCompile(`^(\D+?)\d+$`)
+var trailingDigitsRe = lazyre.New(`^(\D+?)\d+$`)
 
 // normalizePerformers splits duo entries ("Aubry & Tatum") and drops the
 // shoot counter, de-duplicating while keeping order.

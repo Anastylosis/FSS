@@ -54,6 +54,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -116,40 +117,40 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // We then slice from there to the next card start (or end of page) and extract
 // each field with a focused regex.
 var (
-	cardStartRe = regexp.MustCompile(`<div class="modelfeature[^"]*"`)
+	cardStartRe = lazyre.New(`<div class="modelfeature[^"]*"`)
 	// set-target IDs come in the form "set-target-{sceneID}-{thumbID}". We use
 	// the first number as the stable scene ID.
-	sceneIDRe = regexp.MustCompile(`id="set-target-(\d+)-\d+"`)
+	sceneIDRe = lazyre.New(`id="set-target-(\d+)-\d+"`)
 	// modeldata block — title + date + performers area. Markup varies between
 	// sister sites: most write `<div class="modeldata">` but a few (e.g.
 	// pornonstage) inject a stray space `<div class="modeldata" >`. Accept
 	// both, plus any extra classes mixed in.
-	modeldataRe = regexp.MustCompile(`(?s)<div class="modeldata[^"]*"\s*[^>]*>(.*?)</div>`)
+	modeldataRe = lazyre.New(`(?s)<div class="modeldata[^"]*"\s*[^>]*>(.*?)</div>`)
 	// Inside modeldata: the first <a> wraps the user-facing title.
 	// Title is the anchor's text content; the title= attribute holds an
 	// internal short code that we ignore.
-	titleRe = regexp.MustCompile(`(?s)<a [^>]*style="[^"]*font-size[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
+	titleRe = lazyre.New(`(?s)<a [^>]*style="[^"]*font-size[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
 	// Date forms seen across sister sites:
 	//   - sexycuckold:    `Date <font color="#48ff00">2026-05-28</font>`
 	//   - pornonstage:    `Updated 2026-05-28`
 	//   - other variants: bare `<font>2026-05-28</font>` after a label
 	// The bare YYYY-MM-DD with optional <font> wrapper covers all cases.
-	dateRe = regexp.MustCompile(`(?:Date|Updated)\s*(?:<font[^>]*>)?\s*(\d{4}-\d{2}-\d{2})`)
+	dateRe = lazyre.New(`(?:Date|Updated)\s*(?:<font[^>]*>)?\s*(\d{4}-\d{2}-\d{2})`)
 	// Duration in the description block — two forms:
 	//   - sexycuckold:  "31 min"      (whole-minutes)
 	//   - pornonstage:  "14:12 min"   (MM:SS, then literal " min")
 	// The MM:SS form is matched first; the bare-minutes form is a fallback.
-	durationColonRe = regexp.MustCompile(`fa-clock-o[^>]*></i>\s*(\d+):(\d{2})(?::(\d{2}))?\s*min`)
-	durationMinsRe  = regexp.MustCompile(`fa-clock-o[^>]*></i>\s*(\d+)\s*min`)
-	viewsRe         = regexp.MustCompile(`fa-eye[^>]*></i>\s*(\d+)\s*Views`)
+	durationColonRe = lazyre.New(`fa-clock-o[^>]*></i>\s*(\d+):(\d{2})(?::(\d{2}))?\s*min`)
+	durationMinsRe  = lazyre.New(`fa-clock-o[^>]*></i>\s*(\d+)\s*min`)
+	viewsRe         = lazyre.New(`fa-eye[^>]*></i>\s*(\d+)\s*Views`)
 	// Thumbnail — high-res lazy-load attribute.
-	thumbRe = regexp.MustCompile(`src0_1x="([^"]+)"`)
+	thumbRe = lazyre.New(`src0_1x="([^"]+)"`)
 	// Performers — anchors inside <span class="update_models">.
-	performerSectionRe = regexp.MustCompile(`(?s)<span class="update_models">(.*?)</span>`)
-	performerAnchorRe  = regexp.MustCompile(`<a[^>]+href="[^"]*/tour/models/[^"]+"[^>]*>([^<]+)</a>`)
+	performerSectionRe = lazyre.New(`(?s)<span class="update_models">(.*?)</span>`)
+	performerAnchorRe  = lazyre.New(`<a[^>]+href="[^"]*/tour/models/[^"]+"[^>]*>([^<]+)</a>`)
 	// Pagination max-page lookup. Links look like
 	// `/tour/categories/movies/{N}/latest/`.
-	maxPageRe = regexp.MustCompile(`/tour/categories/movies/(\d+)/latest/?`)
+	maxPageRe = lazyre.New(`/tour/categories/movies/(\d+)/latest/?`)
 )
 
 type sceneItem struct {
@@ -250,7 +251,7 @@ func (s *Scraper) listingURL(page int) string {
 	return fmt.Sprintf("%s/tour/categories/movies/%d/latest/", s.cfg.SiteBase, page)
 }
 
-var modelSlugRe = regexp.MustCompile(`/tour/models/([^_/.]+?)(?:\.html)?$`)
+var modelSlugRe = lazyre.New(`/tour/models/([^_/.]+?)(?:\.html)?$`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)

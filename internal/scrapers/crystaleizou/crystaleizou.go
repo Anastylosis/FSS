@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -20,7 +21,7 @@ const (
 	defaultBase = "https://www.crystal-eizou.jp/info"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?crystal-eizou\.jp(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?crystal-eizou\.jp(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -50,7 +51,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	return out, nil
 }
 
-var archiveRe = regexp.MustCompile(`archive/(\d{4}_\d{2})\.html`)
+var archiveRe = lazyre.New(`archive/(\d{4}_\d{2})\.html`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -114,18 +115,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	itemBlockRe = regexp.MustCompile(`(?s)<div class="itemSection clearfix">(.*?)</div>\s*</div>`)
-	titleRe     = regexp.MustCompile(`(?s)<p class="strong fsize14 mar10">(.*?)</p>`)
-	greenRe     = regexp.MustCompile(`(?s)<p class="green mar10">(.*?)</p>`)
-	thumbRe     = regexp.MustCompile(`<img src="(img/dvd/[^"]+)"`)
-	perfRe      = regexp.MustCompile(`【出演女優】(.*?)</p>`)
-	descRe      = regexp.MustCompile(`(?s)<p class="mar10">(.*?)</p>`)
+	itemBlockRe = lazyre.New(`(?s)<div class="itemSection clearfix">(.*?)</div>\s*</div>`)
+	titleRe     = lazyre.New(`(?s)<p class="strong fsize14 mar10">(.*?)</p>`)
+	greenRe     = lazyre.New(`(?s)<p class="green mar10">(.*?)</p>`)
+	thumbRe     = lazyre.New(`<img src="(img/dvd/[^"]+)"`)
+	perfRe      = lazyre.New(`【出演女優】(.*?)</p>`)
+	descRe      = lazyre.New(`(?s)<p class="mar10">(.*?)</p>`)
 
-	codeMetaRe    = regexp.MustCompile(`品番[：:]([A-Z]+-\d+)`)
-	labelMetaRe   = regexp.MustCompile(`レーベル[：:]([^\s　]+)`)
-	dateMetaRe    = regexp.MustCompile(`発売日[：:](\d{4}/\d{1,2}/\d{1,2})`)
-	durationMetaR = regexp.MustCompile(`時間[：:](\d+)分`)
-	priceMetaRe   = regexp.MustCompile(`(\d[\d,]+)円（税込）`)
+	codeMetaRe    = lazyre.New(`品番[：:]([A-Z]+-\d+)`)
+	labelMetaRe   = lazyre.New(`レーベル[：:]([^\s　]+)`)
+	dateMetaRe    = lazyre.New(`発売日[：:](\d{4}/\d{1,2}/\d{1,2})`)
+	durationMetaR = lazyre.New(`時間[：:](\d+)分`)
+	priceMetaRe   = lazyre.New(`(\d[\d,]+)円（税込）`)
 )
 
 type product struct {
@@ -222,7 +223,7 @@ func cleanText(s string) string {
 	return strings.TrimSpace(s)
 }
 
-var perfCleanRe = regexp.MustCompile(`（[^）]*）`)
+var perfCleanRe = lazyre.New(`（[^）]*）`)
 
 func cleanPerformer(s string) string {
 	s = cleanText(s)

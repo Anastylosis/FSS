@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -52,7 +52,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?colbyknox\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?colbyknox\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -65,15 +65,15 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 var (
 	// Listing card: the anchor carries the slug; the h3 the title; the
 	// icon-clock span the duration; the img alt+src the thumbnail.
-	cardRe     = regexp.MustCompile(`(?s)<a href="/videos?/([^"]+)" class="card card--video[^"]*">(.*?)</a>`)
-	titleRe    = regexp.MustCompile(`<h3 class="h6[^"]*">([^<]+)</h3>`)
-	durationRe = regexp.MustCompile(`icon-clock[^>]*></i>\s*<span>([0-9:]+)</span>`)
-	thumbRe    = regexp.MustCompile(`(?s)<img[^>]*\bsrc="([^"]+)"`)
+	cardRe     = lazyre.New(`(?s)<a href="/videos?/([^"]+)" class="card card--video[^"]*">(.*?)</a>`)
+	titleRe    = lazyre.New(`<h3 class="h6[^"]*">([^<]+)</h3>`)
+	durationRe = lazyre.New(`icon-clock[^>]*></i>\s*<span>([0-9:]+)</span>`)
+	thumbRe    = lazyre.New(`(?s)<img[^>]*\bsrc="([^"]+)"`)
 
-	descRe       = regexp.MustCompile(`<meta name="description" content="([^"]*)"`)
-	modelBlockRe = regexp.MustCompile(`(?s)class="video-model[^"]*"[^>]*>.*?<img[^>]*\balt="([^"]+)"`)
+	descRe       = lazyre.New(`<meta name="description" content="([^"]*)"`)
+	modelBlockRe = lazyre.New(`(?s)class="video-model[^"]*"[^>]*>.*?<img[^>]*\balt="([^"]+)"`)
 
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

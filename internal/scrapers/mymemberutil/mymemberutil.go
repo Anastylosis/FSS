@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -362,7 +362,7 @@ type SceneDetail struct {
 	Thumbnail   string
 }
 
-var keywordsRe = regexp.MustCompile(`keywords\\":\\"([^\\]+)\\`)
+var keywordsRe = lazyre.New(`keywords\\":\\"([^\\]+)\\`)
 
 // FetchDetail retrieves and parses a scene's detail page.
 func (s *Scraper) FetchDetail(ctx context.Context, pageURL string) (SceneDetail, error) {
@@ -421,7 +421,7 @@ func ParseDate(s string) time.Time {
 	return t.UTC()
 }
 
-var nonAlphaNum = regexp.MustCompile(`[^a-z0-9]+`)
+var nonAlphaNum = lazyre.New(`[^a-z0-9]+`)
 
 // Slugify converts a title into a URL-safe slug.
 func Slugify(title string) string {

@@ -9,12 +9,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -86,7 +86,7 @@ type wpTerm struct {
 	ID int `json:"id"`
 }
 
-var filterRe = regexp.MustCompile(`(?i)/content/(category|tag)/([^/?#]+)`)
+var filterRe = lazyre.New(`(?i)/content/(category|tag)/([^/?#]+)`)
 
 // filterParam turns a category/tag archive URL into the REST filter
 // (e.g. "categories=6"); empty for the whole site.
@@ -168,11 +168,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	videoMarkerRe = regexp.MustCompile(`class=['"](?:play_box|join_block)['"]`)
-	posterImgRe   = regexp.MustCompile(`<img\b[^>]*\bclass="poster"[^>]*>`)
-	srcRe         = regexp.MustCompile(`\bsrc="([^"]+)"`)
-	tagRe         = regexp.MustCompile(`<[^>]+>`)
-	spaceRe       = regexp.MustCompile(`\s+`)
+	videoMarkerRe = lazyre.New(`class=['"](?:play_box|join_block)['"]`)
+	posterImgRe   = lazyre.New(`<img\b[^>]*\bclass="poster"[^>]*>`)
+	srcRe         = lazyre.New(`\bsrc="([^"]+)"`)
+	tagRe         = lazyre.New(`<[^>]+>`)
+	spaceRe       = lazyre.New(`\s+`)
 )
 
 // isVideo separates video teasers from the picture-set posts that share the

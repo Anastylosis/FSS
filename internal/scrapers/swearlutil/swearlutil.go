@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -186,7 +187,7 @@ func (s *Scraper) fetchCategories(ctx context.Context, slug string) []string {
 	return cats
 }
 
-var tagRe = regexp.MustCompile(`<[^>]+>`)
+var tagRe = lazyre.New(`<[^>]+>`)
 
 // cleanText strips HTML tags and unescapes entities.
 func cleanText(s string) string {

@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -33,7 +33,7 @@ func New() *Scraper {
 
 func init() { scraper.Register(New()) }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?vrporn\.com/(?:studio|pornstars)/`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?vrporn\.com/(?:studio|pornstars)/`)
 
 func (s *Scraper) ID() string { return "vrporn" }
 func (s *Scraper) Patterns() []string {
@@ -51,8 +51,8 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	studioSlugRe = regexp.MustCompile(`/studio/([^/?#]+)`)
-	modelSlugRe  = regexp.MustCompile(`/pornstars/([^/?#]+)`)
+	studioSlugRe = lazyre.New(`/studio/([^/?#]+)`)
+	modelSlugRe  = lazyre.New(`/pornstars/([^/?#]+)`)
 )
 
 type urlMode int

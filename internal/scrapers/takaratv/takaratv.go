@@ -6,13 +6,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -40,7 +40,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(
+var matchRe = lazyre.New(
 	`^https?://(?:www\.)?takara-tv\.jp` +
 		`(?:/?$` +
 		`|/top_index\.php` +
@@ -215,7 +215,7 @@ func buildDetailURL(studioURL, code string) string {
 
 // ---- listing page parsing ----
 
-var listItemRe = regexp.MustCompile(
+var listItemRe = lazyre.New(
 	`<!--発売日:(\d{4}-\d{2}-\d{2})-->\s*<li><a href="[^"]*\?code=([^"&]+)"><img src="([^"]*)"\s+alt="([^"]*)"`,
 )
 
@@ -250,7 +250,7 @@ func parseListingItems(body []byte) []listingItem {
 	return items
 }
 
-var totalRe = regexp.MustCompile(`(\d+)件中`)
+var totalRe = lazyre.New(`(\d+)件中`)
 
 func extractTotal(body []byte) int {
 	m := totalRe.FindSubmatch(body)
@@ -261,7 +261,7 @@ func extractTotal(body []byte) int {
 	return n
 }
 
-var nextPageRe = regexp.MustCompile(`title="next page"`)
+var nextPageRe = lazyre.New(`title="next page"`)
 
 func hasNextPage(body []byte) bool {
 	return nextPageRe.Match(body)
@@ -270,12 +270,12 @@ func hasNextPage(body []byte) bool {
 // ---- detail page parsing ----
 
 var (
-	titleFieldRe    = regexp.MustCompile(`>タイトル</th>\s*<td[^>]*>(.*?)</td>`)
-	modelFieldRe    = regexp.MustCompile(`>モデル名</th>\s*<td[^>]*>(.*?)</td>`)
-	directorFieldRe = regexp.MustCompile(`>監督名</th>\s*<td[^>]*>(.*?)</td>`)
-	dateFieldRe     = regexp.MustCompile(`>発売日</th>\s*<td[^>]*>\s*(\d{4})年(\d{1,2})月(\d{1,2})日`)
-	durationFieldRe = regexp.MustCompile(`>収録時間</th>\s*<td[^>]*>\s*(\d+)分`)
-	descFieldRe     = regexp.MustCompile(`(?s)作品紹介</th></tr>\s*<tr><th[^>]*>(.*?)</th></tr>`)
+	titleFieldRe    = lazyre.New(`>タイトル</th>\s*<td[^>]*>(.*?)</td>`)
+	modelFieldRe    = lazyre.New(`>モデル名</th>\s*<td[^>]*>(.*?)</td>`)
+	directorFieldRe = lazyre.New(`>監督名</th>\s*<td[^>]*>(.*?)</td>`)
+	dateFieldRe     = lazyre.New(`>発売日</th>\s*<td[^>]*>\s*(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	durationFieldRe = lazyre.New(`>収録時間</th>\s*<td[^>]*>\s*(\d+)分`)
+	descFieldRe     = lazyre.New(`(?s)作品紹介</th></tr>\s*<tr><th[^>]*>(.*?)</th></tr>`)
 )
 
 const fullWidthSpace = "　"

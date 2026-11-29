@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -83,7 +83,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?sexlikereal\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?sexlikereal\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -104,8 +104,8 @@ const (
 )
 
 var (
-	studioRe = regexp.MustCompile(`/studios/[^/]+-(\d+)`)
-	modelRe  = regexp.MustCompile(`/pornstars/[^/]+-(\d+)`)
+	studioRe = lazyre.New(`/studios/[^/]+-(\d+)`)
+	modelRe  = lazyre.New(`/pornstars/[^/]+-(\d+)`)
 )
 
 func resolveFilter(studioURL string) (filterMode, string) {

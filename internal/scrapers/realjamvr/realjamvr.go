@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -58,7 +58,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?realjamvr\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?realjamvr\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -71,11 +71,11 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // ---- runner ----
 
 var (
-	urlBlockRe  = regexp.MustCompile(`(?s)<url>(.*?)</url>`)
-	locRe       = regexp.MustCompile(`<loc>\s*([^<]+?)\s*</loc>`)
-	lastmodRe   = regexp.MustCompile(`<lastmod>\s*([^<]+?)\s*</lastmod>`)
-	thumbLocRe  = regexp.MustCompile(`<video:thumbnail_loc>\s*([^<]+?)\s*</video:thumbnail_loc>`)
-	sceneSlugRe = regexp.MustCompile(`/scene/([^/]+)/?$`)
+	urlBlockRe  = lazyre.New(`(?s)<url>(.*?)</url>`)
+	locRe       = lazyre.New(`<loc>\s*([^<]+?)\s*</loc>`)
+	lastmodRe   = lazyre.New(`<lastmod>\s*([^<]+?)\s*</lastmod>`)
+	thumbLocRe  = lazyre.New(`<video:thumbnail_loc>\s*([^<]+?)\s*</video:thumbnail_loc>`)
+	sceneSlugRe = lazyre.New(`/scene/([^/]+)/?$`)
 )
 
 type sitemapItem struct {
@@ -208,12 +208,12 @@ func parseSitemap(body []byte) []sitemapItem {
 // ---- detail parsing ----
 
 var (
-	titleRe    = regexp.MustCompile(`(?s)<title>\s*(.*?)\s*(?:\|\s*RealJamVR)?\s*</title>`)
-	metaDescRe = regexp.MustCompile(`<meta name="description" content="([^"]*)"`)
-	durationRe = regexp.MustCompile(`(?s)bi-clock-history.*?<span[^>]*>\s*([0-9:]+)\s*</span>`)
-	starringRe = regexp.MustCompile(`(?s)Starring:(.*?)</div>`)
-	actorRe    = regexp.MustCompile(`<a href="/actor/[^"]*">\s*([^<]+?)\s*</a>`)
-	dateRe     = regexp.MustCompile(`(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}`)
+	titleRe    = lazyre.New(`(?s)<title>\s*(.*?)\s*(?:\|\s*RealJamVR)?\s*</title>`)
+	metaDescRe = lazyre.New(`<meta name="description" content="([^"]*)"`)
+	durationRe = lazyre.New(`(?s)bi-clock-history.*?<span[^>]*>\s*([0-9:]+)\s*</span>`)
+	starringRe = lazyre.New(`(?s)Starring:(.*?)</div>`)
+	actorRe    = lazyre.New(`<a href="/actor/[^"]*">\s*([^<]+?)\s*</a>`)
+	dateRe     = lazyre.New(`(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}`)
 )
 
 func (s *Scraper) fetchScene(ctx context.Context, studioURL string, it sitemapItem, now time.Time) (models.Scene, error) {

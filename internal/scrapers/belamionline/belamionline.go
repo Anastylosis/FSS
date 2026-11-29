@@ -4,13 +4,13 @@ import (
 	"context"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -76,8 +76,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:(?:www|newtour)\.)?belamionline\.com(?:/|$)`)
-	modelRe = regexp.MustCompile(`[?&]ModelID=(\d+)`)
+	matchRe = lazyre.New(`^https?://(?:(?:www|newtour)\.)?belamionline\.com(?:/|$)`)
+	modelRe = lazyre.New(`[?&]ModelID=(\d+)`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -254,16 +254,16 @@ type listItem struct {
 }
 
 var (
-	contentStartRe = regexp.MustCompile(`<div class="content">`)
-	videoIDRe      = regexp.MustCompile(`playvideo\.aspx\?VideoID=(\d+)`)
-	labelRe        = regexp.MustCompile(`(?s)<span class="label">(.*?)</span>`)
-	dataSrcRe      = regexp.MustCompile(`data-src="(https://[^"]+)"`)
-	altRe          = regexp.MustCompile(`alt="([^"]*)"`)
-	dateRe         = regexp.MustCompile(`<div class="date">([\d/]+)</div>`)
-	tagRe          = regexp.MustCompile(`(?s)<div class="tags">(.*?)</div>`)
-	tagLinkRe      = regexp.MustCompile(`>([^<]+)</a>`)
-	maxPageRe      = regexp.MustCompile(`(?s)class="pag_b">(.*?)</div>`)
-	pageNumRe      = regexp.MustCompile(`page=(\d+)`)
+	contentStartRe = lazyre.New(`<div class="content">`)
+	videoIDRe      = lazyre.New(`playvideo\.aspx\?VideoID=(\d+)`)
+	labelRe        = lazyre.New(`(?s)<span class="label">(.*?)</span>`)
+	dataSrcRe      = lazyre.New(`data-src="(https://[^"]+)"`)
+	altRe          = lazyre.New(`alt="([^"]*)"`)
+	dateRe         = lazyre.New(`<div class="date">([\d/]+)</div>`)
+	tagRe          = lazyre.New(`(?s)<div class="tags">(.*?)</div>`)
+	tagLinkRe      = lazyre.New(`>([^<]+)</a>`)
+	maxPageRe      = lazyre.New(`(?s)class="pag_b">(.*?)</div>`)
+	pageNumRe      = lazyre.New(`page=(\d+)`)
 )
 
 func parseListingPage(body []byte) []listItem {
@@ -345,7 +345,7 @@ func parseMaxPage(body []byte) int {
 
 // titlePartRe splits a scene label on the separators the tour uses between
 // credited boys.
-var titlePartRe = regexp.MustCompile(`\s*(?:&|,)\s*`)
+var titlePartRe = lazyre.New(`\s*(?:&|,)\s*`)
 
 // parsePerformers reads the cast out of a scene label. The tour has no cast
 // markup at all — the label is either a list of first names ("Dano, Julian &
@@ -387,7 +387,7 @@ func parsePerformers(title string, roster map[string]bool) []string {
 }
 
 // modelLabelRe reads a model's name off the index card.
-var modelLabelRe = regexp.MustCompile(`<span class="label">([^<]*)</span>`)
+var modelLabelRe = lazyre.New(`<span class="label">([^<]*)</span>`)
 
 // maxRosterPages bounds the model-index walk. Past the last page the tour
 // clamps and re-serves it, so the walk also stops when a page adds no name.

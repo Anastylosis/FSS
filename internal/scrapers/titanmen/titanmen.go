@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -43,7 +43,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?titanmen\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?titanmen\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -85,9 +85,9 @@ const (
 )
 
 var (
-	modelPathRe    = regexp.MustCompile(`sets\.php\?id=(\d+)`)
-	dvdPathRe      = regexp.MustCompile(`dvds\.php\?id=(\d+)(?:&|$)`)
-	categoryPathRe = regexp.MustCompile(`category\.php\?id=(\d+)`)
+	modelPathRe    = lazyre.New(`sets\.php\?id=(\d+)`)
+	dvdPathRe      = lazyre.New(`dvds\.php\?id=(\d+)(?:&|$)`)
+	categoryPathRe = lazyre.New(`category\.php\?id=(\d+)`)
 )
 
 func detectMode(rawURL string) urlMode {
@@ -307,14 +307,14 @@ func (s *Scraper) buildBaseURL(rawURL string, mode urlMode) string {
 }
 
 var (
-	sceneGridItemRe = regexp.MustCompile(`(?s)<div id="scene-grid-item-(\d+)"[^>]*>.*?</div><!-- end scene-grid-item -->`)
-	sceneLinkRe     = regexp.MustCompile(`href="dvds\.php\?id=(\d+)&(?:amp;)?sceneid=(\d+)"`)
-	sceneTitleRe    = regexp.MustCompile(`class="scene-link-\d+ scene-link">([^<]+)</a>`)
-	overlayStarsRe  = regexp.MustCompile(`<div class="overlay-stars">([^<]+)</div>`)
-	overlayDateRe   = regexp.MustCompile(`<strong>Released:</strong>\s*([A-Z][a-z]{2}\s+\d{1,2},\s*\d{4})`)
-	overlayLenRe    = regexp.MustCompile(`<strong>Length:</strong>\s*(\d+:\d+)`)
-	thumbSrcRe      = regexp.MustCompile(`src="([^"]+contentthumbs[^"]+)"`)
-	totalPagesRe    = regexp.MustCompile(`(\d+)\s+of\s+(\d+)`)
+	sceneGridItemRe = lazyre.New(`(?s)<div id="scene-grid-item-(\d+)"[^>]*>.*?</div><!-- end scene-grid-item -->`)
+	sceneLinkRe     = lazyre.New(`href="dvds\.php\?id=(\d+)&(?:amp;)?sceneid=(\d+)"`)
+	sceneTitleRe    = lazyre.New(`class="scene-link-\d+ scene-link">([^<]+)</a>`)
+	overlayStarsRe  = lazyre.New(`<div class="overlay-stars">([^<]+)</div>`)
+	overlayDateRe   = lazyre.New(`<strong>Released:</strong>\s*([A-Z][a-z]{2}\s+\d{1,2},\s*\d{4})`)
+	overlayLenRe    = lazyre.New(`<strong>Length:</strong>\s*(\d+:\d+)`)
+	thumbSrcRe      = lazyre.New(`src="([^"]+contentthumbs[^"]+)"`)
+	totalPagesRe    = lazyre.New(`(\d+)\s+of\s+(\d+)`)
 )
 
 func parseListingEntries(body []byte) []listEntry {
@@ -380,17 +380,17 @@ func parseTotalPages(body []byte) int {
 }
 
 var (
-	detailTitleRe     = regexp.MustCompile(`<h1 class="scene-header-title">([^<]+)</h1>`)
-	featuringRe       = regexp.MustCompile(`(?s)<strong>Featuring:\s*</strong>(.*?)</p>`)
-	performerLinkRe   = regexp.MustCompile(`<a href="sets\.php\?id=\d+">([^<]+)</a>`)
-	detailReleasedRe  = regexp.MustCompile(`<p><strong>Released:\s*</strong>\s*([A-Z][a-z]{2}\s+\d{1,2},\s*\d{4})</p>`)
-	detailLengthRe    = regexp.MustCompile(`<p><strong>Length:</strong>\s*(\d+):(\d+)</p>`)
-	descriptionRe     = regexp.MustCompile(`(?s)<h2>Description</h2><p>(.*?)</p>`)
-	categoriesRe      = regexp.MustCompile(`(?s)<p><strong>Categories:\s*</strong>(.*?)</p>`)
-	categoryLinkRe    = regexp.MustCompile(`<a href="category\.php\?[^"]*">([^<]+)</a>`)
-	movieTitleRe      = regexp.MustCompile(`<p><strong>Movie Title:\s*</strong><a href="[^"]*">([^<]+)</a></p>`)
-	directorRe        = regexp.MustCompile(`<p><strong>Director:\s*</strong><a href="[^"]*">([^<]+)</a></p>`)
-	detailThumbLinkRe = regexp.MustCompile(`<a href="dvds\.php\?id=\d+&(?:amp;)?sceneid=(\d+)"[^>]*><img src="([^"]+)"`)
+	detailTitleRe     = lazyre.New(`<h1 class="scene-header-title">([^<]+)</h1>`)
+	featuringRe       = lazyre.New(`(?s)<strong>Featuring:\s*</strong>(.*?)</p>`)
+	performerLinkRe   = lazyre.New(`<a href="sets\.php\?id=\d+">([^<]+)</a>`)
+	detailReleasedRe  = lazyre.New(`<p><strong>Released:\s*</strong>\s*([A-Z][a-z]{2}\s+\d{1,2},\s*\d{4})</p>`)
+	detailLengthRe    = lazyre.New(`<p><strong>Length:</strong>\s*(\d+):(\d+)</p>`)
+	descriptionRe     = lazyre.New(`(?s)<h2>Description</h2><p>(.*?)</p>`)
+	categoriesRe      = lazyre.New(`(?s)<p><strong>Categories:\s*</strong>(.*?)</p>`)
+	categoryLinkRe    = lazyre.New(`<a href="category\.php\?[^"]*">([^<]+)</a>`)
+	movieTitleRe      = lazyre.New(`<p><strong>Movie Title:\s*</strong><a href="[^"]*">([^<]+)</a></p>`)
+	directorRe        = lazyre.New(`<p><strong>Director:\s*</strong><a href="[^"]*">([^<]+)</a></p>`)
+	detailThumbLinkRe = lazyre.New(`<a href="dvds\.php\?id=\d+&(?:amp;)?sceneid=(\d+)"[^>]*><img src="([^"]+)"`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, studioURL string) (models.Scene, error) {

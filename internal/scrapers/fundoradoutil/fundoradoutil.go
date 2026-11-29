@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -80,7 +81,7 @@ type browseTarget struct {
 	id   int
 }
 
-var browseRe = regexp.MustCompile(`/videos/browse/(labels|studio|genres?)/(\d+)`)
+var browseRe = lazyre.New(`/videos/browse/(labels|studio|genres?)/(\d+)`)
 
 // targets maps the URL to the browse lists it covers: the site's label set for
 // the root, a single list for a /videos/browse/ URL.

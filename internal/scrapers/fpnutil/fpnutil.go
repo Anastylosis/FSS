@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -174,8 +174,8 @@ const (
 )
 
 var (
-	modelURLRe    = regexp.MustCompile(`/models/([^/?#]+)\.html`)
-	categoryURLRe = regexp.MustCompile(`/(?:porn-categories|channels)/([^/?#]+)`)
+	modelURLRe    = lazyre.New(`/models/([^/?#]+)\.html`)
+	categoryURLRe = lazyre.New(`/(?:porn-categories|channels)/([^/?#]+)`)
 )
 
 func classifyURL(u string) (filterKind, string) {
@@ -216,11 +216,11 @@ var (
 	// The grid listings carry the scene id in data-setid. The model page was
 	// rebuilt as a "swimlane" whose cards leave data-setid empty and put the id
 	// in data-scene-id instead, so every model page parsed to zero cards.
-	cardRe      = regexp.MustCompile(`data-(?:setid|scene-id)="(\d+)"`)
-	titleLinkRe = regexp.MustCompile(`<a[^>]*title="([^"]*)"[^>]*href="/trailers/([^"]+)"`)
-	durationRe  = regexp.MustCompile(`class="video-data">(\d+)\s*min</div>`)
-	thumbRe     = regexp.MustCompile(`data-src="(https://c[a-f0-9]+\.mjedge\.net/content/contentthumbs/[^"]+)"`)
-	performerRe = regexp.MustCompile(`<a[^>]*\shref="/models/[^"]+"[^>]*>([^<]+)</a>`)
+	cardRe      = lazyre.New(`data-(?:setid|scene-id)="(\d+)"`)
+	titleLinkRe = lazyre.New(`<a[^>]*title="([^"]*)"[^>]*href="/trailers/([^"]+)"`)
+	durationRe  = lazyre.New(`class="video-data">(\d+)\s*min</div>`)
+	thumbRe     = lazyre.New(`data-src="(https://c[a-f0-9]+\.mjedge\.net/content/contentthumbs/[^"]+)"`)
+	performerRe = lazyre.New(`<a[^>]*\shref="/models/[^"]+"[^>]*>([^<]+)</a>`)
 )
 
 func ParseListingPage(body []byte) []listingScene {
@@ -278,7 +278,7 @@ func ParseListingPage(body []byte) []listingScene {
 	return scenes
 }
 
-var pageNumRe = regexp.MustCompile(`[?&]page=(\d+)`)
+var pageNumRe = lazyre.New(`[?&]page=(\d+)`)
 
 func extractMaxPage(body []byte) int {
 	matches := pageNumRe.FindAllSubmatch(body, -1)
@@ -303,9 +303,9 @@ func hasNextPage(body []byte, current int) bool {
 }
 
 var (
-	detailDescRe = regexp.MustCompile(`<p\s+id="description"[^>]*>\s*([\s\S]*?)\s*</p>`)
-	detailDateRe = regexp.MustCompile(`Date Added:\s*</label>\s*(\d{4}-\d{2}-\d{2})`)
-	detailTagRe  = regexp.MustCompile(`href="/porn-categories/([^/]+)/"[^>]*>([^<]+)</a>`)
+	detailDescRe = lazyre.New(`<p\s+id="description"[^>]*>\s*([\s\S]*?)\s*</p>`)
+	detailDateRe = lazyre.New(`Date Added:\s*</label>\s*(\d{4}-\d{2}-\d{2})`)
+	detailTagRe  = lazyre.New(`href="/porn-categories/([^/]+)/"[^>]*>([^<]+)</a>`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, ls listingScene, delay time.Duration) (models.Scene, error) {
@@ -365,8 +365,8 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, ls listingS
 }
 
 var (
-	detailPerformerBlockRe = regexp.MustCompile(`(?s)<a\s+href="/models/[^"]+\.html">(.*?)</a>`)
-	stripTagsRe            = regexp.MustCompile(`<[^>]+>`)
+	detailPerformerBlockRe = lazyre.New(`(?s)<a\s+href="/models/[^"]+\.html">(.*?)</a>`)
+	stripTagsRe            = lazyre.New(`<[^>]+>`)
 )
 
 func parseDetailPerformers(body []byte) []string {

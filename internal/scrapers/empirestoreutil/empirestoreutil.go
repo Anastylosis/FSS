@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -95,7 +95,7 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 // studioPathRe matches the shop's studio page, whose id is the only part of it
 // worth keeping.
-var studioPathRe = regexp.MustCompile(`/(\d+)/studio/`)
+var studioPathRe = lazyre.New(`/(\d+)/studio/`)
 
 // resolveListingURL maps an operator URL onto the listing to walk.
 //
@@ -198,19 +198,19 @@ type listingScene struct {
 }
 
 var (
-	widgetRe    = regexp.MustCompile(`(?s)<article class="scene-widget[^"]*"\s*data-scene-id="(\d+)".*?</article>`)
-	sceneLinkRe = regexp.MustCompile(`<a class="scene-title"\s+href="([^"]+)"`)
-	titleRe     = regexp.MustCompile(`<a class="scene-title"[^>]*>\s*<h6>\s*(.*?)\s*</h6>`)
-	performerRe = regexp.MustCompile(`(?s)<p class="scene-performer-names">\s*(.*?)\s*</p>`)
-	durationRe  = regexp.MustCompile(`<p class="scene-length">\s*(\d+)\s*min`)
-	thumbRe     = regexp.MustCompile(`data-src="(https://(?:caps1cdn|imgs4cdn)[^"]+)"`)
+	widgetRe    = lazyre.New(`(?s)<article class="scene-widget[^"]*"\s*data-scene-id="(\d+)".*?</article>`)
+	sceneLinkRe = lazyre.New(`<a class="scene-title"\s+href="([^"]+)"`)
+	titleRe     = lazyre.New(`<a class="scene-title"[^>]*>\s*<h6>\s*(.*?)\s*</h6>`)
+	performerRe = lazyre.New(`(?s)<p class="scene-performer-names">\s*(.*?)\s*</p>`)
+	durationRe  = lazyre.New(`<p class="scene-length">\s*(\d+)\s*min`)
+	thumbRe     = lazyre.New(`data-src="(https://(?:caps1cdn|imgs4cdn)[^"]+)"`)
 	// The two storefront templates render the result count differently, and one
 	// alternation covering both could pair the opening of either with the
 	// closing of the other. They are matched separately, newest template first.
-	totalHeadingRe = regexp.MustCompile(`<h4>([\d,]+)\s+Results</h4>`)
-	totalBoldRe    = regexp.MustCompile(`font-weight-bold">([\d,]+)</span>\s*Results`)
-	paginationRe   = regexp.MustCompile(`class="pagination`)
-	pageNumRe      = regexp.MustCompile(`(?:[?&]|&amp;)page=(\d+)`)
+	totalHeadingRe = lazyre.New(`<h4>([\d,]+)\s+Results</h4>`)
+	totalBoldRe    = lazyre.New(`font-weight-bold">([\d,]+)</span>\s*Results`)
+	paginationRe   = lazyre.New(`class="pagination`)
+	pageNumRe      = lazyre.New(`(?:[?&]|&amp;)page=(\d+)`)
 )
 
 func ParseListingPage(body []byte, base string) []listingScene {
@@ -289,17 +289,17 @@ func HasNextPage(body []byte, current int) bool {
 // ---- detail page parsing ----
 
 var (
-	releaseDateRe = regexp.MustCompile(`(?s)Released:</span>\s*(.*?)(?:</div>|<br)`)
-	tagsBlockRe   = regexp.MustCompile(`(?s)(?:Tags|Attributes):?\s*</(?:span|strong)>\s*(.*?)</div>`)
-	tagLinkRe     = regexp.MustCompile(`>([^<]+)</a>`)
-	studioRe      = regexp.MustCompile(`(?s)Studio:</span>\s*(?:<span>|<a[^>]*>)(.*?)</(?:span|a)>`)
-	seriesRe      = regexp.MustCompile(`(?s)Series:</span>\s*<a[^>]*>(.*?)</a>`)
-	scenePriceRe  = regexp.MustCompile(`\$(\d+\.\d+)`)
+	releaseDateRe = lazyre.New(`(?s)Released:</span>\s*(.*?)(?:</div>|<br)`)
+	tagsBlockRe   = lazyre.New(`(?s)(?:Tags|Attributes):?\s*</(?:span|strong)>\s*(.*?)</div>`)
+	tagLinkRe     = lazyre.New(`>([^<]+)</a>`)
+	studioRe      = lazyre.New(`(?s)Studio:</span>\s*(?:<span>|<a[^>]*>)(.*?)</(?:span|a)>`)
+	seriesRe      = lazyre.New(`(?s)Series:</span>\s*<a[^>]*>(.*?)</a>`)
+	scenePriceRe  = lazyre.New(`\$(\d+\.\d+)`)
 	// The synopsis block is absent entirely on sites that publish no scene
 	// text (Vouyer Media, Bob's Videos and the rest), so a miss here means the
 	// site has nothing to say rather than that the parse broke.
-	synopsisRe = regexp.MustCompile(`(?s)<div class="synopsis">(.*?)</div>`)
-	tagStripRe = regexp.MustCompile(`<[^>]*>`)
+	synopsisRe = lazyre.New(`(?s)<div class="synopsis">(.*?)</div>`)
+	tagStripRe = lazyre.New(`<[^>]*>`)
 )
 
 type DetailData struct {

@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -31,7 +31,7 @@ const (
 // baseURL is a var so tests can point it at an httptest server.
 var baseURL = "https://www.realgirlsgonebad.com"
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?realgirlsgonebad\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?realgirlsgonebad\.com(?:/|$)`)
 
 type Scraper struct {
 	Client *http.Client
@@ -66,12 +66,12 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	trailerRe   = regexp.MustCompile(`href="([^"]*trailers/[^"]+\.html)"`)
-	runtimeRe   = regexp.MustCompile(`Runtime:</strong>\s*([0-9:]+)`)
-	addedRe     = regexp.MustCompile(`Added:</strong>\s*([0-9]{1,2}\s+[A-Za-z]+,\s*[0-9]{4})`)
-	descRe      = regexp.MustCompile(`(?s)<p>(.*?)</p>\s*<div class="eDtls"`)
-	contentIDRe = regexp.MustCompile(`/contentthumbs/(\d+)`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	trailerRe   = lazyre.New(`href="([^"]*trailers/[^"]+\.html)"`)
+	runtimeRe   = lazyre.New(`Runtime:</strong>\s*([0-9:]+)`)
+	addedRe     = lazyre.New(`Added:</strong>\s*([0-9]{1,2}\s+[A-Za-z]+,\s*[0-9]{4})`)
+	descRe      = lazyre.New(`(?s)<p>(.*?)</p>\s*<div class="eDtls"`)
+	contentIDRe = lazyre.New(`/contentthumbs/(\d+)`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

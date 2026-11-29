@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -90,8 +91,8 @@ func (s *Scraper) ID() string { return s.cfg.SiteID }
 func (s *Scraper) Patterns() []string { return s.cfg.Patterns }
 
 var (
-	modelRe = regexp.MustCompile(`/models/([^/?#]+)\.html`)
-	dvdRe   = regexp.MustCompile(`/dvds/([^/?#]+)\.html`)
+	modelRe = lazyre.New(`/models/([^/?#]+)\.html`)
+	dvdRe   = lazyre.New(`/dvds/([^/?#]+)\.html`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
@@ -254,17 +255,17 @@ type parsedScene struct {
 }
 
 var (
-	sceneStartRe = regexp.MustCompile(`<div\s+class="latestUpdateB"\s+data-setid="(\d+)">`)
-	titleRe      = regexp.MustCompile(`(?s)<h4\s+class="link_bright[^"]*">\s*<a\s+[^>]*href="([^"]*)"[^>]*>([^<]+)</a>`)
-	thumbRe      = regexp.MustCompile(`(?:src0|poster)_4x="([^"]+)"`)
-	thumbFallRe  = regexp.MustCompile(`(?:src0|poster)_1x="([^"]+)"`)
-	performerRe  = regexp.MustCompile(`<a\s+class="[^"]*infolink[^"]*"\s+href="[^"]*">([^<]+)</a>`)
-	dateRe       = regexp.MustCompile(`<!-- Date -->\s*(\d{2}[/-]\d{2}[/-]\d{4})`)
-	availDateRe  = regexp.MustCompile(`Available to Members\s+(\d{2}/\d{2}/\d{4})`)
-	durationRe   = regexp.MustCompile(`fa-video"></i>(\d+)\s*min`)
-	paginationRe = regexp.MustCompile(`(?s)<div\s+class="pagination[^"]*">(.*?)</div>`)
-	maxPageRe    = regexp.MustCompile(`(?:movies_|page=)(\d+)`)
-	modelIDRe    = regexp.MustCompile(`sets\.php\?id=(\d+)`)
+	sceneStartRe = lazyre.New(`<div\s+class="latestUpdateB"\s+data-setid="(\d+)">`)
+	titleRe      = lazyre.New(`(?s)<h4\s+class="link_bright[^"]*">\s*<a\s+[^>]*href="([^"]*)"[^>]*>([^<]+)</a>`)
+	thumbRe      = lazyre.New(`(?:src0|poster)_4x="([^"]+)"`)
+	thumbFallRe  = lazyre.New(`(?:src0|poster)_1x="([^"]+)"`)
+	performerRe  = lazyre.New(`<a\s+class="[^"]*infolink[^"]*"\s+href="[^"]*">([^<]+)</a>`)
+	dateRe       = lazyre.New(`<!-- Date -->\s*(\d{2}[/-]\d{2}[/-]\d{4})`)
+	availDateRe  = lazyre.New(`Available to Members\s+(\d{2}/\d{2}/\d{4})`)
+	durationRe   = lazyre.New(`fa-video"></i>(\d+)\s*min`)
+	paginationRe = lazyre.New(`(?s)<div\s+class="pagination[^"]*">(.*?)</div>`)
+	maxPageRe    = lazyre.New(`(?:movies_|page=)(\d+)`)
+	modelIDRe    = lazyre.New(`sets\.php\?id=(\d+)`)
 )
 
 func parseSceneBlocks(body []byte) []parsedScene {

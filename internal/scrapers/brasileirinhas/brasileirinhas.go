@@ -8,12 +8,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -58,7 +58,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlRe = regexp.MustCompile(`^https?://(?:www\.)?brasileirinhas\.com(?:\.br)?(?:/.*)?$`)
+var urlRe = lazyre.New(`^https?://(?:www\.)?brasileirinhas\.com(?:\.br)?(?:/.*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return urlRe.MatchString(u) }
 
@@ -89,10 +89,10 @@ type urlset struct {
 }
 
 var (
-	videoPathRe  = regexp.MustCompile(`(?i)/video/[^/"?]*?-(\d+)\.html`)
-	hrefRe       = regexp.MustCompile(`href="([^"]+)"`)
-	pornstarPath = regexp.MustCompile(`(?i)^/pornstar/[^/]+\.html$`)
-	categoryPath = regexp.MustCompile(`(?i)^/videos/[^/]+\.html$`)
+	videoPathRe  = lazyre.New(`(?i)/video/[^/"?]*?-(\d+)\.html`)
+	hrefRe       = lazyre.New(`href="([^"]+)"`)
+	pornstarPath = lazyre.New(`(?i)^/pornstar/[^/]+\.html$`)
+	categoryPath = lazyre.New(`(?i)^/videos/[^/]+\.html$`)
 )
 
 // sceneURLs reads the sitemap. The site has no paged scene index — `/videos.html`
@@ -153,7 +153,7 @@ func (s *Scraper) pageSceneURLs(ctx context.Context, pageURL string) ([]string, 
 
 // ---- run ----
 
-var h1Re = regexp.MustCompile(`(?is)<h1[^>]*>(.*?)</h1>`)
+var h1Re = lazyre.New(`(?is)<h1[^>]*>(.*?)</h1>`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -275,13 +275,13 @@ func (s *Scraper) fetchChunk(ctx context.Context, urls []string, studioURL, perf
 // ---- parsing ----
 
 var (
-	titleRe      = regexp.MustCompile(`(?is)<h1[^>]*class="titleVideo"[^>]*>(.*?)</h1>`)
-	synopsisRe   = regexp.MustCompile(`(?is)<div class="sinopseVideo"[^>]*>(.*?)</div>`)
-	durationRe   = regexp.MustCompile(`(?is)class="tempoCena"[^>]*>\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
-	breadcrumbRe = regexp.MustCompile(`(?is)<li class="breadcrumb-item active"[^>]*>(.*?)</li>`)
-	tagRe        = regexp.MustCompile(`(?is)<li class="liTaguer"><a[^>]*>(.*?)</a></li>`)
-	tagStripRe   = regexp.MustCompile(`(?s)<[^>]*>`)
-	wsRe         = regexp.MustCompile(`\s+`)
+	titleRe      = lazyre.New(`(?is)<h1[^>]*class="titleVideo"[^>]*>(.*?)</h1>`)
+	synopsisRe   = lazyre.New(`(?is)<div class="sinopseVideo"[^>]*>(.*?)</div>`)
+	durationRe   = lazyre.New(`(?is)class="tempoCena"[^>]*>\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
+	breadcrumbRe = lazyre.New(`(?is)<li class="breadcrumb-item active"[^>]*>(.*?)</li>`)
+	tagRe        = lazyre.New(`(?is)<li class="liTaguer"><a[^>]*>(.*?)</a></li>`)
+	tagStripRe   = lazyre.New(`(?s)<[^>]*>`)
+	wsRe         = lazyre.New(`\s+`)
 )
 
 func (s *Scraper) parseScene(body []byte, sceneURL, studioURL string) (*models.Scene, error) {

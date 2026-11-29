@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -83,27 +84,27 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="updateItem">`)
+	cardStartRe = lazyre.New(`<div class="updateItem">`)
 	// Anchor inside the card pointing at the detail page; first match wins.
 	// Accepts both /updates/{slug}.html and /trailers/{slug}.html so this
 	// util can also handle terrorxxx-style sites.
-	updateURLRe = regexp.MustCompile(`<a[^>]+href="([^"]*/(?:updates|trailers)/[A-Za-z0-9_-]+\.html)"`)
+	updateURLRe = lazyre.New(`<a[^>]+href="([^"]*/(?:updates|trailers)/[A-Za-z0-9_-]+\.html)"`)
 	// Title is the text content of an <h4> or <h5> link wrapping the same URL.
-	titleH4Re = regexp.MustCompile(`(?s)<h4>\s*<a[^>]+href="[^"]*/(?:updates|trailers)/[^"]+"[^>]*>\s*([^<]+?)\s*</a>`)
-	titleH5Re = regexp.MustCompile(`(?s)<h5>\s*<a[^>]+href="[^"]*/(?:updates|trailers)/[^"]+"[^>]*>\s*([^<]+?)\s*</a>`)
-	thumbRe   = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	slugRe    = regexp.MustCompile(`/(?:updates|trailers)/([A-Za-z0-9_-]+)\.html`)
+	titleH4Re = lazyre.New(`(?s)<h4>\s*<a[^>]+href="[^"]*/(?:updates|trailers)/[^"]+"[^>]*>\s*([^<]+?)\s*</a>`)
+	titleH5Re = lazyre.New(`(?s)<h5>\s*<a[^>]+href="[^"]*/(?:updates|trailers)/[^"]+"[^>]*>\s*([^<]+?)\s*</a>`)
+	thumbRe   = lazyre.New(`src0_1x="([^"]+)"`)
+	slugRe    = lazyre.New(`/(?:updates|trailers)/([A-Za-z0-9_-]+)\.html`)
 	// Performers from `<span class="tour_update_models">`.
-	performerSectionRe = regexp.MustCompile(`(?s)<span class="tour_update_models">(.*?)</span>`)
-	performerAnchorRe  = regexp.MustCompile(`<a[^>]+href="[^"]*/models/[^"]+"[^>]*>([^<]+)</a>`)
+	performerSectionRe = lazyre.New(`(?s)<span class="tour_update_models">(.*?)</span>`)
+	performerAnchorRe  = lazyre.New(`<a[^>]+href="[^"]*/models/[^"]+"[^>]*>([^<]+)</a>`)
 	// Duration "10&nbsp;min" or "10 min". &nbsp; appears literally in the HTML.
-	durationMinsRe = regexp.MustCompile(`(\d+)\s*(?:&nbsp;|\s)*min(?:&nbsp;|\s|<|$)`)
+	durationMinsRe = lazyre.New(`(\d+)\s*(?:&nbsp;|\s)*min(?:&nbsp;|\s|<|$)`)
 	// Date "08/25/2022".
-	dateRe    = regexp.MustCompile(`(\d{2}/\d{2}/\d{4})`)
-	dateDotRe = regexp.MustCompile(`(\d{2}\.\d{2}\.\d{4})`)
+	dateRe    = lazyre.New(`(\d{2}/\d{2}/\d{4})`)
+	dateDotRe = lazyre.New(`(\d{2}\.\d{2}\.\d{4})`)
 	// Pagination max-page extraction. Accepts `updates_N_d.html` (default)
 	// and `Movies_N_d.html` (terrorxxx — capital M).
-	maxPageRe = regexp.MustCompile(`(?:updates|[Mm]ovies)_(\d+)_d\.html`)
+	maxPageRe = lazyre.New(`(?:updates|[Mm]ovies)_(\d+)_d\.html`)
 )
 
 type sceneItem struct {
@@ -203,7 +204,7 @@ func (s *Scraper) listingURL(page int) string {
 	return fmt.Sprintf("%s%s%s_%d_d.html", s.cfg.SiteBase, s.cfg.TourPrefix, s.cfg.ListingBase, page)
 }
 
-var modelSlugRe = regexp.MustCompile(`/models/([^_/.]+?)(?:\.html)?$`)
+var modelSlugRe = lazyre.New(`/models/([^_/.]+?)(?:\.html)?$`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)

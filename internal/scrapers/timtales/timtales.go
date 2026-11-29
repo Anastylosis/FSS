@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -52,7 +52,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?timtales\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?timtales\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -109,7 +109,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // trailing slash was dropped in 2026 and is accepted either way).
 // Category/sidebar links are plain <a> tags outside any video-item, so a card
 // regex naturally excludes them.
-var cardRe = regexp.MustCompile(`(?s)<div class="video-item[^"]*">\s*<h2>(.*?)</h2>.*?background-image:\s*url\(&#0?39;([^&]+)&#0?39;\).*?<a href="(/videos/[^"/]+)/?"`)
+var cardRe = lazyre.New(`(?s)<div class="video-item[^"]*">\s*<h2>(.*?)</h2>.*?background-image:\s*url\(&#0?39;([^&]+)&#0?39;\).*?<a href="(/videos/[^"/]+)/?"`)
 
 type listItem struct {
 	id, url, title, thumbnail string
@@ -173,12 +173,12 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	h1Re   = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
-	dateRe = regexp.MustCompile(`(?s)<p class="date">\s*(.*?)\s*(?:&#8211;|–|-)\s*Runtime:\s*([0-9:]+)\s*</p>`)
-	descRe = regexp.MustCompile(`(?s)<p class="bodytext">(.*?)</p>`)
-	menRe  = regexp.MustCompile(`(?s)<p class="categories">\s*Men:(.*?)</p>`)
-	catsRe = regexp.MustCompile(`(?s)<p class="categories">\s*Categories:(.*?)</p>`)
-	aRe    = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	h1Re   = lazyre.New(`(?s)<h1>(.*?)</h1>`)
+	dateRe = lazyre.New(`(?s)<p class="date">\s*(.*?)\s*(?:&#8211;|–|-)\s*Runtime:\s*([0-9:]+)\s*</p>`)
+	descRe = lazyre.New(`(?s)<p class="bodytext">(.*?)</p>`)
+	menRe  = lazyre.New(`(?s)<p class="categories">\s*Men:(.*?)</p>`)
+	catsRe = lazyre.New(`(?s)<p class="categories">\s*Categories:(.*?)</p>`)
+	aRe    = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {
@@ -243,7 +243,7 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 	return httpx.ReadBody(resp.Body)
 }
 
-var tagStripRe = regexp.MustCompile(`<[^>]+>`)
+var tagStripRe = lazyre.New(`<[^>]+>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, "")

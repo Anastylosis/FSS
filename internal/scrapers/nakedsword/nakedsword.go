@@ -26,12 +26,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -60,15 +60,15 @@ const (
 var apiBase = "https://ns-api.nakedsword.com"
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?nakedsword\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?nakedsword\.com(?:/|$)`)
 	// /studios/{id}/{slug} — a sub-studio such as "NakedSword x Rhyheim".
-	studioURLRe = regexp.MustCompile(`/studios/(\d+)(?:/|$)`)
+	studioURLRe = lazyre.New(`/studios/(\d+)(?:/|$)`)
 	// Each non-alphanumeric character maps to its own dash — runs are NOT
 	// collapsed. This mirrors the site's own slugifier
 	// (`replace(/[^A-Za-z0-9]/g, "-")`), so "Rio: Beau's" becomes
 	// "rio--beau-s" and the generated URL is already canonical rather than
 	// bouncing through a redirect.
-	nonAlnumRe = regexp.MustCompile(`[^A-Za-z0-9]`)
+	nonAlnumRe = lazyre.New(`[^A-Za-z0-9]`)
 )
 
 type Scraper struct {

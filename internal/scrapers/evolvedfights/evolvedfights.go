@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -183,12 +184,12 @@ type card struct {
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`class="latestUpdateB"`)
-	setIDRe     = regexp.MustCompile(`data-setid="(\d+)"`)
-	titleRe     = regexp.MustCompile(`(?s)<h4 class="link_bright">\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>`)
-	thumbRe     = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	infoLinkRe  = regexp.MustCompile(`<a class="link_bright infolink"[^>]*>([^<]+)</a>`)
-	vidsURLRe   = regexp.MustCompile(`/scenes/[^"]+_vids\.html`)
+	cardSplitRe = lazyre.New(`class="latestUpdateB"`)
+	setIDRe     = lazyre.New(`data-setid="(\d+)"`)
+	titleRe     = lazyre.New(`(?s)<h4 class="link_bright">\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>`)
+	thumbRe     = lazyre.New(`src0_1x="([^"]+)"`)
+	infoLinkRe  = lazyre.New(`<a class="link_bright infolink"[^>]*>([^<]+)</a>`)
+	vidsURLRe   = lazyre.New(`/scenes/[^"]+_vids\.html`)
 )
 
 func parseListing(body []byte) []card {
@@ -243,11 +244,11 @@ func parseCard(block string) (card, bool) {
 }
 
 var (
-	videoInfoRe = regexp.MustCompile(`(?s)<ul class="videoInfo">(.*?)</ul>`)
-	dateRe      = regexp.MustCompile(`(\d{2}/\d{2}/\d{4})`)
-	durationRe  = regexp.MustCompile(`(\d+)\s*min`)
-	descRe      = regexp.MustCompile(`(?s)<div class="updateInfo">(.*?)</div>`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	videoInfoRe = lazyre.New(`(?s)<ul class="videoInfo">(.*?)</ul>`)
+	dateRe      = lazyre.New(`(\d{2}/\d{2}/\d{4})`)
+	durationRe  = lazyre.New(`(\d+)\s*min`)
+	descRe      = lazyre.New(`(?s)<div class="updateInfo">(.*?)</div>`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 func parseDetailDate(body []byte) time.Time {

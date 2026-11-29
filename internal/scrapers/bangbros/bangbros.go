@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/ayloutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -47,17 +47,17 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?bangbros\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?bangbros\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
 }
 
 // websiteSlugRe matches /websites/{slug}.
-var websiteSlugRe = regexp.MustCompile(`(?i)/websites/([^/?#]+)`)
+var websiteSlugRe = lazyre.New(`(?i)/websites/([^/?#]+)`)
 
 // categorySlugRe matches /category/{slug} where the slug starts with a letter (no numeric ID).
-var categorySlugRe = regexp.MustCompile(`(?i)/category/([a-zA-Z][^/?#]*)`)
+var categorySlugRe = lazyre.New(`(?i)/category/([a-zA-Z][^/?#]*)`)
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	resolved, err := s.resolveSlugURL(ctx, studioURL)

@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -115,7 +116,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 // categoryRe strips the `_{page}_{sort}` suffix the tour appends to a listing
 // slug; the slug itself is what identifies the view.
-var categoryRe = regexp.MustCompile(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
+var categoryRe = lazyre.New(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
 
 // category returns the category a studio URL selects, or "" for the whole
 // catalogue — which the tour itself files under a category slug.
@@ -329,13 +330,13 @@ type listItem struct {
 }
 
 var (
-	cardStartRe  = regexp.MustCompile(`<div class="updateItem">`)
-	cardURLRe    = regexp.MustCompile(`<a\s+href="([^"]*/updates/[^"]+\.html)"`)
-	cardAnyURLRe = regexp.MustCompile(`<a\s+href="([^"]+)"`)
-	cardTitleRe  = regexp.MustCompile(`(?s)<h4>\s*<a[^>]*>(.*?)</a>`)
-	plainTitleRe = regexp.MustCompile(`(?s)<h4>\s*([^<]+?)\s*</h4>`)
-	modelsRe     = regexp.MustCompile(`(?s)<span class="tour_update_models">(.*?)</span>`)
-	dateRe       = regexp.MustCompile(`<span(?: class="availdate")?>\s*(\d{2}/\d{2}/\d{4})\s*</span>`)
+	cardStartRe  = lazyre.New(`<div class="updateItem">`)
+	cardURLRe    = lazyre.New(`<a\s+href="([^"]*/updates/[^"]+\.html)"`)
+	cardAnyURLRe = lazyre.New(`<a\s+href="([^"]+)"`)
+	cardTitleRe  = lazyre.New(`(?s)<h4>\s*<a[^>]*>(.*?)</a>`)
+	plainTitleRe = lazyre.New(`(?s)<h4>\s*([^<]+?)\s*</h4>`)
+	modelsRe     = lazyre.New(`(?s)<span class="tour_update_models">(.*?)</span>`)
+	dateRe       = lazyre.New(`<span(?: class="availdate")?>\s*(\d{2}/\d{2}/\d{4})\s*</span>`)
 	// The card offers the same still at four widths; 4x first, then down.
 	thumbRes = []*regexp.Regexp{
 		regexp.MustCompile(`src0_4x="([^"]+)"`),
@@ -352,18 +353,18 @@ var (
 	// nested ("content/newmount/292_Anabell/1-4x.jpg"), so everything between
 	// `content/` and the file name is the id; capturing only the first
 	// segment collapsed a whole catalogue onto one id.
-	setDirRe = regexp.MustCompile(`content/(.+?)/[^/"]*\.(?:jpe?g|png|webp|gif)`)
+	setDirRe = lazyre.New(`content/(.+?)/[^/"]*\.(?:jpe?g|png|webp|gif)`)
 
-	availDateRe = regexp.MustCompile(`(?s)<span class="availdate">\s*(\d{2}/\d{2}/\d{4})`)
-	descRe      = regexp.MustCompile(`(?s)<span class="latest_update_description">(.*?)</span>`)
-	tagBlockRe  = regexp.MustCompile(`(?s)<span class="update_tags">(.*?)</span>`)
-	trailerRe   = regexp.MustCompile(`tload\('([^']+\.mp4)'\)`)
-	anchorRe    = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe  = regexp.MustCompile(`<[^>]*>`)
+	availDateRe = lazyre.New(`(?s)<span class="availdate">\s*(\d{2}/\d{2}/\d{4})`)
+	descRe      = lazyre.New(`(?s)<span class="latest_update_description">(.*?)</span>`)
+	tagBlockRe  = lazyre.New(`(?s)<span class="update_tags">(.*?)</span>`)
+	trailerRe   = lazyre.New(`tload\('([^']+\.mp4)'\)`)
+	anchorRe    = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe  = lazyre.New(`<[^>]*>`)
 	// popularRe marks the "Most Popular Updates" strip some tours append
 	// below the pager. It repeats the same cards on every page, so cards
 	// after it are not part of the listing.
-	popularRe = regexp.MustCompile(`<h2 class="title">\s*Most Popular Updates`)
+	popularRe = lazyre.New(`<h2 class="title">\s*Most Popular Updates`)
 )
 
 func parseListing(body []byte, anyLink bool) []listItem {

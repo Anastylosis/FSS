@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -34,7 +34,7 @@ const (
 var siteBase = "https://www.marxxxmodels.com"
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:marxxxmodels|chrismarxxx)\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?(?:marxxxmodels|chrismarxxx)\.com(?:/|$)`)
 	// nameStop is the first word of the clip description that follows the
 	// performer's name in a title ("Gigi Sweets Is Horny", "Dharma Jones Solo #2").
 	nameStop = map[string]bool{

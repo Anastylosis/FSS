@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -80,23 +81,23 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardRe    = regexp.MustCompile(`(?s)<div class="item-inside">\s*<a href="([^"]+)">\s*<div class="thumb">\s*<img src="([^"]+)"[^>]*>\s*<div class="meta">\s*<span class="title">([^<]+)</span>\s*<span class="date">([^<]+)</span>`)
-	sceneIDRe = regexp.MustCompile(`-(\d+)\.html`)
-	maxPageRe = regexp.MustCompile(`href="page(\d+)\.html"`)
+	cardRe    = lazyre.New(`(?s)<div class="item-inside">\s*<a href="([^"]+)">\s*<div class="thumb">\s*<img src="([^"]+)"[^>]*>\s*<div class="meta">\s*<span class="title">([^<]+)</span>\s*<span class="date">([^<]+)</span>`)
+	sceneIDRe = lazyre.New(`-(\d+)\.html`)
+	maxPageRe = lazyre.New(`href="page(\d+)\.html"`)
 	// Individual model pages are canonically /model/{slug}-{id}.html, but the
 	// site also serves the plural /models/{slug}-{id}.html and 302s it to the
 	// singular form, and links in the wild use both. Requiring the {slug}.html
 	// component is what keeps the bare /models/ index from matching: that page
 	// lists models rather than videos, so it correctly falls through to the
 	// full /videos/ walk instead of being parsed as one model's scenes.
-	modelURLRe = regexp.MustCompile(`/models?/[^/]+\.html`)
+	modelURLRe = lazyre.New(`/models?/[^/]+\.html`)
 
-	videoSectionRe = regexp.MustCompile(`(?s)<div class="listing-videos[^"]*"[^>]*>(.*)</div>`)
+	videoSectionRe = lazyre.New(`(?s)<div class="listing-videos[^"]*"[^>]*>(.*)</div>`)
 
-	modelsRe    = regexp.MustCompile(`(?s)<span class="models">(.*?)</span>\s*</span>`)
-	modelNameRe = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
+	modelsRe    = lazyre.New(`(?s)<span class="models">(.*?)</span>\s*</span>`)
+	modelNameRe = lazyre.New(`<a[^>]*>([^<]+)</a>`)
 
-	baseURLRe = regexp.MustCompile(`^(https?://[^/]+)`)
+	baseURLRe = lazyre.New(`^(https?://[^/]+)`)
 )
 
 type listEntry struct {

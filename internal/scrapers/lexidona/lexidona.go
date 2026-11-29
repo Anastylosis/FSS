@@ -20,12 +20,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -56,7 +56,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"lexidona.com", "lexidona.com/videos/"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?lexidona\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?lexidona\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -196,21 +196,21 @@ type listItem struct {
 }
 
 var (
-	cardRe      = regexp.MustCompile(`(?s)<a href="(/videos/(video-[a-z0-9-]+)/)">(.*?)</a>`)
-	cardThumbRe = regexp.MustCompile(`<img src="([^"]+)"`)
-	cardCapRe   = regexp.MustCompile(`(?s)<figcaption>(.*?)</figcaption>`)
+	cardRe      = lazyre.New(`(?s)<a href="(/videos/(video-[a-z0-9-]+)/)">(.*?)</a>`)
+	cardThumbRe = lazyre.New(`<img src="([^"]+)"`)
+	cardCapRe   = lazyre.New(`(?s)<figcaption>(.*?)</figcaption>`)
 	// The <em> packs the tag list and the runtime, split by a <br>.
-	cardMetaRe = regexp.MustCompile(`(?s)<em>(.*?)</em>`)
-	brRe       = regexp.MustCompile(`(?i)<br\s*/?>`)
-	pageNumRe  = regexp.MustCompile(`/videos/page-(\d+)/`)
-	durationRe = regexp.MustCompile(`^\d{1,2}:\d{2}(?::\d{2})?$`)
+	cardMetaRe = lazyre.New(`(?s)<em>(.*?)</em>`)
+	brRe       = lazyre.New(`(?i)<br\s*/?>`)
+	pageNumRe  = lazyre.New(`/videos/page-(\d+)/`)
+	durationRe = lazyre.New(`^\d{1,2}:\d{2}(?::\d{2})?$`)
 
-	detailDateRe = regexp.MustCompile(`(?s)Released on:\s*<strong><em>(.*?)</em></strong>`)
-	detailDurRe  = regexp.MustCompile(`(?s)Duration:\s*<strong>(.*?)</strong>`)
-	detailDescRe = regexp.MustCompile(`(?s)<div class="movie-description">(.*?)</div>`)
-	detailPrevRe = regexp.MustCompile(`<source src="([^"]+\.mp4)"`)
-	detailPostRe = regexp.MustCompile(`poster="([^"]+)"`)
-	tagStripRe   = regexp.MustCompile(`<[^>]*>`)
+	detailDateRe = lazyre.New(`(?s)Released on:\s*<strong><em>(.*?)</em></strong>`)
+	detailDurRe  = lazyre.New(`(?s)Duration:\s*<strong>(.*?)</strong>`)
+	detailDescRe = lazyre.New(`(?s)<div class="movie-description">(.*?)</div>`)
+	detailPrevRe = lazyre.New(`<source src="([^"]+\.mp4)"`)
+	detailPostRe = lazyre.New(`poster="([^"]+)"`)
+	tagStripRe   = lazyre.New(`<[^>]*>`)
 )
 
 func parseListing(body []byte) []listItem {

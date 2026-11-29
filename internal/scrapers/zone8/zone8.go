@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -195,7 +196,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	s.fetchAll(ctx, studioURL, base, pending, opts, out)
 }
 
-var locRe = regexp.MustCompile(`<loc>\s*([^<\s]+)\s*</loc>`)
+var locRe = lazyre.New(`<loc>\s*([^<\s]+)\s*</loc>`)
 
 func (s *Scraper) discover(ctx context.Context, base string) ([]listEntry, error) {
 	body, err := s.fetch(ctx, base+"/sitemap.xml")
@@ -219,14 +220,14 @@ func (s *Scraper) discover(ctx context.Context, base string) ([]listEntry, error
 
 // englishLadsRe matches `/video-2025-05-16-02979-N-{slug}`. The `photo-` prefix
 // on the same site is a photo set and is deliberately not matched.
-var englishLadsRe = regexp.MustCompile(`^/video-(\d{4})-(\d{2})-(\d{2})-(\d+)-[A-Za-z]-(.+)$`)
+var englishLadsRe = lazyre.New(`^/video-(\d{4})-(\d{2})-(\d{2})-(\d+)-[A-Za-z]-(.+)$`)
 
 // sceneSections are the Fit Young Men URL prefixes that name a shoot. Anything
 // else on that host — `sport-rugby-player`, `all-models` — is an index page.
 var sceneSections = []string{"model-", "nearly-nude-", "fit-and-famous-", "guest-photographer-"}
 
 // fitYoungMenIDRe pulls the numeric shoot id out of a Fit Young Men path.
-var fitYoungMenIDRe = regexp.MustCompile(`-(\d{3,})-`)
+var fitYoungMenIDRe = lazyre.New(`-(\d{3,})-`)
 
 type listEntry struct {
 	id   string
@@ -429,7 +430,7 @@ type detail struct {
 }
 
 var (
-	scriptRe = regexp.MustCompile(`(?s)<script.*?</script>`)
+	scriptRe = lazyre.New(`(?s)<script.*?</script>`)
 
 	elTitleRe = regexp.MustCompile(`(?s)<h3 class="title">(.*?)</h3>`)
 	// The older, non-premium layout: one h2 carrying "24th Feb 2006 - Title -
@@ -439,7 +440,7 @@ var (
 	elH2DescRe  = regexp.MustCompile(`(?s)<div style="margin-top: 4px;[^"]*">(.*?)</div>`)
 	elTagLinkRe = regexp.MustCompile(`(?s)<a[^>]+href="/\?tag=[^"]*"[^>]*>(.*?)</a>`)
 	// "24th Feb 2006 - " prefixed to the title in the h2 shape.
-	elH2DateRe = regexp.MustCompile(`^\s*(\d{1,2})(?:st|nd|rd|th)\s+([A-Za-z]{3,})\s+(\d{4})\s*-\s*`)
+	elH2DateRe = lazyre.New(`^\s*(\d{1,2})(?:st|nd|rd|th)\s+([A-Za-z]{3,})\s+(\d{4})\s*-\s*`)
 	// Attribute order differs between the two layouts — `<a href=… class=…>` on
 	// the premium page, `<a class="more" href=…>` on the classic one — so the
 	// href is matched wherever it falls.
@@ -455,8 +456,8 @@ var (
 	fymH1Re     = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
 	fymNameRe   = regexp.MustCompile(`(?s)<span class="model-profile-name">(.*?)</span>`)
 	fymSportRe  = regexp.MustCompile(`(?s)<span class="model-profile-sport">(.*?)</span>`)
-	fymSiteRe   = regexp.MustCompile(`(?s)<span class="model-profile-site">.*?</span>`)
-	fymNameSpan = regexp.MustCompile(`(?s)<span class="model-profile-name">.*?</span>`)
+	fymSiteRe   = lazyre.New(`(?s)<span class="model-profile-site">.*?</span>`)
+	fymNameSpan = lazyre.New(`(?s)<span class="model-profile-name">.*?</span>`)
 	fymPubRe    = regexp.MustCompile(`Published:\s*([0-9]{1,2}\s+[A-Za-z]{3}\s+[0-9]{2,4})`)
 	fymDescRe   = regexp.MustCompile(`(?s)<div class="model-profile-model-description">(.*?)</div>`)
 	fymThumbRe  = regexp.MustCompile(`<img[^>]+src="([^"]*mb\d+[^"]*\.jpg)"`)
@@ -475,7 +476,7 @@ var (
 	fymSetSourceRe  = regexp.MustCompile(`<source src="([^"]+\.mp4)"`)
 	// The purchase boilerplate precedes the real synopsis, separated by a
 	// double line break.
-	fymBoilerplateRe = regexp.MustCompile(`(?s)^.*?<br\s*/?>\s*<br\s*/?>`)
+	fymBoilerplateRe = lazyre.New(`(?s)^.*?<br\s*/?>\s*<br\s*/?>`)
 )
 
 func parseEnglishLads(body string) detail {
@@ -651,7 +652,7 @@ func parseFYMDate(s string) (time.Time, bool) {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

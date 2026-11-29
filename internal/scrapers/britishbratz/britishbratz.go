@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -40,7 +41,7 @@ func New() *Scraper {
 
 func init() { scraper.Register(New()) }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?britishbratz\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?britishbratz\.com(?:/|$)`)
 
 func (s *Scraper) ID() string { return siteID }
 func (s *Scraper) Patterns() []string {
@@ -57,15 +58,15 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 var (
 	cardStart  = []byte(`<article`)
 	cardEnd    = []byte(`</article>`)
-	cardHrefRe = regexp.MustCompile(`href="[^"]*/updates/previews/videos/([^"/?#]+)"`)
-	titleRe    = regexp.MustCompile(`(?s)<h2[^>]*>\s*<a[^>]*>\s*(.*?)\s*</a>`)
-	imgSrcRe   = regexp.MustCompile(`(?s)<img\s+src="([^"]+)"`)
-	dateRe     = regexp.MustCompile(`<h3 class="[^"]*text-right[^"]*">\s*([^<]+?)\s*</h3>`)
-	uuidRe     = regexp.MustCompile(`([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`)
+	cardHrefRe = lazyre.New(`href="[^"]*/updates/previews/videos/([^"/?#]+)"`)
+	titleRe    = lazyre.New(`(?s)<h2[^>]*>\s*<a[^>]*>\s*(.*?)\s*</a>`)
+	imgSrcRe   = lazyre.New(`(?s)<img\s+src="([^"]+)"`)
+	dateRe     = lazyre.New(`<h3 class="[^"]*text-right[^"]*">\s*([^<]+?)\s*</h3>`)
+	uuidRe     = lazyre.New(`([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`)
 	categoryRe = regexp.MustCompile(`/sub-category/[^"]*">([^<]+)</a>`)
 	modelRe    = regexp.MustCompile(`/bratz/[^"]*">([^<]+)</a>`)
-	lastPageRe = regexp.MustCompile(`gotoPage\((\d+), 'updates_page'\)`)
-	nextPageRe = regexp.MustCompile(`nextPage\('updates_page'\)`)
+	lastPageRe = lazyre.New(`gotoPage\((\d+), 'updates_page'\)`)
+	nextPageRe = lazyre.New(`nextPage\('updates_page'\)`)
 )
 
 var errNoCards = errors.New("no scene cards found on listing page")

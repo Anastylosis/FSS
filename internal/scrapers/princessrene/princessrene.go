@@ -11,11 +11,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -29,7 +29,7 @@ const (
 	perPage    = 10
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?worshiprene\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?worshiprene\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -110,7 +110,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // sceneLinkRe matches detail-page links `/videos/{slug}/` while excluding the
 // `/videos/category/...` and `/videos/page/...` listing variants (those slugs
 // contain no nested path beyond a single segment ending in a trailing slash).
-var sceneLinkRe = regexp.MustCompile(`href="https?://(?:www\.)?worshiprene\.com/videos/([a-z0-9-]+)/?"`)
+var sceneLinkRe = lazyre.New(`href="https?://(?:www\.)?worshiprene\.com/videos/([a-z0-9-]+)/?"`)
 
 // parseListing extracts ordered, deduped scene slugs from a listing page.
 func parseListing(body []byte) []string {
@@ -139,7 +139,7 @@ type detailData struct {
 	date        time.Time
 }
 
-var datePublishedRe = regexp.MustCompile(`"datePublished":"([^"]+)"`)
+var datePublishedRe = lazyre.New(`"datePublished":"([^"]+)"`)
 
 // parseDetail extracts the scene metadata from a detail page's OpenGraph tags
 // and Yoast JSON-LD datePublished field.

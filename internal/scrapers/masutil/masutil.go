@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -123,36 +124,36 @@ type CardData struct {
 }
 
 var (
-	startLinkRe = regexp.MustCompile(`<!-- start_link -->`)
+	startLinkRe = lazyre.New(`<!-- start_link -->`)
 
-	refstatRe = regexp.MustCompile(`refstat\.php\?lid=(\d+)`)
+	refstatRe = lazyre.New(`refstat\.php\?lid=(\d+)`)
 
-	vidnameTitleRe = regexp.MustCompile(`(?s)<p class="vidname"><a[^>]*>(.*?)</a>`)
+	vidnameTitleRe = lazyre.New(`(?s)<p class="vidname"><a[^>]*>(.*?)</a>`)
 	// The cast link is the second anchor inside the vidname paragraph. It is
 	// found in two steps rather than one pattern, because RE2 has no lookahead
 	// and a single `(?s)…<br…<a…` crossed the closing </p> and matched the
 	// join call-to-action further down the card ("Watch Full Scene Instantly!").
-	vidnameBlockRe     = regexp.MustCompile(`(?s)<p class="vidname">(.*?)</p>`)
-	vidnamePerformerRe = regexp.MustCompile(`(?s)<br\s*/?>\s*<a[^>]*>(.*?)</a>`)
+	vidnameBlockRe     = lazyre.New(`(?s)<p class="vidname">(.*?)</p>`)
+	vidnamePerformerRe = lazyre.New(`(?s)<br\s*/?>\s*<a[^>]*>(.*?)</a>`)
 
-	h3PerformerRe = regexp.MustCompile(`(?s)<h3><a[^>]*>(.*?)</a></h3>`)
-	plainTitleRe  = regexp.MustCompile(`(?s)<div class="itemminfo">(?:.*?<h3>.*?</h3>)?.*?<p>([^<]+)</p>`)
+	h3PerformerRe = lazyre.New(`(?s)<h3><a[^>]*>(.*?)</a></h3>`)
+	plainTitleRe  = lazyre.New(`(?s)<div class="itemminfo">(?:.*?<h3>.*?</h3>)?.*?<p>([^<]+)</p>`)
 
 	// Some tours ship the date inside an HTML comment, so this deliberately
 	// matches the inner element wherever it sits and spans newlines. A second
 	// comment-anchored pattern used to follow it and could never fire, since
 	// this one already matches the commented-out element.
-	dateRe = regexp.MustCompile(`(?s)<p class="date">(.*?)</p>`)
+	dateRe = lazyre.New(`(?s)<p class="date">(.*?)</p>`)
 
-	thumbRe = regexp.MustCompile(`<img[^>]+src="([^"]*faceimages/[^"]*)"`)
+	thumbRe = lazyre.New(`<img[^>]+src="([^"]*faceimages/[^"]*)"`)
 
-	maxPageRe = regexp.MustCompile(`class="pagenumbers">(\d+)</a>`)
+	maxPageRe = lazyre.New(`class="pagenumbers">(\d+)</a>`)
 	// The pager is `<SELECT name="MAS_pages">` — tag case varies, options come
 	// bare (`value=12`) or quoted, and the current page carries `selected`.
 	// Anchoring on the name matters: an unrelated select's options would
 	// otherwise set the page count. See docs/scrapers.md.
-	pagerSelectRe = regexp.MustCompile(`(?is)<select[^>]*\bname=["']?MAS_pages["']?[^>]*>(.*?)</select>`)
-	optionValueRe = regexp.MustCompile(`(?i)<option[^>]*\bvalue=["']?(\d+)["']?`)
+	pagerSelectRe = lazyre.New(`(?is)<select[^>]*\bname=["']?MAS_pages["']?[^>]*>(.*?)</select>`)
+	optionValueRe = lazyre.New(`(?i)<option[^>]*\bvalue=["']?(\d+)["']?`)
 )
 
 func ParseCards(body string) []CardData {

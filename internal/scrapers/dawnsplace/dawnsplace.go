@@ -7,12 +7,12 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -57,8 +57,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?dawnsplace\.com(?:/|$)`)
-	categoryRe = regexp.MustCompile(`/product-category/(?:[^/?#]+/)*([^/?#]+)/?(?:[?#]|$)`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?dawnsplace\.com(?:/|$)`)
+	categoryRe = lazyre.New(`/product-category/(?:[^/?#]+/)*([^/?#]+)/?(?:[?#]|$)`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -172,14 +172,14 @@ func (s *Scraper) fetchProducts(ctx context.Context, cat, page int) ([]product, 
 }
 
 var (
-	tagRe        = regexp.MustCompile(`(?i)<br\s*/?>|</p>|</div>`)
-	stripRe      = regexp.MustCompile(`<[^>]+>`)
-	spaceRe      = regexp.MustCompile(`[ \t\x{a0}]+`)
-	durationRe   = regexp.MustCompile(`(?i)(\d+(?::\d{2}){1,2})\s*min`)
-	approxMinRe  = regexp.MustCompile(`(?i)approx\.?\s*(\d+)\s*min`)
-	resolutionRe = regexp.MustCompile(`(\d{3,4})\s*×\s*(\d{3,4})`)
-	techLineRe   = regexp.MustCompile(`(?i)\d{3,4}\s*×\s*\d{3,4}|kbps|hi-res format`)
-	leadInRe     = regexp.MustCompile(`(?i)^(?:(?:and|&)\s*\d+\s*images\s*[–-]\s*|-\s*)`)
+	tagRe        = lazyre.New(`(?i)<br\s*/?>|</p>|</div>`)
+	stripRe      = lazyre.New(`<[^>]+>`)
+	spaceRe      = lazyre.New(`[ \t\x{a0}]+`)
+	durationRe   = lazyre.New(`(?i)(\d+(?::\d{2}){1,2})\s*min`)
+	approxMinRe  = lazyre.New(`(?i)approx\.?\s*(\d+)\s*min`)
+	resolutionRe = lazyre.New(`(\d{3,4})\s*×\s*(\d{3,4})`)
+	techLineRe   = lazyre.New(`(?i)\d{3,4}\s*×\s*\d{3,4}|kbps|hi-res format`)
+	leadInRe     = lazyre.New(`(?i)^(?:(?:and|&)\s*\d+\s*images\s*[–-]\s*|-\s*)`)
 )
 
 // descriptionLines turns the product description HTML into trimmed text lines.

@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -29,16 +29,16 @@ const (
 )
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?futilestruggles\.com(?:/|$)`)
-	cardRe     = regexp.MustCompile(`<div class="update_details" data-setid="(\d+)">`)
-	titleRe    = regexp.MustCompile(`(?s)gallery\.php\?id=\d+&(?:amp;)?type=vids"[^>]*>\s*([^<]{2,160}?)\s*</a>`)
-	modelsRe   = regexp.MustCompile(`(?s)<span class="update_models">(.*?)</span>`)
-	linkTextRe = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	thumbRe    = regexp.MustCompile(`<img[^>]+class="update_thumb[^"]*"[^>]+src="([^"]+)"`)
-	minutesRe  = regexp.MustCompile(`(\d+)\s*(?:&nbsp;|\s)*min`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?futilestruggles\.com(?:/|$)`)
+	cardRe     = lazyre.New(`<div class="update_details" data-setid="(\d+)">`)
+	titleRe    = lazyre.New(`(?s)gallery\.php\?id=\d+&(?:amp;)?type=vids"[^>]*>\s*([^<]{2,160}?)\s*</a>`)
+	modelsRe   = lazyre.New(`(?s)<span class="update_models">(.*?)</span>`)
+	linkTextRe = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	thumbRe    = lazyre.New(`<img[^>]+class="update_thumb[^"]*"[^>]+src="([^"]+)"`)
+	minutesRe  = lazyre.New(`(\d+)\s*(?:&nbsp;|\s)*min`)
 	// The date sits behind an HTML comment inside its own cell.
-	dateRe     = regexp.MustCompile(`(?s)<div class="cell update_date">.*?(\d{2}/\d{2}/\d{4})`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	dateRe     = lazyre.New(`(?s)<div class="cell update_date">.*?(\d{2}/\d{2}/\d{4})`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

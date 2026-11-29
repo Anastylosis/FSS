@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -26,17 +26,17 @@ const (
 var siteBase = "https://evilerotic.com"
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:www\.)?evilerotic\.com(?:/|$)`)
-	idRe      = regexp.MustCompile(`^[^>]*data-id="(\d+)"`)
-	slugRe    = regexp.MustCompile(`class="block relative[^"]*card-thumb-link"`)
-	hrefRe    = regexp.MustCompile(`<a href="/videos/([^"]+)"`)
-	thumbRe   = regexp.MustCompile(`<img src="([^"]+)" alt="([^"]*)" class="video-thumb`)
-	titleRe   = regexp.MustCompile(`class="card-title-link">([^<]*)</a>`)
-	modelRe   = regexp.MustCompile(`class="vmeta-name">([^<]*)</span>`)
-	dateRe    = regexp.MustCompile(`<time class="vmeta-date" datetime="([^"]+)"`)
-	metaRe    = regexp.MustCompile(`class="card-info-meta">[^<]*?([\d:,]+)\s*</span>`)
-	cardSplit = regexp.MustCompile(`<div class="group video-card`)
-	svgRe     = regexp.MustCompile(`(?s)<svg.*?</svg>`)
+	matchRe   = lazyre.New(`^https?://(?:www\.)?evilerotic\.com(?:/|$)`)
+	idRe      = lazyre.New(`^[^>]*data-id="(\d+)"`)
+	slugRe    = lazyre.New(`class="block relative[^"]*card-thumb-link"`)
+	hrefRe    = lazyre.New(`<a href="/videos/([^"]+)"`)
+	thumbRe   = lazyre.New(`<img src="([^"]+)" alt="([^"]*)" class="video-thumb`)
+	titleRe   = lazyre.New(`class="card-title-link">([^<]*)</a>`)
+	modelRe   = lazyre.New(`class="vmeta-name">([^<]*)</span>`)
+	dateRe    = lazyre.New(`<time class="vmeta-date" datetime="([^"]+)"`)
+	metaRe    = lazyre.New(`class="card-info-meta">[^<]*?([\d:,]+)\s*</span>`)
+	cardSplit = lazyre.New(`<div class="group video-card`)
+	svgRe     = lazyre.New(`(?s)<svg.*?</svg>`)
 )
 
 type Scraper struct {

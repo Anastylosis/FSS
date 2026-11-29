@@ -40,6 +40,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -106,7 +107,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 // filterRe recognises a tag or model listing, each of which paginates the
 // same way the catalogue does.
-var filterRe = regexp.MustCompile(`/(tags|models)/([^/?#]+)`)
+var filterRe = lazyre.New(`/(tags|models)/([^/?#]+)`)
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
@@ -295,28 +296,28 @@ type listItem struct {
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="\s*(?:videoBlock|modelfeature[^"]*)">`)
-	cardURLRe   = regexp.MustCompile(`<a href="([^"]+/(?:updates|scenes)/[^"]+)"`)
-	cardTitleRe = regexp.MustCompile(`(?s)<h3>\s*<a[^>]*>(.*?)</a>`)
-	thumbRe     = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	modelsRe    = regexp.MustCompile(`(?s)<div class="modelName">(.*?)</div>|<span class="update_models">(.*?)</span>`)
-	durationRe  = regexp.MustCompile(`fa-clock"></i>\s*([\d:]+)|Photos?,\s*(\d+:[\d:]+)`)
-	dateRe      = regexp.MustCompile(`fa-calendar"></i>\s*([A-Z][a-z]{2} \d{1,2}, \d{4})`)
-	priceRe     = regexp.MustCompile(`data-price="\$?([\d.]+)"`)
+	cardStartRe = lazyre.New(`<div class="\s*(?:videoBlock|modelfeature[^"]*)">`)
+	cardURLRe   = lazyre.New(`<a href="([^"]+/(?:updates|scenes)/[^"]+)"`)
+	cardTitleRe = lazyre.New(`(?s)<h3>\s*<a[^>]*>(.*?)</a>`)
+	thumbRe     = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	modelsRe    = lazyre.New(`(?s)<div class="modelName">(.*?)</div>|<span class="update_models">(.*?)</span>`)
+	durationRe  = lazyre.New(`fa-clock"></i>\s*([\d:]+)|Photos?,\s*(\d+:[\d:]+)`)
+	dateRe      = lazyre.New(`fa-calendar"></i>\s*([A-Z][a-z]{2} \d{1,2}, \d{4})`)
+	priceRe     = lazyre.New(`data-price="\$?([\d.]+)"`)
 	// contentIDRe reads the numeric content id out of a thumbnail path.
-	contentIDRe = regexp.MustCompile(`/content/thumbs/(\d+)/`)
-	pageNumRe   = regexp.MustCompile(`[?&]page=(\d+)`)
-	pagerRe     = regexp.MustCompile(`(?s)<[^>]+class="pagination"[^>]*>(.*?)</div>`)
+	contentIDRe = lazyre.New(`/content/thumbs/(\d+)/`)
+	pageNumRe   = lazyre.New(`[?&]page=(\d+)`)
+	pagerRe     = lazyre.New(`(?s)<[^>]+class="pagination"[^>]*>(.*?)</div>`)
 
-	detailTitleRe = regexp.MustCompile(`(?s)<h1>(.*?)</h1>`)
-	detailDescRe  = regexp.MustCompile(`(?s)<div class="\s*(?:videoDescription|videocontent)\s*">(.*?)</div>`)
-	headingRe     = regexp.MustCompile(`(?s)<h3>.*?</h3>`)
-	paraBreakRe   = regexp.MustCompile(`(?i)<br\s*/?>|</p>`)
-	buyPriceRe    = regexp.MustCompile(`Buy Video \$([\d.]+)`)
-	ogDescRe      = regexp.MustCompile(`<meta property="og:description" content="([^"]*)"`)
-	detailTagsRe  = regexp.MustCompile(`(?s)<div class="tags">(.*?)</ul>|<p class="date">[^|]*\|\s*Tags:(.*?)</p>`)
-	anchorRe      = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe    = regexp.MustCompile(`<[^>]*>`)
+	detailTitleRe = lazyre.New(`(?s)<h1>(.*?)</h1>`)
+	detailDescRe  = lazyre.New(`(?s)<div class="\s*(?:videoDescription|videocontent)\s*">(.*?)</div>`)
+	headingRe     = lazyre.New(`(?s)<h3>.*?</h3>`)
+	paraBreakRe   = lazyre.New(`(?i)<br\s*/?>|</p>`)
+	buyPriceRe    = lazyre.New(`Buy Video \$([\d.]+)`)
+	ogDescRe      = lazyre.New(`<meta property="og:description" content="([^"]*)"`)
+	detailTagsRe  = lazyre.New(`(?s)<div class="tags">(.*?)</ul>|<p class="date">[^|]*\|\s*Tags:(.*?)</p>`)
+	anchorRe      = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe    = lazyre.New(`<[^>]*>`)
 )
 
 func parseListing(body []byte) []listItem {

@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -49,9 +49,9 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?nothingbutcurves\.com(?:/|$)`)
-	categoryRe = regexp.MustCompile(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
-	modelRe    = regexp.MustCompile(`/models/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?nothingbutcurves\.com(?:/|$)`)
+	categoryRe = lazyre.New(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
+	modelRe    = lazyre.New(`/models/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -102,14 +102,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	itemRe     = regexp.MustCompile(`<div class="item">`)
-	linkRe     = regexp.MustCompile(`href="((?:https?:)?//[^"]*?/scenes/([^"/]+?)_vids\.html)"`)
-	imgRe      = regexp.MustCompile(`<img[^>]+src="([^"]+)"[^>]+alt="([^"]*)"`)
-	countRe    = regexp.MustCompile(`(?s)class="count">\s*(\d+:\d+(?::\d+)?)`)
-	dateRe     = regexp.MustCompile(`text-muted">\s*(\d{1,2} [A-Za-z]{3} \d{2})\s*<`)
-	actorsRe   = regexp.MustCompile(`(?s)class="actors">(.*?)</div>\s*</div>`)
-	anchorRe   = regexp.MustCompile(`(?s)<a href="[^"]*/models/[^"]*">(.*?)</a>`)
-	tagStrip   = regexp.MustCompile(`<[^>]*>`)
+	itemRe     = lazyre.New(`<div class="item">`)
+	linkRe     = lazyre.New(`href="((?:https?:)?//[^"]*?/scenes/([^"/]+?)_vids\.html)"`)
+	imgRe      = lazyre.New(`<img[^>]+src="([^"]+)"[^>]+alt="([^"]*)"`)
+	countRe    = lazyre.New(`(?s)class="count">\s*(\d+:\d+(?::\d+)?)`)
+	dateRe     = lazyre.New(`text-muted">\s*(\d{1,2} [A-Za-z]{3} \d{2})\s*<`)
+	actorsRe   = lazyre.New(`(?s)class="actors">(.*?)</div>\s*</div>`)
+	anchorRe   = lazyre.New(`(?s)<a href="[^"]*/models/[^"]*">(.*?)</a>`)
+	tagStrip   = lazyre.New(`<[^>]*>`)
 	dateLayout = "2 Jan 06"
 )
 

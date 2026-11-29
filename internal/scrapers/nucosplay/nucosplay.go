@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -52,7 +53,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlRe = regexp.MustCompile(`^https?://(?:www\.)?nucosplay\.com(?:/.*)?$`)
+var urlRe = lazyre.New(`^https?://(?:www\.)?nucosplay\.com(?:/.*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return urlRe.MatchString(u) }
 
@@ -91,7 +92,7 @@ type urlset struct {
 // videoSitemapRe names the sub-sitemaps holding scenes. WordPress splits a post
 // type across numbered files once it grows past a few thousand entries, so
 // every matching part is read rather than only the first.
-var videoSitemapRe = regexp.MustCompile(`(?i)wp-sitemap-posts-vms_videos-\d+\.xml`)
+var videoSitemapRe = lazyre.New(`(?i)wp-sitemap-posts-vms_videos-\d+\.xml`)
 
 func (s *Scraper) sceneURLs(ctx context.Context) ([]string, error) {
 	idxURL := s.base + sitemapIndex
@@ -185,7 +186,7 @@ func absSceneURL(pageURL, ref string) string {
 
 // ---- run ----
 
-var performerPathRe = regexp.MustCompile(`(?i)^/pornstar/[^/]+/?$`)
+var performerPathRe = lazyre.New(`(?i)^/pornstar/[^/]+/?$`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -290,20 +291,20 @@ func (s *Scraper) fetchChunk(ctx context.Context, urls []string, studioURL strin
 // ---- parsing ----
 
 var (
-	hrefRe             = regexp.MustCompile(`href="([^"]+)"`)
-	scenePathRe        = regexp.MustCompile(`(?i)^/[a-z0-9][a-z0-9-]*-\d+/?$`)
-	h1Re               = regexp.MustCompile(`(?is)<h1[^>]*>(.*?)</h1>`)
-	durationMarkerRe   = regexp.MustCompile(`class="video-duration"`)
-	readMoreToggleRe   = regexp.MustCompile(`(?is)<span[^>]*class="dots"[^>]*>.*?</span>`)
-	openTagTailRe      = regexp.MustCompile(`(?s)<[^>]*$`)
-	durationRe         = regexp.MustCompile(`(?is)class="video-duration"[^>]*>.*?(\d{1,2}:\d{2}(?::\d{2})?)`)
-	dateRe             = regexp.MustCompile(`(?is)class="video-date"[^>]*>.*?</svg>\s*([A-Z][a-z]+\s+\d{1,2}(?:st|nd|rd|th)?,\s*\d{4})`)
-	ogImageRe          = regexp.MustCompile(`(?i)<meta property="og:image" content="([^"]+)"`)
+	hrefRe             = lazyre.New(`href="([^"]+)"`)
+	scenePathRe        = lazyre.New(`(?i)^/[a-z0-9][a-z0-9-]*-\d+/?$`)
+	h1Re               = lazyre.New(`(?is)<h1[^>]*>(.*?)</h1>`)
+	durationMarkerRe   = lazyre.New(`class="video-duration"`)
+	readMoreToggleRe   = lazyre.New(`(?is)<span[^>]*class="dots"[^>]*>.*?</span>`)
+	openTagTailRe      = lazyre.New(`(?s)<[^>]*$`)
+	durationRe         = lazyre.New(`(?is)class="video-duration"[^>]*>.*?(\d{1,2}:\d{2}(?::\d{2})?)`)
+	dateRe             = lazyre.New(`(?is)class="video-date"[^>]*>.*?</svg>\s*([A-Z][a-z]+\s+\d{1,2}(?:st|nd|rd|th)?,\s*\d{4})`)
+	ogImageRe          = lazyre.New(`(?i)<meta property="og:image" content="([^"]+)"`)
 	performerRe        = regexp.MustCompile(`(?is)<a[^>]+href="[^"]*/pornstar/[^"]+"[^>]*>(.*?)</a>`)
 	categoryRe         = regexp.MustCompile(`(?is)<a[^>]+href="[^"]*/category/[^"]+"[^>]*>(.*?)</a>`)
-	tagStripRe         = regexp.MustCompile(`(?s)<[^>]*>`)
-	wsRe               = regexp.MustCompile(`\s+`)
-	spaceBeforePunctRe = regexp.MustCompile(` +([.,;:!?])`)
+	tagStripRe         = lazyre.New(`(?s)<[^>]*>`)
+	wsRe               = lazyre.New(`\s+`)
+	spaceBeforePunctRe = lazyre.New(` +([.,;:!?])`)
 )
 
 func parseScene(body []byte, sceneURL, studioURL string) (*models.Scene, error) {

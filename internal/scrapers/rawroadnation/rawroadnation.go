@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -27,18 +27,18 @@ const (
 var siteBase = "https://www.rawroadnation.com"
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?rawroadnation\.com(?:/|$)`)
-	categoryRe = regexp.MustCompile(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?rawroadnation\.com(?:/|$)`)
+	categoryRe = lazyre.New(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
 
-	cardStartRe = regexp.MustCompile(`<div[^>]*class="[^"]*video-thumb[^"]*"[^>]*data-setid="(\d+)"`)
-	hrefRe      = regexp.MustCompile(`<a[^>]*href="([^"]+/updates/[^"]+\.html)"`)
-	titleRe     = regexp.MustCompile(`(?s)<h3 class="scene-title">(.*?)</h3>`)
-	thumbRe     = regexp.MustCompile(`<img[^>]*\ssrc="([^"]+)"`)
+	cardStartRe = lazyre.New(`<div[^>]*class="[^"]*video-thumb[^"]*"[^>]*data-setid="(\d+)"`)
+	hrefRe      = lazyre.New(`<a[^>]*href="([^"]+/updates/[^"]+\.html)"`)
+	titleRe     = lazyre.New(`(?s)<h3 class="scene-title">(.*?)</h3>`)
+	thumbRe     = lazyre.New(`<img[^>]*\ssrc="([^"]+)"`)
 
-	modelsRe = regexp.MustCompile(`(?s)class="model_name_title"[^>]*>(.*?)</a>`)
-	dateRe   = regexp.MustCompile(`class="update_date">\s*(\d{2}/\d{2}/\d{4})`)
-	descRe   = regexp.MustCompile(`(?s)class="latest_update_description">(.*?)</span>`)
-	tagRe    = regexp.MustCompile(`<[^>]*>`)
+	modelsRe = lazyre.New(`(?s)class="model_name_title"[^>]*>(.*?)</a>`)
+	dateRe   = lazyre.New(`class="update_date">\s*(\d{2}/\d{2}/\d{4})`)
+	descRe   = lazyre.New(`(?s)class="latest_update_description">(.*?)</span>`)
+	tagRe    = lazyre.New(`<[^>]*>`)
 )
 
 type Scraper struct {

@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -43,7 +43,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?houseofyre\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?houseofyre\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -213,18 +213,18 @@ type listingScene struct {
 }
 
 var (
-	blockStartRe = regexp.MustCompile(`class="latestUpdateB"\s+data-setid="(\d+)"`)
-	sceneLinkRe  = regexp.MustCompile(`href="(https?://[^"]*?/scenes/[^"]+\.html)"`)
-	titleRe      = regexp.MustCompile(`<h4 class="link_bright">\s*<a[^>]+>([^<]+)</a>`)
-	performerRe  = regexp.MustCompile(`class="link_bright infolink"\s+href="[^"]*models/[^"]*">([^<]+)</a>`)
-	dateRe       = regexp.MustCompile(`<!-- Date -->\s*(\d{2}/\d{2}/\d{4})`)
-	durationRe   = regexp.MustCompile(`<i class="fas fa-video"></i>(\d+)\s*min`)
-	thumbRe      = regexp.MustCompile(`poster_2x="([^"]+)"`)
-	priceRe      = regexp.MustCompile(`Buy\s*\(\$([0-9.]+)\)`)
-	maxPageRe    = regexp.MustCompile(`/categories/movies_(\d+)\.html`)
-	descRe       = regexp.MustCompile(`(?s)class="vidImgContent[^"]*">\s*<p>(.*?)</p>`)
-	blogTagsRe   = regexp.MustCompile(`(?s)class='blogTags'>(.*?)</div>`)
-	tagLinkRe    = regexp.MustCompile(`(?s)<a[^>]*>(?:<[^>]*>)*([^<]+)</a>`)
+	blockStartRe = lazyre.New(`class="latestUpdateB"\s+data-setid="(\d+)"`)
+	sceneLinkRe  = lazyre.New(`href="(https?://[^"]*?/scenes/[^"]+\.html)"`)
+	titleRe      = lazyre.New(`<h4 class="link_bright">\s*<a[^>]+>([^<]+)</a>`)
+	performerRe  = lazyre.New(`class="link_bright infolink"\s+href="[^"]*models/[^"]*">([^<]+)</a>`)
+	dateRe       = lazyre.New(`<!-- Date -->\s*(\d{2}/\d{2}/\d{4})`)
+	durationRe   = lazyre.New(`<i class="fas fa-video"></i>(\d+)\s*min`)
+	thumbRe      = lazyre.New(`poster_2x="([^"]+)"`)
+	priceRe      = lazyre.New(`Buy\s*\(\$([0-9.]+)\)`)
+	maxPageRe    = lazyre.New(`/categories/movies_(\d+)\.html`)
+	descRe       = lazyre.New(`(?s)class="vidImgContent[^"]*">\s*<p>(.*?)</p>`)
+	blogTagsRe   = lazyre.New(`(?s)class='blogTags'>(.*?)</div>`)
+	tagLinkRe    = lazyre.New(`(?s)<a[^>]*>(?:<[^>]*>)*([^<]+)</a>`)
 )
 
 func parseListingPage(body []byte, siteBase string) []listingScene {

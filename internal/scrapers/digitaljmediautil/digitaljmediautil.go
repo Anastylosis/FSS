@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -149,10 +150,10 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 // ---- shared helpers ----
 
 var (
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
-	wsRe       = regexp.MustCompile(`\s+`)
-	hMinRe     = regexp.MustCompile(`(\d+)H(\d+)`)
-	cdnHostRe  = regexp.MustCompile(`^https?://`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
+	wsRe       = lazyre.New(`\s+`)
+	hMinRe     = lazyre.New(`(\d+)H(\d+)`)
+	cdnHostRe  = lazyre.New(`^https?://`)
 )
 
 // cdnBase returns the CDN host for a site base, e.g.

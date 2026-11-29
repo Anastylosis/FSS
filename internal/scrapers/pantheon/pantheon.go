@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -69,9 +70,9 @@ func init() {
 }
 
 var (
-	profileRe  = regexp.MustCompile(`/profile/(\d+-[^/?#]+)`)
-	categoryRe = regexp.MustCompile(`/scenes/category/(\d+-[^/?#]+)`)
-	sceneRe    = regexp.MustCompile(`/scene/(\d+)-([^/?#]+)`)
+	profileRe  = lazyre.New(`/profile/(\d+-[^/?#]+)`)
+	categoryRe = lazyre.New(`/scenes/category/(\d+-[^/?#]+)`)
+	sceneRe    = lazyre.New(`/scene/(\d+)-([^/?#]+)`)
 )
 
 func (s *Scraper) ID() string { return s.cfg.SiteID }
@@ -327,15 +328,15 @@ type listEntry struct {
 }
 
 var (
-	cardSplitRe    = regexp.MustCompile(`<div class="[^"]*scene_container[^"]*"`)
-	cardSceneRe    = regexp.MustCompile(`href="(/scene/(\d+)-[^"?#]*)"`)
+	cardSplitRe    = lazyre.New(`<div class="[^"]*scene_container[^"]*"`)
+	cardSceneRe    = lazyre.New(`href="(/scene/(\d+)-[^"?#]*)"`)
 	cardTitleRe    = regexp.MustCompile(`(?s)<div class="wrapperSceneTitle">\s*<a[^>]*>(.*?)</a>`)
 	cardThumbRe    = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
 	cardMinutesRe  = regexp.MustCompile(`<i class="icon-clock-1"></i>\s*(\d+)\s*min`)
 	cardDateRe     = regexp.MustCompile(`(?s)<span class="dateLbl">(.*?)</span>`)
 	cardLikesRe    = regexp.MustCompile(`(?s)class="[^"]*likesLbl[^"]*"[^>]*>\s*(\d+)\s*<`)
 	profileLinkRe  = regexp.MustCompile(`(?s)<a href="/profile/\d+-[^"]*"[^>]*>(.*?)</a>`)
-	andNMoreSuffix = regexp.MustCompile(`(?i)\s*and\s+\d+\s+more\.?\s*$`)
+	andNMoreSuffix = lazyre.New(`(?i)\s*and\s+\d+\s+more\.?\s*$`)
 )
 
 func parseCards(body string) []listEntry {
@@ -391,7 +392,7 @@ var (
 	detailDescRe   = regexp.MustCompile(`(?s)<p>(.*?)</p>\s*<h5 class="strong">Categories:`)
 	detailCatsRe   = regexp.MustCompile(`(?s)<h5 class="strong">Categories:(.*?)</h5>`)
 	detailDetailRe = regexp.MustCompile(`(?s)<h5 class="strong">Details:(.*?)</h5>`)
-	detailPerfRe   = regexp.MustCompile(`(?s)<span class="perfImage"\s*>(.*?)</span>`)
+	detailPerfRe   = lazyre.New(`(?s)<span class="perfImage"\s*>(.*?)</span>`)
 	categoryLinkRe = regexp.MustCompile(`(?s)<a href="/scenes/category/[^"]*"[^>]*>(.*?)</a>`)
 	ogImageRe      = regexp.MustCompile(`<meta property="og:image" content="([^"]+)"`)
 	// og:image is missing on a good share of the catalogue (125 of 847), so the
@@ -434,7 +435,7 @@ func parseDetail(body string) detail {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

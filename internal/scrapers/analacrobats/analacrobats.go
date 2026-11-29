@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -18,7 +18,7 @@ import (
 
 const siteID = "analacrobats"
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?analacrobats\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?analacrobats\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -44,7 +44,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var modelRe = regexp.MustCompile(`/models/[^/]+\.html`)
+var modelRe = lazyre.New(`/models/[^/]+\.html`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -57,15 +57,15 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardRe      = regexp.MustCompile(`(?s)<div class="item-col col -video"[^>]*>(.+?)</div>\s*</div>\s*</div>\s*</div>`)
-	sceneURLRe  = regexp.MustCompile(`<a href="([^"]*?/video/[^"]+)"`)
-	sceneIDRe   = regexp.MustCompile(`-(\d+)\.html`)
-	titleRe     = regexp.MustCompile(`<span class="item-name">([^<]+)</span>`)
-	thumbRe     = regexp.MustCompile(`data-src="([^"]+)"`)
-	dateRe      = regexp.MustCompile(`Date:\s*(\d{2}\.\d{2}\.\d{4})`)
-	durationRe  = regexp.MustCompile(`Time:\s*(\d+:\d{2}(?::\d{2})?)`)
-	performerRe = regexp.MustCompile(`<a\s+title="([^"]+)"\s+href="[^"]*?/models/`)
-	maxPageRe   = regexp.MustCompile(`page(\d+)\.html`)
+	cardRe      = lazyre.New(`(?s)<div class="item-col col -video"[^>]*>(.+?)</div>\s*</div>\s*</div>\s*</div>`)
+	sceneURLRe  = lazyre.New(`<a href="([^"]*?/video/[^"]+)"`)
+	sceneIDRe   = lazyre.New(`-(\d+)\.html`)
+	titleRe     = lazyre.New(`<span class="item-name">([^<]+)</span>`)
+	thumbRe     = lazyre.New(`data-src="([^"]+)"`)
+	dateRe      = lazyre.New(`Date:\s*(\d{2}\.\d{2}\.\d{4})`)
+	durationRe  = lazyre.New(`Time:\s*(\d+:\d{2}(?::\d{2})?)`)
+	performerRe = lazyre.New(`<a\s+title="([^"]+)"\s+href="[^"]*?/models/`)
+	maxPageRe   = lazyre.New(`page(\d+)\.html`)
 )
 
 type sceneItem struct {

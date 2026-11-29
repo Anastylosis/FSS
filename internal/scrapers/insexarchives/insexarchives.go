@@ -12,11 +12,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -51,7 +51,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?insexarchives\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?insexarchives\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -62,14 +62,14 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	nameRe      = regexp.MustCompile(`articleTextRed">([^<]*)</div>`)
-	fileRe      = regexp.MustCompile(`media\.php\?file=([^"&]+?)/index\.php`)
-	descRe      = regexp.MustCompile(`(?s)articleText">(.*?)</div>`)
-	durationRe  = regexp.MustCompile(`([0-9]+:[0-9]+)\s*(?:&nbsp;|\s)*Minutes`)
-	imagesRe    = regexp.MustCompile(`(\d+)\s*Images`)
-	clipsRe     = regexp.MustCompile(`(\d+)\s*Clips`)
-	coverRe     = regexp.MustCompile(`(images/updates/[^"']+?/promo[^"']*)`)
-	continuedRe = regexp.MustCompile(`(?i)\s*\(continued\)\s*$`)
+	nameRe      = lazyre.New(`articleTextRed">([^<]*)</div>`)
+	fileRe      = lazyre.New(`media\.php\?file=([^"&]+?)/index\.php`)
+	descRe      = lazyre.New(`(?s)articleText">(.*?)</div>`)
+	durationRe  = lazyre.New(`([0-9]+:[0-9]+)\s*(?:&nbsp;|\s)*Minutes`)
+	imagesRe    = lazyre.New(`(\d+)\s*Images`)
+	clipsRe     = lazyre.New(`(\d+)\s*Clips`)
+	coverRe     = lazyre.New(`(images/updates/[^"']+?/promo[^"']*)`)
+	continuedRe = lazyre.New(`(?i)\s*\(continued\)\s*$`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -171,7 +171,7 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 	return httpx.ReadBody(resp.Body)
 }
 
-var tagStripRe = regexp.MustCompile(`<[^>]+>`)
+var tagStripRe = lazyre.New(`<[^>]+>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, "")

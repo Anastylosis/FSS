@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -50,7 +50,7 @@ func (s *Scraper) Patterns() []string {
 // most likely to paste, so it is matched alongside the bare profile. Without
 // the explicit /store branch slugFromURL's last-segment fallback would return
 // "store" and scrape a creator that does not exist.
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?loyalfans\.com/([a-zA-Z0-9_-]+)(?:/store)?/?$`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?loyalfans\.com/([a-zA-Z0-9_-]+)(?:/store)?/?$`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -296,7 +296,7 @@ func toScene(studioURL, creatorSlug string, v video) models.Scene {
 	return sc
 }
 
-var hashtagRe = regexp.MustCompile(`#\w+`)
+var hashtagRe = lazyre.New(`#\w+`)
 
 func stripHashtags(s string) string {
 	return hashtagRe.ReplaceAllString(s, "")

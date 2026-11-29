@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -27,11 +27,11 @@ const (
 )
 
 var (
-	matchRe     = regexp.MustCompile(`^https?://(?:www\.)?sensualpain\.com(?:/|$)`)
-	ldBlockRe   = regexp.MustCompile(`(?s)<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>`)
-	fragmentRe  = regexp.MustCompile(`#(\w+)$`)
-	slugStripRe = regexp.MustCompile(`[^a-z0-9]+`)
-	ogImageRe   = regexp.MustCompile(`<meta property="og:image"\s+content="([^"]+)"`)
+	matchRe     = lazyre.New(`^https?://(?:www\.)?sensualpain\.com(?:/|$)`)
+	ldBlockRe   = lazyre.New(`(?s)<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>`)
+	fragmentRe  = lazyre.New(`#(\w+)$`)
+	slugStripRe = lazyre.New(`[^a-z0-9]+`)
+	ogImageRe   = lazyre.New(`<meta property="og:image"\s+content="([^"]+)"`)
 )
 
 type Scraper struct {

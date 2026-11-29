@@ -7,13 +7,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -49,8 +49,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?cumfortune\.com(?:/(?:index\.html?|models\.htm|Scenes_Start\.htm|Promos/AAA_GIRLS/[\w.-]+\.html?)?)?/?(?:[?#].*)?$`)
-	modelRe = regexp.MustCompile(`/Promos/AAA_GIRLS/[\w.-]+\.html?$`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?cumfortune\.com(?:/(?:index\.html?|models\.htm|Scenes_Start\.htm|Promos/AAA_GIRLS/[\w.-]+\.html?)?)?/?(?:[?#].*)?$`)
+	modelRe = lazyre.New(`/Promos/AAA_GIRLS/[\w.-]+\.html?$`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -181,19 +181,19 @@ func latin1ToUTF8(b []byte) []byte {
 // ---- parsing ----
 
 var (
-	pageLinkRe  = regexp.MustCompile(`class="Name"><a href="([^"]*ZZZZ_Scenes/Scenes_[^"]+\.html?)"`)
-	blockStart  = regexp.MustCompile(`<td colspan="3" class="Actor">`)
-	titleRe     = regexp.MustCompile(`(?s)^(.*?)</td>`)
-	modelCellRe = regexp.MustCompile(`(?s)Model:</td>\s*<td[^>]*>(.*?)</td>`)
-	tagBtnRe    = regexp.MustCompile(`Buttons/(\w+)\.png`)
-	thumbRe     = regexp.MustCompile(`(?s)rowspan="5"[^>]*>\s*(?:<[^>]*>\s*)*?<img[^>]*src="([^"]+)"`)
-	descRe      = regexp.MustCompile(`(?s)rowspan="3"[^>]*>\s*<p class="TXT">(.*?)</p>`)
-	durationRe  = regexp.MustCompile(`(\d+)\s*min\b`)
-	playRe      = regexp.MustCompile(`href="([^"]*Members/([^"]+?)\.html?)"[^>]*>\s*<img[^>]*play\.png`)
-	tagStripRe  = regexp.MustCompile(`<[^>]*>`)
-	spaceRe     = regexp.MustCompile(`\s+`)
-	slugRe      = regexp.MustCompile(`[^a-z0-9]+`)
-	perfSplitRe = regexp.MustCompile(`\s*[&,]\s*`)
+	pageLinkRe  = lazyre.New(`class="Name"><a href="([^"]*ZZZZ_Scenes/Scenes_[^"]+\.html?)"`)
+	blockStart  = lazyre.New(`<td colspan="3" class="Actor">`)
+	titleRe     = lazyre.New(`(?s)^(.*?)</td>`)
+	modelCellRe = lazyre.New(`(?s)Model:</td>\s*<td[^>]*>(.*?)</td>`)
+	tagBtnRe    = lazyre.New(`Buttons/(\w+)\.png`)
+	thumbRe     = lazyre.New(`(?s)rowspan="5"[^>]*>\s*(?:<[^>]*>\s*)*?<img[^>]*src="([^"]+)"`)
+	descRe      = lazyre.New(`(?s)rowspan="3"[^>]*>\s*<p class="TXT">(.*?)</p>`)
+	durationRe  = lazyre.New(`(\d+)\s*min\b`)
+	playRe      = lazyre.New(`href="([^"]*Members/([^"]+?)\.html?)"[^>]*>\s*<img[^>]*play\.png`)
+	tagStripRe  = lazyre.New(`<[^>]*>`)
+	spaceRe     = lazyre.New(`\s+`)
+	slugRe      = lazyre.New(`[^a-z0-9]+`)
+	perfSplitRe = lazyre.New(`\s*[&,]\s*`)
 )
 
 // tagNames maps the category button images to the label drawn on them.

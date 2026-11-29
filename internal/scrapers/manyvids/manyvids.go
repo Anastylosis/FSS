@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -52,7 +52,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var profileRe = regexp.MustCompile(`^https?://(?:www\.)?manyvids\.com/Profile/(\d+)/[^/]+/Store/Videos`)
+var profileRe = lazyre.New(`^https?://(?:www\.)?manyvids\.com/Profile/(\d+)/[^/]+/Store/Videos`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return profileRe.MatchString(u)

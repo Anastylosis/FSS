@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -28,7 +29,7 @@ type Scraper struct {
 	cfg     SiteConfig
 	Client  *http.Client
 	Base    string
-	matchRe *regexp.Regexp
+	matchRe *lazyre.Regexp
 }
 
 func New(cfg SiteConfig) *Scraper {
@@ -36,7 +37,7 @@ func New(cfg SiteConfig) *Scraper {
 		cfg:     cfg,
 		Client:  httpx.NewClient(30 * time.Second),
 		Base:    "https://" + cfg.Domain,
-		matchRe: regexp.MustCompile(`^https?://(?:www\.)?` + regexp.QuoteMeta(cfg.Domain) + `(?:/|$)`),
+		matchRe: lazyre.New(`^https?://(?:www\.)?` + regexp.QuoteMeta(cfg.Domain) + `(?:/|$)`),
 	}
 }
 
@@ -117,7 +118,7 @@ type DetailData struct {
 	Tags       []string
 }
 
-var performerRe = regexp.MustCompile(`[?&]adult-performer[^"]*"[^>]*class="[^"]*text-link[^"]*"[^>]*>([^<]+)</a>`)
+var performerRe = lazyre.New(`[?&]adult-performer[^"]*"[^>]*class="[^"]*text-link[^"]*"[^>]*>([^<]+)</a>`)
 
 func ParseDetailPage(body []byte) DetailData {
 	var d DetailData
@@ -155,8 +156,8 @@ func appendUnique(slice []string, val string) []string {
 	return append(slice, val)
 }
 
-var searchPerformerRe = regexp.MustCompile(`/pages/search/\?q=([^&#]+)&adult-performer`)
-var searchVideoSlugRe = regexp.MustCompile(`href="/video/([^/"]+)/"`)
+var searchPerformerRe = lazyre.New(`/pages/search/\?q=([^&#]+)&adult-performer`)
+var searchVideoSlugRe = lazyre.New(`href="/video/([^/"]+)/"`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)

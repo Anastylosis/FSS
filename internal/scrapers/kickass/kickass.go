@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -338,20 +339,20 @@ func (s *Scraper) fetch(ctx context.Context, pageURL string) ([]byte, error) {
 // ---- guest template ----
 
 var (
-	guestCardRe     = regexp.MustCompile(`(?s)<div class="update-card" data-media-id="(\d+)".*?</div>\s*</a>\s*</div>`)
-	guestCardIDRe   = regexp.MustCompile(`data-media-id="(\d+)"`)
-	guestTitleRe    = regexp.MustCompile(`(?s)<h3 class="update-card-title">\s*(.*?)\s*</h3>`)
-	guestThumbRe    = regexp.MustCompile(`<img\s+src="([^"]+)"`)
-	guestPageInfoRe = regexp.MustCompile(`Page\s+(\d+)\s+of\s+(\d+)`)
+	guestCardRe     = lazyre.New(`(?s)<div class="update-card" data-media-id="(\d+)".*?</div>\s*</a>\s*</div>`)
+	guestCardIDRe   = lazyre.New(`data-media-id="(\d+)"`)
+	guestTitleRe    = lazyre.New(`(?s)<h3 class="update-card-title">\s*(.*?)\s*</h3>`)
+	guestThumbRe    = lazyre.New(`<img\s+src="([^"]+)"`)
+	guestPageInfoRe = lazyre.New(`Page\s+(\d+)\s+of\s+(\d+)`)
 
-	guestDetailTitleRe = regexp.MustCompile(`(?s)<h1 class="video-page-title">\s*(.*?)\s*</h1>`)
-	guestDateRe        = regexp.MustCompile(`(?s)<p class="video-publish-date">\s*(.*?)\s*</p>`)
-	guestDescRe        = regexp.MustCompile(`(?s)<p class="video-description">\s*(.*?)\s*</p>`)
-	guestStarringRe    = regexp.MustCompile(`(?s)<span class="meta-label">Starring:</span>(.*?)</div>`)
-	guestPosterRe      = regexp.MustCompile(`poster="([^"]+)"`)
-	guestPreviewRe     = regexp.MustCompile(`<source\s+src="([^"]+\.mp4)"`)
-	anchorTextRe       = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe         = regexp.MustCompile(`<[^>]*>`)
+	guestDetailTitleRe = lazyre.New(`(?s)<h1 class="video-page-title">\s*(.*?)\s*</h1>`)
+	guestDateRe        = lazyre.New(`(?s)<p class="video-publish-date">\s*(.*?)\s*</p>`)
+	guestDescRe        = lazyre.New(`(?s)<p class="video-description">\s*(.*?)\s*</p>`)
+	guestStarringRe    = lazyre.New(`(?s)<span class="meta-label">Starring:</span>(.*?)</div>`)
+	guestPosterRe      = lazyre.New(`poster="([^"]+)"`)
+	guestPreviewRe     = lazyre.New(`<source\s+src="([^"]+\.mp4)"`)
+	anchorTextRe       = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe         = lazyre.New(`<[^>]*>`)
 )
 
 func parseGuestListing(body []byte, base string) []listItem {
@@ -413,22 +414,22 @@ func enrichGuestDetail(body []byte, it *listItem) {
 // ---- tour template ----
 
 var (
-	tourCardSplitRe = regexp.MustCompile(`<div class="tile update-card">`)
-	tourLinkRe      = regexp.MustCompile(`<a href="([^"]*/tour/updates/(\d+))"`)
-	tourTitleRe     = regexp.MustCompile(`(?s)<h3 class="title"><a[^>]*>(.*?)</a>`)
-	tourThumbRe     = regexp.MustCompile(`<img\s+src="([^"]+)"`)
-	tourTrailerRe   = regexp.MustCompile(`<a href="([^"]+\.mp4[^"]*)"\s+data-trailer`)
-	tourStarsRe     = regexp.MustCompile(`(?s)<div class="meta meta-stars">(.*?)</div>`)
-	tourBlurbRe     = regexp.MustCompile(`(?s)<p class="update-blurb">\s*(.*?)\s*</p>`)
+	tourCardSplitRe = lazyre.New(`<div class="tile update-card">`)
+	tourLinkRe      = lazyre.New(`<a href="([^"]*/tour/updates/(\d+))"`)
+	tourTitleRe     = lazyre.New(`(?s)<h3 class="title"><a[^>]*>(.*?)</a>`)
+	tourThumbRe     = lazyre.New(`<img\s+src="([^"]+)"`)
+	tourTrailerRe   = lazyre.New(`<a href="([^"]+\.mp4[^"]*)"\s+data-trailer`)
+	tourStarsRe     = lazyre.New(`(?s)<div class="meta meta-stars">(.*?)</div>`)
+	tourBlurbRe     = lazyre.New(`(?s)<p class="update-blurb">\s*(.*?)\s*</p>`)
 	tourVideoBadge  = []byte("badge-media--video")
-	tourPageRe      = regexp.MustCompile(`/tour/updates\?page=(\d+)`)
+	tourPageRe      = lazyre.New(`/tour/updates\?page=(\d+)`)
 
-	tourDetailBlurbRe = regexp.MustCompile(`(?s)<p class="blurb">\s*(.*?)\s*</p>`)
-	tourDetailMetaRe  = regexp.MustCompile(`(?s)<div class="meta">\s*Starring:(.*?)</div>`)
+	tourDetailBlurbRe = lazyre.New(`(?s)<p class="blurb">\s*(.*?)\s*</p>`)
+	tourDetailMetaRe  = lazyre.New(`(?s)<div class="meta">\s*Starring:(.*?)</div>`)
 	// The tour publishes no date field. A minority of remastered updates name
 	// their original air date at the end of the description, which is the only
 	// date the public pages carry at all.
-	tourPremiereRe = regexp.MustCompile(`(?i)original premiere?\s*:?\s*(\d{1,2}/\d{1,2}/\d{4})`)
+	tourPremiereRe = lazyre.New(`(?i)original premiere?\s*:?\s*(\d{1,2}/\d{1,2}/\d{4})`)
 )
 
 func parseTourListing(body []byte, base string) []listItem {

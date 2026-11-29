@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -30,15 +30,15 @@ const (
 var siteBase = "https://sadisticvill.com"
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:www\.)?sadisticvill\.com(?:/|$)`)
-	sectionRe = regexp.MustCompile(`<h1>([^<]*)</h1>`)
-	buttonRe  = regexp.MustCompile(`(?s)<a class="wp-block-button__link[^"]*"[^>]*>(.*?)</a>`)
-	paraRe    = regexp.MustCompile(`(?s)<p[^>]*>(.*?)</p>`)
-	dateRe    = regexp.MustCompile(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
-	codeRe    = regexp.MustCompile(`([A-Z]{2,}-\d+)\s*・\s*(\d+)\s*分`)
-	imgRe     = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	commentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
-	stripRe   = regexp.MustCompile(`<[^>]+>`)
+	matchRe   = lazyre.New(`^https?://(?:www\.)?sadisticvill\.com(?:/|$)`)
+	sectionRe = lazyre.New(`<h1>([^<]*)</h1>`)
+	buttonRe  = lazyre.New(`(?s)<a class="wp-block-button__link[^"]*"[^>]*>(.*?)</a>`)
+	paraRe    = lazyre.New(`(?s)<p[^>]*>(.*?)</p>`)
+	dateRe    = lazyre.New(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	codeRe    = lazyre.New(`([A-Z]{2,}-\d+)\s*・\s*(\d+)\s*分`)
+	imgRe     = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	commentRe = lazyre.New(`(?s)<!--.*?-->`)
+	stripRe   = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

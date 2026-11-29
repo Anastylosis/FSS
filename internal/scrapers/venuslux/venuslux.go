@@ -10,12 +10,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -28,17 +28,17 @@ const (
 var siteBase = "https://venus-lux.com"
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?venus-lux\.com(?:/|$)`)
-	categoryRe = regexp.MustCompile(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?venus-lux\.com(?:/|$)`)
+	categoryRe = lazyre.New(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
 
-	cardRe    = regexp.MustCompile(`<div class="product-item">`)
-	hrefRe    = regexp.MustCompile(`href="([^"]*/trailers/([^"/]+)\.html)"`)
-	titleRe   = regexp.MustCompile(`(?s)<h3 class="vid[^"]*">\s*<a[^>]*>(.*?)</a>`)
-	thumbRe   = regexp.MustCompile(`<img[^>]*\ssrc="([^"]+)"`)
-	thumbIDRe = regexp.MustCompile(`/(\d+)-\d+x\.[a-z]+$`)
-	previewRe = regexp.MustCompile(`<source src="([^"#]+)`)
-	descRe    = regexp.MustCompile(`(?s)<h4>(.*?)(?:</h4>|</div>)`)
-	tagRe     = regexp.MustCompile(`<[^>]*>`)
+	cardRe    = lazyre.New(`<div class="product-item">`)
+	hrefRe    = lazyre.New(`href="([^"]*/trailers/([^"/]+)\.html)"`)
+	titleRe   = lazyre.New(`(?s)<h3 class="vid[^"]*">\s*<a[^>]*>(.*?)</a>`)
+	thumbRe   = lazyre.New(`<img[^>]*\ssrc="([^"]+)"`)
+	thumbIDRe = lazyre.New(`/(\d+)-\d+x\.[a-z]+$`)
+	previewRe = lazyre.New(`<source src="([^"#]+)`)
+	descRe    = lazyre.New(`(?s)<h4>(.*?)(?:</h4>|</div>)`)
+	tagRe     = lazyre.New(`<[^>]*>`)
 )
 
 type Scraper struct {

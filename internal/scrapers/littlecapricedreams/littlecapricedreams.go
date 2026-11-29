@@ -6,12 +6,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -69,7 +69,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?(?:littlecaprice-dreams\.com|porn-lifestyle\.com)(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?(?:littlecaprice-dreams\.com|porn-lifestyle\.com)(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -97,10 +97,10 @@ func isAliasHost(host string) bool {
 }
 
 var (
-	modelURLRe      = regexp.MustCompile(`/model/([^/?#]+)`)
-	collectionURLRe = regexp.MustCompile(`/collection/([^/?#]+)`)
-	firstSegmentRe  = regexp.MustCompile(`^https?://[^/]+/([^/?#]+)/?$`)
-	projectSlugRe   = regexp.MustCompile(`/project/([a-z0-9-]+)`)
+	modelURLRe      = lazyre.New(`/model/([^/?#]+)`)
+	collectionURLRe = lazyre.New(`/collection/([^/?#]+)`)
+	firstSegmentRe  = lazyre.New(`^https?://[^/]+/([^/?#]+)/?$`)
+	projectSlugRe   = lazyre.New(`/project/([a-z0-9-]+)`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -416,7 +416,7 @@ type detail struct {
 
 // modelAnchorRe matches the cast links in the rendered page, which carry the
 // display name. The og:video:actor meta lists the same models but only by URL.
-var modelAnchorRe = regexp.MustCompile(`/model/[a-z0-9-]+/?["']?\s*>\s*([^<]+?)\s*</a>`)
+var modelAnchorRe = lazyre.New(`/model/[a-z0-9-]+/?["']?\s*>\s*([^<]+?)\s*</a>`)
 
 func parseDetail(body string) detail {
 	var d detail
@@ -451,13 +451,13 @@ func parseDetail(body string) detail {
 }
 
 var (
-	ogImageRe  = regexp.MustCompile(`<meta\s+name="og:image"\s+content="([^"]*)"`)
-	videoTagRe = regexp.MustCompile(`<meta\s+name="og:video:tag"\s+content="([^"]*)"`)
+	ogImageRe  = lazyre.New(`<meta\s+name="og:image"\s+content="([^"]*)"`)
+	videoTagRe = lazyre.New(`<meta\s+name="og:video:tag"\s+content="([^"]*)"`)
 )
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

@@ -44,6 +44,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -188,7 +189,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 // runtimeNoteRe reads the "[Video: 13min | Photos: 59]" note Chica's Place
 // ends each post with.
-var runtimeNoteRe = regexp.MustCompile(`\[Video:\s*(\d+)\s*min`)
+var runtimeNoteRe = lazyre.New(`\[Video:\s*(\d+)\s*min`)
 
 func (s *Scraper) toScene(p wpPost, studioURL string, now time.Time) models.Scene {
 	id := strconv.Itoa(p.ID)
@@ -299,8 +300,8 @@ func parseWPDate(s string) time.Time {
 }
 
 var (
-	htmlTagRe = regexp.MustCompile(`<[^>]+>`)
-	wsRe      = regexp.MustCompile(`\s+`)
+	htmlTagRe = lazyre.New(`<[^>]+>`)
+	wsRe      = lazyre.New(`\s+`)
 )
 
 // cleanHTML strips HTML tags from a string, decodes entities, and

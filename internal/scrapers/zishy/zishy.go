@@ -31,12 +31,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -78,7 +78,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?zishy\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?zishy\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -119,14 +119,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- listing ----
 
 var (
-	cardRe = regexp.MustCompile(`<div class='albumcover'`)
+	cardRe = lazyre.New(`<div class='albumcover'`)
 	// Album links are relative without a leading slash.
-	linkRe  = regexp.MustCompile(`<a href="albums/(\d+)-([^"]*)"`)
-	thumbRe = regexp.MustCompile(`<img[^>]*src="([^"]+)"`)
-	titleRe = regexp.MustCompile(`<(?:strong|span)(?: style='text-wrap[^']*')?>([^<]+)</(?:strong|span)>`)
+	linkRe  = lazyre.New(`<a href="albums/(\d+)-([^"]*)"`)
+	thumbRe = lazyre.New(`<img[^>]*src="([^"]+)"`)
+	titleRe = lazyre.New(`<(?:strong|span)(?: style='text-wrap[^']*')?>([^<]+)</(?:strong|span)>`)
 	// "added Jun 20, 2026" on the card; the detail page splits the same value
 	// across newlines.
-	dateRe = regexp.MustCompile(`(?:added|\|)\s+([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4})`)
+	dateRe = lazyre.New(`(?:added|\|)\s+([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4})`)
 )
 
 type listItem struct {
@@ -226,13 +226,13 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	descRe = regexp.MustCompile(`(?s)<div id="descrip"[^>]*>(.*?)</div>`)
+	descRe = lazyre.New(`(?s)<div id="descrip"[^>]*>(.*?)</div>`)
 	// The tag link carries inline styling between the href and the text, so the
 	// attribute list is skipped rather than matched exactly.
-	tagRe = regexp.MustCompile(`<a href="/albums\?tag_id=\d+"[^>]*>#([^<]+)</a>`)
+	tagRe = lazyre.New(`<a href="/albums\?tag_id=\d+"[^>]*>#([^<]+)</a>`)
 	// The detail page's own date is split across newlines.
-	detailDateRe = regexp.MustCompile(`(?s)added on\s+([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4})`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	detailDateRe = lazyre.New(`(?s)added on\s+([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4})`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

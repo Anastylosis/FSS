@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -46,12 +47,12 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?nookies\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?nookies\.com(?:/|$)`)
 
 // newCMSRe matches the five Nookies brands that run the richer Laravel/Vite
 // CMS on their own standalone domain (schema.org VideoObject detail pages).
 // The captured group is the brand slug, which is also the SiteID.
-var newCMSRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?(milfaf|gilfaf|breedme|shadyspa|over40handjobs)\.com(?:/|$)`)
+var newCMSRe = lazyre.New(`(?i)^https?://(?:www\.)?(milfaf|gilfaf|breedme|shadyspa|over40handjobs)\.com(?:/|$)`)
 
 // studioNames maps a new-CMS brand slug to its display name.
 var studioNames = map[string]string{
@@ -73,23 +74,23 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardRe      = regexp.MustCompile(`(?s)<div class="video-card">.*?<!-- End video-card-->`)
-	cardURLRe   = regexp.MustCompile(`<a href="/video/(\d+)(?:/([^"]*))?"`)
-	cardThumbRe = regexp.MustCompile(`<img src="([^"]+)" alt="([^"]*)"[^>]*class="main-video-img`)
-	cardPerfRe  = regexp.MustCompile(`<a href="/model/[^"]*" class="tag-btn">([^<]+)</a>`)
-	cardDateRe  = regexp.MustCompile(`<span class="date">(\d{4}-\d{2}-\d{2})</span>`)
-	cardSiteRe  = regexp.MustCompile(`<a href="/site/([^"]+)">`)
+	cardRe      = lazyre.New(`(?s)<div class="video-card">.*?<!-- End video-card-->`)
+	cardURLRe   = lazyre.New(`<a href="/video/(\d+)(?:/([^"]*))?"`)
+	cardThumbRe = lazyre.New(`<img src="([^"]+)" alt="([^"]*)"[^>]*class="main-video-img`)
+	cardPerfRe  = lazyre.New(`<a href="/model/[^"]*" class="tag-btn">([^<]+)</a>`)
+	cardDateRe  = lazyre.New(`<span class="date">(\d{4}-\d{2}-\d{2})</span>`)
+	cardSiteRe  = lazyre.New(`<a href="/site/([^"]+)">`)
 
-	nextPageRe = regexp.MustCompile(`<a[^>]+href="[^"]*\?page=(\d+)"[^>]*>\s*»`)
+	nextPageRe = lazyre.New(`<a[^>]+href="[^"]*\?page=(\d+)"[^>]*>\s*»`)
 
-	detailTitleRe = regexp.MustCompile(`<h1[^>]*>([^<]+)</h1>`)
-	detailDescRe  = regexp.MustCompile(`(?s)<h3>Description:</h3>\s*<p>(.*?)</p>`)
-	detailDurRe   = regexp.MustCompile(`(?s)<i class="fa-solid fa-video"></i>\s*(\d+:\d{2})`)
-	detailTagRe   = regexp.MustCompile(`<a class="pill-link" href="/tag/[^"]*">([^<]+)</a>`)
+	detailTitleRe = lazyre.New(`<h1[^>]*>([^<]+)</h1>`)
+	detailDescRe  = lazyre.New(`(?s)<h3>Description:</h3>\s*<p>(.*?)</p>`)
+	detailDurRe   = lazyre.New(`(?s)<i class="fa-solid fa-video"></i>\s*(\d+:\d{2})`)
+	detailTagRe   = lazyre.New(`<a class="pill-link" href="/tag/[^"]*">([^<]+)</a>`)
 
-	modelRe = regexp.MustCompile(`/model/`)
-	siteRe  = regexp.MustCompile(`/site/`)
-	tagRe   = regexp.MustCompile(`/tag/`)
+	modelRe = lazyre.New(`/model/`)
+	siteRe  = lazyre.New(`/site/`)
+	tagRe   = lazyre.New(`/tag/`)
 )
 
 type listItem struct {
@@ -422,17 +423,17 @@ func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {
 var (
 	// newVideoHrefRe matches the slugless `/video/{id}` links the new CMS uses
 	// on listing pages (the old CMS uses `/video/{id}/{slug}`).
-	newVideoHrefRe = regexp.MustCompile(`/video/(\d+)(?:[/"?#]|\\)`)
-	pageNumRe      = regexp.MustCompile(`[?&]page=(\d+)`)
+	newVideoHrefRe = lazyre.New(`/video/(\d+)(?:[/"?#]|\\)`)
+	pageNumRe      = lazyre.New(`[?&]page=(\d+)`)
 	// genreBlockRe / quotedRe pull the VideoObject "genre" array (scene tags).
 	// parseutil.VideoObject only carries "keywords", so genre is parsed here.
-	genreBlockRe = regexp.MustCompile(`(?s)"genre"\s*:\s*\[(.*?)\]`)
-	quotedRe     = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
+	genreBlockRe = lazyre.New(`(?s)"genre"\s*:\s*\[(.*?)\]`)
+	quotedRe     = lazyre.New(`"((?:[^"\\]|\\.)*)"`)
 	// tagPillRe pulls the visible tag pills from a detail page. On brands
 	// where the VideoObject JSON-LD's "genre" array is absent or only
 	// present on some scenes (e.g. over40handjobs), the tag pills are always
 	// rendered, so they're used as a fallback when genre yields nothing.
-	tagPillRe = regexp.MustCompile(`(?s)href="[^"]*/tag/[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
+	tagPillRe = lazyre.New(`(?s)href="[^"]*/tag/[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
 )
 
 // runNewCMS walks the new-CMS listing on the brand's own domain and enriches

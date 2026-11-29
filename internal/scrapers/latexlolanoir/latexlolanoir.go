@@ -5,8 +5,8 @@ package latexlolanoir
 
 import (
 	"context"
-	"regexp"
 
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/mymemberutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -41,7 +41,7 @@ func init() { scraper.Register(New()) }
 func (s *Scraper) ID() string         { return mm.Config().SiteID }
 func (s *Scraper) Patterns() []string { return []string{"latexlolanoir.com"} }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?latexlolanoir\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?latexlolanoir\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 

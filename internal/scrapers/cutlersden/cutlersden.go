@@ -16,12 +16,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -60,11 +60,11 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?cutlersden\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?cutlersden\.com(?:/|$)`)
 	// The site suffixes a listing slug with `_{page}_{sort}`; the slug itself
 	// is what identifies the view.
-	categoryRe = regexp.MustCompile(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
-	modelRe    = regexp.MustCompile(`/models/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
+	categoryRe = lazyre.New(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
+	modelRe    = lazyre.New(`/models/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -272,21 +272,21 @@ type listItem struct {
 }
 
 var (
-	itemStartRe = regexp.MustCompile(`<div class="item">`)
-	titleRe     = regexp.MustCompile(`(?s)<div class="item-info[^"]*">\s*<h3><a href="([^"]+)"[^>]*>(.*?)</a>`)
-	modelsRe    = regexp.MustCompile(`(?s)<div class="models">(.*?)</div>`)
-	dateCountRe = regexp.MustCompile(`(?s)<div class="dateCount">(.*?)</div>`)
-	thumbRe     = regexp.MustCompile(`<img[^>]+src="((?:https?://|/|content/)[^"]+\.jpg)"`)
-	previewRe   = regexp.MustCompile(`<video src="([^"]+\.mp4)"`)
-	nextPageRe  = regexp.MustCompile(`<a href="[^"]+" class="next"`)
-	anchorRe    = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe  = regexp.MustCompile(`<[^>]*>`)
+	itemStartRe = lazyre.New(`<div class="item">`)
+	titleRe     = lazyre.New(`(?s)<div class="item-info[^"]*">\s*<h3><a href="([^"]+)"[^>]*>(.*?)</a>`)
+	modelsRe    = lazyre.New(`(?s)<div class="models">(.*?)</div>`)
+	dateCountRe = lazyre.New(`(?s)<div class="dateCount">(.*?)</div>`)
+	thumbRe     = lazyre.New(`<img[^>]+src="((?:https?://|/|content/)[^"]+\.jpg)"`)
+	previewRe   = lazyre.New(`<video src="([^"]+\.mp4)"`)
+	nextPageRe  = lazyre.New(`<a href="[^"]+" class="next"`)
+	anchorRe    = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe  = lazyre.New(`<[^>]*>`)
 	// The dateCount line packs three values behind icons:
 	// "August 27, 2026 | <i class="fa fa-play"></i> 22:25 | <i …camera…> 66".
-	durationRe = regexp.MustCompile(`(\d+:\d+(?::\d+)?)`)
+	durationRe = lazyre.New(`(\d+:\d+(?::\d+)?)`)
 	// idRe turns the trailer path into a stable scene id. The slug is the only
 	// identifier the tour exposes — there is no numeric set id anywhere.
-	idRe = regexp.MustCompile(`/trailers/(.+?)\.html`)
+	idRe = lazyre.New(`/trailers/(.+?)\.html`)
 )
 
 func parseListing(body []byte) []listItem {
@@ -352,8 +352,8 @@ func parseDateCount(raw string) (date string, duration int) {
 }
 
 var (
-	descRe       = regexp.MustCompile(`(?s)</ul>\s*<p>(.*?)</p>`)
-	categoriesRe = regexp.MustCompile(`(?s)<div class="vCategories">\s*Categories:(.*?)</div>`)
+	descRe       = lazyre.New(`(?s)</ul>\s*<p>(.*?)</p>`)
+	categoriesRe = lazyre.New(`(?s)<div class="vCategories">\s*Categories:(.*?)</div>`)
 )
 
 func parseDetail(body []byte) (description string, categories []string) {

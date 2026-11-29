@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -74,7 +75,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?kristenbjorn\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?kristenbjorn\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -94,7 +95,7 @@ type urlset struct {
 
 // videoURLRe matches scene pages. The sitemap also lists models, tags, DVD
 // titles and theatre pages, which are not scenes.
-var videoURLRe = regexp.MustCompile(`/video-(\d+)/`)
+var videoURLRe = lazyre.New(`/video-(\d+)/`)
 
 type sceneRef struct {
 	id, url string
@@ -196,12 +197,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- detail ----
 
 var (
-	ldRe = regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`)
+	ldRe = lazyre.New(`(?s)<script type="application/ld\+json">(.*?)</script>`)
 	// The title attributes are what separate the scene's own credits from the
 	// site-wide nav menu, which links every star and category on the site.
 	starRe     = regexp.MustCompile(`title="Gay Porn Star: ([^"]+)"`)
 	catRe      = regexp.MustCompile(`title="Categorie: ([^"]+)"`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
 type videoObject struct {

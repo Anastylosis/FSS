@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -50,8 +50,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?yummygirl\.com(?:/|$)`)
-	modelRe = regexp.MustCompile(`/models/([^/?#]+)\.html`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?yummygirl\.com(?:/|$)`)
+	modelRe = lazyre.New(`/models/([^/?#]+)\.html`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -181,23 +181,23 @@ type parsedScene struct {
 }
 
 var (
-	cardStartRe    = regexp.MustCompile(`<div class="updateItem">`)
-	sceneSlugRe    = regexp.MustCompile(`<a\s+href="[^"]*?/updates/([^"]+)\.html"`)
-	listTitleRe    = regexp.MustCompile(`(?s)<h4>\s*<a[^>]+>([^<]+)</a>`)
-	thumbRe        = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	performerRe    = regexp.MustCompile(`<a\s+href="[^"]*?/models/[^"]+">([^<]+)</a>`)
-	listDateRe     = regexp.MustCompile(`<span>(\d{2}/\d{2}/\d{4})</span>`)
-	paginationRe   = regexp.MustCompile(`(?s)<div\s+class="global_pagination[^"]*">(.*?)</div>`)
-	maxPageRe      = regexp.MustCompile(`movies_(\d+)(?:_d)?\.html`)
-	modelIDRe      = regexp.MustCompile(`sets\.php\?id=(\d+)`)
-	modelMaxPageRe = regexp.MustCompile(`(?:movies_|page=)(\d+)`)
+	cardStartRe    = lazyre.New(`<div class="updateItem">`)
+	sceneSlugRe    = lazyre.New(`<a\s+href="[^"]*?/updates/([^"]+)\.html"`)
+	listTitleRe    = lazyre.New(`(?s)<h4>\s*<a[^>]+>([^<]+)</a>`)
+	thumbRe        = lazyre.New(`src0_1x="([^"]+)"`)
+	performerRe    = lazyre.New(`<a\s+href="[^"]*?/models/[^"]+">([^<]+)</a>`)
+	listDateRe     = lazyre.New(`<span>(\d{2}/\d{2}/\d{4})</span>`)
+	paginationRe   = lazyre.New(`(?s)<div\s+class="global_pagination[^"]*">(.*?)</div>`)
+	maxPageRe      = lazyre.New(`movies_(\d+)(?:_d)?\.html`)
+	modelIDRe      = lazyre.New(`sets\.php\?id=(\d+)`)
+	modelMaxPageRe = lazyre.New(`(?:movies_|page=)(\d+)`)
 
-	blockStartRe   = regexp.MustCompile(`<div class="update_block">`)
-	blockTitleRe   = regexp.MustCompile(`<span class="update_title">([^<]+)</span>`)
-	blockDateRe    = regexp.MustCompile(`<span class="availdate">(\d{2}/\d{2}/\d{4})`)
-	blockDescRe    = regexp.MustCompile(`(?s)<span class="latest_update_description">(.*?)</span>`)
-	blockTagLinkRe = regexp.MustCompile(`<a\s+href="[^"]*?/categories/[^"]+">([^<]+)</a>`)
-	blockTagsRe    = regexp.MustCompile(`(?s)<span class="update_tags">(.*?)</span>`)
+	blockStartRe   = lazyre.New(`<div class="update_block">`)
+	blockTitleRe   = lazyre.New(`<span class="update_title">([^<]+)</span>`)
+	blockDateRe    = lazyre.New(`<span class="availdate">(\d{2}/\d{2}/\d{4})`)
+	blockDescRe    = lazyre.New(`(?s)<span class="latest_update_description">(.*?)</span>`)
+	blockTagLinkRe = lazyre.New(`<a\s+href="[^"]*?/categories/[^"]+">([^<]+)</a>`)
+	blockTagsRe    = lazyre.New(`(?s)<span class="update_tags">(.*?)</span>`)
 )
 
 func parseListingCards(body []byte) []parsedScene {

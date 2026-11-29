@@ -8,13 +8,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -28,21 +28,21 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?whornyfilms\.com(?:/|$|\?)`)
-	modelRe = regexp.MustCompile(`^/models/([^/?#]+)`)
-	tagRe   = regexp.MustCompile(`^/tag/([^/?#]+)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?whornyfilms\.com(?:/|$|\?)`)
+	modelRe = lazyre.New(`^/models/([^/?#]+)`)
+	tagRe   = lazyre.New(`^/tag/([^/?#]+)`)
 
-	cardSplitRe = regexp.MustCompile(`<div class="group video-card`)
-	cardLinkRe  = regexp.MustCompile(`href="/videos/([^"/?#]+)"[^>]*class="[^"]*card-thumb-link`)
-	cardImgRe   = regexp.MustCompile(`<img src="([^"]+)"`)
-	cardTitleRe = regexp.MustCompile(`(?s)<h3 class="card-info-title">\s*<a[^>]*>(.*?)</a>`)
-	cardModelRe = regexp.MustCompile(`(?s)<p class="card-info-models">(.*?)</p>`)
-	cardMetaRe  = regexp.MustCompile(`(?s)<span class="card-info-meta">(.*?)</span>`)
-	anchorRe    = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	cardSplitRe = lazyre.New(`<div class="group video-card`)
+	cardLinkRe  = lazyre.New(`href="/videos/([^"/?#]+)"[^>]*class="[^"]*card-thumb-link`)
+	cardImgRe   = lazyre.New(`<img src="([^"]+)"`)
+	cardTitleRe = lazyre.New(`(?s)<h3 class="card-info-title">\s*<a[^>]*>(.*?)</a>`)
+	cardModelRe = lazyre.New(`(?s)<p class="card-info-models">(.*?)</p>`)
+	cardMetaRe  = lazyre.New(`(?s)<span class="card-info-meta">(.*?)</span>`)
+	anchorRe    = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 
-	uploadDateRe = regexp.MustCompile(`"uploadDate":"([^"]+)"`)
-	detailTagRe  = regexp.MustCompile(`(?s)<a href="/tag/[^"]+"[^>]*>(.*?)</a>`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	uploadDateRe = lazyre.New(`"uploadDate":"([^"]+)"`)
+	detailTagRe  = lazyre.New(`(?s)<a href="/tag/[^"]+"[^>]*>(.*?)</a>`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 var dateLayouts = []string{"2006-01-02T15:04:05", "2006-01-02 15:04:05", time.RFC3339}

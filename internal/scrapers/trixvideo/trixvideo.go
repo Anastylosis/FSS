@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -138,8 +139,8 @@ func (s *Scraper) base(studioURL string) string {
 }
 
 var (
-	modelURLRe    = regexp.MustCompile(`/tour\d*/models/([^/?#]+)\.html`)
-	categoryURLRe = regexp.MustCompile(`/tour\d*/categories/([^/?#]+)\.html`)
+	modelURLRe    = lazyre.New(`/tour\d*/models/([^/?#]+)\.html`)
+	categoryURLRe = lazyre.New(`/tour\d*/categories/([^/?#]+)\.html`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -401,17 +402,17 @@ func (e listEntry) creditsModel(slug string) bool {
 }
 
 var (
-	cardSplitRe   = regexp.MustCompile(`<div class="update_details"`)
+	cardSplitRe   = lazyre.New(`<div class="update_details"`)
 	setIDRe       = regexp.MustCompile(`data-setid="(\d+)"`)
 	updatePathRe  = regexp.MustCompile(`href="(?:https?://[^"]*?)?(/tour\d*/updates/[^"?#]+\.html)"`)
 	cardTitleRe   = regexp.MustCompile(`(?s)<a[^>]*href="[^"]*/tour\d*/updates/[^"]+\.html"[^>]*>([^<]+)</a>`)
 	cardModelsRe  = regexp.MustCompile(`(?s)<span class="update_models">(.*?)</span>`)
 	cardDateRe    = regexp.MustCompile(`(?s)class="cell update_date">.*?(\d{2}/\d{2}/\d{4})`)
 	cardThumbRe   = regexp.MustCompile(`\ssrc="((?:[^"]*?/)?content/[^"]+)"`)
-	modelHrefRe   = regexp.MustCompile(`/tour\d*/models/([^"/?#]+)\.html`)
+	modelHrefRe   = lazyre.New(`/tour\d*/models/([^"/?#]+)\.html`)
 	cardMinutesRe = regexp.MustCompile(`(?s)<div class="update_counts">(.*?)</div>`)
-	minutesRe     = regexp.MustCompile(`(\d+)(?:&nbsp;|\s)*min`)
-	anchorTextRe  = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
+	minutesRe     = lazyre.New(`(\d+)(?:&nbsp;|\s)*min`)
+	anchorTextRe  = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 )
 
 // parseCards reads the compact `update_details` cards. They are the only card
@@ -497,7 +498,7 @@ func parseDetail(body string) detail {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

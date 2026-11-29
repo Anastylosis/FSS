@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -62,7 +63,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var tagRe = regexp.MustCompile(`/tag/([^/]+)`)
+var tagRe = lazyre.New(`/tag/([^/]+)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return s.matchRe.MatchString(u)
@@ -184,7 +185,7 @@ func (s *Scraper) fetchPage(ctx context.Context, page int, filter string) ([]wpP
 }
 
 var (
-	htmlTagRe = regexp.MustCompile(`<[^>]+>`)
+	htmlTagRe = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) toScene(studioURL string, p wpPost, now time.Time) models.Scene {

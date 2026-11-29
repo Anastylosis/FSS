@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -44,20 +45,20 @@ var sites = []siteConfig{
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="itemv[ "]`)
-	hrefRe      = regexp.MustCompile(`href="([^"]+)"`)
-	videoHrefRe = regexp.MustCompile(`^/?video/[^/"]+/(\d+)$`)
-	refstatRe   = regexp.MustCompile(`^(?:\./)?refstat\.php\?lid=(\d+)&sid=\d+$`)
-	imgRe       = regexp.MustCompile(`<img src="([^"]+)"`)
-	nameRe      = regexp.MustCompile(`(?s)<div class="nm-name[^"]*">(.*?)</div>`)
+	cardSplitRe = lazyre.New(`<div class="itemv[ "]`)
+	hrefRe      = lazyre.New(`href="([^"]+)"`)
+	videoHrefRe = lazyre.New(`^/?video/[^/"]+/(\d+)$`)
+	refstatRe   = lazyre.New(`^(?:\./)?refstat\.php\?lid=(\d+)&sid=\d+$`)
+	imgRe       = lazyre.New(`<img src="([^"]+)"`)
+	nameRe      = lazyre.New(`(?s)<div class="nm-name[^"]*">(.*?)</div>`)
 
-	h2Re       = regexp.MustCompile(`(?s)<div class="videonewinfo">\s*<h2>(.*?)</h2>`)
-	infoBodyRe = regexp.MustCompile(`(?s)<div class="videonewinfo">\s*(?:<h5>.*?</h5>)?\s*<p>(.*?)</p>`)
-	h5Re       = regexp.MustCompile(`(?s)<h5>(.*?)</h5>`)
-	durationRe = regexp.MustCompile(`Duration:\s*(\d+):(\d+)(?::(\d+))?`)
-	releasedRe = regexp.MustCompile(`Released:\s*([A-Za-z]+ \d{1,2}, \d{4})`)
-	castRe     = regexp.MustCompile(`(?s)<p>\s*Cast:\s*(.*?)</p>`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	h2Re       = lazyre.New(`(?s)<div class="videonewinfo">\s*<h2>(.*?)</h2>`)
+	infoBodyRe = lazyre.New(`(?s)<div class="videonewinfo">\s*(?:<h5>.*?</h5>)?\s*<p>(.*?)</p>`)
+	h5Re       = lazyre.New(`(?s)<h5>(.*?)</h5>`)
+	durationRe = lazyre.New(`Duration:\s*(\d+):(\d+)(?::(\d+))?`)
+	releasedRe = lazyre.New(`Released:\s*([A-Za-z]+ \d{1,2}, \d{4})`)
+	castRe     = lazyre.New(`(?s)<p>\s*Cast:\s*(.*?)</p>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 
 	dateLayouts = []string{"January 2, 2006", "Jan 2, 2006"}
 )

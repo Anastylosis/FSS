@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -144,9 +144,9 @@ const (
 )
 
 var (
-	modelURLRe    = regexp.MustCompile(`/models/([^/?#]+)`)
-	seriesURLRe   = regexp.MustCompile(`/series/([^/?#]+)`)
-	categoryURLRe = regexp.MustCompile(`/categories/([^/?#]+)`)
+	modelURLRe    = lazyre.New(`/models/([^/?#]+)`)
+	seriesURLRe   = lazyre.New(`/series/([^/?#]+)`)
+	categoryURLRe = lazyre.New(`/categories/([^/?#]+)`)
 )
 
 func classifyURL(u string) (filterKind, string) {
@@ -268,7 +268,7 @@ type esModel struct {
 	Name   string `json:"name"`
 }
 
-var stripTagsRe = regexp.MustCompile(`<[^>]+>`)
+var stripTagsRe = lazyre.New(`<[^>]+>`)
 
 func hitToScene(src esScene, studioURL string, cfg SiteConfig, now time.Time) models.Scene {
 	id := strconv.Itoa(src.ItemID)

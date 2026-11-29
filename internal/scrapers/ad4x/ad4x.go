@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -44,9 +44,9 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?ad4x\.com(?:/|$)`)
-	modelRe = regexp.MustCompile(`/(?:en|fr)/models/([\w-]+)`)
-	nextRe  = regexp.MustCompile(`(?s)<script\s+id="__NEXT_DATA__"\s+type="application/json">(.*?)</script>`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?ad4x\.com(?:/|$)`)
+	modelRe = lazyre.New(`/(?:en|fr)/models/([\w-]+)`)
+	nextRe  = lazyre.New(`(?s)<script\s+id="__NEXT_DATA__"\s+type="application/json">(.*?)</script>`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -27,20 +28,20 @@ const (
 var siteBase = "https://girlsgonewild.com"
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:www\.)?girlsgonewild\.com(/new-videos|/studios/[^/?#]+|/model/\d+/[^/?#]+|/genre/[^/?#]+)?(?:/\d+)?/?(?:[?#].*)?$`)
-	cardRe    = regexp.MustCompile(`(?s)<div class="card-scene" data-content="(\d+)">(.*?)<div class="card-scene__text"><a href="([^"]+)"[^>]*>(.*?)</a>`)
-	cardTime  = regexp.MustCompile(`label--time">([^<]*)</div><div class="label label--time">(\d{4}-\d{2}-\d{2})<`)
-	cardThumb = regexp.MustCompile(`data-src="([^"]+)"`)
-	hourMinRe = regexp.MustCompile(`(?:(\d+)\s*h)?\s*(\d+)\s*min`)
-	titleRe   = regexp.MustCompile(`(?s)<h1 class="watch__title[^"]*">(.*?)(?:<span|</h1>)`)
-	modelsRe  = regexp.MustCompile(`(?s)watch__featuring_models.*?</span>`)
-	anchorRe  = regexp.MustCompile(`(?s)<a [^>]*>(.*?)</a>`)
-	studioRe  = regexp.MustCompile(`(?s)Studio:&nbsp;</span><a [^>]*>(.*?)</a>`)
-	dateRe    = regexp.MustCompile(`bi-calendar3[^>]*>\s*(\d{4}-\d{2}-\d{2})`)
-	clockRe   = regexp.MustCompile(`bi-clock[^>]*>\s*([\d:]+)`)
-	tagsRe    = regexp.MustCompile(`(?s)Tags:</div><div class="genres-list[^"]*">(.*?)</div>`)
-	descRe    = regexp.MustCompile(`(?s)Description:</div><div class="text-mob-more[^"]*">(.*?)</div>`)
-	stripRe   = regexp.MustCompile(`<[^>]+>`)
+	matchRe   = lazyre.New(`^https?://(?:www\.)?girlsgonewild\.com(/new-videos|/studios/[^/?#]+|/model/\d+/[^/?#]+|/genre/[^/?#]+)?(?:/\d+)?/?(?:[?#].*)?$`)
+	cardRe    = lazyre.New(`(?s)<div class="card-scene" data-content="(\d+)">(.*?)<div class="card-scene__text"><a href="([^"]+)"[^>]*>(.*?)</a>`)
+	cardTime  = lazyre.New(`label--time">([^<]*)</div><div class="label label--time">(\d{4}-\d{2}-\d{2})<`)
+	cardThumb = lazyre.New(`data-src="([^"]+)"`)
+	hourMinRe = lazyre.New(`(?:(\d+)\s*h)?\s*(\d+)\s*min`)
+	titleRe   = lazyre.New(`(?s)<h1 class="watch__title[^"]*">(.*?)(?:<span|</h1>)`)
+	modelsRe  = lazyre.New(`(?s)watch__featuring_models.*?</span>`)
+	anchorRe  = lazyre.New(`(?s)<a [^>]*>(.*?)</a>`)
+	studioRe  = lazyre.New(`(?s)Studio:&nbsp;</span><a [^>]*>(.*?)</a>`)
+	dateRe    = lazyre.New(`bi-calendar3[^>]*>\s*(\d{4}-\d{2}-\d{2})`)
+	clockRe   = lazyre.New(`bi-clock[^>]*>\s*([\d:]+)`)
+	tagsRe    = lazyre.New(`(?s)Tags:</div><div class="genres-list[^"]*">(.*?)</div>`)
+	descRe    = lazyre.New(`(?s)Description:</div><div class="text-mob-more[^"]*">(.*?)</div>`)
+	stripRe   = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

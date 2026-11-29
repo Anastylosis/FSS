@@ -9,13 +9,13 @@ import (
 	"html"
 	"net/http"
 	"net/http/cookiejar"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -33,23 +33,23 @@ const (
 )
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?dogma\.co\.jp(?:/|$)`)
-	productRe  = regexp.MustCompile(`/home/(\d+)-([a-z0-9-]+)\.html`)
-	titleRe    = regexp.MustCompile(`(?s)<h1[^>]*itemprop="name"[^>]*>(.*?)</h1>`)
-	skuRe      = regexp.MustCompile(`(?s)itemprop="sku"[^>]*>(.*?)</span>`)
-	featureRe  = regexp.MustCompile(`(?s)<li>([^<:]{2,12})\s*:\s*(.*?)</li>`)
-	linkTextRe = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	descRe     = regexp.MustCompile(`(?s)<div class="rte">(.*?)</div>`)
-	ogImageRe  = regexp.MustCompile(`<meta property="og:image" content="([^"]*)"`)
-	priceRe    = regexp.MustCompile(`販売価格\s*:\s*<strong[^>]*>\s*¥\s*([\d,]+)`)
-	minutesRe  = regexp.MustCompile(`(\d+)\s*分`)
-	dateRe     = regexp.MustCompile(`(\d{4})/(\d{1,2})/(\d{1,2})`)
-	scriptRe   = regexp.MustCompile(`(?s)<script.*?</script>`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?dogma\.co\.jp(?:/|$)`)
+	productRe  = lazyre.New(`/home/(\d+)-([a-z0-9-]+)\.html`)
+	titleRe    = lazyre.New(`(?s)<h1[^>]*itemprop="name"[^>]*>(.*?)</h1>`)
+	skuRe      = lazyre.New(`(?s)itemprop="sku"[^>]*>(.*?)</span>`)
+	featureRe  = lazyre.New(`(?s)<li>([^<:]{2,12})\s*:\s*(.*?)</li>`)
+	linkTextRe = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	descRe     = lazyre.New(`(?s)<div class="rte">(.*?)</div>`)
+	ogImageRe  = lazyre.New(`<meta property="og:image" content="([^"]*)"`)
+	priceRe    = lazyre.New(`販売価格\s*:\s*<strong[^>]*>\s*¥\s*([\d,]+)`)
+	minutesRe  = lazyre.New(`(\d+)\s*分`)
+	dateRe     = lazyre.New(`(\d{4})/(\d{1,2})/(\d{1,2})`)
+	scriptRe   = lazyre.New(`(?s)<script.*?</script>`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
 	// totalRe reads "2442 件中 1 件目から 60 件を表示しています".
-	totalRe = regexp.MustCompile(`(\d+)\s*件中`)
+	totalRe = lazyre.New(`(\d+)\s*件中`)
 	// gateRe recognises the age gate's own form field.
-	gateRe = regexp.MustCompile(`name="chk"`)
+	gateRe = lazyre.New(`name="chk"`)
 )
 
 type Scraper struct {

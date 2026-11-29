@@ -11,11 +11,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -49,7 +49,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?jizzonteens\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?jizzonteens\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -60,11 +60,11 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	articleSplitRe = regexp.MustCompile(`<article>`)
-	slugRe         = regexp.MustCompile(`/content/([a-z0-9-]+)/thumbnails`)
-	titleRe        = regexp.MustCompile(`<h2>([^<]+)</h2>`)
-	posterRe       = regexp.MustCompile(`poster="([^"]+)"`)
-	descRe         = regexp.MustCompile(`(?s)<textarea[^>]*>(.*?)</textarea>`)
+	articleSplitRe = lazyre.New(`<article>`)
+	slugRe         = lazyre.New(`/content/([a-z0-9-]+)/thumbnails`)
+	titleRe        = lazyre.New(`<h2>([^<]+)</h2>`)
+	posterRe       = lazyre.New(`poster="([^"]+)"`)
+	descRe         = lazyre.New(`(?s)<textarea[^>]*>(.*?)</textarea>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

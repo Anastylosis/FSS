@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -52,7 +53,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlRe = regexp.MustCompile(`^https?://(?:www\.)?jeshbyjesh\.com(?:/.*)?$`)
+var urlRe = lazyre.New(`^https?://(?:www\.)?jeshbyjesh\.com(?:/.*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return urlRe.MatchString(u) }
 
@@ -82,9 +83,9 @@ var (
 	// harmless — every one of them is a real scene and the walk deduplicates —
 	// but it is why the end of the catalogue is a page with nothing *new* on
 	// it rather than a page with no links.
-	cardLinkRe   = regexp.MustCompile(`(?is)<a\s+href="([^"]*/trailers/[^"]+\.html)"[^>]*class="card-link"`)
-	filterPathRe = regexp.MustCompile(`(?i)^/tour/(?:series|categories|models)/[^/]+\.html$`)
-	moviesPathRe = regexp.MustCompile(`(?i)^/tour/categories/movies(?:_\d+_[a-z])?\.html$`)
+	cardLinkRe   = lazyre.New(`(?is)<a\s+href="([^"]*/trailers/[^"]+\.html)"[^>]*class="card-link"`)
+	filterPathRe = lazyre.New(`(?i)^/tour/(?:series|categories|models)/[^/]+\.html$`)
+	moviesPathRe = lazyre.New(`(?i)^/tour/categories/movies(?:_\d+_[a-z])?\.html$`)
 )
 
 func (s *Scraper) listingURL(filter string, page int) string {
@@ -225,18 +226,18 @@ func (s *Scraper) fetchDetails(ctx context.Context, urls []string, studioURL str
 // ---- parsing ----
 
 var (
-	titleRe       = regexp.MustCompile(`(?is)<h1[^>]*>(.*?)</h1>`)
-	ogTitleRe     = regexp.MustCompile(`(?i)<meta property="og:title" content="([^"]*)"`)
-	infoRe        = regexp.MustCompile(`(?is)<span class="update-info-title">\s*(.*?)\s*</span>\s*<span class="update-info-value[^"]*">(.*?)</span>`)
-	seriesRe      = regexp.MustCompile(`(?is)<a[^>]+href="[^"]*/tour/series/[^"]+"[^>]*>(.*?)</a>`)
+	titleRe       = lazyre.New(`(?is)<h1[^>]*>(.*?)</h1>`)
+	ogTitleRe     = lazyre.New(`(?i)<meta property="og:title" content="([^"]*)"`)
+	infoRe        = lazyre.New(`(?is)<span class="update-info-title">\s*(.*?)\s*</span>\s*<span class="update-info-value[^"]*">(.*?)</span>`)
+	seriesRe      = lazyre.New(`(?is)<a[^>]+href="[^"]*/tour/series/[^"]+"[^>]*>(.*?)</a>`)
 	tagRe         = regexp.MustCompile(`(?is)<a[^>]+href="[^"]*/tour/categories/[^"]+"[^>]*>(.*?)</a>`)
 	modelNameRe   = regexp.MustCompile(`(?is)<span class="model-list-name">(.*?)</span>`)
-	blogContentRe = regexp.MustCompile(`(?is)<div class="blog-content">(.*?)</div>`)
-	descRe        = regexp.MustCompile(`(?is)<p[^>]*>(.*?)</p>`)
-	thumbRe       = regexp.MustCompile(`(?is)<img[^>]+class="[^"]*video_placeholder[^"]*"[^>]*\ssrc="([^"]+)"`)
-	slugPathRe    = regexp.MustCompile(`(?i)/trailers/([^/?#]+)\.html`)
-	tagStripRe    = regexp.MustCompile(`(?s)<[^>]*>`)
-	wsRe          = regexp.MustCompile(`\s+`)
+	blogContentRe = lazyre.New(`(?is)<div class="blog-content">(.*?)</div>`)
+	descRe        = lazyre.New(`(?is)<p[^>]*>(.*?)</p>`)
+	thumbRe       = lazyre.New(`(?is)<img[^>]+class="[^"]*video_placeholder[^"]*"[^>]*\ssrc="([^"]+)"`)
+	slugPathRe    = lazyre.New(`(?i)/trailers/([^/?#]+)\.html`)
+	tagStripRe    = lazyre.New(`(?s)<[^>]*>`)
+	wsRe          = lazyre.New(`\s+`)
 )
 
 func (s *Scraper) parseScene(body []byte, sceneURL, studioURL string) (*models.Scene, error) {

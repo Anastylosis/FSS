@@ -48,6 +48,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -105,24 +106,24 @@ var (
 	// Each card is a `<li>` whose anchor's href encodes the product code.
 	// We use the entire anchor as the card boundary so the title `<span>`
 	// and `<img>` are inside the captured block.
-	cardStartRe = regexp.MustCompile(
+	cardStartRe = lazyre.New(
 		`<a\s+href="/products/detail\.php\?product_code=([A-Z][A-Z0-9_]+)"`,
 	)
 	// Title — the inner `<span>` after the `<div class="list_tag">`.
 	// Anchored on `</div>\s*<span>…</span>` so we don't grab the badge
 	// spans (icon_qpn / icon_shin) by mistake.
-	titleSpanRe = regexp.MustCompile(`(?s)</div>\s*<span>\s*([^<]+?)\s*</span>`)
+	titleSpanRe = lazyre.New(`(?s)</div>\s*<span>\s*([^<]+?)\s*</span>`)
 	// Fallback title: the `<img alt="…">` attribute (used when the
 	// `<span>` is missing or empty).
-	imgAltRe = regexp.MustCompile(`<img[^>]+alt="([^"]+)"`)
+	imgAltRe = lazyre.New(`<img[^>]+alt="([^"]+)"`)
 	// Thumbnail: the `<img src="…">` URL — root-relative on the EC-CUBE
 	// CMS, absolutised in toScene.
-	thumbRe = regexp.MustCompile(`<img[^>]+src="(/[^"]+)"`)
+	thumbRe = lazyre.New(`<img[^>]+src="(/[^"]+)"`)
 	// Badge tags: `<span class="icon_qpn">クーポン</span>` etc.
-	badgeRe = regexp.MustCompile(`<span class="icon_\w+">\s*([^<]+?)\s*</span>`)
+	badgeRe = lazyre.New(`<span class="icon_\w+">\s*([^<]+?)\s*</span>`)
 	// Pagination: `fnModeSubmit('', 'pageno', N)` references in the
 	// page-nav block. The highest N is the last page.
-	pageNoRe = regexp.MustCompile(`fnModeSubmit\(\s*['"][^'"]*['"]\s*,\s*['"]pageno['"]\s*,\s*(\d+)\s*\)`)
+	pageNoRe = lazyre.New(`fnModeSubmit\(\s*['"][^'"]*['"]\s*,\s*['"]pageno['"]\s*,\s*(\d+)\s*\)`)
 )
 
 type sceneItem struct {

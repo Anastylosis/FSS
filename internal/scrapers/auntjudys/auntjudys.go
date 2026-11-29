@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -22,8 +22,8 @@ const siteID = "auntjudys"
 const listingPath = "/tour/categories/movies.html"
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?auntjudys(?:xxx)?\.com(?:/|$)`)
-	baseRe  = regexp.MustCompile(`^(https?://(?:www\.)?auntjudys(?:xxx)?\.com)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?auntjudys(?:xxx)?\.com(?:/|$)`)
+	baseRe  = lazyre.New(`^(https?://(?:www\.)?auntjudys(?:xxx)?\.com)`)
 )
 
 type Scraper struct {
@@ -118,16 +118,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="update-item`)
-	cardIDRe    = regexp.MustCompile(`contentthumbs/[^"']*?/(\d+)-\d+x\.\w+`)
-	cardThumbRe = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	cardAltRe   = regexp.MustCompile(`<img[^>]+alt="([^"]*)"`)
-	cardTitleRe = regexp.MustCompile(`(?s)class="update-title"[^>]*>(.*?)</a>`)
-	cardDateRe  = regexp.MustCompile(`(?s)class="update-date">.*?(\d{2}/\d{2}/\d{4})`)
-	cardTypeRe  = regexp.MustCompile(`(?s)class="update-type">(.*?)(?:<span class="update-date"|</div>)`)
-	cardModelRe = regexp.MustCompile(`(?s)class="update_models">(.*?)</span>`)
-	durationRe  = regexp.MustCompile(`^\d{1,2}:\d{2}(?::\d{2})?$`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	cardStartRe = lazyre.New(`<div class="update-item`)
+	cardIDRe    = lazyre.New(`contentthumbs/[^"']*?/(\d+)-\d+x\.\w+`)
+	cardThumbRe = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	cardAltRe   = lazyre.New(`<img[^>]+alt="([^"]*)"`)
+	cardTitleRe = lazyre.New(`(?s)class="update-title"[^>]*>(.*?)</a>`)
+	cardDateRe  = lazyre.New(`(?s)class="update-date">.*?(\d{2}/\d{2}/\d{4})`)
+	cardTypeRe  = lazyre.New(`(?s)class="update-type">(.*?)(?:<span class="update-date"|</div>)`)
+	cardModelRe = lazyre.New(`(?s)class="update_models">(.*?)</span>`)
+	durationRe  = lazyre.New(`^\d{1,2}:\d{2}(?::\d{2})?$`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 // parseListingPage reads the tour's update cards, deduped by set id. Photo

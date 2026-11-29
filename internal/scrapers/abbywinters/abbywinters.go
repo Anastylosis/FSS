@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -50,7 +50,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?abbywinters\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?abbywinters\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -61,17 +61,17 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	articleSplitRe = regexp.MustCompile(`<article class="item `)
-	cdnIDRe        = regexp.MustCompile(`data-src="https://cdn\.abbywinters\.com/(\d+)/`)
-	thumbRe        = regexp.MustCompile(`data-src="(https://cdn\.abbywinters\.com/[^"?]+)`)
-	titleRe        = regexp.MustCompile(`(?s)<h2 class="card-title">(.*?)<span class="pull-right text-cap">([^<]*)</span>`)
-	hrefRe         = regexp.MustCompile(`<a href="([^"]+)" class="card-thumb`)
-	pubDateRe      = regexp.MustCompile(`data-publishdate="(\d{6})"`)
-	totalRe        = regexp.MustCompile(`id="browse-total-count">(\d[\d,]*)`)
+	articleSplitRe = lazyre.New(`<article class="item `)
+	cdnIDRe        = lazyre.New(`data-src="https://cdn\.abbywinters\.com/(\d+)/`)
+	thumbRe        = lazyre.New(`data-src="(https://cdn\.abbywinters\.com/[^"?]+)`)
+	titleRe        = lazyre.New(`(?s)<h2 class="card-title">(.*?)<span class="pull-right text-cap">([^<]*)</span>`)
+	hrefRe         = lazyre.New(`<a href="([^"]+)" class="card-thumb`)
+	pubDateRe      = lazyre.New(`data-publishdate="(\d{6})"`)
+	totalRe        = lazyre.New(`id="browse-total-count">(\d[\d,]*)`)
 
-	releaseDateRe = regexp.MustCompile(`(?s)<th>\s*Release date\s*</th>\s*<td>([^<]+)</td>`)
-	girlsRowRe    = regexp.MustCompile(`(?s)<th>\s*Girls in this Scene\s*</th>\s*<td>(.*?)</td>`)
-	anchorTextRe  = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
+	releaseDateRe = lazyre.New(`(?s)<th>\s*Release date\s*</th>\s*<td>([^<]+)</td>`)
+	girlsRowRe    = lazyre.New(`(?s)<th>\s*Girls in this Scene\s*</th>\s*<td>(.*?)</td>`)
+	anchorTextRe  = lazyre.New(`<a[^>]*>([^<]+)</a>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

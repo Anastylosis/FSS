@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -22,9 +22,9 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?visit-x\.net/\w+/amateur/([^/]+)(?:/videos)?/?(?:\?.*)?$`)
-	modelRe = regexp.MustCompile(`/amateur/([^/]+)`)
-	tokenRe = regexp.MustCompile(`"vxqlAccessToken"\s*:\s*"([^"]+)"`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?visit-x\.net/\w+/amateur/([^/]+)(?:/videos)?/?(?:\?.*)?$`)
+	modelRe = lazyre.New(`/amateur/([^/]+)`)
+	tokenRe = lazyre.New(`"vxqlAccessToken"\s*:\s*"([^"]+)"`)
 )
 
 type Scraper struct {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -45,7 +46,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?vip4k\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?vip4k\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -56,21 +57,21 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="item">`)
-	idRe        = regexp.MustCompile(`href="/en/videos/(\d+)`)
-	titleRe     = regexp.MustCompile(`<a class="item__title"[^>]*>([^<]+)</a>`)
-	channelRe   = regexp.MustCompile(`<a class="item__site"[^>]*>([^<]+)</a>`)
-	dateRe      = regexp.MustCompile(`<div class="item__date">(\d{4}-\d{2}-\d{2})</div>`)
-	durRe       = regexp.MustCompile(`<div class="item__time">([^<]+)</div>`)
-	thumbRe     = regexp.MustCompile(`<source srcset="([^"]+)" type="image/jpeg">`)
-	previewRe   = regexp.MustCompile(`<source data-src="([^"]+)" type="video/mp4">`)
-	perfRe      = regexp.MustCompile(`(?s)aria-label="([^"]+)">\s*<picture`)
+	cardStartRe = lazyre.New(`<div class="item">`)
+	idRe        = lazyre.New(`href="/en/videos/(\d+)`)
+	titleRe     = lazyre.New(`<a class="item__title"[^>]*>([^<]+)</a>`)
+	channelRe   = lazyre.New(`<a class="item__site"[^>]*>([^<]+)</a>`)
+	dateRe      = lazyre.New(`<div class="item__date">(\d{4}-\d{2}-\d{2})</div>`)
+	durRe       = lazyre.New(`<div class="item__time">([^<]+)</div>`)
+	thumbRe     = lazyre.New(`<source srcset="([^"]+)" type="image/jpeg">`)
+	previewRe   = lazyre.New(`<source data-src="([^"]+)" type="video/mp4">`)
+	perfRe      = lazyre.New(`(?s)aria-label="([^"]+)">\s*<picture`)
 
-	showMoreRe = regexp.MustCompile(`href="/en/publish/tag/all/all/all/(\d+)"`)
+	showMoreRe = lazyre.New(`href="/en/publish/tag/all/all/all/(\d+)"`)
 
-	detailDescRe = regexp.MustCompile(`(?s)<div class="player-description__text">(.*?)</div>`)
-	detailTagRe  = regexp.MustCompile(`<a class="tags__item[^"]*"[^>]*>([^<]+)</a>`)
-	detailPerfRe = regexp.MustCompile(`<div class="model__name">([^<]+)</div>`)
+	detailDescRe = lazyre.New(`(?s)<div class="player-description__text">(.*?)</div>`)
+	detailTagRe  = lazyre.New(`<a class="tags__item[^"]*"[^>]*>([^<]+)</a>`)
+	detailPerfRe = lazyre.New(`<div class="model__name">([^<]+)</div>`)
 )
 
 type listItem struct {

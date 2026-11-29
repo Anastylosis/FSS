@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -41,21 +42,21 @@ var sites = []SiteConfig{
 const detailWorkers = 4
 
 var (
-	modelURLRe = regexp.MustCompile(`/model/(\d+)`)
-	tokenRe    = regexp.MustCompile(`name="_token" value="([^"]+)"`)
+	modelURLRe = lazyre.New(`/model/(\d+)`)
+	tokenRe    = lazyre.New(`name="_token" value="([^"]+)"`)
 
 	// Cards are sliced between their opening anchors. The href must be
 	// relative: the same markup is used for cross-promo cards pointing at
 	// flavaflix.com, which are another site's scenes.
-	cardSplitRe = regexp.MustCompile(`<a href="/scene/(\d+)" class="card"`)
-	cardImgRe   = regexp.MustCompile(`<img class="card-img" src="([^"]+)"`)
-	cardDurRe   = regexp.MustCompile(`<span class="card-duration">([^<]+)</span>`)
-	cardTitleRe = regexp.MustCompile(`(?s)<div class="card-title">(.*?)</div>`)
-	cardModelRe = regexp.MustCompile(`(?s)<div class="card-models">(.*?)</div>`)
-	cardDateRe  = regexp.MustCompile(`(?s)<div class="card-meta[^"]*">.*?<span>([^<]+)</span>`)
+	cardSplitRe = lazyre.New(`<a href="/scene/(\d+)" class="card"`)
+	cardImgRe   = lazyre.New(`<img class="card-img" src="([^"]+)"`)
+	cardDurRe   = lazyre.New(`<span class="card-duration">([^<]+)</span>`)
+	cardTitleRe = lazyre.New(`(?s)<div class="card-title">(.*?)</div>`)
+	cardModelRe = lazyre.New(`(?s)<div class="card-models">(.*?)</div>`)
+	cardDateRe  = lazyre.New(`(?s)<div class="card-meta[^"]*">.*?<span>([^<]+)</span>`)
 
-	detailDescRe = regexp.MustCompile(`(?s)<div class="scene-description">(.*?)</div>`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	detailDescRe = lazyre.New(`(?s)<div class="scene-description">(.*?)</div>`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 // cardDateLayouts cover the listing's "Sep 15, 2026", padded or not.

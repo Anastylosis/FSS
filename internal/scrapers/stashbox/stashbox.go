@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -47,7 +47,7 @@ func (s *Scraper) Patterns() []string {
 	return patterns
 }
 
-var pathRe = regexp.MustCompile(`^/(performers|studios)/([0-9a-f-]{36})$`)
+var pathRe = lazyre.New(`^/(performers|studios)/([0-9a-f-]{36})$`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	parsed, err := url.Parse(u)

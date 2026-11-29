@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -157,13 +158,13 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 // ---- Subspaceland (sitemap + worker pool) ----
 
 var (
-	sslSitemapRe = regexp.MustCompile(`<loc>(https?://(?:www\.)?subspaceland\.com/video/[a-z0-9-]+/[a-z0-9-]+)</loc>`)
-	sslTitleRe   = regexp.MustCompile(`(?s)<h1([^>]*)>(.*?)</h1>`)
-	sslDateRe    = regexp.MustCompile(`Released on\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})`)
-	sslModelRe   = regexp.MustCompile(`href="https?://(?:www\.)?subspaceland\.com/model/[a-z0-9-]+"[^>]*>([^<]+)</a>`)
-	sslTagRe     = regexp.MustCompile(`href="https?://(?:www\.)?subspaceland\.com/tag/[^"]+"[^>]*>([^<]+)</a>`)
-	sslSetRe     = regexp.MustCompile(`/sets/(\d+)/`)
-	sslDescRe    = regexp.MustCompile(`<meta name="description" content="([^"]*)"`)
+	sslSitemapRe = lazyre.New(`<loc>(https?://(?:www\.)?subspaceland\.com/video/[a-z0-9-]+/[a-z0-9-]+)</loc>`)
+	sslTitleRe   = lazyre.New(`(?s)<h1([^>]*)>(.*?)</h1>`)
+	sslDateRe    = lazyre.New(`Released on\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})`)
+	sslModelRe   = lazyre.New(`href="https?://(?:www\.)?subspaceland\.com/model/[a-z0-9-]+"[^>]*>([^<]+)</a>`)
+	sslTagRe     = lazyre.New(`href="https?://(?:www\.)?subspaceland\.com/tag/[^"]+"[^>]*>([^<]+)</a>`)
+	sslSetRe     = lazyre.New(`/sets/(\d+)/`)
+	sslDescRe    = lazyre.New(`<meta name="description" content="([^"]*)"`)
 )
 
 // sslSiteBlurb opens the site-wide meta description every scene page now
@@ -338,7 +339,7 @@ func (s *Scraper) scrapeSubspacelandDetail(ctx context.Context, studioURL, u str
 
 // ---- Oldje (/gallery/{n} listing, listing-only) ----
 
-var oldjeSetRe = regexp.MustCompile(`/sets/(\d+)/([a-z0-9-]+)\.webp`)
+var oldjeSetRe = lazyre.New(`/sets/(\d+)/([a-z0-9-]+)\.webp`)
 
 func (s *Scraper) runOldje(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -376,9 +377,9 @@ func (s *Scraper) runOldje(ctx context.Context, studioURL string, opts scraper.L
 
 // ---- Oldje-3some (/gallery/{n} listing, listing-only) ----
 
-var sslSearchItemsRe = regexp.MustCompile(`(?s)window\.sslSearchItems\s*=\s*(\[.*?\]);`)
+var sslSearchItemsRe = lazyre.New(`(?s)window\.sslSearchItems\s*=\s*(\[.*?\]);`)
 
-var oldje3someSetIDRe = regexp.MustCompile(`/sets/(\d+)/`)
+var oldje3someSetIDRe = lazyre.New(`/sets/(\d+)/`)
 
 type sslSearchItem struct {
 	Title    string `json:"title"`
@@ -461,12 +462,12 @@ func (s *Scraper) runOldje3some(ctx context.Context, studioURL string, opts scra
 //	<div class='ssl-detail-tags'><span>kissing</span><span>teen</span></div>
 //	<div class='ssl-detail-performer-grid'><a href='/girls/x'>…<strong>Candie Luciani</strong></a>…</div>
 var (
-	o3TitleRe      = regexp.MustCompile(`(?s)class='ssl-detail-content'>\s*<h1[^>]*>(.*?)</h1>`)
-	o3DateRe       = regexp.MustCompile(`bi-calendar3'></i>\s*([A-Z][a-z]{2,8}\.? \d{1,2}, \d{4})`)
-	o3TagsRe       = regexp.MustCompile(`(?s)<div class='ssl-detail-tags'>(.*?)</div>`)
-	o3TagRe        = regexp.MustCompile(`<span>([^<]+)</span>`)
-	o3PerformersRe = regexp.MustCompile(`(?s)<div class='ssl-detail-performer-grid'>(.*?)</div>`)
-	o3StrongRe     = regexp.MustCompile(`<strong>([^<]*)</strong>`)
+	o3TitleRe      = lazyre.New(`(?s)class='ssl-detail-content'>\s*<h1[^>]*>(.*?)</h1>`)
+	o3DateRe       = lazyre.New(`bi-calendar3'></i>\s*([A-Z][a-z]{2,8}\.? \d{1,2}, \d{4})`)
+	o3TagsRe       = lazyre.New(`(?s)<div class='ssl-detail-tags'>(.*?)</div>`)
+	o3TagRe        = lazyre.New(`<span>([^<]+)</span>`)
+	o3PerformersRe = lazyre.New(`(?s)<div class='ssl-detail-performer-grid'>(.*?)</div>`)
+	o3StrongRe     = lazyre.New(`<strong>([^<]*)</strong>`)
 )
 
 // enrichOldje3some completes listing scenes from their detail pages, which
@@ -581,7 +582,7 @@ func oldje3somePerformers(actors, studio string) []string {
 
 // ---- helpers ----
 
-var wsRe = regexp.MustCompile(`<[^>]+>`)
+var wsRe = lazyre.New(`<[^>]+>`)
 
 func cleanText(s string) string {
 	s = wsRe.ReplaceAllString(s, "")

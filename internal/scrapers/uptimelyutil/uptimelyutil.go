@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -306,13 +307,13 @@ func sleep(ctx context.Context, d time.Duration) bool {
 
 // ---- URL helpers ----
 
-var pageParamRe = regexp.MustCompile(`[?&]page=\d+`)
+var pageParamRe = lazyre.New(`[?&]page=\d+`)
 
 // listingPathRe marks the URLs that address one view of the catalogue. Anything
 // else on a covered host — the apex, /top — is a request for the whole label.
-var listingPathRe = regexp.MustCompile(`/(?:works/list/|works/detail/|actress/detail/)`)
+var listingPathRe = lazyre.New(`/(?:works/list/|works/detail/|actress/detail/)`)
 
-var genreIDRe = regexp.MustCompile(`works/list/genre/(\d+)`)
+var genreIDRe = lazyre.New(`works/list/genre/(\d+)`)
 
 func isCatalogueURL(u string) bool { return !listingPathRe.MatchString(u) }
 
@@ -375,8 +376,8 @@ type listingItem struct {
 }
 
 var (
-	detailCodeRe = regexp.MustCompile(`href="[^"]*works/detail/([A-Z0-9]+)`)
-	dataSrcRe    = regexp.MustCompile(`data-src="([^"]+)"`)
+	detailCodeRe = lazyre.New(`href="[^"]*works/detail/([A-Z0-9]+)`)
+	dataSrcRe    = lazyre.New(`data-src="([^"]+)"`)
 )
 
 func parseListingItems(body []byte) []listingItem {
@@ -405,7 +406,7 @@ func parseListingItems(body []byte) []listingItem {
 	return items
 }
 
-var totalRe = regexp.MustCompile(`全(\d+)作品中`)
+var totalRe = lazyre.New(`全(\d+)作品中`)
 
 func extractTotal(body []byte) int {
 	m := totalRe.FindSubmatch(body)
@@ -419,11 +420,11 @@ func extractTotal(body []byte) int {
 // ---- detail page parsing ----
 
 var (
-	detailTitleRe = regexp.MustCompile(`class="p-workPage__title">\s*([^<]+)`)
-	detailDescRe  = regexp.MustCompile(`class="p-workPage__text">([^<]+)</p>`)
-	detailDateRe  = regexp.MustCompile(`list/date/(\d{4})-(\d{2})-(\d{2})`)
-	durValRe      = regexp.MustCompile(`(\d+)分`)
-	dirValRe      = regexp.MustCompile(`<p>([^<]+)</p>`)
+	detailTitleRe = lazyre.New(`class="p-workPage__title">\s*([^<]+)`)
+	detailDescRe  = lazyre.New(`class="p-workPage__text">([^<]+)</p>`)
+	detailDateRe  = lazyre.New(`list/date/(\d{4})-(\d{2})-(\d{2})`)
+	durValRe      = lazyre.New(`(\d+)分`)
+	dirValRe      = lazyre.New(`<p>([^<]+)</p>`)
 	actressLinkRe = regexp.MustCompile(`href="[^"]*actress/detail/[^"]*"[^>]*>([^<]+)</a>`)
 	genreLinkRe   = regexp.MustCompile(`href="[^"]*genre/[^"]*"[^>]*>([^<]+)</a>`)
 	seriesLinkRe  = regexp.MustCompile(`href="[^"]*series/[^"]*"[^>]*>([^<]+)</a>`)

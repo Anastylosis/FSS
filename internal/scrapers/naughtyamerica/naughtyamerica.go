@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -54,8 +54,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?(?:naughtyamerica(?:vr)?|myfriendshotmom|mysistershotfriend|tonightsgirlfriend|thundercock)\.com(?:/|$)`)
-	pornstarRe = regexp.MustCompile(`/pornstar/([a-z0-9-]+)`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?(?:naughtyamerica(?:vr)?|myfriendshotmom|mysistershotfriend|tonightsgirlfriend|thundercock)\.com(?:/|$)`)
+	pornstarRe = lazyre.New(`/pornstar/([a-z0-9-]+)`)
 )
 
 func performerFromSlug(slug string) string {
@@ -214,10 +214,10 @@ func trimNames(in []string) []string {
 // Trailer pattern: ".../naughtycdn.com/{prefix}/trailers/.../{prefix}{slug}trailer_..." → "{prefix}/{slug}"
 //
 //	or VR variant: ".../trailers/vr/{prefix}{slug}/..." → "{prefix}/{slug}"
-var promoPathRe = regexp.MustCompile(`/promo/([^/]+)/([^/]+)/`)
-var trailerPrefixRe = regexp.MustCompile(`naughtycdn\.com/(?:nonsecure/)?([^/]+)/trailers/`)
-var trailerVRSlugRe = regexp.MustCompile(`/trailers/vr/([^/]+)/`)
-var trailerFileRe = regexp.MustCompile(`/([^/]+?)(?:teaser|trailer)[^/]*$`)
+var promoPathRe = lazyre.New(`/promo/([^/]+)/([^/]+)/`)
+var trailerPrefixRe = lazyre.New(`naughtycdn\.com/(?:nonsecure/)?([^/]+)/trailers/`)
+var trailerVRSlugRe = lazyre.New(`/trailers/vr/([^/]+)/`)
+var trailerFileRe = lazyre.New(`/([^/]+?)(?:teaser|trailer)[^/]*$`)
 
 func thumbnailURL(trailers, promos map[string]string) string {
 	for _, u := range promos {

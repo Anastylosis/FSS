@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -241,14 +242,14 @@ func deslug(slug string) string {
 // ---- Kim Holland CMS ----
 
 var (
-	khCardRe  = regexp.MustCompile(`(?s)<div class="archive-scene">.*?</a>`)
-	khLinkRe  = regexp.MustCompile(`<a href="/video/(\d+)"`)
-	khThumbRe = regexp.MustCompile(`<img[^>]*class="tile__img"[^>]*src="([^"]+)"[^>]*alt="([^"]*)"`)
-	khTitleRe = regexp.MustCompile(`(?s)<div class="tile__title">\s*(.*?)\s*</div>`)
+	khCardRe  = lazyre.New(`(?s)<div class="archive-scene">.*?</a>`)
+	khLinkRe  = lazyre.New(`<a href="/video/(\d+)"`)
+	khThumbRe = lazyre.New(`<img[^>]*class="tile__img"[^>]*src="([^"]+)"[^>]*alt="([^"]*)"`)
+	khTitleRe = lazyre.New(`(?s)<div class="tile__title">\s*(.*?)\s*</div>`)
 
-	khDetailTitleRe = regexp.MustCompile(`<span class="front-newest-item-info-title">\s*(.*?)\s*</span>`)
-	khDetailDescRe  = regexp.MustCompile(`(?s)<p[^>]*>(.*?)</p>`)
-	khDetailThumbRe = regexp.MustCompile(`<img[^>]*src="(/images/\d+/1920x1080\.jpg)"`)
+	khDetailTitleRe = lazyre.New(`<span class="front-newest-item-info-title">\s*(.*?)\s*</span>`)
+	khDetailDescRe  = lazyre.New(`(?s)<p[^>]*>(.*?)</p>`)
+	khDetailThumbRe = lazyre.New(`<img[^>]*src="(/images/\d+/1920x1080\.jpg)"`)
 )
 
 func (s *Scraper) runKimHolland(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -329,20 +330,20 @@ func (s *Scraper) absURL(p string) string {
 // ---- Sysero/Nuxt CMS ----
 
 var (
-	syseroCardRe  = regexp.MustCompile(`(?s)<article[^>]*\bvideo_item\b[^>]*>.*?</article>`)
-	syseroLinkRe  = regexp.MustCompile(`href="(/[a-z]+films/[a-z0-9-]+)"`)
-	syseroIDRe    = regexp.MustCompile(`line_(\d+)`)
-	syseroThumbRe = regexp.MustCompile(`<img[^>]*(?:data-src|src)="(https://[^"]+)"`)
-	syseroDurRe   = regexp.MustCompile(`<span class="duration">\s*([^<]*?)\s*</span>`)
-	syseroH3Re    = regexp.MustCompile(`(?s)<h3 class="title">\s*(.*?)\s*</h3>`)
+	syseroCardRe  = lazyre.New(`(?s)<article[^>]*\bvideo_item\b[^>]*>.*?</article>`)
+	syseroLinkRe  = lazyre.New(`href="(/[a-z]+films/[a-z0-9-]+)"`)
+	syseroIDRe    = lazyre.New(`line_(\d+)`)
+	syseroThumbRe = lazyre.New(`<img[^>]*(?:data-src|src)="(https://[^"]+)"`)
+	syseroDurRe   = lazyre.New(`<span class="duration">\s*([^<]*?)\s*</span>`)
+	syseroH3Re    = lazyre.New(`(?s)<h3 class="title">\s*(.*?)\s*</h3>`)
 	// posterTitleRe pulls the scene title from the poster img title attribute,
 	// e.g. title="Poster van de seksfilm: De masseuse en Lucas".
-	posterTitleRe = regexp.MustCompile(`<img[^>]*\btitle="Poster van de [a-z]+film:\s*([^"]+)"`)
+	posterTitleRe = lazyre.New(`<img[^>]*\btitle="Poster van de [a-z]+film:\s*([^"]+)"`)
 
-	syseroModelRe = regexp.MustCompile(`href="/modellen/([a-z0-9-]+)"`)
-	syseroGenreRe = regexp.MustCompile(`href="/genres/([a-z0-9-]+)"`)
+	syseroModelRe = lazyre.New(`href="/modellen/([a-z0-9-]+)"`)
+	syseroGenreRe = lazyre.New(`href="/genres/([a-z0-9-]+)"`)
 	// durMinRe matches the "42 min." listing duration.
-	durMinRe = regexp.MustCompile(`(\d+)\s*min`)
+	durMinRe = lazyre.New(`(\d+)\s*min`)
 )
 
 func (s *Scraper) runSysero(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

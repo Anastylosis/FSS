@@ -36,12 +36,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -79,7 +79,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?privatecastings\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?privatecastings\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -90,16 +90,16 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardStartRe = regexp.MustCompile(`<div class="scene">`)
-	sceneURLRe  = regexp.MustCompile(
+	cardStartRe = lazyre.New(`<div class="scene">`)
+	sceneURLRe  = lazyre.New(
 		`href="(https?://(?:www\.)?privatecastings\.com/scene/[^"]+/(\d+))"`,
 	)
-	titleH3Re   = regexp.MustCompile(`(?s)<h3>\s*<a[^>]+href="[^"]+/scene/[^"]+/\d+"[^>]*>\s*([^<]+?)\s*</a>\s*</h3>`)
-	performerRe = regexp.MustCompile(
+	titleH3Re   = lazyre.New(`(?s)<h3>\s*<a[^>]+href="[^"]+/scene/[^"]+/\d+"[^>]*>\s*([^<]+?)\s*</a>\s*</h3>`)
+	performerRe = lazyre.New(
 		`<a[^>]+href="[^"]*/pornstar/\d+-[^"]+"[^>]*>\s*([^<]+?)\s*</a>`,
 	)
-	imgSrcRe   = regexp.MustCompile(`<img[^>]+src="(https?://pcastings77\.st-content\.com/[^"]+)"`)
-	pageLinkRe = regexp.MustCompile(`href="[^"]*/scenes/(\d+)/?"`)
+	imgSrcRe   = lazyre.New(`<img[^>]+src="(https?://pcastings77\.st-content\.com/[^"]+)"`)
+	pageLinkRe = lazyre.New(`href="[^"]*/scenes/(\d+)/?"`)
 )
 
 type sceneItem struct {
@@ -170,7 +170,7 @@ func (s *Scraper) listingURL(page int) string {
 	return fmt.Sprintf("%s/scenes/%d/", s.base, page)
 }
 
-var pornstarPathRe = regexp.MustCompile(`/pornstar/(\d+-[A-Za-z0-9-]+)`)
+var pornstarPathRe = lazyre.New(`/pornstar/(\d+-[A-Za-z0-9-]+)`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)

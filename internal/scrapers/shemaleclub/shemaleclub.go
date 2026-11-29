@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -42,9 +43,9 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?shemale-club\.com(?:/|$)`)
-	modelURLRe = regexp.MustCompile(`/sets\.php\?(?:[^#]*&)?id=(\d+)`)
-	catURLRe   = regexp.MustCompile(`/category\.php\?(?:[^#]*&)?id=(\d+)`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?shemale-club\.com(?:/|$)`)
+	modelURLRe = lazyre.New(`/sets\.php\?(?:[^#]*&)?id=(\d+)`)
+	catURLRe   = lazyre.New(`/category\.php\?(?:[^#]*&)?id=(\d+)`)
 )
 
 func (s *Scraper) ID() string { return siteID }
@@ -120,7 +121,7 @@ func hasPageLink(body string, n int) bool {
 	return false
 }
 
-var pageLinkRe = regexp.MustCompile(`[?&]page=(\d+)`)
+var pageLinkRe = lazyre.New(`[?&]page=(\d+)`)
 
 // buildScenes fetches each new card's detail page for performers and tags. A
 // failed detail keeps the card-only scene rather than dropping it.
@@ -217,7 +218,7 @@ func (s *Scraper) fetch(ctx context.Context, u string) ([]byte, error) {
 	return httpx.ReadBody(resp.Body)
 }
 
-var doubleSlashRe = regexp.MustCompile(`/{2,}`)
+var doubleSlashRe = lazyre.New(`/{2,}`)
 
 func (s *Scraper) absolute(ref string) string {
 	switch {
@@ -242,12 +243,12 @@ type card struct {
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="col-lg-4 col-md-4 col-sm-6 col-xs-12">`)
-	cardLinkRe  = regexp.MustCompile(`index\.php\?id=(\d+)`)
+	cardSplitRe = lazyre.New(`<div class="col-lg-4 col-md-4 col-sm-6 col-xs-12">`)
+	cardLinkRe  = lazyre.New(`index\.php\?id=(\d+)`)
 	cardThumbRe = regexp.MustCompile(`background-image:\s*url\(([^)]+)\)`)
 	cardCountRe = regexp.MustCompile(`(?s)<div class="pcount">(.*?)</div>`)
 	cardTitleRe = regexp.MustCompile(`<a[^>]+title="([^"]*)"[^>]*class="ha"`)
-	minutesRe   = regexp.MustCompile(`(\d+)\s*min`)
+	minutesRe   = lazyre.New(`(\d+)\s*min`)
 )
 
 // parseCards returns the movie cards of a listing page and the number of
@@ -293,9 +294,9 @@ type detail struct {
 
 var (
 	detailTitleRe    = regexp.MustCompile(`(?s)<h3>(.*?)<span`)
-	detailModelRe    = regexp.MustCompile(`<a class="model_category_link"[^>]*>([^<]*)</a>`)
+	detailModelRe    = lazyre.New(`<a class="model_category_link"[^>]*>([^<]*)</a>`)
 	detailKeywordsRe = regexp.MustCompile(`<meta name="keywords" content="([^"]*)"`)
-	detailMinutesRe  = regexp.MustCompile(`(\d+)&nbsp;min&nbsp;of video`)
+	detailMinutesRe  = lazyre.New(`(\d+)&nbsp;min&nbsp;of video`)
 )
 
 // siteKeywords are the CMS's own category names, which every update carries
@@ -332,7 +333,7 @@ func parseDetail(body string) detail {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

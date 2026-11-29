@@ -6,7 +6,6 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"golang.org/x/text/encoding/charmap"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -50,7 +50,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var hostRe = regexp.MustCompile(`^https?://(?:www\.)?yezzclips\.com/store_view\.php\?`)
+var hostRe = lazyre.New(`^https?://(?:www\.)?yezzclips\.com/store_view\.php\?`)
 
 // MatchesURL claims store pages only. main.php is a site-wide index of every
 // store on the site, so scraping it would file 120-odd unrelated storefronts
@@ -236,22 +236,22 @@ func decodeCP1252(raw []byte) string {
 
 var (
 	blockSplit  = "<div class=\"row storeview_clip\">"
-	clipIDRe    = regexp.MustCompile(`item_id=(\d+)`)
-	titleRe     = regexp.MustCompile(`(?s)<h4[^>]*>(.*?)</h4>`)
-	descRe      = regexp.MustCompile(`(?s)</h4>\s*<p>(.*?)</p>`)
-	staticImgRe = regexp.MustCompile(`data-staticimg="([^"]+)"`)
-	previewRe   = regexp.MustCompile(`data-loadaniimg="([^"]+)"`)
-	lengthRe    = regexp.MustCompile(`Length:\s*([^<]+)`)
-	formatRe    = regexp.MustCompile(`Format:\s*([^<\s]+)`)
-	videoInfoRe = regexp.MustCompile(`Video Info:\s*(\d+)x(\d+)`)
-	categoryRe  = regexp.MustCompile(`(?s)Category:\s*(.*?)(?:</div>|Size:)`)
-	anchorRe    = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	priceRe     = regexp.MustCompile(`class="text-right price">\s*([\d.,]+)`)
-	storeNameRe = regexp.MustCompile(`(?s)<title>\s*(.*?)\s+at Yezzclips\.com`)
-	tagRe       = regexp.MustCompile(`(?s)<[^>]+>`)
-	hoursRe     = regexp.MustCompile(`(\d+)\s*h`)
-	minsRe      = regexp.MustCompile(`(\d+)\s*min`)
-	secsRe      = regexp.MustCompile(`(\d+)\s*sec`)
+	clipIDRe    = lazyre.New(`item_id=(\d+)`)
+	titleRe     = lazyre.New(`(?s)<h4[^>]*>(.*?)</h4>`)
+	descRe      = lazyre.New(`(?s)</h4>\s*<p>(.*?)</p>`)
+	staticImgRe = lazyre.New(`data-staticimg="([^"]+)"`)
+	previewRe   = lazyre.New(`data-loadaniimg="([^"]+)"`)
+	lengthRe    = lazyre.New(`Length:\s*([^<]+)`)
+	formatRe    = lazyre.New(`Format:\s*([^<\s]+)`)
+	videoInfoRe = lazyre.New(`Video Info:\s*(\d+)x(\d+)`)
+	categoryRe  = lazyre.New(`(?s)Category:\s*(.*?)(?:</div>|Size:)`)
+	anchorRe    = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	priceRe     = lazyre.New(`class="text-right price">\s*([\d.,]+)`)
+	storeNameRe = lazyre.New(`(?s)<title>\s*(.*?)\s+at Yezzclips\.com`)
+	tagRe       = lazyre.New(`(?s)<[^>]+>`)
+	hoursRe     = lazyre.New(`(\d+)\s*h`)
+	minsRe      = lazyre.New(`(\d+)\s*min`)
+	secsRe      = lazyre.New(`(\d+)\s*sec`)
 )
 
 // clipBlocks splits a store or item page into its per-clip markup blocks.

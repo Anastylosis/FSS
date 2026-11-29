@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -33,11 +33,11 @@ const (
 var siteBase = "https://velvetveronica.com"
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?velvetveronica\.com(?:/|$)`)
-	durationRe = regexp.MustCompile(`(?i)(\d{1,2}:\d{2}(?::\d{2})?)\s*min`)
-	codeRe     = regexp.MustCompile(`\s*\(([A-Z]{1,4}\d{1,4})\)\s*$`)
-	tagStripRe = regexp.MustCompile(`<[^>]+>`)
-	tableRe    = regexp.MustCompile(`(?is)<table.*?</table>`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?velvetveronica\.com(?:/|$)`)
+	durationRe = lazyre.New(`(?i)(\d{1,2}:\d{2}(?::\d{2})?)\s*min`)
+	codeRe     = lazyre.New(`\s*\(([A-Z]{1,4}\d{1,4})\)\s*$`)
+	tagStripRe = lazyre.New(`<[^>]+>`)
+	tableRe    = lazyre.New(`(?is)<table.*?</table>`)
 )
 
 type Scraper struct {

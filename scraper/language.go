@@ -2,8 +2,9 @@ package scraper
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
+
+	"github.com/Anastylosis/FSS/internal/lazyre"
 )
 
 // MultiLingual is implemented by scrapers whose site serves the same catalogue
@@ -13,7 +14,7 @@ type MultiLingual interface {
 	Languages() []string
 }
 
-var langTagRe = regexp.MustCompile(`^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$`)
+var langTagRe = lazyre.New(`^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$`)
 
 // NormalizeLanguage lowercases and shape-checks a language tag. An empty input
 // returns an empty tag and no error, meaning "the scraper's own default".

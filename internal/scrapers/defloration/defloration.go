@@ -11,11 +11,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -49,7 +49,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"defloration.com", "defloration.com/freetour.php"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?defloration\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?defloration\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -60,16 +60,16 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<article class="feed-card"`)
-	itemIDRe    = regexp.MustCompile(`data-item-id="([^"]+)"`)
-	strongRe    = regexp.MustCompile(`(?s)<strong>(.*?)</strong>`)
-	storyFullRe = regexp.MustCompile(`(?s)<p class="story-full"[^>]*>(.*?)</p>`)
-	storyPrevRe = regexp.MustCompile(`(?s)<p class="story-preview"[^>]*>(.*?)</p>`)
-	imgPosterRe = regexp.MustCompile(`<img class="feed-media"[^>]*src="([^"]+)"`)
-	vidPosterRe = regexp.MustCompile(`(?s)<video[^>]*poster="([^"]+)"`)
-	buttonRe    = regexp.MustCompile(`(?s)<button[^>]*>.*?</button>`)
-	tagRe       = regexp.MustCompile(`<[^>]+>`)
-	wsRe        = regexp.MustCompile(`\s+`)
+	cardSplitRe = lazyre.New(`<article class="feed-card"`)
+	itemIDRe    = lazyre.New(`data-item-id="([^"]+)"`)
+	strongRe    = lazyre.New(`(?s)<strong>(.*?)</strong>`)
+	storyFullRe = lazyre.New(`(?s)<p class="story-full"[^>]*>(.*?)</p>`)
+	storyPrevRe = lazyre.New(`(?s)<p class="story-preview"[^>]*>(.*?)</p>`)
+	imgPosterRe = lazyre.New(`<img class="feed-media"[^>]*src="([^"]+)"`)
+	vidPosterRe = lazyre.New(`(?s)<video[^>]*poster="([^"]+)"`)
+	buttonRe    = lazyre.New(`(?s)<button[^>]*>.*?</button>`)
+	tagRe       = lazyre.New(`<[^>]+>`)
+	wsRe        = lazyre.New(`\s+`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {

@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -126,20 +127,20 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- listing ----
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="item-video`)
+	cardSplitRe = lazyre.New(`<div class="item-video`)
 	// Cards link with absolute URLs; only the trailer filename is captured so
 	// the detail URL is rebuilt against the configured base. That normalises
 	// www/non-www and keeps every request on one host.
-	trailerRe    = regexp.MustCompile(`<a\s+href="[^"]*/trailers/([^"/]+\.html)"[^>]*title="([^"]*)"`)
-	setIDRe      = regexp.MustCompile(`id="set-target-(\d+)"`)
-	thumbRe      = regexp.MustCompile(`src0_3x="([^"]+)"`)
-	thumbSmallRe = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	listDateRe   = regexp.MustCompile(`class="date">\s*(\d{4}-\d{2}-\d{2})`)
+	trailerRe    = lazyre.New(`<a\s+href="[^"]*/trailers/([^"/]+\.html)"[^>]*title="([^"]*)"`)
+	setIDRe      = lazyre.New(`id="set-target-(\d+)"`)
+	thumbRe      = lazyre.New(`src0_3x="([^"]+)"`)
+	thumbSmallRe = lazyre.New(`src0_1x="([^"]+)"`)
+	listDateRe   = lazyre.New(`class="date">\s*(\d{4}-\d{2}-\d{2})`)
 	// The "time" div is not always just a runtime: on photo-bearing scenes it
 	// reads "280&nbsp;Photos, 54:16". Capture the div, then pick the clock
 	// value out of it — matching digits directly would take the photo count.
-	listTimeRe  = regexp.MustCompile(`class="time">([^<]*)</div>`)
-	clockTimeRe = regexp.MustCompile(`(\d{1,2}:\d{2}(?::\d{2})?)`)
+	listTimeRe  = lazyre.New(`class="time">([^<]*)</div>`)
+	clockTimeRe = lazyre.New(`(\d{1,2}:\d{2}(?::\d{2})?)`)
 )
 
 type listItem struct {
@@ -245,13 +246,13 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	h1Re         = regexp.MustCompile(`(?s)<div class="videoDetails clear">\s*<h1>([^<]*)</h1>`)
-	descRe       = regexp.MustCompile(`(?s)<div class="videoDetails clear">.*?<p>(.*?)</p>`)
-	detailDateRe = regexp.MustCompile(`<span>Date Added:</span>\s*(\d{4}-\d{2}-\d{2})`)
-	detailMinsRe = regexp.MustCompile(`(\d+)&nbsp;Min&nbsp;Of Video`)
+	h1Re         = lazyre.New(`(?s)<div class="videoDetails clear">\s*<h1>([^<]*)</h1>`)
+	descRe       = lazyre.New(`(?s)<div class="videoDetails clear">.*?<p>(.*?)</p>`)
+	detailDateRe = lazyre.New(`<span>Date Added:</span>\s*(\d{4}-\d{2}-\d{2})`)
+	detailMinsRe = lazyre.New(`(\d+)&nbsp;Min&nbsp;Of Video`)
 	performerRe  = regexp.MustCompile(`<li class="update_models">\s*<a[^>]*/models/[^"]*"[^>]*>([^<]+)</a>`)
-	tagRe        = regexp.MustCompile(`href="[^"]*/categories/([^/"]+)/\d+/latest/"[^>]*>([^<]+)</a>`)
-	tagStripRe   = regexp.MustCompile(`<[^>]+>`)
+	tagRe        = lazyre.New(`href="[^"]*/categories/([^/"]+)/\d+/latest/"[^>]*>([^<]+)</a>`)
+	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

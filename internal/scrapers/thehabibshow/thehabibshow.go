@@ -7,12 +7,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -46,7 +46,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlRe = regexp.MustCompile(`^https?://(?:www\.)?thehabibshow\.com(?:/.*)?$`)
+var urlRe = lazyre.New(`^https?://(?:www\.)?thehabibshow\.com(?:/.*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return urlRe.MatchString(u) }
 
@@ -56,7 +56,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	return out, nil
 }
 
-var channelRe = regexp.MustCompile(`(?i)^/tour/channels/\d+/[^/]+/?$`)
+var channelRe = lazyre.New(`(?i)^/tour/channels/\d+/[^/]+/?$`)
 
 // listingPath is the directory whose pageN.html files hold the feed. Both the
 // tour root and a channel paginate the same way, so the only thing a URL mode
@@ -140,16 +140,16 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 // ---- parsing ----
 
 var (
-	articleRe  = regexp.MustCompile(`<article class="article">`)
-	titleRe    = regexp.MustCompile(`(?is)<h2 class="small[^"]*">(.*?)</h2>`)
-	playerRe   = regexp.MustCompile(`(?is)<div id="player-\d+" class="player"([^>]*)>`)
-	dataIDRe   = regexp.MustCompile(`data-id="(\d+)"`)
-	posterRe   = regexp.MustCompile(`data-poster="([^"]*)"`)
-	linkRe     = regexp.MustCompile(`(?is)<input value="(https?://[^"]*/tour/videos/[^"]*)"`)
-	descRe     = regexp.MustCompile(`(?is)<p>(.*?)</p>`)
-	runtimeRe  = regexp.MustCompile(`(?i)\bis\s+(\d+)\s*minutes?\b`)
-	tagStripRe = regexp.MustCompile(`(?s)<[^>]*>`)
-	wsRe       = regexp.MustCompile(`\s+`)
+	articleRe  = lazyre.New(`<article class="article">`)
+	titleRe    = lazyre.New(`(?is)<h2 class="small[^"]*">(.*?)</h2>`)
+	playerRe   = lazyre.New(`(?is)<div id="player-\d+" class="player"([^>]*)>`)
+	dataIDRe   = lazyre.New(`data-id="(\d+)"`)
+	posterRe   = lazyre.New(`data-poster="([^"]*)"`)
+	linkRe     = lazyre.New(`(?is)<input value="(https?://[^"]*/tour/videos/[^"]*)"`)
+	descRe     = lazyre.New(`(?is)<p>(.*?)</p>`)
+	runtimeRe  = lazyre.New(`(?i)\bis\s+(\d+)\s*minutes?\b`)
+	tagStripRe = lazyre.New(`(?s)<[^>]*>`)
+	wsRe       = lazyre.New(`\s+`)
 )
 
 type feedItem struct {

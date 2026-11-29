@@ -7,13 +7,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -51,7 +51,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlRe = regexp.MustCompile(`^https?://(?:www\.)?rebecca-web\.com(?:[/?#]|$)`)
+var urlRe = lazyre.New(`^https?://(?:www\.)?rebecca-web\.com(?:[/?#]|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return urlRe.MatchString(u) }
 
@@ -71,10 +71,10 @@ type card struct {
 }
 
 var (
-	cardRe  = regexp.MustCompile(`(?s)<li>\s*<a href="/?detail\.php\?id=([^"&]+)"[^>]*>(.*?)</a>\s*</li>`)
-	imgRe   = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	titleRe = regexp.MustCompile(`(?s)<div class="title"[^>]*>(.*?)</div>`)
-	actorRe = regexp.MustCompile(`(?s)<div class="actress"[^>]*>(.*?)</div>`)
+	cardRe  = lazyre.New(`(?s)<li>\s*<a href="/?detail\.php\?id=([^"&]+)"[^>]*>(.*?)</a>\s*</li>`)
+	imgRe   = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	titleRe = lazyre.New(`(?s)<div class="title"[^>]*>(.*?)</div>`)
+	actorRe = lazyre.New(`(?s)<div class="actress"[^>]*>(.*?)</div>`)
 )
 
 func parseCards(body string) []card {
@@ -255,17 +255,17 @@ func (s *Scraper) fetchDetails(ctx context.Context, cards []card, studioURL stri
 // ---- detail ----
 
 var (
-	specRe    = regexp.MustCompile(`(?s)class="specbox">(.*?)(?:class="modelprofielbox"|class="sampleimagebox"|class="reviewbox"|class="relebant"|\z)`)
-	rowRe     = regexp.MustCompile(`(?s)<li>\s*<div class="label">([^<]*)</div>\s*<div class="data">(.*?)</div>\s*</li>`)
-	codeRe    = regexp.MustCompile(`(?s)品番</div>\s*<div class="data">(?:\s*<ul>\s*<li>\s*<div class="label">[^<]*</div>\s*<div class="data">)?\s*([^<\s][^<]*)`)
-	descRe    = regexp.MustCompile(`(?s)<div class="description">(.*?)</div>`)
-	h1Re      = regexp.MustCompile(`(?s)<div class="title">\s*<h1>(.*?)</h1>`)
-	anchorRe  = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	brRe      = regexp.MustCompile(`(?i)<br\s*/?>`)
-	tagRe     = regexp.MustCompile(`(?s)<[^>]*>`)
-	spaceRe   = regexp.MustCompile(`[ \t\x{a0}\x{3000}]+`)
-	minutesRe = regexp.MustCompile(`(\d+)\s*分`)
-	isoDateRe = regexp.MustCompile(`(\d{4})[-/](\d{1,2})[-/](\d{1,2})`)
+	specRe    = lazyre.New(`(?s)class="specbox">(.*?)(?:class="modelprofielbox"|class="sampleimagebox"|class="reviewbox"|class="relebant"|\z)`)
+	rowRe     = lazyre.New(`(?s)<li>\s*<div class="label">([^<]*)</div>\s*<div class="data">(.*?)</div>\s*</li>`)
+	codeRe    = lazyre.New(`(?s)品番</div>\s*<div class="data">(?:\s*<ul>\s*<li>\s*<div class="label">[^<]*</div>\s*<div class="data">)?\s*([^<\s][^<]*)`)
+	descRe    = lazyre.New(`(?s)<div class="description">(.*?)</div>`)
+	h1Re      = lazyre.New(`(?s)<div class="title">\s*<h1>(.*?)</h1>`)
+	anchorRe  = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	brRe      = lazyre.New(`(?i)<br\s*/?>`)
+	tagRe     = lazyre.New(`(?s)<[^>]*>`)
+	spaceRe   = lazyre.New(`[ \t\x{a0}\x{3000}]+`)
+	minutesRe = lazyre.New(`(\d+)\s*分`)
+	isoDateRe = lazyre.New(`(\d{4})[-/](\d{1,2})[-/](\d{1,2})`)
 )
 
 func parseDetail(body string, c card, pageURL, studioURL string) (*models.Scene, error) {

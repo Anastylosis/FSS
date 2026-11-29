@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -25,13 +25,13 @@ const (
 )
 
 var (
-	matchRe    = regexp.MustCompile(`^https?://(?:www\.)?stylerotica\.com(?:/|$)`)
-	cardRe     = regexp.MustCompile(`(?s)<div class="updateItem">(.*?)</div>\s*</div>`)
-	linkRe     = regexp.MustCompile(`/updates/([^"]+)\.html"`)
-	titleRe    = regexp.MustCompile(`(?s)<h4>\s*<a[^>]*>\s*(.*?)\s*</a>`)
-	modelRe    = regexp.MustCompile(`/models/[^"]+\.html"[^>]*>\s*([^<]{1,60}?)\s*</a>`)
-	dateRe     = regexp.MustCompile(`<span class="availdate">\s*(\d{2}/\d{2}/\d{4})\s*</span>`)
-	thumbRe    = regexp.MustCompile(`src0_1x="([^"]+)"`)
+	matchRe    = lazyre.New(`^https?://(?:www\.)?stylerotica\.com(?:/|$)`)
+	cardRe     = lazyre.New(`(?s)<div class="updateItem">(.*?)</div>\s*</div>`)
+	linkRe     = lazyre.New(`/updates/([^"]+)\.html"`)
+	titleRe    = lazyre.New(`(?s)<h4>\s*<a[^>]*>\s*(.*?)\s*</a>`)
+	modelRe    = lazyre.New(`/models/[^"]+\.html"[^>]*>\s*([^<]{1,60}?)\s*</a>`)
+	dateRe     = lazyre.New(`<span class="availdate">\s*(\d{2}/\d{2}/\d{4})\s*</span>`)
+	thumbRe    = lazyre.New(`src0_1x="([^"]+)"`)
 	dateLayout = "01/02/2006"
 )
 

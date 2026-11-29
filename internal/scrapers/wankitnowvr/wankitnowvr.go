@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -42,8 +42,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?wankitnowvr\.com(?:/|$)`)
-	modelRe = regexp.MustCompile(`/models/`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?wankitnowvr\.com(?:/|$)`)
+	modelRe = lazyre.New(`/models/`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -150,13 +150,13 @@ type listingCard struct {
 }
 
 var (
-	cardRe      = regexp.MustCompile(`(?s)<div class="card border-0 px-0">(.*?)</div>\s*</div>\s*</div>`)
-	videoURLRe  = regexp.MustCompile(`href="https://wankitnowvr\.com/videos/([^"]+)/(\d+)"`)
-	thumbRe     = regexp.MustCompile(`<img class="card-img-top" src="([^"]+)"`)
-	titleRe     = regexp.MustCompile(`<a href="https://wankitnowvr\.com/videos/[^"]+" class="card-link">([^<]+)</a>`)
-	subtitleRe  = regexp.MustCompile(`(?i)([A-Za-z]+ \d{1,2}, \d{4})\s*\|\s*Duration:\s*(\d+:\d+)`)
-	performerRe = regexp.MustCompile(`href="https://wankitnowvr\.com/models/[^"]+" title="[^"]*" class="btn-link">([^<]+)</a>`)
-	lastPageRe  = regexp.MustCompile(`page=(\d+)"[^>]*>\d+</a>\s*</li>\s*<li[^>]*>\s*<a[^>]*>›</a>`)
+	cardRe      = lazyre.New(`(?s)<div class="card border-0 px-0">(.*?)</div>\s*</div>\s*</div>`)
+	videoURLRe  = lazyre.New(`href="https://wankitnowvr\.com/videos/([^"]+)/(\d+)"`)
+	thumbRe     = lazyre.New(`<img class="card-img-top" src="([^"]+)"`)
+	titleRe     = lazyre.New(`<a href="https://wankitnowvr\.com/videos/[^"]+" class="card-link">([^<]+)</a>`)
+	subtitleRe  = lazyre.New(`(?i)([A-Za-z]+ \d{1,2}, \d{4})\s*\|\s*Duration:\s*(\d+:\d+)`)
+	performerRe = lazyre.New(`href="https://wankitnowvr\.com/models/[^"]+" title="[^"]*" class="btn-link">([^<]+)</a>`)
+	lastPageRe  = lazyre.New(`page=(\d+)"[^>]*>\d+</a>\s*</li>\s*<li[^>]*>\s*<a[^>]*>›</a>`)
 )
 
 func parseListingPage(body []byte) []listingCard {

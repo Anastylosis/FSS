@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -140,17 +140,17 @@ func FetchPage(ctx context.Context, client *http.Client, pageURL string, headers
 // ---- metadata extraction ----
 
 var (
-	titleRe          = regexp.MustCompile(`<title>([^<]+)</title>`)
-	publishedRe      = regexp.MustCompile(`article:published_time"\s+content="([^"]+)"`)
-	shortlinkRe      = regexp.MustCompile(`rel='shortlink'\s+href='[^?]*\?p=(\d+)'`)
-	articleTagRe     = regexp.MustCompile(`article:tag"\s+content="([^"]*)"`)
-	articleSectionRe = regexp.MustCompile(`"articleSection"\s*:\s*"([^"]*)"`)
-	videoWidthRe     = regexp.MustCompile(`"@type"\s*:\s*"VideoObject"[^}]*"width"\s*:\s*"(\d+)"`)
-	videoHeightRe    = regexp.MustCompile(`"@type"\s*:\s*"VideoObject"[^}]*"height"\s*:\s*"(\d+)"`)
-	hasVideoRe       = regexp.MustCompile(`"@type"\s*:\s*"VideoObject"`)
-	ldDescRe         = regexp.MustCompile(`"@type"\s*:\s*"VideoObject"[^}]*"description"\s*:\s*"([^"]*)"`)
-	ldThumbnailRe    = regexp.MustCompile(`"@type"\s*:\s*"VideoObject"[^}]*"thumbnailUrl"\s*:\s*"([^"]*)"`)
-	ldUploadDateRe   = regexp.MustCompile(`"@type"\s*:\s*"VideoObject"[^}]*"uploadDate"\s*:\s*"([^"]*)"`)
+	titleRe          = lazyre.New(`<title>([^<]+)</title>`)
+	publishedRe      = lazyre.New(`article:published_time"\s+content="([^"]+)"`)
+	shortlinkRe      = lazyre.New(`rel='shortlink'\s+href='[^?]*\?p=(\d+)'`)
+	articleTagRe     = lazyre.New(`article:tag"\s+content="([^"]*)"`)
+	articleSectionRe = lazyre.New(`"articleSection"\s*:\s*"([^"]*)"`)
+	videoWidthRe     = lazyre.New(`"@type"\s*:\s*"VideoObject"[^}]*"width"\s*:\s*"(\d+)"`)
+	videoHeightRe    = lazyre.New(`"@type"\s*:\s*"VideoObject"[^}]*"height"\s*:\s*"(\d+)"`)
+	hasVideoRe       = lazyre.New(`"@type"\s*:\s*"VideoObject"`)
+	ldDescRe         = lazyre.New(`"@type"\s*:\s*"VideoObject"[^}]*"description"\s*:\s*"([^"]*)"`)
+	ldThumbnailRe    = lazyre.New(`"@type"\s*:\s*"VideoObject"[^}]*"thumbnailUrl"\s*:\s*"([^"]*)"`)
+	ldUploadDateRe   = lazyre.New(`"@type"\s*:\s*"VideoObject"[^}]*"uploadDate"\s*:\s*"([^"]*)"`)
 )
 
 // ParseMeta extracts common WordPress metadata from raw HTML.

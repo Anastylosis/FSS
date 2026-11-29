@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -26,7 +27,7 @@ const (
 	siteBase   = "https://lovinglyhandmadepornography.com"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?lovinglyhandmadepornography\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?lovinglyhandmadepornography\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -128,7 +129,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	wg.Wait()
 }
 
-var locRe = regexp.MustCompile(`<loc>\s*` + regexp.QuoteMeta(siteBase) + `/detail/([^<\s]+)\s*</loc>`)
+var locRe = lazyre.New(`<loc>\s*` + regexp.QuoteMeta(siteBase) + `/detail/([^<\s]+)\s*</loc>`)
 
 // parseSitemap extracts the scene slug from every /detail/{slug} <loc> entry.
 func parseSitemap(body []byte) []string {
@@ -147,15 +148,15 @@ func parseSitemap(body []byte) []string {
 }
 
 var (
-	titleRe        = regexp.MustCompile(`<h1 class="text-2xl font-bold mb-2">([^<]*)</h1>`)
-	twitterTitleRe = regexp.MustCompile(`<meta name="twitter:title" content="([^"]*)"`)
-	descRe         = regexp.MustCompile(`<meta name="description" content="([^"]*)"`)
-	twitterDescRe  = regexp.MustCompile(`<meta name="twitter:description" content="([^"]*)"`)
-	thumbRe        = regexp.MustCompile(`<meta name="twitter:image:src" content="([^"]*)"`)
-	tagRe          = regexp.MustCompile(`<a[^>]*\brel="tag"[^>]*\bhref="/tagged/[^"]*"[^>]*>([^<]*)</a>`)
-	durationRe     = regexp.MustCompile(`data-full-duration="(\d+)"`)
-	dateSuffixRe   = regexp.MustCompile(`\|\s*(\d{4}-\d{2}-\d{2})\s*$`)
-	updatedRe      = regexp.MustCompile(`Updated:\s*(\d{4}-\d{2}-\d{2})`)
+	titleRe        = lazyre.New(`<h1 class="text-2xl font-bold mb-2">([^<]*)</h1>`)
+	twitterTitleRe = lazyre.New(`<meta name="twitter:title" content="([^"]*)"`)
+	descRe         = lazyre.New(`<meta name="description" content="([^"]*)"`)
+	twitterDescRe  = lazyre.New(`<meta name="twitter:description" content="([^"]*)"`)
+	thumbRe        = lazyre.New(`<meta name="twitter:image:src" content="([^"]*)"`)
+	tagRe          = lazyre.New(`<a[^>]*\brel="tag"[^>]*\bhref="/tagged/[^"]*"[^>]*>([^<]*)</a>`)
+	durationRe     = lazyre.New(`data-full-duration="(\d+)"`)
+	dateSuffixRe   = lazyre.New(`\|\s*(\d{4}-\d{2}-\d{2})\s*$`)
+	updatedRe      = lazyre.New(`Updated:\s*(\d{4}-\d{2}-\d{2})`)
 )
 
 type detailData struct {

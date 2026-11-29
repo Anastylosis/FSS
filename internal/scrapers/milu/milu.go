@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -29,19 +29,19 @@ const (
 var siteBase = "http://www.milu-av.com"
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:www\.)?milu-av\.com(?:/|$)`)
-	catRe     = regexp.MustCompile(`[?&]cat=(\d+)`)
-	specRe    = regexp.MustCompile(`◇([^：:◇]+)[：:]([^◇\n]*)`)
-	dateRe    = regexp.MustCompile(`(\d{4})/(\d{1,2})/(\d{1,2})\s*発売`)
-	minRe     = regexp.MustCompile(`(\d+)\s*分`)
-	coverRe   = regexp.MustCompile(`<a href="([^"]+\.(?:jpe?g|png))"`)
-	imgRe     = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	brRe      = regexp.MustCompile(`(?i)<br\s*/?>`)
-	paraRe    = regexp.MustCompile(`(?i)</p>`)
-	stripRe   = regexp.MustCompile(`<[^>]+>`)
-	splitRe   = regexp.MustCompile(`[・、,／/]`)
+	matchRe   = lazyre.New(`^https?://(?:www\.)?milu-av\.com(?:/|$)`)
+	catRe     = lazyre.New(`[?&]cat=(\d+)`)
+	specRe    = lazyre.New(`◇([^：:◇]+)[：:]([^◇\n]*)`)
+	dateRe    = lazyre.New(`(\d{4})/(\d{1,2})/(\d{1,2})\s*発売`)
+	minRe     = lazyre.New(`(\d+)\s*分`)
+	coverRe   = lazyre.New(`<a href="([^"]+\.(?:jpe?g|png))"`)
+	imgRe     = lazyre.New(`<img[^>]+src="([^"]+)"`)
+	brRe      = lazyre.New(`(?i)<br\s*/?>`)
+	paraRe    = lazyre.New(`(?i)</p>`)
+	stripRe   = lazyre.New(`<[^>]+>`)
+	splitRe   = lazyre.New(`[・、,／/]`)
 	skipCats  = map[int]bool{1: true, 9: true, 10: true}
-	commentRe = regexp.MustCompile(`☆作品コメント\s*([\s\S]*?)(?:☆サンプル画像|$)`)
+	commentRe = lazyre.New(`☆作品コメント\s*([\s\S]*?)(?:☆サンプル画像|$)`)
 )
 
 type Scraper struct {

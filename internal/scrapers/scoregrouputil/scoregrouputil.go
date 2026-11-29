@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -181,15 +181,15 @@ var (
 	// Match a li-item whose classes *contain* the card marker instead. The
 	// `\b` keeps `videos` and `video-player` out while still matching
 	// `video-wide`, whose hyphen is a word boundary.
-	sceneStartRe = regexp.MustCompile(`class="li-item[^"]*\b(?:video|movie)\b[^"]*"`)
-	sceneLinkRe  = regexp.MustCompile(`href="(https?://[^"]*?/(\d+)/?(?:\?[^"]*)?)"`)
+	sceneStartRe = lazyre.New(`class="li-item[^"]*\b(?:video|movie)\b[^"]*"`)
+	sceneLinkRe  = lazyre.New(`href="(https?://[^"]*?/(\d+)/?(?:\?[^"]*)?)"`)
 	// Scoreland's template emits a stray quote after the class value —
 	// `class="i-title accent-text " ">` — so the tag does not end where the
 	// class attribute does; every title on those sites came out empty.
-	titleRe    = regexp.MustCompile(`class="i-title[^"]*"[^>]*>\s*([^<\s][^<]*)`)
-	modelRe    = regexp.MustCompile(`class="i-model"[^>]*>([^<]+)`)
-	durationRe = regexp.MustCompile(`class="time-ol[^"]*"[^>]*>(\d+):(\d+)\s*mins?`)
-	thumbRe    = regexp.MustCompile(`src="((?:https?:)?//[^"]*(?:posting_\d+|scoreuniverse\.com/)[^"]*\.(?:jpg|png|webp))"`)
+	titleRe    = lazyre.New(`class="i-title[^"]*"[^>]*>\s*([^<\s][^<]*)`)
+	modelRe    = lazyre.New(`class="i-model"[^>]*>([^<]+)`)
+	durationRe = lazyre.New(`class="time-ol[^"]*"[^>]*>(\d+):(\d+)\s*mins?`)
+	thumbRe    = lazyre.New(`src="((?:https?:)?//[^"]*(?:posting_\d+|scoreuniverse\.com/)[^"]*\.(?:jpg|png|webp))"`)
 )
 
 func parseListingPage(body []byte, _ string) []listingScene {
@@ -276,8 +276,8 @@ func parseListingPage(body []byte, _ string) []listingScene {
 // would otherwise end every walk after page one, and a silent single-page
 // scrape is far worse than an over-counted total.
 var (
-	pagerPageRe = regexp.MustCompile(`href="\?page=(\d+)"`)
-	pageRe      = regexp.MustCompile(`page=(\d+)`)
+	pagerPageRe = lazyre.New(`href="\?page=(\d+)"`)
+	pageRe      = lazyre.New(`page=(\d+)`)
 )
 
 func pageNumbers(body []byte) [][][]byte {
@@ -309,9 +309,9 @@ func hasNextPage(body []byte, current int) bool {
 }
 
 var (
-	metaDateRe    = regexp.MustCompile(`(?:itemprop="uploadDate"|name="Date")\s+content="([^"]+)"`)
-	visibleDateRe = regexp.MustCompile(`class="label">Date:\s*</span>\s*<span class="value">([^<]+)</span>`)
-	tagRe         = regexp.MustCompile(`href="[^"]*updates-tag/([^/]+)/\d+/[^"]*"[^>]*class="btn btn-ol-2[^"]*"[^>]*>\s*([^<]+)`)
+	metaDateRe    = lazyre.New(`(?:itemprop="uploadDate"|name="Date")\s+content="([^"]+)"`)
+	visibleDateRe = lazyre.New(`class="label">Date:\s*</span>\s*<span class="value">([^<]+)</span>`)
+	tagRe         = lazyre.New(`href="[^"]*updates-tag/([^/]+)/\d+/[^"]*"[^>]*class="btn btn-ol-2[^"]*"[^>]*>\s*([^<]+)`)
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, ls listingScene, delay time.Duration) (models.Scene, error) {

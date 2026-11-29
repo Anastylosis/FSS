@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -58,8 +59,8 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?stripzvr\.com(?:/|$)`)
-	locRe   = regexp.MustCompile(`<loc>\s*([^<\s]+)\s*</loc>`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?stripzvr\.com(?:/|$)`)
+	locRe   = lazyre.New(`<loc>\s*([^<\s]+)\s*</loc>`)
 )
 
 func (s *Scraper) ID() string { return siteID }
@@ -284,7 +285,7 @@ type pageData struct {
 	date        time.Time
 }
 
-var ldJSONRe = regexp.MustCompile(`(?s)<script type="application/ld\+json"[^>]*>(.*?)</script>`)
+var ldJSONRe = lazyre.New(`(?s)<script type="application/ld\+json"[^>]*>(.*?)</script>`)
 
 // yoastGraph is the subset of Yoast's `@graph` this reads. Only the WebPage
 // node matters; the WebSite node repeats `name` and `description` for the whole
@@ -336,7 +337,7 @@ func ogRe(prop string) *regexp.Regexp {
 
 // titleSuffixRe strips the site branding Yoast appends to every page title:
 // `Cum Back For You featuring Tiny Tina @ StripzVR.com - StripzVR`.
-var titleSuffixRe = regexp.MustCompile(`(?i)\s*(?:featuring\s+.*)?@\s*StripzVR\.com.*$`)
+var titleSuffixRe = lazyre.New(`(?i)\s*(?:featuring\s+.*)?@\s*StripzVR\.com.*$`)
 
 func cleanTitle(s string) string {
 	return cleanText(titleSuffixRe.ReplaceAllString(s, ""))
@@ -344,7 +345,7 @@ func cleanTitle(s string) string {
 
 // featuringRe recovers the credit from the page title, which is the only place
 // the site spells the performer's name properly. The URL slug is the fallback.
-var featuringRe = regexp.MustCompile(`(?i)featuring\s+([^@|\-]+?)\s*(?:@|\||-|$)`)
+var featuringRe = lazyre.New(`(?i)featuring\s+([^@|\-]+?)\s*(?:@|\||-|$)`)
 
 func performerName(title, slug string) string {
 	if m := featuringRe.FindStringSubmatch(title); m != nil {
@@ -370,7 +371,7 @@ func slugToName(slug string) string {
 
 // ---- helpers ----
 
-var tagStripRe = regexp.MustCompile(`<[^>]*>`)
+var tagStripRe = lazyre.New(`<[^>]*>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, " ")

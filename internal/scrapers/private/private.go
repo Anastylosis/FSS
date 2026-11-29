@@ -71,12 +71,12 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -140,7 +140,7 @@ var hostRewrite = map[string]string{
 	"tightandteen.com":       "/site/tight-and-teen/",
 }
 
-var matchRe = regexp.MustCompile(
+var matchRe = lazyre.New(
 	`^https?://(?:www\.)?(?:` +
 		`private\.com|` +
 		`analintroductions\.com|` +
@@ -233,44 +233,44 @@ func resolveInput(rawURL, canonicalBase string) (resolved, error) {
 
 var (
 	// /scene/{slug}/{id} — detail page, must NOT be a listing input.
-	detailPathRe = regexp.MustCompile(`^/scene/[^/]+/\d+/?$`)
+	detailPathRe = lazyre.New(`^/scene/[^/]+/\d+/?$`)
 	// /scenes or /scenes/{N}
-	scenesPathRe = regexp.MustCompile(`^/scenes/?(?:\d+/?)?$`)
+	scenesPathRe = lazyre.New(`^/scenes/?(?:\d+/?)?$`)
 	// /movies or /movies/{N}
-	moviesPathRe = regexp.MustCompile(`^/movies/?(?:\d+/?)?$`)
+	moviesPathRe = lazyre.New(`^/movies/?(?:\d+/?)?$`)
 	// /site/{slug}/ or /site/{slug}/{N}/
-	sitePathRe = regexp.MustCompile(`^/site/([A-Za-z0-9][A-Za-z0-9-]*)/?(?:\d+/?)?$`)
+	sitePathRe = lazyre.New(`^/site/([A-Za-z0-9][A-Za-z0-9-]*)/?(?:\d+/?)?$`)
 	// /pornstar/{id}-{slug}/ or /pornstar/{id}-{slug}/{N}/
-	pornstarPathRe = regexp.MustCompile(`^/pornstar/(\d+-[A-Za-z0-9-]+)/?(?:\d+/?)?$`)
+	pornstarPathRe = lazyre.New(`^/pornstar/(\d+-[A-Za-z0-9-]+)/?(?:\d+/?)?$`)
 
 	// Card parsing.
-	cardStartRe = regexp.MustCompile(`<li class="card">`)
+	cardStartRe = lazyre.New(`<li class="card">`)
 	// Scene URL on private.com — the numeric ID at the end is the stable
 	// scene identifier we use everywhere.
-	sceneURLRe = regexp.MustCompile(
+	sceneURLRe = lazyre.New(
 		`href="(https?://(?:www\.)?private\.com/scene/[^"]+/(\d+))(?:\?[^"]*)?"`,
 	)
 	// Title anchor — `<a data-track="TITLE_LINK" …>Title</a>`. Constraining
 	// the capture group to `[^<]+` skips the thumbnail-wrapping anchor.
-	titleAnchorRe = regexp.MustCompile(
+	titleAnchorRe = lazyre.New(
 		`(?s)<a[^>]+data-track="TITLE_LINK"[^>]*>\s*([^<]+?)\s*</a>`,
 	)
 	// Performer anchor — `<a data-track="PORNSTAR_LINK" …>Name</a>`.
-	performerRe = regexp.MustCompile(
+	performerRe = lazyre.New(
 		`<a[^>]+data-track="PORNSTAR_LINK"[^>]*>\s*([^<]+?)\s*</a>`,
 	)
 	// Date span — `<span class="scene-date">MM/DD/YYYY</span>`.
-	dateRe = regexp.MustCompile(`<span class="scene-date">\s*(\d{2}/\d{2}/\d{4})\s*</span>`)
+	dateRe = lazyre.New(`<span class="scene-date">\s*(\d{2}/\d{2}/\d{4})\s*</span>`)
 	// Thumbnail — `<img … src="...contentthumbs/N.jpg" …>` inside the card.
 	// We grab the eager-load src attribute, not the srcset.
-	thumbRe = regexp.MustCompile(`<img[^>]+src="(https?://[^"]*/contentthumbs/[^"]+\.jpg)"`)
+	thumbRe = lazyre.New(`<img[^>]+src="(https?://[^"]*/contentthumbs/[^"]+\.jpg)"`)
 	// Preview MP4 — `<source src="...trailers/...mp4" …>`.
-	previewRe = regexp.MustCompile(`<source[^>]+src="(https?://[^"]+/trailers/[^"]+\.mp4)`)
+	previewRe = lazyre.New(`<source[^>]+src="(https?://[^"]+/trailers/[^"]+\.mp4)`)
 	// Pagination — `<a href="https://www.private.com/scenes/{N}">…</a>` or
 	// `<a href="/scenes/{N}">…</a>`. We pull the largest page number anywhere
 	// in the page (covers both the visible pages and the "Skip to page"
 	// helper that lists 50, 100, etc.).
-	paginationPageRe = regexp.MustCompile(`href="[^"]*/(?:scenes|movies|site/[A-Za-z0-9-]+|pornstar/\d+-[A-Za-z0-9-]+)/(\d+)/?"`)
+	paginationPageRe = lazyre.New(`href="[^"]*/(?:scenes|movies|site/[A-Za-z0-9-]+|pornstar/\d+-[A-Za-z0-9-]+)/(\d+)/?"`)
 )
 
 type sceneItem struct {

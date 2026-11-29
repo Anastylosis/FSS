@@ -13,12 +13,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -30,7 +30,7 @@ const (
 	siteBase   = "https://dickdrainers.com"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?dickdrainers\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?dickdrainers\.com(?:/|$)`)
 
 type Scraper struct {
 	client *http.Client
@@ -114,17 +114,17 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	cardRe      = regexp.MustCompile(`(?s)<div class="videoDetails clear">(.*?)<div class="featuring clear">.*?Tags:.*?</ul>\s*</div>`)
-	titleRe     = regexp.MustCompile(`(?s)<h3>\s*<a href="([^"]+)"[^>]*>(.*?)</a>`)
-	trailerRe   = regexp.MustCompile(`/tour/trailers/([^"/]+)\.html`)
-	descRe      = regexp.MustCompile(`(?s)</h3>(.*?)<div class="episode_thumbs">`)
-	thumbRe     = regexp.MustCompile(`src0_1x="([^"]+)"`)
-	dateRe      = regexp.MustCompile(`Date Added:</span>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
-	durationRe  = regexp.MustCompile(`(\d+)(?:&nbsp;|\s)+min`)
-	featuringRe = regexp.MustCompile(`(?s)<div class="featuring clear">(.*?)</div>`)
-	modelRe     = regexp.MustCompile(`(?s)class="update_models">\s*<a href="[^"]+">([^<]+)</a>`)
-	tagRe       = regexp.MustCompile(`<a href="[^"]+">([^<]+)</a>`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	cardRe      = lazyre.New(`(?s)<div class="videoDetails clear">(.*?)<div class="featuring clear">.*?Tags:.*?</ul>\s*</div>`)
+	titleRe     = lazyre.New(`(?s)<h3>\s*<a href="([^"]+)"[^>]*>(.*?)</a>`)
+	trailerRe   = lazyre.New(`/tour/trailers/([^"/]+)\.html`)
+	descRe      = lazyre.New(`(?s)</h3>(.*?)<div class="episode_thumbs">`)
+	thumbRe     = lazyre.New(`src0_1x="([^"]+)"`)
+	dateRe      = lazyre.New(`Date Added:</span>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	durationRe  = lazyre.New(`(\d+)(?:&nbsp;|\s)+min`)
+	featuringRe = lazyre.New(`(?s)<div class="featuring clear">(.*?)</div>`)
+	modelRe     = lazyre.New(`(?s)class="update_models">\s*<a href="[^"]+">([^<]+)</a>`)
+	tagRe       = lazyre.New(`<a href="[^"]+">([^<]+)</a>`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 // parseListing extracts every scene card from a movies listing page.
@@ -203,11 +203,11 @@ func parseListing(body []byte, studioURL string) []models.Scene {
 }
 
 var (
-	modelVideoRe = regexp.MustCompile(`(?s)<div class="item-video.*?<div class="date">([^<]+)</div>`)
-	modelTitleRe = regexp.MustCompile(`(?s)<h4>\s*<a href="([^"]+)"[^>]*>\s*(.*?)\s*</a>`)
-	modelTimeRe  = regexp.MustCompile(`(?s)<div class="time">(.*?)</div>`)
-	aboutRe      = regexp.MustCompile(`<h3>About ([^<]+)</h3>`)
-	colonDurRe   = regexp.MustCompile(`\d{1,2}:\d{2}(?::\d{2})?`)
+	modelVideoRe = lazyre.New(`(?s)<div class="item-video.*?<div class="date">([^<]+)</div>`)
+	modelTitleRe = lazyre.New(`(?s)<h4>\s*<a href="([^"]+)"[^>]*>\s*(.*?)\s*</a>`)
+	modelTimeRe  = lazyre.New(`(?s)<div class="time">(.*?)</div>`)
+	aboutRe      = lazyre.New(`<h3>About ([^<]+)</h3>`)
+	colonDurRe   = lazyre.New(`\d{1,2}:\d{2}(?::\d{2})?`)
 )
 
 // parseModelPage extracts the video-update cards from a model profile page.

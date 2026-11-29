@@ -8,13 +8,13 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -29,20 +29,20 @@ const (
 var siteBase = "https://www.ruby-av.com"
 
 var (
-	matchRe   = regexp.MustCompile(`^https?://(?:www\.)?ruby-av\.com(?:/|$)`)
-	itemRe    = regexp.MustCompile(`(?s)<table class="product_table1">\s*<tr><td[^>]*><a href="[^"]*code=([^"&]+)"><img src="([^"]+)"[^>]*alt="([^"]*)"`)
-	totalRe   = regexp.MustCompile(`([\d,]+)件中`)
-	commentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
-	rowRe     = regexp.MustCompile(`(?s)<tr><th[^>]*>([^<]+)</th><td[^>]*>(.*?)</td></tr>`)
-	titleRe   = regexp.MustCompile(`(?s)<h4 class="prod_title">(.*?)<em`)
-	descRe    = regexp.MustCompile(`(?s)<p class="exp">(.*?)</p>`)
-	priceRe   = regexp.MustCompile(`(?s)<em class="red"[^>]*>([\d,]+)</em>円`)
-	dateRe    = regexp.MustCompile(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
-	minRe     = regexp.MustCompile(`(\d+)分`)
-	tagRe     = regexp.MustCompile(`<[^>]+>`)
-	listRe    = regexp.MustCompile(`\s+/\s+`)
-	splitRe   = regexp.MustCompile(`[、,／]\s*`)
-	makerRe   = regexp.MustCompile(`[?&]mkr=([^&#]+)`)
+	matchRe   = lazyre.New(`^https?://(?:www\.)?ruby-av\.com(?:/|$)`)
+	itemRe    = lazyre.New(`(?s)<table class="product_table1">\s*<tr><td[^>]*><a href="[^"]*code=([^"&]+)"><img src="([^"]+)"[^>]*alt="([^"]*)"`)
+	totalRe   = lazyre.New(`([\d,]+)件中`)
+	commentRe = lazyre.New(`(?s)<!--.*?-->`)
+	rowRe     = lazyre.New(`(?s)<tr><th[^>]*>([^<]+)</th><td[^>]*>(.*?)</td></tr>`)
+	titleRe   = lazyre.New(`(?s)<h4 class="prod_title">(.*?)<em`)
+	descRe    = lazyre.New(`(?s)<p class="exp">(.*?)</p>`)
+	priceRe   = lazyre.New(`(?s)<em class="red"[^>]*>([\d,]+)</em>円`)
+	dateRe    = lazyre.New(`(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	minRe     = lazyre.New(`(\d+)分`)
+	tagRe     = lazyre.New(`<[^>]+>`)
+	listRe    = lazyre.New(`\s+/\s+`)
+	splitRe   = lazyre.New(`[、,／]\s*`)
+	makerRe   = lazyre.New(`[?&]mkr=([^&#]+)`)
 )
 
 type Scraper struct {

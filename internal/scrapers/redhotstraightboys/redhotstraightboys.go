@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -141,21 +142,21 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 var (
 	// Cards are delimited by the Elevated X data-setid marker.
-	cardRe = regexp.MustCompile(`class="update_details" data-setid="(\d+)"`)
+	cardRe = lazyre.New(`class="update_details" data-setid="(\d+)"`)
 	// Only the update filename is captured so the URL is rebuilt against
 	// siteBase — cards link absolutely.
-	updateRe = regexp.MustCompile(`href="[^"]*/tour/updates/([^"/]+\.html)"[^>]*>([^<]*)</a>`)
-	thumbRe  = regexp.MustCompile(`src0_(?:4x|3x|1x)="([^"]+)"`)
+	updateRe = lazyre.New(`href="[^"]*/tour/updates/([^"/]+\.html)"[^>]*>([^<]*)</a>`)
+	thumbRe  = lazyre.New(`src0_(?:4x|3x|1x)="([^"]+)"`)
 	// The date cell opens with an HTML comment before the value, so the cell is
 	// captured first and the date picked out of it.
-	dateCellRe  = regexp.MustCompile(`(?s)class="cell update_date">(.*?)</div>`)
-	dateValueRe = regexp.MustCompile(`(\d{2}/\d{2}/\d{4})`)
+	dateCellRe  = lazyre.New(`(?s)class="cell update_date">(.*?)</div>`)
+	dateValueRe = lazyre.New(`(\d{2}/\d{2}/\d{4})`)
 	// "12&nbsp;min&nbsp;of video" — sites on this skin also put a photo count
 	// here, so the block is scoped before minutes are read.
-	countsRe    = regexp.MustCompile(`(?s)class="update_counts">(.*?)</div>`)
-	durationRe  = regexp.MustCompile(`(\d+)\s*(?:&nbsp;)*\s*min`)
-	modelsRe    = regexp.MustCompile(`(?s)class="update_models">(.*?)</span>`)
-	modelLinkRe = regexp.MustCompile(`href="[^"]*/models/[^"]*">([^<]+)</a>`)
+	countsRe    = lazyre.New(`(?s)class="update_counts">(.*?)</div>`)
+	durationRe  = lazyre.New(`(\d+)\s*(?:&nbsp;)*\s*min`)
+	modelsRe    = lazyre.New(`(?s)class="update_models">(.*?)</span>`)
+	modelLinkRe = lazyre.New(`href="[^"]*/models/[^"]*">([^<]+)</a>`)
 )
 
 type listItem struct {
@@ -255,11 +256,11 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	ogDescRe = regexp.MustCompile(`property="og:description"\s+content="([^"]*)"`)
+	ogDescRe = lazyre.New(`property="og:description"\s+content="([^"]*)"`)
 	// Tags are the scene's own category links. The listing routes
 	// (`updates_{N}_d`) and the tag index (`tags`) live under the same path and
 	// are not tags.
-	tagRe = regexp.MustCompile(`/tour/categories/([A-Za-z0-9_-]+)\.html"[^>]*>([^<]+)</a>`)
+	tagRe = lazyre.New(`/tour/categories/([A-Za-z0-9_-]+)\.html"[^>]*>([^<]+)</a>`)
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {

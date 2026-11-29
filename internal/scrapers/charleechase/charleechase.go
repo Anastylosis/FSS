@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -20,7 +20,7 @@ const (
 	siteID  = "charleechase"
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?charleechaselive\.com(?:/(?:sd3\.php\?show=recent_video_updates|videos(?:/page/\d+)?))?/?$`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?charleechaselive\.com(?:/(?:sd3\.php\?show=recent_video_updates|videos(?:/page/\d+)?))?/?$`)
 
 type Scraper struct {
 	client *http.Client
@@ -90,14 +90,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // --- listing ---
 
 var (
-	videoAreaRe = regexp.MustCompile(`(?s)<div class="videoarea clear">(.*?)</div>\s*</div>\s*</div>`)
-	titleRe     = regexp.MustCompile(`<h3><a href="(videos/(\d+)/[^"]+)">([^<]+)</a></h3>`)
-	dateRe      = regexp.MustCompile(`<p class="date">([^<]+)</p>`)
-	thumbRe     = regexp.MustCompile(`<img src="([^"]*(?:thumb_1\.jpg|thumb_\d+\.jpg))"`)
-	sectionRe   = regexp.MustCompile(`<h4><a[^>]*>Section:\s*([^<]+)</a></h4>`)
-	featuringRe = regexp.MustCompile(`<h5>Featuring:\s*([^<]+)</h5>`)
-	descRe      = regexp.MustCompile(`(?s)<div class="video_details[^"]*">\s*(?:<h4[^>]*>.*?</h4>\s*)?(?:<h5>[^<]*</h5>\s*)?<p>(.+?)(?:<br>|<br\s*/>)`)
-	priceRe     = regexp.MustCompile(`Download this clip for \$(\d+\.\d+)`)
+	videoAreaRe = lazyre.New(`(?s)<div class="videoarea clear">(.*?)</div>\s*</div>\s*</div>`)
+	titleRe     = lazyre.New(`<h3><a href="(videos/(\d+)/[^"]+)">([^<]+)</a></h3>`)
+	dateRe      = lazyre.New(`<p class="date">([^<]+)</p>`)
+	thumbRe     = lazyre.New(`<img src="([^"]*(?:thumb_1\.jpg|thumb_\d+\.jpg))"`)
+	sectionRe   = lazyre.New(`<h4><a[^>]*>Section:\s*([^<]+)</a></h4>`)
+	featuringRe = lazyre.New(`<h5>Featuring:\s*([^<]+)</h5>`)
+	descRe      = lazyre.New(`(?s)<div class="video_details[^"]*">\s*(?:<h4[^>]*>.*?</h4>\s*)?(?:<h5>[^<]*</h5>\s*)?<p>(.+?)(?:<br>|<br\s*/>)`)
+	priceRe     = lazyre.New(`Download this clip for \$(\d+\.\d+)`)
 )
 
 type listItem struct {
@@ -194,8 +194,8 @@ func splitPerformers(s string) []string {
 // --- detail page ---
 
 var (
-	detailTagsRe     = regexp.MustCompile(`<h4[^>]*class="customhcolor"[^>]*>([^<]+)</h4>`)
-	detailDurationRe = regexp.MustCompile(`video duration <strong>(\d{2}:\d{2}:\d{2})</strong>`)
+	detailTagsRe     = lazyre.New(`<h4[^>]*class="customhcolor"[^>]*>([^<]+)</h4>`)
+	detailDurationRe = lazyre.New(`video duration <strong>(\d{2}:\d{2}:\d{2})</strong>`)
 )
 
 type detailData struct {
@@ -289,7 +289,7 @@ var months = map[string]time.Month{
 	"october": time.October, "november": time.November, "december": time.December,
 }
 
-var dateParseRe = regexp.MustCompile(`(?i)(\w+)\s+(\d+)\w*\s+(\d{4})`)
+var dateParseRe = lazyre.New(`(?i)(\w+)\s+(\d+)\w*\s+(\d{4})`)
 
 func parseDate(s string) time.Time {
 	m := dateParseRe.FindStringSubmatch(s)

@@ -12,12 +12,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -51,7 +51,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?thatfetishgirl\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?thatfetishgirl\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -62,13 +62,13 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 var (
-	cardSplitRe = regexp.MustCompile(`<div class="latestUpdateB" data-setid="(\d+)"`)
-	titleRe     = regexp.MustCompile(`(?s)<h4 class="link_bright">\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>`)
-	thumbRe     = regexp.MustCompile(`poster_1x="([^"]+)"`)
-	contentIDRe = regexp.MustCompile(`contentthumbs/\d+/\d+/(\d+)`)
-	dateRe      = regexp.MustCompile(`(?s)<!-- Date -->\s*(\d{2}/\d{2}/\d{4})`)
-	durationRe  = regexp.MustCompile(`(\d+)\s*min`)
-	modelLinkRe = regexp.MustCompile(`href="[^"]*/models/[^"]*">([^<]+)</a>`)
+	cardSplitRe = lazyre.New(`<div class="latestUpdateB" data-setid="(\d+)"`)
+	titleRe     = lazyre.New(`(?s)<h4 class="link_bright">\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>`)
+	thumbRe     = lazyre.New(`poster_1x="([^"]+)"`)
+	contentIDRe = lazyre.New(`contentthumbs/\d+/\d+/(\d+)`)
+	dateRe      = lazyre.New(`(?s)<!-- Date -->\s*(\d{2}/\d{2}/\d{4})`)
+	durationRe  = lazyre.New(`(\d+)\s*min`)
+	modelLinkRe = lazyre.New(`href="[^"]*/models/[^"]*">([^<]+)</a>`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -177,7 +177,7 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 	return httpx.ReadBody(resp.Body)
 }
 
-var tagStripRe = regexp.MustCompile(`<[^>]+>`)
+var tagStripRe = lazyre.New(`<[^>]+>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, "")

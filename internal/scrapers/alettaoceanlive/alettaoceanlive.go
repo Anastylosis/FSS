@@ -24,11 +24,11 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -70,7 +70,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?alettaoceanlive\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?alettaoceanlive\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -139,14 +139,14 @@ var (
 	// `movie-set-list-item__wrapper`, `__content` and `__details`, so a looser
 	// pattern splits every card into fragments and the first one — the only
 	// place the id is read from — ends before the title and date.
-	cardRe = regexp.MustCompile(`<div class="movie-set-list-item[ "]`)
+	cardRe = lazyre.New(`<div class="movie-set-list-item[ "]`)
 	// The thumbnail is an inline background-image, not an <img>. Its content
 	// directory is also the only stable id the site exposes.
-	bgRe     = regexp.MustCompile(`background-image: url\(([^)]+)\)`)
-	pathIDRe = regexp.MustCompile(`/tour/content/([^/]+)/`)
-	linkRe   = regexp.MustCompile(`<a href="([^"]+)"`)
-	titleRe  = regexp.MustCompile(`movie-set-list-item__title[^"]*">\s*([^<]*?)\s*</div>`)
-	dateRe   = regexp.MustCompile(`movie-set-list-item__date[^"]*">\s*(\d{2}/\d{2}/\d{4})\s*</div>`)
+	bgRe     = lazyre.New(`background-image: url\(([^)]+)\)`)
+	pathIDRe = lazyre.New(`/tour/content/([^/]+)/`)
+	linkRe   = lazyre.New(`<a href="([^"]+)"`)
+	titleRe  = lazyre.New(`movie-set-list-item__title[^"]*">\s*([^<]*?)\s*</div>`)
+	dateRe   = lazyre.New(`movie-set-list-item__date[^"]*">\s*(\d{2}/\d{2}/\d{4})\s*</div>`)
 )
 
 type listItem struct {

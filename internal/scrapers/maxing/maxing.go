@@ -7,7 +7,6 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 	"golang.org/x/text/encoding/japanese"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -52,7 +52,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var urlRe = regexp.MustCompile(`^https?://(?:www\.)?maxing\.jp(?:/.*)?$`)
+var urlRe = lazyre.New(`^https?://(?:www\.)?maxing\.jp(?:/.*)?$`)
 
 func (s *Scraper) MatchesURL(u string) bool { return urlRe.MatchString(u) }
 
@@ -90,8 +90,8 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 // ---- listing ----
 
 var (
-	productRe    = regexp.MustCompile(`/shop/pid/([^"./]+)\.html`)
-	filterPathRe = regexp.MustCompile(`(?i)^/shop/(?:ac|sr|la|mk)/[^/]+\.html$`)
+	productRe    = lazyre.New(`/shop/pid/([^"./]+)\.html`)
+	filterPathRe = lazyre.New(`(?i)^/shop/(?:ac|sr|la|mk)/[^/]+\.html$`)
 )
 
 func (s *Scraper) listingURL(filter string, page int) string {
@@ -238,16 +238,16 @@ func (s *Scraper) fetchDetails(ctx context.Context, ids []string, studioURL stri
 // ---- parsing ----
 
 var (
-	detailListRe = regexp.MustCompile(`(?is)<dl class="pDetailDl">(.*?)</dl>`)
-	pairRe       = regexp.MustCompile(`(?is)<dt[^>]*>(.*?)</dt>\s*<dd[^>]*>(.*?)</dd>`)
-	titleTagRe   = regexp.MustCompile(`(?is)<title>(.*?)</title>`)
+	detailListRe = lazyre.New(`(?is)<dl class="pDetailDl">(.*?)</dl>`)
+	pairRe       = lazyre.New(`(?is)<dt[^>]*>(.*?)</dt>\s*<dd[^>]*>(.*?)</dd>`)
+	titleTagRe   = lazyre.New(`(?is)<title>(.*?)</title>`)
 	// The cover is linked twice: once through a popup wrapper and once as a
 	// direct <img src>. Only the src is a usable image URL.
-	coverRe = regexp.MustCompile(`(?i)<img[^>]+src="(https?://[^"]*/product_img/[^"]+\.jpg)"`)
+	coverRe = lazyre.New(`(?i)<img[^>]+src="(https?://[^"]*/product_img/[^"]+\.jpg)"`)
 	// 2025年12月16日
-	jpDateRe   = regexp.MustCompile(`(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日`)
-	tagStripRe = regexp.MustCompile(`(?s)<[^>]*>`)
-	wsRe       = regexp.MustCompile(`\s+`)
+	jpDateRe   = lazyre.New(`(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日`)
+	tagStripRe = lazyre.New(`(?s)<[^>]*>`)
+	wsRe       = lazyre.New(`\s+`)
 )
 
 // Japanese field labels on the product page. They are matched exactly rather
@@ -343,7 +343,7 @@ func anchorTexts(seg []byte) []string {
 	return out
 }
 
-var anchorRe = regexp.MustCompile(`(?is)<a[^>]*>(.*?)</a>`)
+var anchorRe = lazyre.New(`(?is)<a[^>]*>(.*?)</a>`)
 
 // trimSiteSuffix drops the "★マキシング" the site appends to every <title>.
 func trimSiteSuffix(s string) string {

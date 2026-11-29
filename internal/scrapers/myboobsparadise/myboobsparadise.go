@@ -19,13 +19,13 @@ import (
 	"fmt"
 	"html"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -66,8 +66,8 @@ func (s *Scraper) Patterns() []string {
 }
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.|tour\.)?(?:myboobsparadise\.com|myboobs\.eu)(?:/|$)`)
-	modelRe = regexp.MustCompile(`/(?:pornstars|models)/([a-z0-9-]+-\d+\.html)`)
+	matchRe = lazyre.New(`^https?://(?:www\.|tour\.)?(?:myboobsparadise\.com|myboobs\.eu)(?:/|$)`)
+	modelRe = lazyre.New(`/(?:pornstars|models)/([a-z0-9-]+-\d+\.html)`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -154,14 +154,14 @@ type card struct {
 }
 
 var (
-	cardRe     = regexp.MustCompile(`(?s)<!-- item -->(.*?)<!-- item END -->`)
-	videoRe    = regexp.MustCompile(`href="https?://[^"]*?/video/([a-z0-9-]+)-(\d+)\.html"`)
-	titleRe    = regexp.MustCompile(`(?s)<span class="title">\s*(.*?)\s*</span>`)
-	timeRe     = regexp.MustCompile(`<span class="time">\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*</span>`)
-	cardDateRe = regexp.MustCompile(`(?s)s-e-date">.*?<span class="sub-desc">\s*(\d{2} \d{2} \d{4})\s*</span>`)
-	imgRe      = regexp.MustCompile(`<img[^>]*\ssrc="([^"]+)"`)
-	nextRe     = regexp.MustCompile(`class="next"`)
-	pageNumRe  = regexp.MustCompile(`href="page(\d+)\.html"`)
+	cardRe     = lazyre.New(`(?s)<!-- item -->(.*?)<!-- item END -->`)
+	videoRe    = lazyre.New(`href="https?://[^"]*?/video/([a-z0-9-]+)-(\d+)\.html"`)
+	titleRe    = lazyre.New(`(?s)<span class="title">\s*(.*?)\s*</span>`)
+	timeRe     = lazyre.New(`<span class="time">\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*</span>`)
+	cardDateRe = lazyre.New(`(?s)s-e-date">.*?<span class="sub-desc">\s*(\d{2} \d{2} \d{4})\s*</span>`)
+	imgRe      = lazyre.New(`<img[^>]*\ssrc="([^"]+)"`)
+	nextRe     = lazyre.New(`class="next"`)
+	pageNumRe  = lazyre.New(`href="page(\d+)\.html"`)
 )
 
 // parseCards returns the video cards of a listing or model page; gallery cards
@@ -221,9 +221,9 @@ func fixURL(u string) string {
 // ---- detail ----
 
 var (
-	modelsListRe = regexp.MustCompile(`(?s)<ul class="models-list">(.*?)</ul>`)
-	modelNameRe  = regexp.MustCompile(`<a title="([^"]+)" href="[^"]*/(?:pornstars|models)/`)
-	detailDateRe = regexp.MustCompile(`i-calendar"></span><span class="sub-label">(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})</span>`)
+	modelsListRe = lazyre.New(`(?s)<ul class="models-list">(.*?)</ul>`)
+	modelNameRe  = lazyre.New(`<a title="([^"]+)" href="[^"]*/(?:pornstars|models)/`)
+	detailDateRe = lazyre.New(`i-calendar"></span><span class="sub-label">(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})</span>`)
 )
 
 func (s *Scraper) enrich(ctx context.Context, cards []card, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, now time.Time) []models.Scene {

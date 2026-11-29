@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -56,7 +57,7 @@ func (s *Scraper) Patterns() []string {
 	}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:[a-z]+\.)?treasureislandmedia\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:[a-z]+\.)?treasureislandmedia\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
@@ -76,22 +77,22 @@ var (
 	// `?from=grid&n=1&sort=released`, and requiring the href to end at the slug
 	// made every card invisible. The bare `/scenes` listing and pagination
 	// links still do not match — they have no slug after the segment.
-	sceneLinkRe = regexp.MustCompile(`href="((?:https?://[^"]+)?/scenes/[^"?#]+)(?:[?#][^"]*)?"`)
+	sceneLinkRe = lazyre.New(`href="((?:https?://[^"]+)?/scenes/[^"?#]+)(?:[?#][^"]*)?"`)
 
 	// The scene id is the CMS content id the player is initialised with. It
 	// used to be the numeric filename of the scene image, which broke twice as
 	// the image moved directories (`/covers/` → `/splashes/` → `/sliders/`),
 	// each time silently dropping every scene. See docs/scrapers.md.
-	sceneIDRe = regexp.MustCompile(`\\?"sceneId\\?":(\d+)`)
+	sceneIDRe = lazyre.New(`\\?"sceneId\\?":(\d+)`)
 
 	// The sub-brand is the header brand block on a scene page (TIMFUCK,
 	// TIM CLASSICS, …); the sub-brand subdomains now redirect to categories.
-	brandLabelRe = regexp.MustCompile(`class="to-brandblock__label">([^<]+)<`)
+	brandLabelRe = lazyre.New(`class="to-brandblock__label">([^<]+)<`)
 
 	// The full description; og:description is truncated with an ellipsis.
-	richtextRe   = regexp.MustCompile(`(?s)<div class="payload-richtext">(.*?)</div>`)
-	blockBreakRe = regexp.MustCompile(`(?i)</p>|<br\s*/?>`)
-	metaTagsRe   = regexp.MustCompile(`(?s)to-meta__label">Tags:</span>\s*<span class="to-meta__chips">(.*?)</span>`)
+	richtextRe   = lazyre.New(`(?s)<div class="payload-richtext">(.*?)</div>`)
+	blockBreakRe = lazyre.New(`(?i)</p>|<br\s*/?>`)
+	metaTagsRe   = lazyre.New(`(?s)to-meta__label">Tags:</span>\s*<span class="to-meta__chips">(.*?)</span>`)
 
 	// Cast: the older template listed models as subtitle anchors to /men/{id};
 	// the 2026 rebuild renders a "Starring" strip of named cards instead.
@@ -101,11 +102,11 @@ var (
 
 	// The rebuild moved the director into a meta row of chips and added a
 	// runtime chip; neither existed in the older template.
-	metaDirectorRe = regexp.MustCompile(`(?s)to-meta__label">Directors?:</span>\s*<span class="to-meta__chips">(.*?)</span>`)
-	metaRuntimeRe  = regexp.MustCompile(`to-chip--fact">(\d+)<!-- --> min`)
-	chipTextRe     = regexp.MustCompile(`(?s)<a[^>]*class="to-chip"[^>]*>(.*?)</a>`)
+	metaDirectorRe = lazyre.New(`(?s)to-meta__label">Directors?:</span>\s*<span class="to-meta__chips">(.*?)</span>`)
+	metaRuntimeRe  = lazyre.New(`to-chip--fact">(\d+)<!-- --> min`)
+	chipTextRe     = lazyre.New(`(?s)<a[^>]*class="to-chip"[^>]*>(.*?)</a>`)
 	// Director: a /directors/{slug} taxonomy link.
-	directorRe = regexp.MustCompile(`href="/directors/[^"]+"[^>]*>([^<]+)<`)
+	directorRe = lazyre.New(`href="/directors/[^"]+"[^>]*>([^<]+)<`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -404,7 +405,7 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 	return httpx.ReadBody(resp.Body)
 }
 
-var tagStripRe = regexp.MustCompile(`<[^>]+>`)
+var tagStripRe = lazyre.New(`<[^>]+>`)
 
 func cleanText(s string) string {
 	s = tagStripRe.ReplaceAllString(s, "")

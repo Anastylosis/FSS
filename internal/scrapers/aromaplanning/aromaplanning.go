@@ -8,7 +8,6 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -33,27 +33,27 @@ const (
 )
 
 var (
-	matchRe = regexp.MustCompile(`^https?://(?:www\.)?aroma-p\.com(?:/|$)`)
+	matchRe = lazyre.New(`^https?://(?:www\.)?aroma-p\.com(?:/|$)`)
 	// filterRe selects a paginated label or genre listing.
-	filterRe = regexp.MustCompile(`/works/list/(label|genre)/(\d+)(?:/|$)`)
-	dateRe   = regexp.MustCompile(`/works/list/date/(\d{8})/`)
+	filterRe = lazyre.New(`/works/list/(label|genre)/(\d+)(?:/|$)`)
+	dateRe   = lazyre.New(`/works/list/date/(\d{8})/`)
 
-	searchDateRe = regexp.MustCompile(`href="/works/list/date/(\d{8})/"`)
-	itemSplitRe  = regexp.MustCompile(`<li class="c-list-works-item`)
-	itemLinkRe   = regexp.MustCompile(`class="ttl-works" href="/works/detail/([^/"]+)/">(.*?)</a>`)
-	itemThumbRe  = regexp.MustCompile(`class="img-works-package" src="([^"]+)"`)
-	nextRe       = regexp.MustCompile(`<link rel="next"`)
+	searchDateRe = lazyre.New(`href="/works/list/date/(\d{8})/"`)
+	itemSplitRe  = lazyre.New(`<li class="c-list-works-item`)
+	itemLinkRe   = lazyre.New(`class="ttl-works" href="/works/detail/([^/"]+)/">(.*?)</a>`)
+	itemThumbRe  = lazyre.New(`class="img-works-package" src="([^"]+)"`)
+	nextRe       = lazyre.New(`<link rel="next"`)
 
-	dlRe        = regexp.MustCompile(`(?s)<dl class="lst-works-data">\s*<dt class="ttl-works-data">(.*?)</dt>\s*<dd class="item-works-data">(.*?)</dd>\s*</dl>`)
-	castRe      = regexp.MustCompile(`(?s)<li class="item-works-cast">(.*?)</li>`)
-	tagRe       = regexp.MustCompile(`(?s)<a class="btn-inner"[^>]*>(.*?)</a>`)
-	minutesRe   = regexp.MustCompile(`(\d+)\s*分`)
-	titleRe     = regexp.MustCompile(`(?s)<p class="ttl-main-works-package">(.*?)</p>`)
-	synopsisRe  = regexp.MustCompile(`(?s)<p class="tx-works-info">(.*?)</p>`)
-	posterRe    = regexp.MustCompile(`<meta property="og:image" content="([^"]+)"`)
-	sampleRe    = regexp.MustCompile(`data-movie-path="([^"]+)"`)
-	codeSplitRe = regexp.MustCompile(`^([a-z]+)(\d+)$`)
-	tagStripRe  = regexp.MustCompile(`<[^>]+>`)
+	dlRe        = lazyre.New(`(?s)<dl class="lst-works-data">\s*<dt class="ttl-works-data">(.*?)</dt>\s*<dd class="item-works-data">(.*?)</dd>\s*</dl>`)
+	castRe      = lazyre.New(`(?s)<li class="item-works-cast">(.*?)</li>`)
+	tagRe       = lazyre.New(`(?s)<a class="btn-inner"[^>]*>(.*?)</a>`)
+	minutesRe   = lazyre.New(`(\d+)\s*分`)
+	titleRe     = lazyre.New(`(?s)<p class="ttl-main-works-package">(.*?)</p>`)
+	synopsisRe  = lazyre.New(`(?s)<p class="tx-works-info">(.*?)</p>`)
+	posterRe    = lazyre.New(`<meta property="og:image" content="([^"]+)"`)
+	sampleRe    = lazyre.New(`data-movie-path="([^"]+)"`)
+	codeSplitRe = lazyre.New(`^([a-z]+)(\d+)$`)
+	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
 // Scraper implements scraper.StudioScraper for aroma-p.com.

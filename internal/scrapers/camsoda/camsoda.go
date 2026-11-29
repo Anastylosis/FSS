@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -97,10 +97,10 @@ var reservedSegments = map[string]bool{
 }
 
 var (
-	hostRe = regexp.MustCompile(`^https?://(?:www\.)?camsoda\.com(/.*)?$`)
+	hostRe = lazyre.New(`^https?://(?:www\.)?camsoda\.com(/.*)?$`)
 	// modelRe matches a model profile and the two profile tabs that name the
 	// same model. /bio is the URL StashDB records for some performers.
-	modelRe = regexp.MustCompile(`^/([a-zA-Z0-9_.-]+)(?:/(?:media|bio))?/?$`)
+	modelRe = lazyre.New(`^/([a-zA-Z0-9_.-]+)(?:/(?:media|bio))?/?$`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool {
@@ -229,7 +229,7 @@ func (s *Scraper) get(ctx context.Context, endpoint, referer string) ([]byte, er
 // preloadedStateRe lifts the SSR Redux state the page ships. The exclusive
 // videos are rendered from it, so the whole collection arrives in this one
 // document and there is nothing to paginate.
-var preloadedStateRe = regexp.MustCompile(`(?s)<script type="application/json" id="__PRELOADED_STATE__">(.*?)</script>`)
+var preloadedStateRe = lazyre.New(`(?s)<script type="application/json" id="__PRELOADED_STATE__">(.*?)</script>`)
 
 type preloadedState struct {
 	ExclusiveVideos struct {

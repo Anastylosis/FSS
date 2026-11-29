@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -31,18 +32,18 @@ const (
 )
 
 var (
-	articleRe = regexp.MustCompile(`(?s)<article>(.*?)</article>`)
+	articleRe = lazyre.New(`(?s)<article>(.*?)</article>`)
 	// The heading is "<Site> <episode> - <a …>Performer</a>", with the site
 	// name broken up by markup on some sites.
-	headingRe  = regexp.MustCompile(`(?s)<h2>(.*?)</h2>`)
-	linkTextRe = regexp.MustCompile(`(?s)<a[^>]*>(.*?)</a>`)
-	dirRe      = regexp.MustCompile(`\./category/([^/"]+)/`)
-	imgRe      = regexp.MustCompile(`<img[^>]+src="(\./category/[^"]+)"`)
+	headingRe  = lazyre.New(`(?s)<h2>(.*?)</h2>`)
+	linkTextRe = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	dirRe      = lazyre.New(`\./category/([^/"]+)/`)
+	imgRe      = lazyre.New(`<img[^>]+src="(\./category/[^"]+)"`)
 	// The description runs to the end of the article: the first </div> inside
 	// it closes the join call-to-action, not the text.
-	textRe      = regexp.MustCompile(`(?s)<div id="Text">(.*)`)
-	getAccessRe = regexp.MustCompile(`(?s)<div class="getAccess">.*?</div>`)
-	tagRe       = regexp.MustCompile(`<[^>]+>`)
+	textRe      = lazyre.New(`(?s)<div id="Text">(.*)`)
+	getAccessRe = lazyre.New(`(?s)<div class="getAccess">.*?</div>`)
+	tagRe       = lazyre.New(`<[^>]+>`)
 )
 
 type Scraper struct {

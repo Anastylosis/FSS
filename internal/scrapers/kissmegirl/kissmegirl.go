@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -63,7 +64,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	return out, nil
 }
 
-var modelPathRe = regexp.MustCompile(`^/models/([\w-]+)/([\w-]+)\.html$`)
+var modelPathRe = lazyre.New(`^/models/([\w-]+)/([\w-]+)\.html$`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
@@ -135,20 +136,20 @@ func (s *Scraper) fetchPage(ctx context.Context, pageURL, studioURL string, page
 // ---- parsing ----
 
 var (
-	tableSplitRe = regexp.MustCompile(`(?i)<table[\s>]`)
-	titleRe      = regexp.MustCompile(`(?is)colspan="3"><b>(.*?)</b>`)
-	thumbRe      = regexp.MustCompile(`(?i)<img src="([^"]*?([\w-]+)small\.jpg)"`)
-	sceneLinkRe  = regexp.MustCompile(`(?i)href="([^"]*scenepages/[\w-]+\.html)"`)
-	lengthRe     = regexp.MustCompile(`(?i)LENGTH:\s*</b>\s*(\d+)\s*MIN`)
-	starsRe      = regexp.MustCompile(`(?is)Stars:\s*</b>(.*?)</td>`)
-	resRe        = regexp.MustCompile(`(?i)(?:HD|RESOLUTION):\s*</b>\s*(\d+)\s*x\s*(\d+)`)
-	formatRe     = regexp.MustCompile(`(?i)(?:Media|FILE TYPE):\s*</b>([^<]+)`)
-	descRe       = regexp.MustCompile(`(?is)Desc:\s*</b>.*?<P>(.*?)</td>`)
-	priceRe      = regexp.MustCompile(`<b>\$(\d+(?:\.\d+)?)</b>`)
-	tagRe        = regexp.MustCompile(`<[^>]*>`)
-	spaceRe      = regexp.MustCompile(`\s+`)
-	starSplitRe  = regexp.MustCompile(`\s*(?:,|&amp;|&)\s*`)
-	titlePrefixR = regexp.MustCompile(`^.*?\s+-\s+`)
+	tableSplitRe = lazyre.New(`(?i)<table[\s>]`)
+	titleRe      = lazyre.New(`(?is)colspan="3"><b>(.*?)</b>`)
+	thumbRe      = lazyre.New(`(?i)<img src="([^"]*?([\w-]+)small\.jpg)"`)
+	sceneLinkRe  = lazyre.New(`(?i)href="([^"]*scenepages/[\w-]+\.html)"`)
+	lengthRe     = lazyre.New(`(?i)LENGTH:\s*</b>\s*(\d+)\s*MIN`)
+	starsRe      = lazyre.New(`(?is)Stars:\s*</b>(.*?)</td>`)
+	resRe        = lazyre.New(`(?i)(?:HD|RESOLUTION):\s*</b>\s*(\d+)\s*x\s*(\d+)`)
+	formatRe     = lazyre.New(`(?i)(?:Media|FILE TYPE):\s*</b>([^<]+)`)
+	descRe       = lazyre.New(`(?is)Desc:\s*</b>.*?<P>(.*?)</td>`)
+	priceRe      = lazyre.New(`<b>\$(\d+(?:\.\d+)?)</b>`)
+	tagRe        = lazyre.New(`<[^>]*>`)
+	spaceRe      = lazyre.New(`\s+`)
+	starSplitRe  = lazyre.New(`\s*(?:,|&amp;|&)\s*`)
+	titlePrefixR = lazyre.New(`^.*?\s+-\s+`)
 )
 
 func (s *Scraper) parsePage(body, pageURL, studioURL string, now time.Time) []models.Scene {

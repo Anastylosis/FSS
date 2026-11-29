@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -26,7 +27,7 @@ const (
 	pageSize = 30
 )
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?next11\.co\.jp(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?next11\.co\.jp(?:/|$)`)
 
 type Scraper struct {
 	client   *http.Client
@@ -62,10 +63,10 @@ type listingItem struct {
 }
 
 var (
-	totalRe     = regexp.MustCompile(`<span class="pagenumber">([\d,]+)</span>`)
-	listBlockRe = regexp.MustCompile(`(?s)<div class="listphoto">(.*?)</li>`)
-	pidRe       = regexp.MustCompile(`product_id=(\d+)`)
-	codeRe      = regexp.MustCompile(`<dt>商品：</dt>\s*<dd>([^<]+)</dd>`)
+	totalRe     = lazyre.New(`<span class="pagenumber">([\d,]+)</span>`)
+	listBlockRe = lazyre.New(`(?s)<div class="listphoto">(.*?)</li>`)
+	pidRe       = lazyre.New(`product_id=(\d+)`)
+	codeRe      = lazyre.New(`<dt>商品：</dt>\s*<dd>([^<]+)</dd>`)
 )
 
 func parseListingPage(body []byte) (items []listingItem, total int) {
@@ -87,17 +88,17 @@ func parseListingPage(body []byte) (items []listingItem, total int) {
 }
 
 var (
-	titleRe     = regexp.MustCompile(`<dt>タイトル</dt>\s*<dd>([^<]+)</dd>`)
-	codeDetRe   = regexp.MustCompile(`<dt>品番</dt>\s*<dd>([^<]+)</dd>`)
-	dateRe      = regexp.MustCompile(`<dt>発売日</dt>\s*<dd>(?:<time[^>]*>)?(\d{4}-\d{2}-\d{2})`)
-	durationRe  = regexp.MustCompile(`<dt>収録時間</dt>\s*<dd>(\d+)分</dd>`)
+	titleRe     = lazyre.New(`<dt>タイトル</dt>\s*<dd>([^<]+)</dd>`)
+	codeDetRe   = lazyre.New(`<dt>品番</dt>\s*<dd>([^<]+)</dd>`)
+	dateRe      = lazyre.New(`<dt>発売日</dt>\s*<dd>(?:<time[^>]*>)?(\d{4}-\d{2}-\d{2})`)
+	durationRe  = lazyre.New(`<dt>収録時間</dt>\s*<dd>(\d+)分</dd>`)
 	performerRe = regexp.MustCompile(`(?s)<dt>出演</dt>\s*<dd>(.*?)</dd>`)
-	actorLinkRe = regexp.MustCompile(`<a[^>]*>([^<]+)</a>`)
+	actorLinkRe = lazyre.New(`<a[^>]*>([^<]+)</a>`)
 	genreRe     = regexp.MustCompile(`(?s)<dt>ジャンル</dt>\s*<dd>(.*?)</dd>`)
 	labelRe     = regexp.MustCompile(`(?s)<dt>レーベル</dt>\s*<dd>(.*?)</dd>`)
 	seriesRe    = regexp.MustCompile(`(?s)<dt>シリーズ</dt>\s*<dd>(.*?)</dd>`)
-	thumbRe     = regexp.MustCompile(`<div class="detail1">\s*<a href="([^"]+)"`)
-	ldJSONRe    = regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`)
+	thumbRe     = lazyre.New(`<div class="detail1">\s*<a href="([^"]+)"`)
+	ldJSONRe    = lazyre.New(`(?s)<script type="application/ld\+json">(.*?)</script>`)
 )
 
 type detailData struct {

@@ -3,10 +3,10 @@ package analtherapy
 import (
 	"context"
 	"net/http"
-	"regexp"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/scrapers/wputil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -36,7 +36,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{"analtherapyxxx.com"}
 }
 
-var matchRe = regexp.MustCompile(`^https?://(?:www\.)?analtherapyxxx\.com(?:/|$)`)
+var matchRe = lazyre.New(`^https?://(?:www\.)?analtherapyxxx\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
@@ -56,7 +56,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	return out, nil
 }
 
-var titleSuffixRe = regexp.MustCompile(`\s*\|\s*Anal Therapy XXX$`)
+var titleSuffixRe = lazyre.New(`\s*\|\s*Anal Therapy XXX$`)
 
 func parsePage(studioURL, pageURL string, body []byte, now time.Time) (models.Scene, bool, error) {
 	meta := wputil.ParseMeta(body, "")
