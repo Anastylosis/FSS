@@ -467,6 +467,7 @@ import (
 	_ "github.com/Anastylosis/FSS/internal/scrapers/sexlikereal"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/sexmexpro"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/sexysaffron"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/shaundamxxx"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/sheerandlace"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/shemaleclub"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/shinybound"
