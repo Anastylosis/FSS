@@ -1,6 +1,6 @@
 # Covered Sites — All Domains
 
-2056 scrapers covering 2168 distinct domains. Auto-generated from the scraper registry by `TestSitesMdInSync` — do not hand-edit; instead update the scraper's `Patterns()` and re-run `go test ./internal/scrapers/all/...`. The `stashbox` scraper is omitted here because its covered hosts are config-driven; see [`scrapers.md`](scrapers.md).
+2057 scrapers covering 2170 distinct domains. Auto-generated from the scraper registry by `TestSitesMdInSync` — do not hand-edit; instead update the scraper's `Patterns()` and re-run `go test ./internal/scrapers/all/...`. The `stashbox` scraper is omitted here because its covered hosts are config-driven; see [`scrapers.md`](scrapers.md).
 
 Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scraper ID(s)** column lists every scraper that claims URLs on that domain — most domains have one entry, but table-driven networks (`adultprime`, `tmw`, `nextdoorstudios`, etc.) host many sub-studios on a single root domain. See [`scrapers.md`](scrapers.md) for what each ID covers.
 
@@ -70,6 +70,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | alsscan.com | `alsscan` |
 | alternadudes.com | `alternadudes` |
 | alterotic.com | `alterotic` |
+| alterpic.com | `alterpic` |
 | amateur18.tv | `amateur18` |
 | amateurallure.com | `amateurallure` |
 | amateurallureclassics.com | `amateurallureclassics` |
@@ -676,6 +677,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | femout.xxx | `femout` |
 | femoutsex.xxx | `femoutsex` |
 | fetiliciousfans.com | `fetiliciousfans` |
+| fetishclinic.com | `alterpic` |
 | fetishkitsch.com | `fetishkitsch` |
 | fetishnetwork.com | `fetishnetwork` |
 | fetishpros.com | `fetishpros` |
