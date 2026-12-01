@@ -426,3 +426,15 @@ func TestLiveXxxotikangelz(t *testing.T) {
 	}
 	testutil.RunLiveScrape(t, s, url, 2)
 }
+
+func TestLiveHektekdesires(t *testing.T) {
+	url := "https://hektekdesires.com/videos"
+	s, err := scraper.ForURL(url)
+	if err != nil {
+		t.Fatalf("no scraper matched %s: %v", url, err)
+	}
+	if s.ID() != "hektekdesires" {
+		t.Fatalf("expected hektekdesires, got %s", s.ID())
+	}
+	testutil.RunLiveScrape(t, s, url, 2)
+}
