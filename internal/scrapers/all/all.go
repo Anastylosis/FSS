@@ -65,6 +65,7 @@ import (
 	_ "github.com/Anastylosis/FSS/internal/scrapers/bigbootytgirls"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/blackbullchallenge"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/blackpayback"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/blondegabie"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/bludreams"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/bluedonkey"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/blumedia"
