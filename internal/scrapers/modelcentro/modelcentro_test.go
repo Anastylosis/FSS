@@ -7,8 +7,8 @@ import (
 )
 
 func TestSiteCount(t *testing.T) {
-	if len(sites) != 65 {
-		t.Errorf("expected 65 sites, got %d", len(sites))
+	if len(sites) != 66 {
+		t.Errorf("expected 66 sites, got %d", len(sites))
 	}
 }
 
