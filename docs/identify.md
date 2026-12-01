@@ -72,7 +72,7 @@ No magic-byte sniffing — extension-based detection is fast, works on network s
 
 ## Duration filtering
 
-If `ffprobe` (part of FFmpeg) is installed and on `PATH`, `fss identify` probes each video file for its duration and uses it to disambiguate same-title scenes. This is optional — matching works without it, but duration filtering reduces false positives when multiple scenes share similar titles.
+If `ffprobe` (part of FFmpeg) is installed and on `PATH`, `fss identify` probes each video file for its duration (giving up after 30 seconds, so a hung network share cannot stall the run) and uses it to disambiguate same-title scenes. This is optional — matching works without it, but duration filtering reduces false positives when multiple scenes share similar titles.
 
 Install FFmpeg to enable this:
 
@@ -161,11 +161,14 @@ If an `.nfo` file already exists for a video, the default behavior is to **warn 
 
 ## Report file
 
-By default, `fss identify` writes `fss-report.txt` in the video directory listing:
+By default, `fss identify --apply` writes `fss-report.txt` in the video directory listing:
 - **Unmatched** — video files with no FSS match
+- **Ambiguous** — video files matching several scenes equally well
 - **Skipped** — video files where an `.nfo` already existed, or whose NFO name is shared with an earlier video in the run (`scene.mp4` and `scene.mkv` both map to `scene.nfo`; only the first is written and the other is skipped as "same NFO name as ...", even with `--force`)
 
-The report is not written if all files matched successfully. Pass `--no-report` to disable.
+The report is not written if all files matched successfully, nor on a dry run. Pass `--no-report` to disable.
+
+The NFO, poster and report are written atomically with mode `0644` (less your umask), so a media server running as another user (a Docker `jellyfin` or `stash` user, a NAS service account) can read them.
 
 ## Stash setup
 

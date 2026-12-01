@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -268,6 +269,52 @@ func TestWriteReport(t *testing.T) {
 	}
 	if strings.Contains(s, "good-scene.mp4") {
 		t.Error("report should not contain matched files")
+	}
+}
+
+func TestWriteReportListsAmbiguousSeparately(t *testing.T) {
+	dir := t.TempDir()
+	results := []Result{
+		{VideoPath: filepath.Join(dir, "two-candidates.mp4"), Confidence: match.MatchAmbiguous},
+	}
+	if err := WriteReport(dir, results); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "fss-report.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(data); !strings.Contains(s, "## Ambiguous (1)\ntwo-candidates.mp4") || strings.Contains(s, "Unmatched") {
+		t.Errorf("report:\n%s", s)
+	}
+}
+
+func TestWriteSharedIsWorldReadableAndLeavesNoTemp(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "scene.nfo")
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeShared(path, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "new" {
+		t.Errorf("content = %q", b)
+	}
+	fi, _ := os.Stat(path)
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o644 {
+		t.Errorf("mode = %v, want 0644", fi.Mode().Perm())
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("left %d entries in the directory", len(entries))
+	}
+}
+
+func TestProbeDurationGivesUpWithItsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := probeDuration(ctx, "/nonexistent.mp4"); got != 0 {
+		t.Errorf("probeDuration = %v, want 0", got)
 	}
 }
 

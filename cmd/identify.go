@@ -139,7 +139,7 @@ func runIdentify(cmd *cobra.Command, args []string) error {
 	}
 
 	// --- write report ---
-	if !noReport {
+	if apply && !noReport {
 		if err := identify.WriteReport(absDir, results); err != nil {
 			return fmt.Errorf("writing report: %w", err)
 		}

@@ -21,6 +21,8 @@ import (
 	"github.com/Anastylosis/FSS/nfo"
 )
 
+const probeTimeout = 30 * time.Second
+
 var videoExtensions = map[string]bool{
 	".mp4":  true,
 	".mkv":  true,
@@ -135,7 +137,7 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 			}
 		}
 
-		mr := idx.Match(basename, probeDuration(vpath))
+		mr := idx.Match(basename, probeDuration(ctx, vpath))
 		if mr.Confidence == match.MatchNone || mr.Confidence == match.MatchAmbiguous {
 			results = append(results, Result{
 				VideoPath:  vpath,
@@ -210,7 +212,7 @@ func WriteReport(dir string, results []Result) error {
 	sb.WriteString("# FSS Identify Report\n")
 	fmt.Fprintf(&sb, "# Generated: %s\n\n", time.Now().UTC().Format(time.RFC3339))
 
-	var unmatched, skipped []string
+	var unmatched, ambiguous, skipped []string
 	for _, r := range results {
 		rel, _ := filepath.Rel(dir, r.VideoPath)
 		if rel == "" {
@@ -218,32 +220,61 @@ func WriteReport(dir string, results []Result) error {
 		}
 		if r.Skipped {
 			skipped = append(skipped, fmt.Sprintf("%s (%s)", rel, r.SkipReason))
-		} else if r.Confidence == match.MatchNone || r.Confidence == match.MatchAmbiguous {
+		} else if r.Confidence == match.MatchAmbiguous {
+			ambiguous = append(ambiguous, rel)
+		} else if r.Confidence == match.MatchNone {
 			unmatched = append(unmatched, rel)
 		}
 	}
 
-	if len(unmatched) > 0 {
-		fmt.Fprintf(&sb, "## Unmatched (%d)\n", len(unmatched))
-		for _, f := range unmatched {
+	section := func(title string, files []string) {
+		if len(files) == 0 {
+			return
+		}
+		fmt.Fprintf(&sb, "## %s (%d)\n", title, len(files))
+		for _, f := range files {
 			sb.WriteString(f + "\n")
 		}
 		sb.WriteString("\n")
 	}
+	section("Unmatched", unmatched)
+	section("Ambiguous", ambiguous)
+	section("Skipped", skipped)
 
-	if len(skipped) > 0 {
-		fmt.Fprintf(&sb, "## Skipped (%d)\n", len(skipped))
-		for _, f := range skipped {
-			sb.WriteString(f + "\n")
-		}
-		sb.WriteString("\n")
-	}
-
-	if len(unmatched) == 0 && len(skipped) == 0 {
+	if len(unmatched)+len(ambiguous)+len(skipped) == 0 {
 		return nil
 	}
 
-	return os.WriteFile(filepath.Join(dir, "fss-report.txt"), []byte(sb.String()), 0o600)
+	return writeShared(filepath.Join(dir, "fss-report.txt"), []byte(sb.String()))
+}
+
+// writeShared writes atomically with mode 0644 less the umask: a media server
+// reading the sidecars usually runs as another user.
+func writeShared(path string, data []byte) error {
+	var f *os.File
+	var err error
+	for i := 0; i < 100; i++ {
+		tmp := fmt.Sprintf("%s.%d.tmp", path, time.Now().UnixNano()+int64(i))
+		f, err = os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if !os.IsExist(err) {
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }
 
 func nfoPathFor(videoPath string) string {
@@ -270,7 +301,7 @@ func writeNFO(path string, m match.MergedScene, posterRef string, posterWanted b
 	if err != nil {
 		return fmt.Errorf("marshalling NFO: %w", err)
 	}
-	return os.WriteFile(path, data, 0o600)
+	return writeShared(path, data)
 }
 
 // posterExtensions maps the content types worth saving to a file extension.
@@ -307,7 +338,7 @@ func savePoster(ctx context.Context, client *http.Client, videoPath, thumbURL st
 	base := filepath.Base(videoPath)
 	base = base[:len(base)-len(filepath.Ext(base))]
 	name := base + "-poster" + ext
-	if err := os.WriteFile(filepath.Join(filepath.Dir(videoPath), name), asset.Data, 0o600); err != nil {
+	if err := writeShared(filepath.Join(filepath.Dir(videoPath), name), asset.Data); err != nil {
 		return "", fmt.Errorf("writing poster: %w", err)
 	}
 	return name, nil
@@ -315,9 +346,12 @@ func savePoster(ctx context.Context, client *http.Client, videoPath, thumbURL st
 
 // probeDuration returns the file's duration in seconds via ffprobe, or 0 if
 // ffprobe is not installed or fails. Best-effort: matching still works without
-// duration, it just can't disambiguate same-title scenes.
-func probeDuration(path string) float64 {
-	out, err := exec.Command("ffprobe",
+// duration, it just can't disambiguate same-title scenes. The timeout keeps a
+// hung network share from stalling the run.
+func probeDuration(ctx context.Context, path string) float64 {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ffprobe",
 		"-v", "error",
 		"-show_entries", "format=duration",
 		"-of", "default=noprint_wrappers=1:nokey=1",
