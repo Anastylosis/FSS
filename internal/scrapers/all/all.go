@@ -21,6 +21,7 @@ import (
 	_ "github.com/Anastylosis/FSS/internal/scrapers/alexandrasnow"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/alexsisfaye"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/alisonangel"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/allinthestepfamily"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/allover30"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/alsangels"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/alternadudes"
