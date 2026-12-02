@@ -522,3 +522,15 @@ func TestLiveWondershemale(t *testing.T) {
 	}
 	testutil.RunLiveScrape(t, s, url, 2)
 }
+
+func TestLiveDenudeart(t *testing.T) {
+	url := "https://denudeart.com/videos"
+	s, err := scraper.ForURL(url)
+	if err != nil {
+		t.Fatalf("no scraper matched %s: %v", url, err)
+	}
+	if s.ID() != "denudeart" {
+		t.Fatalf("expected denudeart, got %s", s.ID())
+	}
+	testutil.RunLiveScrape(t, s, url, 2)
+}
