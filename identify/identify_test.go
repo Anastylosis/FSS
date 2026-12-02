@@ -483,3 +483,78 @@ func TestRunPosterRejectsNonImage(t *testing.T) {
 		t.Errorf("wrote a poster from a non-image response: %v", entries)
 	}
 }
+
+func posterRun(t *testing.T, force bool) (dir string, fetched *int) {
+	t.Helper()
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n++
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte("\xff\xd8\xffnew"))
+	}))
+	t.Cleanup(srv.Close)
+	dir = t.TempDir()
+	video := filepath.Join(dir, "Fostering the Bully.mp4")
+	for name, data := range map[string]string{video: "video", filepath.Join(dir, "Fostering the Bully-poster.png"): "mine"} {
+		if err := os.WriteFile(name, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idx := match.BuildIndex([]models.Scene{{
+		ID: "1", SiteID: "test", Title: "Fostering the Bully",
+		URL: "https://example.com/1", Thumbnail: srv.URL + "/cover.jpg",
+	}})
+	r := RunContext(context.Background(), []string{video}, idx, Options{
+		Apply: true, Force: force, Poster: true, PosterAllowPrivate: true,
+	})
+	if r[0].PosterError != nil {
+		t.Fatal(r[0].PosterError)
+	}
+	return dir, &n
+}
+
+func TestRunPosterKeepsAnExistingPoster(t *testing.T) {
+	dir, fetched := posterRun(t, false)
+	if *fetched != 0 {
+		t.Errorf("fetched the poster %d times", *fetched)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "Fostering the Bully-poster.png")); string(b) != "mine" {
+		t.Errorf("existing poster changed: %q", b)
+	}
+	nfoData, _ := os.ReadFile(filepath.Join(dir, "Fostering the Bully.nfo"))
+	if !strings.Contains(string(nfoData), "Fostering the Bully-poster.png") {
+		t.Errorf("NFO does not reference the existing poster:\n%s", nfoData)
+	}
+}
+
+func TestRunPosterForceReplacesAnExistingPoster(t *testing.T) {
+	dir, _ := posterRun(t, true)
+	if _, err := os.Stat(filepath.Join(dir, "Fostering the Bully-poster.png")); !os.IsNotExist(err) {
+		t.Errorf("old poster left behind: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "Fostering the Bully-poster.jpg")); string(b) != "\xff\xd8\xffnew" {
+		t.Errorf("new poster = %q", b)
+	}
+}
+
+func TestFindVideosSkipsUnreadableDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs POSIX permissions as a non-root user")
+	}
+	dir := t.TempDir()
+	locked := filepath.Join(dir, "lost+found")
+	if err := os.Mkdir(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.mp4"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	videos, err := FindVideos(dir)
+	if err != nil || len(videos) != 1 {
+		t.Fatalf("FindVideos = %v, %v", videos, err)
+	}
+}

@@ -34,6 +34,26 @@ type Actor struct {
 	Name string `xml:"name"`
 }
 
+// tagsAndCategories matches what `fss stash import` sends: tags, then any
+// category not already present as a tag.
+func tagsAndCategories(m match.MergedScene) []string {
+	if len(m.Categories) == 0 {
+		return m.Tags
+	}
+	out := append([]string(nil), m.Tags...)
+	seen := map[string]bool{}
+	for _, t := range m.Tags {
+		seen[match.NormalizeName(t)] = true
+	}
+	for _, c := range m.Categories {
+		if k := match.NormalizeName(c); !seen[k] {
+			seen[k] = true
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // FromMergedScene converts a cross-site merged scene into a Kodi NFO Movie.
 func FromMergedScene(m match.MergedScene) Movie {
 	mov := Movie{
@@ -41,7 +61,7 @@ func FromMergedScene(m match.MergedScene) Movie {
 		URLs:   m.URLs,
 		Plot:   m.Description,
 		Studio: m.Studio,
-		Tags:   m.Tags,
+		Tags:   tagsAndCategories(m),
 	}
 
 	if !m.Date.IsZero() && m.Date.Year() > 1 {

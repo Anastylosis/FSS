@@ -64,7 +64,7 @@ change that. Every run prints which source it resolved to.
 
 ## Video discovery
 
-The video directory is scanned **recursively**. Files are identified by extension:
+The video directory is scanned **recursively**. A subdirectory fss cannot read (`lost+found`, `@eaDir`, a stale mount) is skipped with a warning; symlinked directories are not followed. Files are identified by extension:
 
 `.mp4`, `.mkv`, `.avi`, `.wmv`, `.mov`, `.flv`, `.webm`, `.m4v`, `.mpg`, `.mpeg`, `.ts`
 
@@ -91,7 +91,7 @@ winget install FFmpeg
 
 The same three-pass matching engine used by `fss stash import` matches each video filename against FSS scene titles. See [stash.md — Matching strategy](stash.md#matching-strategy) for details.
 
-When multiple JSON files are loaded, **cross-site merging** applies: if the same scene title appears in both ManyVids and Clips4Sale JSON files, the metadata is merged — URLs are unioned, the earliest date is picked, performers and tags are combined.
+When multiple JSON files are loaded, **cross-site merging** applies: if the same scene title appears in both ManyVids and Clips4Sale JSON files, the metadata is merged — URLs are unioned, the earliest date is picked, performers and tags are combined. Categories are written as NFO `<tag>`s too, after the tags, the same set `fss stash import` sends.
 
 ## NFO format
 
@@ -143,7 +143,7 @@ That `expires` value is the moment of the scrape plus a few hours. Days later th
 
 **By default** (no network access at all), FSS reads the expiry out of the URL and simply omits `<thumb>` when it has already passed. Recognised forms are `expires` / `exp` / `expiry` / `valid_until` holding a Unix timestamp, and AWS SigV4 presigning (`X-Amz-Date` + `X-Amz-Expires`). The check is deliberately conservative: a URL it cannot decide about is kept.
 
-**With `--poster`**, the image is downloaded to `<basename>-poster.<ext>` next to the video — the local-artwork convention Kodi, Jellyfin and Emby all recognise — and `<thumb>` points at that filename instead of a URL. A local file is present by definition, so the reference cannot rot.
+**With `--poster`**, the image is downloaded to `<basename>-poster.<ext>` next to the video — the local-artwork convention Kodi, Jellyfin and Emby all recognise — and `<thumb>` points at that filename instead of a URL. A local file is present by definition, so the reference cannot rot. A `<basename>-poster.*` that is already there (one Kodi or Jellyfin wrote, say) is kept and referenced instead of downloaded; `--force` replaces it.
 
 ```bash
 fss identify /path/to/videos --json studio.json --apply --poster

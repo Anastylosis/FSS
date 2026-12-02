@@ -154,3 +154,10 @@ func TestFromMergedSceneKeepsUnexpiredThumbnail(t *testing.T) {
 		t.Errorf("Thumbnails = %+v, want the unexpired URL kept", got.Thumbnails)
 	}
 }
+
+func TestFromMergedSceneAddsCategoriesAsTags(t *testing.T) {
+	mov := FromMergedScene(match.MergedScene{Tags: []string{"Anal", "POV"}, Categories: []string{"anal", "Outdoor"}})
+	if got := strings.Join(mov.Tags, ","); got != "Anal,POV,Outdoor" {
+		t.Errorf("Tags = %s", got)
+	}
+}

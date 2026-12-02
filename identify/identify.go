@@ -73,12 +73,21 @@ type Options struct {
 	PosterAllowPrivate bool
 }
 
-// FindVideos recursively lists all video files under dir.
+// FindVideos recursively lists all video files under dir. An entry below dir
+// that cannot be read is skipped with a warning on stderr; symlinked
+// directories are not followed.
 func FindVideos(dir string) ([]string, error) {
 	var videos []string
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			if path == dir {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "warning: skipping %s: %v\n", path, err)
+			if d != nil && d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		if d.IsDir() {
 			return nil
@@ -158,7 +167,14 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 		if opts.Apply {
 			posterRef := ""
 			if opts.Poster && merged.Thumbnail != "" {
-				ref, err := savePoster(ctx, client, vpath, merged.Thumbnail, opts.PosterAllowPrivate)
+				existing := existingPoster(vpath)
+				ref, err := existing, error(nil)
+				if existing == "" || opts.Force {
+					ref, err = savePoster(ctx, client, vpath, merged.Thumbnail, opts.PosterAllowPrivate)
+					if err == nil && existing != "" && existing != ref {
+						_ = os.Remove(filepath.Join(filepath.Dir(vpath), existing))
+					}
+				}
 				if err != nil {
 					r.PosterError = err
 				} else {
@@ -302,6 +318,20 @@ func writeNFO(path string, m match.MergedScene, posterRef string, posterWanted b
 		return fmt.Errorf("marshalling NFO: %w", err)
 	}
 	return writeShared(path, data)
+}
+
+// existingPoster returns the name of a `<basename>-poster.*` file already
+// beside videoPath, or "".
+func existingPoster(videoPath string) string {
+	base := filepath.Base(videoPath)
+	base = base[:len(base)-len(filepath.Ext(base))]
+	for _, ext := range []string{".jpg", ".png", ".webp", ".avif", ".gif"} {
+		name := base + "-poster" + ext
+		if _, err := os.Stat(filepath.Join(filepath.Dir(videoPath), name)); err == nil {
+			return name
+		}
+	}
+	return ""
 }
 
 // posterExtensions maps the content types worth saving to a file extension.
