@@ -40,6 +40,7 @@ var sites = []siteConfig{
 	{"wanzfactory", "wanz-factory.com", "Wanz Factory"},
 	{"hajimekikaku", "hajimekikaku.com", "Hajime-Kikaku"},
 	{"vi", "v-av.com", "Vi"},
+	{"fairway", "fairway-av.com", "FAIR＆WAY"},
 }
 
 // matchRe builds a site's URL matcher. The host itself is the whole-catalogue
