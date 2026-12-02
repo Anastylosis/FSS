@@ -130,3 +130,7 @@ func TestLiveMkoLaboGenre(t *testing.T) {
 func TestLiveHajimekikaku(t *testing.T) {
 	testutil.RunLiveScrape(t, newTestScraper(findSite("hajimekikaku")), "https://hajimekikaku.com/", 3)
 }
+
+func TestLiveVi(t *testing.T) {
+	testutil.RunLiveScrape(t, newTestScraper(findSite("vi")), "https://v-av.com/", 3)
+}
