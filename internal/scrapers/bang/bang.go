@@ -182,7 +182,7 @@ var (
 	idRe        = lazyre.New(`data-videopreview-id-value="([a-f0-9]{24})"`)
 	durationRe  = lazyre.New(`data-videopreview-duration-value="(\d+)"`)
 	hrefRe      = lazyre.New(`href="(/video/[^"]+)"`)
-	titleRe     = lazyre.New(`(?s)<span class="block text-xs lg:text-sm text-foreground font-semibold truncate[^"]*">([^<]+)</span>`)
+	titleRe     = lazyre.New(`(?s)<span class="block text-xs lg:text-sm text-foreground font-semibold truncate[^"]*"[^>]*>([^<]+)</span>`)
 	thumbRe     = lazyre.New(`<img[^>]+data-videopreview-target="image"[^>]+src="([^"]+)"`)
 	dateRe      = lazyre.New(`<span class="mx-1 lg:mx-2">.*?</span>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
 	viewsRe     = lazyre.New(`(?s)<svg[^>]*viewBox="0 0 576 512"[^>]*>.*?</svg>\s*\n\s*(\d[\d.]*K?)`)
@@ -243,7 +243,7 @@ func parseItem(card []byte) (item, bool) {
 	}
 
 	if mThumb := thumbRe.FindSubmatch(card); mThumb != nil {
-		it.thumbnail = string(mThumb[1])
+		it.thumbnail = html.UnescapeString(string(mThumb[1]))
 	}
 
 	if mDur := durationRe.FindSubmatch(card); mDur != nil {

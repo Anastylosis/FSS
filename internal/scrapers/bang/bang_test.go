@@ -51,7 +51,7 @@ const testPage = `<!DOCTYPE html>
             <img data-videopreview-target="image"
                  src="https://i.bang.com/screenshots/60126/movie/1/2075001.jpg?w=240&h=150">
         </div>
-        <span class="block text-xs lg:text-sm text-foreground font-semibold truncate mt-1 text-left">Idaho Teen Aubry Babcock &amp; Friends</span>
+        <span class="block text-xs lg:text-sm text-foreground font-semibold truncate mt-1 text-left" data-video-title>Idaho Teen Aubry Babcock &amp; Friends</span>
     </a>
     <div class="grid grid-cols-1 text-card-foreground relative">
         <div class="text-xs">
