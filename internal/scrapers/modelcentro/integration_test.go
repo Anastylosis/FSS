@@ -462,3 +462,15 @@ func TestLiveKatyaclover(t *testing.T) {
 	}
 	testutil.RunLiveScrape(t, s, url, 2)
 }
+
+func TestLiveAvgguyporn(t *testing.T) {
+	url := "https://avgguyporn.com/videos"
+	s, err := scraper.ForURL(url)
+	if err != nil {
+		t.Fatalf("no scraper matched %s: %v", url, err)
+	}
+	if s.ID() != "avgguyporn" {
+		t.Fatalf("expected avgguyporn, got %s", s.ID())
+	}
+	testutil.RunLiveScrape(t, s, url, 2)
+}
