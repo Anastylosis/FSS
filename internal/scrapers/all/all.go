@@ -530,6 +530,7 @@ import (
 	_ "github.com/Anastylosis/FSS/internal/scrapers/tmw"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/tnvgirls"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/tokyohot"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/touchedfetish"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/trans500"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/transexhot"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/treasureislandmedia"

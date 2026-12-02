@@ -1,6 +1,6 @@
 # Covered Sites — All Domains
 
-2072 scrapers covering 2185 distinct domains. Auto-generated from the scraper registry by `TestSitesMdInSync` — do not hand-edit; instead update the scraper's `Patterns()` and re-run `go test ./internal/scrapers/all/...`. The `stashbox` scraper is omitted here because its covered hosts are config-driven; see [`scrapers.md`](scrapers.md).
+2073 scrapers covering 2186 distinct domains. Auto-generated from the scraper registry by `TestSitesMdInSync` — do not hand-edit; instead update the scraper's `Patterns()` and re-run `go test ./internal/scrapers/all/...`. The `stashbox` scraper is omitted here because its covered hosts are config-driven; see [`scrapers.md`](scrapers.md).
 
 Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scraper ID(s)** column lists every scraper that claims URLs on that domain — most domains have one entry, but table-driven networks (`adultprime`, `tmw`, `nextdoorstudios`, etc.) host many sub-studios on a single root domain. See [`scrapers.md`](scrapers.md) for what each ID covers.
 
@@ -1911,6 +1911,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | tokyofacefuck.com | `tokyofacefuck` |
 | tonightsgirlfriend.com | `naughtyamerica` |
 | toptobottom.com | `men` |
+| touchedfetish.com | `touchedfetish` |
 | touchmywife.com | `touchmywife` |
 | tour.2girls1camera.com | `2girls1camera` |
 | tour.allanal.com | `allanal` |
