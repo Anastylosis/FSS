@@ -55,6 +55,7 @@ import (
 	_ "github.com/Anastylosis/FSS/internal/scrapers/bang"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/bangbros"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/barebackstudios"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/barrylovesboobs"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/bbwhighway"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/bbwxxxadventures"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/bdtv"
