@@ -138,3 +138,7 @@ func TestLiveVi(t *testing.T) {
 func TestLiveFairway(t *testing.T) {
 	testutil.RunLiveScrape(t, newTestScraper(findSite("fairway")), "https://fairway-av.com/", 3)
 }
+
+func TestLiveMiman(t *testing.T) {
+	testutil.RunLiveScrape(t, newTestScraper(findSite("miman")), "https://miman.jp/", 3)
+}
