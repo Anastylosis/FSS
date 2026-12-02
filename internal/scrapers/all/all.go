@@ -456,6 +456,7 @@ import (
 	_ "github.com/Anastylosis/FSS/internal/scrapers/rocketinc"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/rocksboys"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/romeromultimedia"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/rubberemily"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/rubberpassion"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/rubberpervs"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/rubyav"
