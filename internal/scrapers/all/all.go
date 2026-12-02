@@ -26,6 +26,7 @@ import (
 	_ "github.com/Anastylosis/FSS/internal/scrapers/alsangels"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/alternadudes"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/alterpic"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/altporn4u"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/amateurallure"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/amateurallureclassics"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/amourangels"
