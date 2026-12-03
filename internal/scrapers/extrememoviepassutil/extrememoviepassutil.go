@@ -130,6 +130,9 @@ var (
 	// Title is the anchor's text content; the title= attribute holds an
 	// internal short code that we ignore.
 	titleRe = lazyre.New(`(?s)<a [^>]*style="[^"]*font-size[^"]*"[^>]*>\s*([^<]+?)\s*</a>`)
+	// Some amateur18 cards leave the anchor empty; its title= code is then
+	// the only name the card carries.
+	codeTitleRe = lazyre.New(`<a [^>]*title="([^"]+)"[^>]*style="[^"]*font-size[^"]*"[^>]*>\s*</a>`)
 	// Date forms seen across sister sites:
 	//   - sexycuckold:    `Date <font color="#48ff00">2026-05-28</font>`
 	//   - pornonstage:    `Updated 2026-05-28`
@@ -190,6 +193,8 @@ func parseListing(body []byte) []sceneItem {
 		// Title — inside the modeldata anchor.
 		if md := modeldataRe.FindStringSubmatch(block); md != nil {
 			if t := titleRe.FindStringSubmatch(md[1]); t != nil {
+				item.title = html.UnescapeString(strings.TrimSpace(t[1]))
+			} else if t := codeTitleRe.FindStringSubmatch(md[1]); t != nil {
 				item.title = html.UnescapeString(strings.TrimSpace(t[1]))
 			}
 			if p := performerSectionRe.FindStringSubmatch(md[1]); p != nil {

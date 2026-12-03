@@ -171,6 +171,14 @@ func TestParseListing_pornOnStageVariant(t *testing.T) {
 	}
 }
 
+func TestParseListing_emptyAnchorFallsBackToCode(t *testing.T) {
+	card := strings.Replace(listingHTML, `style="font-size:16px;">Cuckolding With A BBC</a>`, `style="font-size:16px;"></a>`, 1)
+	items := parseListing([]byte(card))
+	if len(items) != 2 || items[1].title != "Sc 4k Fal003" {
+		t.Fatalf("items = %+v", items)
+	}
+}
+
 func TestParseListing_dedupes(t *testing.T) {
 	doubled := listingHTML + listingHTML
 	items := parseListing([]byte(doubled))
