@@ -154,3 +154,32 @@ func TestRunFilteredAndKnownIDsSkipDetails(t *testing.T) {
 		t.Error("a known scene's detail page was fetched")
 	}
 }
+
+func TestListingWithJunkRowsIsParseError(t *testing.T) {
+	junk := `<b>Warning</b>: Cannot use a scalar value as an array<br />
+<TD>ヒット件数<STRONG>1</STRONG>件中 1件目から8件目までを表示</TD>
+<TD width="114"><A href="1.html"><IMG src="img/package1/1" alt="1" /></a><br />
+<div id="body_detail2" align="left">発売　1 <br>品番　1</div>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, junk)
+	}))
+	t.Cleanup(srv.Close)
+	s := New()
+	s.base = srv.URL
+	ch, err := s.ListScenes(context.Background(), "http://www.gme-inc.net/product_list.html?label_id=1", scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errs, scenes int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindError:
+			errs++
+		case scraper.KindScene:
+			scenes++
+		}
+	}
+	if errs != 1 || scenes != 0 {
+		t.Errorf("errors=%d scenes=%d, want 1 and 0", errs, scenes)
+	}
+}

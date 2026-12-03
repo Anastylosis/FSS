@@ -215,7 +215,7 @@ func (s *Scraper) listings(ctx context.Context, studioURL string) ([]listing, er
 
 func (s *Scraper) walk(ctx context.Context, l listing, opts scraper.ListOpts) ([]item, error) {
 	var items []item
-	pages := 1
+	pages, hits := 1, -1
 	for page := 1; page <= pages; page++ {
 		if ctx.Err() != nil {
 			return items, nil
@@ -234,9 +234,15 @@ func (s *Scraper) walk(ctx context.Context, l listing, opts scraper.ListOpts) ([
 			if m := totalRe.FindStringSubmatch(string(body)); m != nil {
 				n, _ := strconv.Atoi(strings.ReplaceAll(m[1], ",", ""))
 				pages = int(math.Ceil(float64(n) / pageSize))
+				hits = n
 			}
 		}
 		if len(cards) == 0 {
+			// The site's backend sometimes serves PHP warnings and junk rows
+			// while reporting hits; that must not read as an empty label.
+			if page == 1 && hits != 0 {
+				return items, scraper.ParseError(u, fmt.Errorf("listing reports %d hits but no release cards parsed", hits))
+			}
 			break
 		}
 		items = append(items, cards...)
