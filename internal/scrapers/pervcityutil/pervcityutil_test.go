@@ -151,3 +151,32 @@ func TestMatchesURL(t *testing.T) {
 		t.Error("ao should match www.analoverdose.com")
 	}
 }
+
+const pervCity2026Fixture = `<div class="videoBlock" data-setid="1645">
+	<div class="videoPic">
+		<a href="https://pervcity.com/trailers/Tattooed-Bombshell-Cashley-Cakes.html" aria-label="Watch">
+<img id="set-target-1645" class=" stdimage thumbs" src0_1x="https://cdn.example.com/31010-1x.jpg" /></a>
+		<span class="videoPic__runtime">40:06</span>	</div>
+	<div class="videoContent">
+		<h3><a href="https://pervcity.com/trailers/Tattooed-Bombshell-Cashley-Cakes.html">Tattooed Bombshell Cashley Cakes</a></h3>
+		<h4><span class="tour_update_models">
+		<a href="https://pervcity.com/models/CashleyCakes.html">Cashley Cakes</a>, <a href="https://pervcity.com/models/RicoReyes.html">Rico Reyes</a>
+	</span></h4>
+		<div class="mc-cardmeta">
+			<span class="date">11-26-2026</span>
+			<span>34 photos</span>		</div>
+	</div>
+</div>
+`
+
+func TestParsePervCity2026Cards(t *testing.T) {
+	scenes := newPervCity().parseListing([]byte(pervCity2026Fixture), "https://pervcity.com/categories/updates_1_d.html")
+	if len(scenes) != 1 {
+		t.Fatalf("expected 1 scene, got %d", len(scenes))
+	}
+	sc := scenes[0]
+	if sc.Title != "Tattooed Bombshell Cashley Cakes" || sc.Date.Format("2006-01-02") != "2026-11-26" ||
+		sc.Duration != 40*60+6 || len(sc.Performers) != 2 || sc.Thumbnail != "https://cdn.example.com/31010-1x.jpg" {
+		t.Errorf("scene = %+v", sc)
+	}
+}

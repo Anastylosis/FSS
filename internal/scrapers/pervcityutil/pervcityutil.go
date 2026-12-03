@@ -132,7 +132,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	blockRe = lazyre.New(`<div class="videoBlock">`)
+	blockRe = lazyre.New(`<div class="videoBlock"[^>]*>`)
 	// Trailer link — captures the slug for the ID and the absolute/relative URL.
 	trailerRe = lazyre.New(`href="([^"]*/trailers/([^"/]+)\.html)"`)
 	// Title — the trailer anchor that carries visible text (the videoPic anchor
@@ -140,8 +140,8 @@ var (
 	titleAnchorRe = lazyre.New(`(?s)href="[^"]*/trailers/[^"]+\.html"[^>]*>(.*?)</a>`)
 	modelsSpanRe  = lazyre.New(`(?s)<span class="tour_update_models">(.*?)</span>`)
 	modelRe       = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
-	dateRe        = lazyre.New(`<div class="date">\s*(\d{2}-\d{2}-\d{4})\s*</div>`)
-	runtimeRe     = lazyre.New(`Runtime:\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
+	dateRe        = lazyre.New(`<(?:div|span) class="date">\s*(\d{2}-\d{2}-\d{4})\s*</(?:div|span)>`)
+	runtimeRe     = lazyre.New(`(?:Runtime:|videoPic__runtime">)\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
 	descRe        = lazyre.New(`(?s)<p>(.*?)</p>`)
 	thumbRe       = lazyre.New(`src0_1x="([^"]+)"`)
 	tagRe         = lazyre.New(`<[^>]+>`)
