@@ -27,7 +27,7 @@ import (
 	"github.com/Anastylosis/FSS/scraper"
 )
 
-const siteBase = "https://primalfetishnetwork.com"
+var siteBase = "https://primalfetishnetwork.com"
 
 // SiteConfig describes one Primal Fetish paysite.
 type SiteConfig struct {
@@ -102,6 +102,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{}, err
 		}
 		scenes := s.parseListing(body, studioURL)
+		if len(scenes) == 0 && cardRe.Match(body) {
+			return scraper.PageResult{}, scraper.ParseError(s.pageURL(page), fmt.Errorf("listing has video cards but none parsed"))
+		}
 		// WordPress answers 404 past the last page, so stop on the missing "next" link.
 		return scraper.PageResult{
 			Scenes: scenes,
@@ -121,7 +124,7 @@ func (s *Scraper) pageURL(page int) string {
 
 var (
 	cardRe     = lazyre.New(`<article class="main__videoElement`)
-	titleRe    = lazyre.New(`(?s)<a href="(https://primalfetishnetwork\.com/videos/[^"]+)"[^>]*class="main__videoTitle"[^>]*>\s*(.*?)\s*</a>`)
+	titleRe    = lazyre.New(`(?s)<a href="(https://(?:www\.)?primalfetishnetwork\.com/videos/[^"]+)"[^>]*class="main__videoTitle"[^>]*>\s*(.*?)\s*</a>`)
 	idRe       = lazyre.New(`name="video-id" value="(\d+)"`)
 	modelRe    = lazyre.New(`<a class="video__listModel[^"]*" title="([^"]*)"`)
 	dateRe     = lazyre.New(`(?s)<div class="date">\s*Date:\s*(.*?)\s*</div>`)

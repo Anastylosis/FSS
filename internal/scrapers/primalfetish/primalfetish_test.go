@@ -1,8 +1,15 @@
 package primalfetish
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/Anastylosis/FSS/scraper"
 )
 
 var tabooCfg = SiteConfig{
@@ -118,5 +125,41 @@ func TestMatchesURL(t *testing.T) {
 	}
 	if cosplay.MatchesURL("https://example.com/paysite/cosplay/") {
 		t.Error("must not match non-primalfetish hosts")
+	}
+}
+
+// The site now redirects to the www host and emits www URLs on every card.
+func TestParseListingWWWHost(t *testing.T) {
+	www := strings.ReplaceAll(fixtureCard, "https://primalfetishnetwork.com", "https://www.primalfetishnetwork.com")
+	s := New(tabooCfg)
+	scenes := s.parseListing([]byte(www), "x")
+	if len(scenes) != 1 || scenes[0].URL != "https://www.primalfetishnetwork.com/videos/isabella-nice-cant-contain-her-crush-on-step-dad-part-one/" {
+		t.Fatalf("scenes = %+v", scenes)
+	}
+}
+
+func TestUnparsedCardsAreParseError(t *testing.T) {
+	orig := siteBase
+	defer func() { siteBase = orig }()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, `<article class="main__videoElement item-col"><a href="/x">no title markup</a></article>`)
+	}))
+	defer ts.Close()
+	siteBase = ts.URL
+
+	s := New(tabooCfg)
+	s.Client = ts.Client()
+	ch, _ := s.ListScenes(context.Background(), "x", scraper.ListOpts{})
+	var errs, scenes int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindError:
+			errs++
+		case scraper.KindScene:
+			scenes++
+		}
+	}
+	if errs != 1 || scenes != 0 {
+		t.Errorf("errors=%d scenes=%d, want 1 and 0", errs, scenes)
 	}
 }
