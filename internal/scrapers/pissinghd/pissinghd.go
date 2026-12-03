@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
+	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -45,52 +47,60 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 const tourBase = "https://tour.pissinghd.com"
 
 var (
-	cardRe   = lazyre.New(`(?s)<div class="col-md-4 col-xs-12 col-sm-6"><!-- Thumbs -->.*?<!-- End Thumbs -->\s*</div>`)
-	idRe     = lazyre.New(`data-id="(\d+)"`)
-	thumbRe  = lazyre.New(`<img src="(https?://[^"]+)" class="img-responsive thumb"`)
-	titleRe  = lazyre.New(`(?s)<div class="tit-title[^"]*">\s*<div[^>]*>([^<]+)</div>`)
-	descRe   = lazyre.New(`(?s)<div id="episodedesc\d+"[^>]*>\s*<p[^>]*>(.*?)</p>`)
-	tagClean = lazyre.New(`<[^>]+>`)
+	cardRe     = lazyre.New(`(?s)<a class="card" href="([^"]*/view/(\d+)/[^"]*)">(.*?)</a>`)
+	thumbRe    = lazyre.New(`<img src="(https?://[^"]+)"`)
+	titleRe    = lazyre.New(`<h3>([^<]*)</h3>`)
+	durationRe = lazyre.New(`<span class="badge">\s*(\d+:\d{2}(?::\d{2})?)\s*</span>`)
+	descRe     = lazyre.New(`(?s)<div class="desc"><p>(.*?)</p></div>`)
+	pagesRe    = lazyre.New(`page \d+ of (\d+)`)
+	brRe       = lazyre.New(`(?i)<br\s*/?>`)
+	tagClean   = lazyre.New(`<[^>]+>`)
 )
 
 type sceneItem struct {
 	id          string
+	url         string
 	title       string
 	thumbnail   string
+	duration    int
 	description string
 }
 
 func parseListingPage(body []byte) []sceneItem {
-	cards := cardRe.FindAll(body, -1)
+	cards := cardRe.FindAllSubmatch(body, -1)
 	items := make([]sceneItem, 0, len(cards))
-	for _, card := range cards {
-		block := string(card)
-
-		var item sceneItem
-
-		if m := idRe.FindStringSubmatch(block); m != nil {
-			item.id = m[1]
+	for _, m := range cards {
+		item := sceneItem{id: string(m[2]), url: string(m[1])}
+		block := string(m[3])
+		if t := titleRe.FindStringSubmatch(block); t != nil {
+			item.title = strings.TrimSpace(html.UnescapeString(t[1]))
 		}
-		if item.id == "" {
-			continue
+		if t := thumbRe.FindStringSubmatch(block); t != nil {
+			item.thumbnail = t[1]
 		}
-
-		if m := titleRe.FindStringSubmatch(block); m != nil {
-			item.title = strings.TrimSpace(html.UnescapeString(m[1]))
+		if t := durationRe.FindStringSubmatch(block); t != nil {
+			item.duration = parseutil.ParseDurationColon(t[1])
 		}
-
-		if m := thumbRe.FindStringSubmatch(block); m != nil {
-			item.thumbnail = m[1]
-		}
-
-		if m := descRe.FindStringSubmatch(block); m != nil {
-			desc := tagClean.ReplaceAllString(m[1], "")
-			item.description = strings.TrimSpace(html.UnescapeString(desc))
-		}
-
 		items = append(items, item)
 	}
 	return items
+}
+
+func parseDescription(body []byte) string {
+	m := descRe.FindSubmatch(body)
+	if m == nil {
+		return ""
+	}
+	text := tagClean.ReplaceAllString(brRe.ReplaceAllString(string(m[1]), " "), "")
+	return strings.Join(strings.Fields(html.UnescapeString(text)), " ")
+}
+
+func parsePageCount(body []byte) int {
+	if m := pagesRe.FindSubmatch(body); m != nil {
+		n, _ := strconv.Atoi(string(m[1]))
+		return n
+	}
+	return 0
 }
 
 var baseURLRe = lazyre.New(`^(https?://[^/]+)`)
@@ -102,6 +112,10 @@ func resolveBase(studioURL string) string {
 	return tourBase
 }
 
+// The catalogue is a few dozen scenes in no reliable newest-first order (the
+// newest ids sit on the last page), so the walk covers every page instead of
+// stopping at the first known scene; known scenes only skip their detail
+// fetch.
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
@@ -109,44 +123,64 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	now := time.Now().UTC()
 	seen := make(map[string]bool)
 
-	scraper.Paginate(ctx, opts, "pissinghd", out, func(ctx context.Context, page int) (scraper.PageResult, error) {
+	send := func(r scraper.SceneResult) bool {
+		select {
+		case out <- r:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+
+	pages := 1
+	for page := 1; page <= pages; page++ {
+		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
+			return
+		}
 		pageURL := fmt.Sprintf("%s/videos?page=%d", base, page)
 		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
-			return scraper.PageResult{}, err
+			send(scraper.Error(fmt.Errorf("page %d: %w", page, err)))
+			return
 		}
-
 		items := parseListingPage(body)
-		var scenes []models.Scene
+		if page == 1 {
+			pages = parsePageCount(body)
+			if len(items) == 0 {
+				send(scraper.Error(scraper.ParseError(pageURL, fmt.Errorf("no video cards found"))))
+				return
+			}
+		}
 		for _, item := range items {
-			if seen[item.id] {
+			if seen[item.id] || opts.KnownIDs[item.id] {
 				continue
 			}
 			seen[item.id] = true
-			scenes = append(scenes, models.Scene{
+			if !scraper.Pace(ctx, opts.Delay) {
+				return
+			}
+			if d, err := s.fetchPage(ctx, item.url); err != nil {
+				scraper.Debugf(1, "pissinghd: detail %s: %v", item.id, err)
+			} else {
+				item.description = parseDescription(d)
+			}
+			sc := models.Scene{
 				ID:          item.id,
 				SiteID:      "pissinghd",
 				StudioURL:   studioURL,
 				Title:       item.title,
 				Thumbnail:   item.thumbnail,
 				Description: item.description,
-				URL:         fmt.Sprintf("%s/videos#inline%s", tourBase, item.id),
+				Duration:    item.duration,
+				URL:         item.url,
 				Studio:      "Pissing",
 				ScrapedAt:   now,
-			})
+			}
+			if !send(scraper.Scene(sc)) {
+				return
+			}
 		}
-		// The tour has no per-scene page: each card plays inline from an anchor
-		// on the listing, and /video/{id}, /videos/{id} and /scene/{id} all 404.
-		// The scene's own anchor is the closest stable address there is —
-		// `?page=N` is a real URL but the page a scene sits on shifts as the
-		// catalogue grows, so every stored URL silently starts naming a
-		// different scene.
-		//
-		// No catalogue total is exposed anywhere in the listing markup, and
-		// reporting the page size as the total made the progress line claim the
-		// scrape was finished after page one.
-		return scraper.PageResult{Scenes: scenes}, nil
-	})
+	}
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {
