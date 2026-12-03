@@ -2,7 +2,6 @@ package rawhole
 
 import (
 	"context"
-	"encoding/xml"
 	"fmt"
 	"html"
 	"net/http"
@@ -22,10 +21,11 @@ const (
 	siteID     = "rawhole"
 	studioName = "Raw Hole"
 	defaultURL = "https://www.rawhole.com"
-	// The catalogue comes from the sitemap as one flat list, so the walk
-	// invents its own pages: one chunk of detail fetches at a time.
+	// The catalogue is gathered as one flat list, so the walk invents its
+	// own pages: one chunk of detail fetches at a time.
 	chunkSize      = 20
 	defaultWorkers = 6
+	maxListPages   = 500
 )
 
 type Scraper struct {
@@ -61,41 +61,39 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 // ---- discovery ----
 
-type urlset struct {
-	URLs []struct {
-		Loc string `xml:"loc"`
-	} `xml:"url"`
-}
-
 var (
 	videoPathRe = lazyre.New(`(?i)/free-video/([^/"?]+)\.html`)
 	categoryRe  = lazyre.New(`(?i)^/([a-z0-9-]+)/free-videos\.html$`)
 )
 
-// videoURLs lists every scene page. `/free-videos.html` shows 24 cards and its
-// `?page=` parameter is ignored — every page returns the same 24 — so the
-// sitemap is the only complete listing the tour publishes.
+// videoURLs lists every scene page by walking `/free-videos.html?page=N`. The
+// site dropped its sitemap, and past the last page it keeps serving the last
+// one, so the walk ends on the first page that adds no new scene.
 func (s *Scraper) videoURLs(ctx context.Context) ([]string, error) {
-	u := s.base + "/sitemap.xml"
-	body, err := s.get(ctx, u)
-	if err != nil {
-		return nil, err
-	}
-	var set urlset
-	if err := xml.Unmarshal(body, &set); err != nil {
-		return nil, scraper.ParseError(u, err)
-	}
 	seen := map[string]bool{}
 	var out []string
-	for _, e := range set.URLs {
-		if !videoPathRe.MatchString(e.Loc) || seen[e.Loc] {
-			continue
+	for page := 1; page <= maxListPages; page++ {
+		u := fmt.Sprintf("%s/free-videos.html?page=%d", s.base, page)
+		body, err := s.get(ctx, u)
+		if err != nil {
+			return nil, err
 		}
-		seen[e.Loc] = true
-		out = append(out, e.Loc)
+		added := 0
+		for _, m := range videoPathRe.FindAllStringSubmatch(string(body), -1) {
+			v := s.base + "/free-video/" + m[1] + ".html"
+			if seen[v] {
+				continue
+			}
+			seen[v] = true
+			out = append(out, v)
+			added++
+		}
+		if added == 0 {
+			break
+		}
 	}
 	if len(out) == 0 {
-		return nil, scraper.ParseError(u, fmt.Errorf("sitemap names no scene pages"))
+		return nil, scraper.ParseError(s.base+"/free-videos.html", fmt.Errorf("listing names no scene pages"))
 	}
 	return out, nil
 }
@@ -159,7 +157,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		scraper.Debugf(1, "%s: scraping category %s", siteID, cat)
 		urls, err = s.categoryVideoURLs(ctx, s.base+cat)
 	} else {
-		scraper.Debugf(1, "%s: scraping full catalogue from sitemap", siteID)
+		scraper.Debugf(1, "%s: scraping full catalogue from the listing", siteID)
 		urls, err = s.videoURLs(ctx)
 	}
 	if err != nil {
@@ -176,7 +174,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		workers = defaultWorkers
 	}
 
-	// The sitemap is not in date order and the tour publishes no ordered feed,
+	// The listing is not guaranteed to be in date order and the tour publishes no ordered feed,
 	// so a stored id never means "everything after this is stored too" —
 	// KnownIDs cannot stop this walk early and is deliberately not consulted.
 	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {

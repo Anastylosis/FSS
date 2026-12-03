@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -172,8 +173,7 @@ func TestParseSceneWithoutATitleIsAParseError(t *testing.T) {
 // ---- end-to-end ----
 
 type fakeSite struct {
-	slugs   []string
-	sitemap string
+	slugs []string
 
 	mu   sync.Mutex
 	hits []string
@@ -195,13 +195,20 @@ func (f *fakeSite) handler(t *testing.T) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		f.hit(r.URL.Path)
 		switch {
-		case r.URL.Path == "/sitemap.xml":
-			w.Header().Set("Content-Type", "application/xml")
-			_, _ = fmt.Fprint(w, f.sitemap)
 		case strings.HasPrefix(r.URL.Path, "/free-video/"):
 			slug := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/free-video/"), ".html")
 			_, _ = fmt.Fprint(w, strings.Replace(detailPage,
 				"Latin Lust In The Library", "Scene "+slug, 1))
+		case r.URL.Path == "/free-videos.html":
+			// Two scenes per page; past the end the last page repeats.
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			start := min((max(page, 1)-1)*2, max(len(f.slugs)-2, 0))
+			var b strings.Builder
+			for _, s := range f.slugs[start:min(start+2, len(f.slugs))] {
+				fmt.Fprintf(&b, `<a href="/free-video/%s.html">x</a>`, s)
+				fmt.Fprintf(&b, `<a href="/free-video/%s.html">dup</a>`, s)
+			}
+			_, _ = fmt.Fprint(w, "<html><body>"+b.String()+"</body></html>")
 		case strings.HasSuffix(r.URL.Path, "/free-videos.html"):
 			var b strings.Builder
 			for _, s := range f.slugs[:min(2, len(f.slugs))] {
@@ -218,18 +225,6 @@ func newTestScraper(t *testing.T, f *fakeSite) *Scraper {
 	t.Helper()
 	ts := httptest.NewServer(f.handler(t))
 	t.Cleanup(ts.Close)
-	var b strings.Builder
-	b.WriteString(`<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`)
-	fmt.Fprintf(&b, `<url><loc>%s/free-videos.html</loc></url>`, ts.URL)
-	for _, s := range f.slugs {
-		fmt.Fprintf(&b, `<url><loc>%s/free-video/%s.html</loc></url>`, ts.URL, s)
-	}
-	// A repeated <loc> must not become a second scene.
-	if len(f.slugs) > 0 {
-		fmt.Fprintf(&b, `<url><loc>%s/free-video/%s.html</loc></url>`, ts.URL, f.slugs[0])
-	}
-	b.WriteString(`</urlset>`)
-	f.sitemap = b.String()
 	return &Scraper{Client: ts.Client(), base: ts.URL}
 }
 
@@ -250,7 +245,7 @@ func collect(t *testing.T, s *Scraper, studioURL string) ([]string, []error) {
 	return ids, errs
 }
 
-func TestRunWalksTheSitemap(t *testing.T) {
+func TestRunWalksThePagedListing(t *testing.T) {
 	f := &fakeSite{slugs: []string{"one", "two", "three"}}
 	s := newTestScraper(t, f)
 
@@ -262,14 +257,9 @@ func TestRunWalksTheSitemap(t *testing.T) {
 	if !slices.Equal(ids, []string{"one", "three", "two"}) {
 		t.Errorf("ids = %v", ids)
 	}
-	// The sitemap lists non-scene URLs too; only /free-video/ pages are fetched.
-	if slices.Contains(f.hitList(), "/free-videos.html") {
-		t.Error("fetched the listing page, which the sitemap walk has no use for")
-	}
 }
 
-// `/free-videos.html` shows 24 cards and ignores `?page=`, so a category page
-// is the whole of that category's public listing — not page one of it.
+// A category page is read as a single page, not walked with `?page=`.
 func TestRunCategoryReadsTheSinglePage(t *testing.T) {
 	f := &fakeSite{slugs: []string{"one", "two", "three"}}
 	s := newTestScraper(t, f)
@@ -282,12 +272,12 @@ func TestRunCategoryReadsTheSinglePage(t *testing.T) {
 	if !slices.Equal(ids, []string{"one", "two"}) {
 		t.Errorf("ids = %v", ids)
 	}
-	if slices.Contains(f.hitList(), "/sitemap.xml") {
+	if slices.Contains(f.hitList(), "/free-videos.html") {
 		t.Error("a category walk must not fall back to the whole catalogue")
 	}
 }
 
-func TestRunReportsASitemapWithNoScenes(t *testing.T) {
+func TestRunReportsAListingWithNoScenes(t *testing.T) {
 	f := &fakeSite{}
 	s := newTestScraper(t, f)
 
