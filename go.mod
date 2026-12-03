@@ -7,7 +7,7 @@ toolchain go1.27.4
 require (
 	github.com/Anastylosis/stash-go v0.10.0
 	github.com/adrg/xdg v0.5.3
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/refraction-networking/utls v1.8.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
