@@ -89,7 +89,7 @@ func (s *Scraper) fetchPage(ctx context.Context, page int) ([]product, error) {
 	scraper.Debugf(1, "%s: fetching page %d", siteID, page)
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{
 		URL:     u,
-		Headers: httpx.BrowserHeaders(httpx.UserAgentFirefox),
+		Headers: httpx.XHRHeaders(httpx.UserAgentFirefox, base),
 	})
 	if err != nil {
 		return nil, err
