@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -33,10 +35,15 @@ var siteBase = "https://www.colbyknox.com"
 
 type Scraper struct {
 	Client *http.Client
+
+	gateMu sync.Mutex
+	gateOK bool
 }
 
 func New() *Scraper {
-	return &Scraper{Client: httpx.NewClient(30 * time.Second)}
+	c := httpx.NewClient(30 * time.Second)
+	c.Jar, _ = cookiejar.New(nil)
+	return &Scraper{Client: c}
 }
 
 var _ scraper.StudioScraper = (*Scraper)(nil)
@@ -74,10 +81,58 @@ var (
 	modelBlockRe = lazyre.New(`(?s)class="video-model[^"]*"[^>]*>.*?<img[^>]*\balt="([^"]+)"`)
 
 	tagStripRe = lazyre.New(`<[^>]+>`)
+	tokenRe    = lazyre.New(`name="_token" value="([^"]+)"`)
 )
+
+// passAgeGate accepts the /adult-entry disclaimer once per run; every page
+// redirects there until the session cookie says it was accepted.
+func (s *Scraper) passAgeGate(ctx context.Context) error {
+	s.gateMu.Lock()
+	defer s.gateMu.Unlock()
+	if s.gateOK {
+		return nil
+	}
+	if s.Client.Jar == nil {
+		s.Client.Jar, _ = cookiejar.New(nil)
+	}
+	body, err := s.get(ctx, siteBase+"/adult-entry")
+	if err != nil {
+		return fmt.Errorf("age gate: %w", err)
+	}
+	m := tokenRe.FindSubmatch(body)
+	if m == nil {
+		s.gateOK = true
+		return nil
+	}
+	form := url.Values{"_token": {html.UnescapeString(string(m[1]))}, "decision": {"confirmed"}}
+	h := httpx.BrowserHeaders(httpx.UserAgentFirefox)
+	h["Content-Type"] = "application/x-www-form-urlencoded"
+	h["Origin"] = siteBase
+	h["Referer"] = siteBase + "/adult-entry"
+	resp, err := httpx.Do(ctx, s.Client, httpx.Request{
+		Method: http.MethodPost, URL: siteBase + "/adult-entry", Body: []byte(form.Encode()),
+		Headers: h, Idempotent: true,
+	})
+	if err != nil {
+		return fmt.Errorf("age gate: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	_, _ = httpx.ReadBody(resp.Body)
+	scraper.Debugf(1, "colbyknox: passed the age gate")
+	s.gateOK = true
+	return nil
+}
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
+
+	if err := s.passAgeGate(ctx); err != nil {
+		select {
+		case out <- scraper.Error(err):
+		case <-ctx.Done():
+		}
+		return
+	}
 
 	now := time.Now().UTC()
 	seen := make(map[string]bool)

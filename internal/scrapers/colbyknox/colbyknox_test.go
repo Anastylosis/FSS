@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -209,5 +210,47 @@ func TestCardReAcceptsBothLinkForms(t *testing.T) {
 		if m == nil || m[1] != "movie-can-wait" {
 			t.Errorf("%s: got %v", href, m)
 		}
+	}
+}
+
+func TestListScenesPassesAgeGate(t *testing.T) {
+	orig := siteBase
+	defer func() { siteBase = orig }()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/adult-entry" && r.Method == http.MethodPost:
+			if r.FormValue("_token") != "tok" || r.FormValue("decision") != "confirmed" {
+				http.Error(w, "bad form", http.StatusBadRequest)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "adult", Value: "1", Path: "/"})
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+		case r.URL.Path == "/adult-entry":
+			_, _ = w.Write([]byte(`<form method="post" action="/adult-entry"><input type="hidden" name="_token" value="tok"></form>`))
+		case r.URL.Path == "/videos":
+			if c, err := r.Cookie("adult"); err != nil || c.Value != "1" {
+				http.Redirect(w, r, "/adult-entry", http.StatusSeeOther)
+				return
+			}
+			if r.URL.Query().Get("page") != "1" {
+				_, _ = w.Write([]byte(`{"html":""}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"html":"<a href=\"/video/a-scene\" class=\"card card--video\"><h3 class=\"h6\">A Scene</h3></a>"}`))
+		default:
+			_, _ = w.Write([]byte(`<html></html>`))
+		}
+	}))
+	defer ts.Close()
+	siteBase = ts.URL
+
+	s := &Scraper{Client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/videos", scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes := testutil.CollectScenes(t, ch)
+	if len(scenes) != 1 || scenes[0].Title != "A Scene" {
+		t.Fatalf("scenes = %+v", scenes)
 	}
 }
