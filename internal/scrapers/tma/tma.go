@@ -122,7 +122,7 @@ func (s *Scraper) fetchPage(ctx context.Context, apiPath string, page int) ([]pr
 	}
 	if err := httpx.DoJSON(ctx, s.client, httpx.Request{
 		URL:     u,
-		Headers: httpx.BrowserHeaders(httpx.UserAgentFirefox),
+		Headers: httpx.XHRHeaders(httpx.UserAgentFirefox, siteBase),
 	}, &payload); err != nil {
 		return nil, err
 	}
