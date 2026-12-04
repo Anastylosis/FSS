@@ -1215,6 +1215,7 @@ backlog files for the same reason.
 | Urlilgoddess | No catalogue of its own — the site is a link page to `iwantclips.com/store/1625193/Urlilgoddess`, which FSS already scrapes | 2026-09-17 |
 | Spanked Coeds (spankedcoeds.com) | Retired: the domain redirects to `www.spankedcoeds.com`, a casino spam page, and the search listing 404s. The other Real Spankings sites are still covered | 2026-11-29 |
 | Super Hot Films (superhotfilms.com) | Retired: the home page redirects to a beacons.ai link page and the ModelCentro `/videos` listing 404s | 2026-11-29 |
+| Kendra Sinclaire (kendrasinclaire.com) | A ModelCentro instance whose video listing is empty: the `content.load` API returns no videos, so there is nothing to scrape | 2026-11-29 |
 | Aurora Project (aurora-pro.com) | A 3 KB splash page with no catalogue behind it | 2026-09-17 |
 | Ayumi Anime | Her MFC Share page renders no album grid: `/AyumiAnime_/albums` serves the age interstitial and the grid partial (`?layout=false`) answers HTTP 404, while every other model's returns cards. The four MFC Share models FSS does cover are in the `mfcshare` table | 2026-09-17 |
 | Beshine | The tour's CMS licence expired on 2026-09-15: every page under `/tour/` answers "An error has occured with your product key" in 189 bytes. Worth re-checking if the licence is renewed | 2026-09-17 |
