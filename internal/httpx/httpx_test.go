@@ -653,3 +653,50 @@ func TestDoJSON_failsFastOn4xx(t *testing.T) {
 		t.Errorf("4xx must not retry, got %d calls", n)
 	}
 }
+
+func TestDoWaitsForRetryAfter(t *testing.T) {
+	calls := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer ts.Close()
+
+	var waited []time.Duration
+	resp, err := Do(context.Background(), ts.Client(), Request{
+		URL: ts.URL,
+		BackoffSleep: func(_ context.Context, d time.Duration) error {
+			waited = append(waited, d)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if len(waited) != 1 || waited[0] != 60*time.Second {
+		t.Errorf("waited %v, want [1m0s]", waited)
+	}
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	for v, want := range map[string]time.Duration{
+		"":                              0,
+		"30":                            30 * time.Second,
+		"-5":                            0,
+		"86400":                         maxRetryAfter,
+		"Sun, 29 Nov 2026 12:00:45 GMT": 45 * time.Second,
+		"Sun, 29 Nov 2026 11:00:00 GMT": 0,
+		"soon":                          0,
+	} {
+		if got := parseRetryAfter(v, now); got != want {
+			t.Errorf("parseRetryAfter(%q) = %v, want %v", v, got, want)
+		}
+	}
+}

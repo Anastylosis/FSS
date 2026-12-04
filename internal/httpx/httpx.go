@@ -14,6 +14,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -455,6 +456,24 @@ func defaultBackoffSleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// maxRetryAfter caps how long a server's Retry-After can stall one request.
+const maxRetryAfter = 5 * time.Minute
+
+// parseRetryAfter reads a Retry-After value in seconds or as an HTTP date.
+func parseRetryAfter(v string, now time.Time) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	var d time.Duration
+	if secs, err := strconv.Atoi(v); err == nil {
+		d = time.Duration(secs) * time.Second
+	} else if t, err := http.ParseTime(v); err == nil {
+		d = t.Sub(now)
+	}
+	return min(max(d, 0), maxRetryAfter)
+}
+
 // doInner is the shared retry + send loop. `classifyStatus` toggles the
 // status-code policy: true → 4xx fail-fast with *StatusError + retry 429/5xx
 // (Do's contract); false → return any HTTP response as-is and retry only
@@ -483,9 +502,15 @@ func doInner(ctx context.Context, client *http.Client, r Request, classifyStatus
 	// shows the full chronology, not just the last error. Joined via
 	// errors.Join at the end (or on ctx cancellation mid-backoff).
 	var attemptErrs []error
+	var retryAfter time.Duration
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if attempt > 0 {
-			if err := sleep(ctx, jitter(time.Duration(attempt)*backoffBase)); err != nil {
+			wait := jitter(time.Duration(attempt) * backoffBase)
+			if retryAfter > wait {
+				wait = retryAfter
+			}
+			retryAfter = 0
+			if err := sleep(ctx, wait); err != nil {
 				attemptErrs = append(attemptErrs, err)
 				return nil, errors.Join(attemptErrs...)
 			}
@@ -532,6 +557,9 @@ func doInner(ctx context.Context, client *http.Client, r Request, classifyStatus
 			return resp, nil
 		}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+				retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
+			}
 			drainAndClose(resp)
 			attemptErrs = append(attemptErrs, fmt.Errorf("attempt %d: %w", attempt+1, &StatusError{StatusCode: resp.StatusCode}))
 			if !replayable && resp.StatusCode != http.StatusTooManyRequests {

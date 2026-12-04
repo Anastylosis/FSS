@@ -232,7 +232,7 @@ For Up-Timely CMS platform sites (DAS!, Idea Pocket, Madonna, MOODYZ, S1 NO.1 ST
 All scrapers share a single HTTP transport (`MaxIdleConnsPerHost: 10`) for connection pooling across requests to the same host.
 
 `httpx.Do()` wraps requests with:
-- **Retry with backoff**: network errors, 429, 5xx are retried up to 3 times with `attempt * 2s` sleep. A POST/PATCH is replayed only when nothing reached the server (dial failure, 429) unless the call sets `Request.Idempotent` — the read-only listing POSTs scrapers make all do. A retry after a written request could apply a mutation twice
+- **Retry with backoff**: network errors, 429, 5xx are retried up to 3 times with `attempt * 2s` sleep, or longer when a 429 or 503 carries `Retry-After` (seconds or an HTTP date, capped at 5 minutes). A POST/PATCH is replayed only when nothing reached the server (dial failure, 429) unless the call sets `Request.Idempotent` — the read-only listing POSTs scrapers make all do. A retry after a written request could apply a mutation twice
 - **Fail-fast**: non-retryable 4xx errors return immediately as `*StatusError`
 - **Centralized UA strings**: `UserAgentFirefox` and `UserAgentChrome` constants, versioned in one place. Overridable via `user_agent` config field (`"firefox"`, `"chrome"`, or a custom string); applied at startup by `httpx.SetDefaultUA()`
 
