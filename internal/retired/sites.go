@@ -7,6 +7,7 @@ var sites = []Site{
 	{Name: "Sex Underwater", Date: "2026-11-20", Reason: "the site now serves only \"This website is now closed\" and every category URL 404s", Hosts: []string{"sexunderwater.com"}},
 	{Name: "Jerk to My Feet", Date: "2026-07-26", Reason: "the site is dead", Hosts: []string{"jerktomyfeet.com"}},
 	{Name: "h.m.p", Date: "2026-10-16", Reason: "the catalogue portal is gone: /portal/catalog/ and every /portal/goods/{code}/ now 404, and the site is a 12-product made-to-order WooCommerce shop", Hosts: []string{"hmp.jp"}},
+	{Name: "Super Hot Films", Date: "2026-11-29", Reason: "the home page now redirects to a beacons.ai link page and /videos 404s", Hosts: []string{"superhotfilms.com"}},
 	{Name: "Puba", Date: "2026-10-01", Reason: "the public tour is gone and the catalogue is members-only", Hosts: []string{"puba.com"}},
 	{Name: "1 Girl 1 Camera", Date: "2026-10-01", Reason: "the public tour is gone and the catalogue is members-only", Hosts: []string{"1girl1camera.com"}},
 	{Name: "Abigail Mac", Date: "2026-10-01", Reason: "the public tour is gone and the catalogue is members-only", Hosts: []string{"abigailmac.puba.com"}},

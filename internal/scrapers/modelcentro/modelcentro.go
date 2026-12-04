@@ -49,7 +49,6 @@ var sites = []siteConfig{
 	{"ricporter", "ricporter.tv", "Ric Porter", nil, nil},
 	{"sexyninarivera", "sexyninarivera.com", "Sexy Nina Rivera", []string{"Nina Rivera"}, nil},
 	{"sukmydick", "sukmydick.com", "Suk My Dick", nil, nil},
-	{"superhotfilms", "superhotfilms.com", "Super Hot Films", nil, nil},
 	{"thejerkygirls", "thejerkygirls.com", "The Jerky Girls", nil, nil},
 	{"thiccvision", "thiccvision.com", "Thicc Vision", nil, nil},
 	{"thicq", "thicq.com", "THICQ", nil, nil},
