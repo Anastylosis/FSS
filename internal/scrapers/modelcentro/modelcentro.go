@@ -101,6 +101,7 @@ var sites = []siteConfig{
 	{"denudeart", "denudeart.com", "DenudeArt", nil, nil},
 	{"hansthehornygrandpa", "hansthehornygrandpa.com", "Hans The Horny Grandpa", nil, nil},
 	{"rexringo", "rexringoxxx.xxx", "Rex Ringo", nil, nil},
+	{"samantha38g", "sam38g.com", "Samantha 38G", []string{"Samantha 38G"}, nil},
 }
 
 // matchReFor accepts the site's own domain plus any alias that redirects to it.

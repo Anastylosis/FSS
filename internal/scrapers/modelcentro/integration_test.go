@@ -558,3 +558,15 @@ func TestLiveRexringo(t *testing.T) {
 	}
 	testutil.RunLiveScrape(t, s, url, 2)
 }
+
+func TestLiveSamantha38g(t *testing.T) {
+	url := "https://sam38g.com/videos"
+	s, err := scraper.ForURL(url)
+	if err != nil {
+		t.Fatalf("no scraper matched %s: %v", url, err)
+	}
+	if s.ID() != "samantha38g" {
+		t.Fatalf("expected samantha38g, got %s", s.ID())
+	}
+	testutil.RunLiveScrape(t, s, url, 2)
+}
