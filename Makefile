@@ -121,6 +121,30 @@ vet: ## go vet on all packages (including integration-tagged).
 lint: vet ## Run go vet + golangci-lint.
 	$(GOLINT) run --timeout=5m
 
+# The go line of go.mod: the oldest toolchain an importer may build with.
+MIN_GO := $(shell awk '/^go [0-9]/ { print $$2; exit }' go.mod)
+PUBLIC_PKGS := ./scrapers/all/... ./scraper/... ./models/... ./match/... ./output/... ./parseutil/... ./nfo/... ./identify/...
+
+.PHONY: test-offline
+test-offline: ## Unit tests with the race detector and no network (loopback only), as CI's offline-isolation job.
+	$(GO) mod download
+	$(GO) build $(PKGS)
+	unshare -rn sh -c 'ip link set lo up && $(GO) test -race -count=1 $(PKGS)'
+
+.PHONY: min-go
+min-go: ## Build, vet and test the public packages with go.mod's minimum Go.
+	GOTOOLCHAIN=go$(MIN_GO) $(GO) build $(PKGS)
+	GOTOOLCHAIN=go$(MIN_GO) $(GO) vet $(PKGS)
+	GOTOOLCHAIN=go$(MIN_GO) $(GO) test -count=1 $(PUBLIC_PKGS)
+
+.PHONY: ci
+ci: lint test-offline min-go ## Every CI gate that can run locally. Run before pushing to master.
+	GOOS=windows $(GO) vet $(PKGS)
+	./packaging/aur/gen-srcinfo.sh --check
+	@want=$$(scripts/go-version.sh); got=$$(awk -F= '/^ARG GO_VERSION=/ { print $$2; exit }' Dockerfile); \
+	  [ "$$want" = "$$got" ] || { echo "Dockerfile GO_VERSION=$$got, go.mod builds with $$want"; exit 1; }
+	@echo "ci: all local gates passed"
+
 .PHONY: tidy
 tidy: ## go mod tidy.
 	$(GO) mod tidy
