@@ -22,7 +22,7 @@ func TestLiveThejerkygirls(t *testing.T) {
 }
 
 func TestLiveMugurporn(t *testing.T) {
-	url := "https://mugurporn.com/videos"
+	url := "https://mugursworld.com/videos"
 	s, err := scraper.ForURL(url)
 	if err != nil {
 		t.Fatalf("no scraper matched %s: %v", url, err)

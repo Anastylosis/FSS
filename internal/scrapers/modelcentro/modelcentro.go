@@ -36,7 +36,7 @@ var sites = []siteConfig{
 	{"lisariveraxo", "lisariveraxo.com", "Lisa Rivera XO", []string{"Lisa Rivera"}, nil},
 	{"krisskiss", "krisskiss.com", "KrissKiss", nil, nil},
 	{"monstermalesprod", "monstermalesprod.com", "Monster Males", nil, nil},
-	{"mugurporn", "mugurporn.com", "Mugur Porn", nil, nil},
+	{"mugurporn", "mugursworld.com", "Mugur Porn", nil, []string{"mugurporn.com"}},
 	{"naughtycolombia", "naughtycolombia.com", "Naughty Colombia", nil, nil},
 	{"nerdsofporn", "nerdsofporn.com", "Nerds of Porn", nil, nil},
 	{"niksindian", "niksindian.com", "Niks Indian", nil, nil},

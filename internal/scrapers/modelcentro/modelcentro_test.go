@@ -41,6 +41,7 @@ func TestMatchesURL(t *testing.T) {
 		{"videos page", "thejerkygirls", "https://thejerkygirls.com/videos", true},
 		{"videos trailing slash", "thejerkygirls", "https://thejerkygirls.com/videos/", true},
 		{"www prefix", "mugurporn", "https://www.mugurporn.com/videos", true},
+		{"moved domain", "mugurporn", "https://mugursworld.com/videos", true},
 		{"with query", "thiccvision", "https://thiccvision.com/videos?page=2", true},
 		{"scene page no match", "thejerkygirls", "https://thejerkygirls.com/scene/123/slug", false},
 		{"wrong domain", "thejerkygirls", "https://example.com/videos", false},
