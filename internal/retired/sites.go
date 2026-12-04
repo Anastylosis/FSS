@@ -21,5 +21,6 @@ var sites = []Site{
 	{Name: "Samantha Saint (Puba)", Date: "2026-10-01", Reason: "the public tour is gone and the catalogue is members-only", Hosts: []string{"samanthasaint.puba.com", "samanthafucks.com"}},
 	{Name: "Shyla Stylez (Puba)", Date: "2026-10-01", Reason: "the public tour is gone and the catalogue is members-only", Hosts: []string{"shyla.puba.com"}},
 	{Name: "Vanessa Cage (Puba)", Date: "2026-10-01", Reason: "the public tour is gone and the catalogue is members-only", Hosts: []string{"vanessacage.puba.com"}},
+	{Name: "Spanked Coeds", Date: "2026-11-29", Reason: "the domain now redirects to a casino spam page and /search.php 404s", Hosts: []string{"spankedcoeds.com"}},
 	{Name: "WTFPass network (17 sites)", Date: "2026-10-29", Reason: "every one of the 17 domains has served nginx's stock 404 on / and /videos/ since 2026-10-16", Hosts: []string{"wtfpass.com", "cashforsextape.com", "collegefuckparties.com", "dollsporn.com", "hdmassageporn.com", "hdsex18.com", "hardfuckgirls.com", "hardfucktales.com", "hersexdebut.com", "meetsuckandfuck.com", "mypickupgirls.com", "pandafuck.com", "pickupfuck.com", "privatesextapes.com", "publicsexadventures.com", "studentsexparties.com", "theartporn.com"}},
 }

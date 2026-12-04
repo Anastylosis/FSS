@@ -18,11 +18,10 @@ import (
 type SiteType int
 
 const (
-	TypeRSI          SiteType = iota // realspankingsinstitute.com — page-based (0-indexed, 12/page)
-	TypeSpankedCoeds                 // spankedcoeds.com — search API (1-indexed, 50/page)
-	TypeSTB                          // spankingteenbrandi.com — year-based navigation
-	TypeSTJ                          // spankingteenjessica.com — page-based (1-indexed, 15/page)
-	TypeBailey                       // spankingbailey.com — single page
+	TypeRSI    SiteType = iota // realspankingsinstitute.com — page-based (0-indexed, 12/page)
+	TypeSTB                    // spankingteenbrandi.com — year-based navigation
+	TypeSTJ                    // spankingteenjessica.com — page-based (1-indexed, 15/page)
+	TypeBailey                 // spankingbailey.com — single page
 )
 
 // maxPages bounds a paged walk at 12-50 scenes per page — past every site on
@@ -83,8 +82,6 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	switch s.cfg.Type {
 	case TypeRSI:
 		s.runPaged(ctx, studioURL, opts, out, 0, s.buildRSIURL, parseRSI)
-	case TypeSpankedCoeds:
-		s.runPaged(ctx, studioURL, opts, out, 1, s.buildSCURL, parseSpankedCoeds)
 	case TypeSTJ:
 		s.runPaged(ctx, studioURL, opts, out, 1, s.buildSTJURL, parseSTJ)
 	case TypeSTB:
@@ -295,63 +292,6 @@ func parseRSI(body []byte, base string) []listingItem {
 			date:  date,
 			thumb: base + "/" + thumb,
 		})
-	}
-	return items
-}
-
-// SpankedCoeds: spankedcoeds.com
-
-func (s *Scraper) buildSCURL(page int) string {
-	params := fmt.Sprintf("section=&implement=&position=&spanker=&model=&order_by=&per_page=50&page=%d", page)
-	return fmt.Sprintf("%s/search.php?v=%s", s.base, encodeBase64(params))
-}
-
-var (
-	scBlockRe = lazyre.New(`(?s)class="searchResults(?:First|Middle)">(.*?)<div style="clear: both;">`)
-	scThumbRe = lazyre.New(`src="(updates/\d+_\d+\.jpg)"`)
-	scTitleRe = lazyre.New(`(?s)class="episodeTitle"[^>]*>(.*?)</div>`)
-	scDescRe  = lazyre.New(`(?s)class="episodeDescription"[^>]*>(.*?)</div>`)
-	scDateRe  = lazyre.New(`(?s)class="episodeUpdate">Updated:\s*(.*?)</div>`)
-)
-
-func parseSpankedCoeds(body []byte, base string) []listingItem {
-	blocks := scBlockRe.FindAllSubmatch(body, -1)
-	seen := map[string]bool{}
-	var items []listingItem
-
-	for _, b := range blocks {
-		block := b[1]
-
-		tm := scThumbRe.FindSubmatch(block)
-		if tm == nil {
-			continue
-		}
-		thumb := string(tm[1])
-		id := extractThumbID(thumb)
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-
-		item := listingItem{
-			id:    id,
-			thumb: base + "/" + thumb,
-		}
-
-		if m := scTitleRe.FindSubmatch(block); m != nil {
-			item.title = strings.TrimSpace(html.UnescapeString(string(m[1])))
-		}
-		if m := scDescRe.FindSubmatch(block); m != nil {
-			item.description = strings.TrimSpace(html.UnescapeString(string(m[1])))
-		}
-		if m := scDateRe.FindSubmatch(block); m != nil {
-			dateStr := strings.TrimSpace(string(m[1]))
-			if t, err := time.Parse("Mon. Jan. 2, 2006", dateStr); err == nil {
-				item.date = t.UTC()
-			}
-		}
-
-		items = append(items, item)
 	}
 	return items
 }

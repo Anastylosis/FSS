@@ -29,34 +29,6 @@ Wed. Apr 30, 2026</a>
 </tr>
 </body></html>`
 
-const fixtureSC = `<html><body>
-<div>Page: 1 of 2</div>
-<div id="resultScenes">
-<div class="searchResultsFirst">
-<div class="resultSceneImages">
-<img src="updates/10582_001.jpg" alt="Scene 1" />
-</div>
-<div class="resultSceneData">
-<div class="episodeTitle">Jenna: Bedroom Punishment (Part 1)</div>
-<div class="episodeDescription">A sound belting for Jenna.</div>
-<div class="episodeUpdate">Updated: Wed. May. 06, 2026</div>
-</div>
-<div style="clear: both;"></div>
-</div>
-<div class="searchResultsMiddle">
-<div class="resultSceneImages">
-<img src="updates/10580_003.jpg" alt="Scene 2" />
-</div>
-<div class="resultSceneData">
-<div class="episodeTitle">Bailey &amp; Chloe: Double Trouble</div>
-<div class="episodeDescription">Both girls get spanked hard.</div>
-<div class="episodeUpdate">Updated: Mon. May. 04, 2026</div>
-</div>
-<div style="clear: both;"></div>
-</div>
-</div>
-</body></html>`
-
 const fixtureSTB = `<html><body>
 <td class="mainText" style="padding-left: 5px; vertical-align: top;">
 <div style="text-align: right; float: left; width: 125px;"><a href="viewImage.php?v=dXBkYXRlSWQ9MTc5Nw=="><img src="updates/1797_029.jpg" border="0"></a></div>
@@ -134,25 +106,6 @@ func TestParseRSI(t *testing.T) {
 	}
 	if items[1].id != "13986" {
 		t.Errorf("item[1].id = %q, want %q", items[1].id, "13986")
-	}
-}
-
-func TestParseSpankedCoeds(t *testing.T) {
-	items := parseSpankedCoeds([]byte(fixtureSC), "https://spankedcoeds.com")
-	if len(items) != 2 {
-		t.Fatalf("got %d items, want 2", len(items))
-	}
-	if items[0].id != "10582" {
-		t.Errorf("item[0].id = %q, want %q", items[0].id, "10582")
-	}
-	if items[0].title != "Jenna: Bedroom Punishment (Part 1)" {
-		t.Errorf("item[0].title = %q", items[0].title)
-	}
-	if items[0].description != "A sound belting for Jenna." {
-		t.Errorf("item[0].description = %q", items[0].description)
-	}
-	if items[1].title != "Bailey & Chloe: Double Trouble" {
-		t.Errorf("item[1].title = %q, want %q", items[1].title, "Bailey & Chloe: Double Trouble")
 	}
 }
 

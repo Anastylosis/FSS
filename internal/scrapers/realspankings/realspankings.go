@@ -7,7 +7,6 @@ import (
 
 var sites = []realspankingsutil.SiteConfig{
 	{SiteID: "realspankingsinstitute", Domain: "www.realspankingsinstitute.com", StudioName: "Real Spankings Institute", Type: realspankingsutil.TypeRSI},
-	{SiteID: "spankedcoeds", Domain: "spankedcoeds.com", StudioName: "Spanked Coeds", Type: realspankingsutil.TypeSpankedCoeds},
 	{SiteID: "spankingteenbrandi", Domain: "spankingteenbrandi.com", StudioName: "Spanking Teen Brandi", Type: realspankingsutil.TypeSTB},
 	{SiteID: "spankingteenjessica", Domain: "spankingteenjessica.com", StudioName: "Spanking Teen Jessica", Type: realspankingsutil.TypeSTJ},
 	{SiteID: "spankingbailey", Domain: "spankingbailey.com", StudioName: "Spanking Bailey", Type: realspankingsutil.TypeBailey},
