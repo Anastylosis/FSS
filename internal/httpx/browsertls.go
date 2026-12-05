@@ -96,14 +96,14 @@ func browserTransport() http.RoundTripper {
 	browserTLSOnce.Do(func() {
 		var protocols http.Protocols
 		protocols.SetUnencryptedHTTP2(true)
-		browserTLSTransport = browserScheme{&http.Transport{
+		browserTLSTransport = &funnel{browserScheme{&http.Transport{
 			Protocols: &protocols,
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				return dialBrowserTLS(ctx, network, addr)
 			},
 			MaxIdleConnsPerHost: 4,
 			IdleConnTimeout:     90 * time.Second,
-		}}
+		}}}
 	})
 	return browserTLSTransport
 }

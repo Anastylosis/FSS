@@ -1,0 +1,6 @@
+# fss exchange v1
+method: GET
+url: https://www.kristenbjorn.com/video-2613/dream-come-true-raw-seba-tiago-santana
+status: 200
+body-file: ../detail.html
+

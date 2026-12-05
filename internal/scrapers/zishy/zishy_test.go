@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -34,15 +35,9 @@ func TestID(t *testing.T) {
 // The site's TLS stack offers nothing Go's default cipher list will negotiate,
 // so a plain client cannot complete the handshake at all.
 func TestUsesTheLegacyTLSClient(t *testing.T) {
-	tr, ok := New().Client.Transport.(*http.Transport)
-	if !ok {
-		t.Fatalf("Transport is %T, want *http.Transport", New().Client.Transport)
-	}
-	if tr.TLSClientConfig == nil {
-		t.Fatal("the default transport cannot reach zishy.com — the legacy TLS client is required")
-	}
-	if tr.TLSClientConfig.InsecureSkipVerify {
-		t.Error("certificates must still be verified")
+	got := New().Client.Transport
+	if got != httpx.NewLegacyTLSClient(0).Transport {
+		t.Errorf("Transport is %T, not the legacy-TLS pool — the default transport cannot reach zishy.com", got)
 	}
 }
 

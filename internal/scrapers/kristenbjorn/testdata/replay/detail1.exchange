@@ -1,0 +1,6 @@
+# fss exchange v1
+method: GET
+url: https://www.kristenbjorn.com/video-2675/fire-dance-remastered-7-carlos-caballero-erik-noguiera-mauricio-goldstein-and-mukhtar-safarov
+status: 200
+body-file: ../detail.html
+

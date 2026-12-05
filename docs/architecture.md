@@ -257,6 +257,8 @@ All scrapers share a single HTTP transport (`MaxIdleConnsPerHost: 10`) for conne
 
 `httpx.NewClient(timeout)` creates a client using the shared transport.
 
+- **Record and replay**: the shared, legacy-TLS and browser-TLS transports each sit under a small `funnel` (`internal/httpx/funnel.go`) that costs one atomic load per request when nothing is enabled. With `FSS_RECORD_DIR` set, every exchange that crosses it (`Do`, `DoJSON`, `DoWithStatus` and clients from `NewClient`, `NewRetryClient`, `NewGraphQLRetryClient`, `NewLegacyTLSClient`, `NewBrowserTLSClient`) is written as one `.exchange` file: method, URL, request headers worth reviewing, request body (or its hash above 4 KiB), status, response headers and the raw response body. Credentials are scrubbed on the way to disk (cookies, `Authorization`, API-key and token headers, `Set-Cookie`, signed or secret query parameters, and the same names inside JSON and form request bodies), and the caller sees the response unchanged. In tests, `httpx.ReplayFixtures(t, dir)` routes every httpx client through a `ReplayTransport` that answers by method, URL and body hash with no network, fails the test naming any unmatched request, and reports recordings never asked for (`AssertAllUsed`). Replay answers by the original URL, so a scraper that follows absolute `<loc>` URLs needs no host rewriting. See `CONTRIBUTING.md` for the workflow.
+
 ## Config System
 
 **File:** `internal/config/config.go`

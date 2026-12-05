@@ -346,6 +346,61 @@ A quick way to spot the problem in an existing test: an offline `TestListScenes`
 should run in ~0.00s. If it takes hundreds of milliseconds, it is talking to
 something.
 
+#### Turning a live failure into an offline fixture: record, trim, replay
+
+`httpx` can record what a scraper fetched and replay it with no network. This
+replaces `SitemapServer`'s host rewriting for new tests: replay answers by the
+original URL, so absolute `<loc>` URLs from a sitemap work untouched.
+
+1. **Record.** Run the failing scrape into an empty directory:
+
+   ```bash
+   FSS_RECORD_DIR=/tmp/rec fss scrape https://example.com/videos
+   ```
+
+   Every request through `httpx` becomes one file,
+   `example.com_GET_videos_1a2b3c4d.exchange` (`host_METHOD_path_hash`, with
+   `_2`, `_3` for repeats of the same request such as a retried 503). The
+   format is plain text and the body is raw, so it reads and diffs like the page:
+
+   ```
+   # fss exchange v1
+   method: GET
+   url: https://example.com/videos?page=2&token=REDACTED
+   request-header: Accept: text/html
+   status: 200
+   response-header: Content-Type: text/html
+
+   <html>… raw body …
+   ```
+
+   Cookies, `Authorization`, API-key/token headers, `Set-Cookie`, query
+   parameters such as `token`, `key`, `signature`, `X-Amz-*`, and the same
+   names inside JSON/form request bodies are written as `REDACTED`. Redaction
+   is by name: read the files before committing, because a secret in a path
+   segment or a response body is not caught. Do not record into a directory
+   that already holds recordings; stale files from an earlier run linger.
+2. **Trim.** Delete exchanges the test does not need, cut the body down to the
+   markup the parser reads, or point several exchanges at one file with
+   `body-file: ../detail.html` in place of an inline body.
+3. **Commit** the directory under `testdata/` (e.g. `testdata/replay/`).
+4. **Replay** in the test; nothing else is needed, no `httptest` server and no
+   `s.Client` override:
+
+   ```go
+   rt := httpx.ReplayFixtures(t, "testdata/replay")
+   s := New()
+   ch, _ := s.ListScenes(ctx, "https://example.com", scraper.ListOpts{})
+   // ... assertions ...
+   rt.AssertAllUsed() // fails for a recording nothing requested
+   ```
+
+   An unmatched request fails the test naming its method and URL, and the
+   scraper sees an error. `ReplayFixtures` is process-global, so a test that
+   uses it must not call `t.Parallel()`. `arx` and `kristenbjorn`
+   (`TestListScenes`) are worked examples. In a test, `httpx.RecordTo(t, dir)`
+   records the same way.
+
 For live integration smoke tests that hit the real site, use the shared `testutil` helper. Each scraper has an `integration_test.go` like:
 
 ```go

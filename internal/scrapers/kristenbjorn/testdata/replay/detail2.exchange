@@ -1,0 +1,6 @@
+# fss exchange v1
+method: GET
+url: https://www.kristenbjorn.com/video-2639/in-hot-water-victor-ferraz-charlie-ferreira
+status: 200
+body-file: ../detail.html
+

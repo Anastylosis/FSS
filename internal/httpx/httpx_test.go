@@ -494,10 +494,11 @@ func TestNewLegacyTLSClient(t *testing.T) {
 		t.Errorf("Timeout = %v", c.Timeout)
 	}
 
-	tr, ok := c.Transport.(*http.Transport)
+	f, ok := c.Transport.(*funnel)
 	if !ok {
-		t.Fatalf("Transport is %T, want *http.Transport", c.Transport)
+		t.Fatalf("Transport is %T, want *funnel", c.Transport)
 	}
+	tr := f.next.(*http.Transport)
 	if tr.TLSClientConfig == nil {
 		t.Fatal("TLSClientConfig is nil")
 	}
@@ -519,10 +520,11 @@ func TestNewLegacyTLSClient(t *testing.T) {
 	}
 
 	// The default client must keep Go's own list.
-	def, ok := NewClient(time.Second).Transport.(*http.Transport)
+	df, ok := NewClient(time.Second).Transport.(*funnel)
 	if !ok {
 		t.Fatalf("default transport is %T", NewClient(time.Second).Transport)
 	}
+	def := df.next.(*http.Transport)
 	if def.TLSClientConfig != nil {
 		t.Error("the default client must not inherit the widened cipher list")
 	}
@@ -788,7 +790,7 @@ func TestEmptyOKBodyIsStillMalformed(t *testing.T) {
 
 func TestTransportsHonourProxyEnvironment(t *testing.T) {
 	for name, rt := range map[string]http.RoundTripper{"shared": sharedTransport, "legacy": legacyTLSTransport} {
-		if tr := rt.(*http.Transport); tr.Proxy == nil {
+		if tr := rt.(*funnel).next.(*http.Transport); tr.Proxy == nil {
 			t.Errorf("%s transport ignores HTTP(S)_PROXY", name)
 		}
 	}

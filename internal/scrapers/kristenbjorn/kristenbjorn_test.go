@@ -198,20 +198,12 @@ func TestToSceneDropsPageWithoutVideoObject(t *testing.T) {
 // ---- end-to-end ----
 
 func TestListScenes(t *testing.T) {
-	// The scraper follows each <loc> verbatim, so the fixture's live host must
-	// be rewritten to this server. Overriding siteBase only redirects the
-	// sitemap request; the detail fetches would still go to kristenbjorn.com.
-	srv := testutil.SitemapServer(t, "https://www.kristenbjorn.com",
-		readFixture(t, "sitemap.xml"), readFixture(t, "detail.html"))
-
-	orig := siteBase
-	siteBase = srv.URL
-	defer func() { siteBase = orig }()
+	// The fixtures answer by the sitemap's own live URLs, so no host is
+	// rewritten and an unrecorded fetch fails the test instead of leaving it.
+	rt := httpx.ReplayFixtures(t, "testdata/replay")
 
 	s := New()
-	s.Client = srv.Client()
-
-	ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+	ch, err := s.ListScenes(context.Background(), "https://www.kristenbjorn.com", scraper.ListOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,10 +213,8 @@ func TestListScenes(t *testing.T) {
 		t.Fatalf("got %d scenes, want 3", len(scenes))
 	}
 	for _, sc := range scenes {
-		// scene.URL is the URL that was actually fetched — if it is not on the
-		// test server, this test just scraped the live site.
-		if !strings.HasPrefix(sc.URL, srv.URL) {
-			t.Errorf("scene %s fetched %q, which is not the test server", sc.ID, sc.URL)
+		if !strings.HasPrefix(sc.URL, "https://www.kristenbjorn.com/video-") {
+			t.Errorf("scene %s has URL %q", sc.ID, sc.URL)
 		}
 		if sc.SiteID != siteID || sc.Studio != studioName {
 			t.Errorf("scene %s: SiteID=%q Studio=%q", sc.ID, sc.SiteID, sc.Studio)
@@ -233,6 +223,7 @@ func TestListScenes(t *testing.T) {
 			t.Errorf("scene %s incomplete: %+v", sc.ID, sc)
 		}
 	}
+	rt.AssertAllUsed()
 }
 
 func TestSitemapErrorIsReported(t *testing.T) {

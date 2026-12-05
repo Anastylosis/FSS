@@ -281,13 +281,13 @@ func RequestID(ctx context.Context) uint64 {
 
 // sharedTransport is reused across all scrapers so TCP/TLS connections are
 // pooled per host instead of being re-established on every request.
-var sharedTransport http.RoundTripper = &http.Transport{
+var sharedTransport http.RoundTripper = &funnel{&http.Transport{
 	Proxy:               http.ProxyFromEnvironment,
 	MaxIdleConns:        100,
 	MaxIdleConnsPerHost: 10,
 	IdleConnTimeout:     90 * time.Second,
 	ForceAttemptHTTP2:   true,
-}
+}}
 
 // NewClient returns an http.Client backed by the shared transport.
 func NewClient(timeout time.Duration) *http.Client {
@@ -299,7 +299,7 @@ func NewClient(timeout time.Duration) *http.Client {
 
 // legacyTLSTransport is a separate pool for hosts whose TLS stack predates
 // Go's default cipher list. See NewLegacyTLSClient.
-var legacyTLSTransport http.RoundTripper = &http.Transport{
+var legacyTLSTransport http.RoundTripper = &funnel{&http.Transport{
 	Proxy:               http.ProxyFromEnvironment,
 	MaxIdleConns:        100,
 	MaxIdleConnsPerHost: 10,
@@ -319,7 +319,7 @@ var legacyTLSTransport http.RoundTripper = &http.Transport{
 			tls.TLS_RSA_WITH_AES_256_GCM_SHA384,
 		},
 	},
-}
+}}
 
 // NewLegacyTLSClient returns a client for hosts that cannot complete a
 // handshake with Go's default cipher list. Certificates are still verified —

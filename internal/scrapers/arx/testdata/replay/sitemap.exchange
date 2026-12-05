@@ -1,0 +1,6 @@
+# fss exchange v1
+method: GET
+url: https://honeytrans.com/sitemap.xml
+status: 200
+body-file: ../sitemap.xml
+

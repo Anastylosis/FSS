@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -242,17 +243,12 @@ func TestTitleCaseSlug(t *testing.T) {
 // ---- end-to-end ----
 
 func TestListScenes(t *testing.T) {
-	// fetchSitemap follows each <loc> verbatim, so the fixture's live host must
-	// be rewritten to this server. Setting s.base only redirects the sitemap
-	// request; the detail fetches would still go to honeytrans.com.
-	srv := testutil.SitemapServer(t, "https://honeytrans.com",
-		readFixture(t, "sitemap.xml"), readFixture(t, "detail.html"))
+	// The fixtures answer by the sitemap's own live URLs, so no host is
+	// rewritten and an unrecorded fetch fails the test instead of leaving it.
+	rt := httpx.ReplayFixtures(t, "testdata/replay")
 
 	s := newScraper(siteByID(t, "honeytrans"))
-	s.Client = srv.Client()
-	s.base = srv.URL
-
-	ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+	ch, err := s.ListScenes(context.Background(), "https://honeytrans.com", scraper.ListOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,15 +258,14 @@ func TestListScenes(t *testing.T) {
 		t.Fatalf("got %d scenes, want 3", len(scenes))
 	}
 	for _, sc := range scenes {
-		// scene.URL is the URL that was actually fetched — if it is not on the
-		// test server, this test just scraped the live site.
-		if !strings.HasPrefix(sc.URL, srv.URL) {
-			t.Errorf("scene %s fetched %q, which is not the test server", sc.ID, sc.URL)
+		if !strings.HasPrefix(sc.URL, "https://honeytrans.com/scenes/") {
+			t.Errorf("scene %s has URL %q", sc.ID, sc.URL)
 		}
 		if sc.Title == "" || sc.Date.IsZero() || len(sc.Performers) == 0 {
 			t.Errorf("scene %s incomplete: %+v", sc.ID, sc)
 		}
 	}
+	rt.AssertAllUsed()
 }
 
 func TestSitemapErrorIsReported(t *testing.T) {
