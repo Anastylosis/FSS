@@ -1,0 +1,10 @@
+Incremental scrape: https://goldenallnew.example.com
+  fetching: 1 scenes (<N>s elapsed)  fetching: 2 scenes (<N>s elapsed)  fetching: 3 scenes (<N>s elapsed)  fetching: 4 scenes (<N>s elapsed)  fetching: 5 scenes (<N>s elapsed)  fetching: 6 scenes (<N>s elapsed)  fetching: 7 scenes (<N>s elapsed)  fetching: 8 scenes (<N>s elapsed)  fetching: 9 scenes (<N>s elapsed)  fetching: 10 scenes (<N>s elapsed)  fetching: 11 scenes (<N>s elapsed)  fetching: 12 scenes (<N>s elapsed)
+  12 new, 12 existing → 24 total
+Done: 24 scenes saved (<N>s elapsed).
+--- stderr ---
+
+[warn] goldenallnew: this scrape re-saw 0 of 12 stored scenes (0%) — the site or the scraper may have changed
+
+[warn] goldenallnew: all 12 scenes this scrape collected are new, and none of the 12 stored scenes came back — the scraper may have changed how it derives scene IDs
+       incremental adds them beside the stored scenes, so the store may now hold the catalogue twice; check https://goldenallnew.example.com if this is unexpected

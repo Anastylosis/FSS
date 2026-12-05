@@ -17,6 +17,8 @@ import (
 const (
 	refusalZeroScenes        = "zero_scenes"
 	refusalCoverageCollapse  = "coverage_collapse"
+	refusalAllNew            = "all_new"
+	refusalFieldChurn        = "field_churn"
 	statusSaved              = "saved"
 	statusPartial            = "partial"
 	statusRefused            = "refused"
@@ -79,6 +81,7 @@ type targetOutcome struct {
 	saved            int
 	written          []string
 	refusal          string
+	guards           []string
 }
 
 type failureCounts struct {
@@ -119,6 +122,7 @@ type scrapeTargetResult struct {
 	Written        []string        `json:"written"`
 	ElapsedSeconds float64         `json:"elapsedSeconds"`
 	RefusalReason  string          `json:"refusalReason,omitempty"`
+	GuardWarnings  []string        `json:"guardWarnings,omitempty"`
 }
 
 type scrapeSummaryResult struct {
@@ -161,6 +165,7 @@ func buildTargetResult(r scrapeRun, tgt scrapeTarget, oc *targetOutcome, status 
 		URL: tgt.url, SiteID: oc.siteID, Creator: tgt.creator, Mode: r.mode(),
 		Language: oc.language, Status: status, ScenesSaved: oc.saved,
 		Written: oc.written, ElapsedSeconds: elapsed, RefusalReason: oc.refusal,
+		GuardWarnings: oc.guards,
 	}
 	if res.Written == nil {
 		res.Written = []string{}

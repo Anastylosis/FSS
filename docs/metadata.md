@@ -107,6 +107,12 @@ Two things this deliberately does *not* do:
 
 - **Detect partial loss.** A scrape returning 2 of 3 tags wins outright. Only
   wholly-empty fields fall back.
+- **Catch wrong values.** A parser that returns the *wrong* non-empty value
+  passes straight through. That case is the field-churn guard's: a run in
+  which more than half of the re-collected scenes changed their title or
+  performers prompts before an authoritative save (date changes are reported
+  only). See
+  [usage.md](usage.md#field-churn-and-all-new-scrapes).
 - **Allow genuine removals.** A field the site really emptied stays populated.
   That is the accepted cost; losing a catalogue to a parser bug is worse.
 

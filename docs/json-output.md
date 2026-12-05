@@ -51,7 +51,7 @@ Branch on `code`. The `message` is for people and its wording can change.
 | `unsupported_url` | No scraper handles the URL | `fss check` / `fss detect` |
 | `transport` | A page never arrived (network, 5xx, 403, 429). See `httpStatus` | Retry later, raise `--delay` |
 | `parse` | A page arrived but could not be read; the site probably changed | Report it, retrying will not help |
-| `refused` | fss declined to save. `reason` is `zero_scenes` or `coverage_collapse` | Inspect, then `--force` if the site really shrank |
+| `refused` | fss declined to save. `reason` is `zero_scenes`, `coverage_collapse`, `all_new` or `field_churn` | Inspect, then `--force` if the site really changed |
 | `interrupted` | SIGINT/SIGTERM. Partial results were saved | Re-run; see the no-resume caveat in usage.md |
 | `stash_unreachable` | Stash did not answer | Check `stash_url` / API key |
 | `error` | Anything else | Read `message` |
@@ -283,7 +283,7 @@ the exit code is non-zero, `ok` is `false`, and `result` is still filled in.
 
 `--format` is not `-o/--output`: `--output json,csv` chooses which export files are written, `--format json` chooses how the run is reported. They combine freely.
 
-The run never prompts. A `--full`/`--refresh` whose coverage collapsed is refused unless `--force` is given, as when stdin is not a terminal. Exit codes are unchanged (0 success, 1 failure, 2 refused, 3 interrupted) and the summary's `ok` is true exactly when the exit code is 0.
+The run never prompts. A `--full`/`--refresh` that trips a save guard (coverage collapse, all-new, field churn) is refused unless `--force` is given, as when stdin is not a terminal. Exit codes are unchanged (0 success, 1 failure, 2 refused, 3 interrupted) and the summary's `ok` is true exactly when the exit code is 0.
 
 Target line, written when a target finishes:
 
@@ -320,6 +320,7 @@ Target result fields:
 | `written` | The database file when `--db` is in use, plus the export files (`.json`/`.csv`); empty when nothing was saved |
 | `elapsedSeconds` | Wall time for this target |
 | `refusalReason` | Present when `status` is `refused` |
+| `guardWarnings` | The save guards this run tripped, in the order `coverage_collapse`, `all_new`, `field_churn`; absent when none did. Present on an incremental run too, which only reports them |
 
 `status` values:
 
@@ -336,5 +337,9 @@ Target result fields:
 
 - `zero_scenes`: a `--full`/`--refresh` collected nothing for a studio that already holds scenes; `--force` overrides.
 - `coverage_collapse`: a completed traversal re-saw under half of at least 10 stored scenes and the save was declined. For `--full`/`--refresh` the save is declined without `--force`, since JSON mode never prompts; an incremental run only reports it on stderr.
+- `all_new`: a completed traversal collected at least half as many scenes as the studio holds (at least 10) and none was already stored: the scraper probably changed how it derives IDs. It always fires together with `coverage_collapse`, which is then the reason; `guardWarnings` carries both.
+- `field_churn`: more than half of at least 10 re-collected scenes came back with a different title or performer list. Date churn is only reported: it appears in `guardWarnings` but never refuses a save.
+
+When several guards fire, the reason is the first in `guardWarnings`. See [usage.md](usage.md#field-churn-and-all-new-scrapes) for what each compares.
 
 Targets dropped by `--stale` are not reported as lines.

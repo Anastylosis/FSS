@@ -1,8 +1,12 @@
 package cmd
 
 import (
+	"fmt"
+	"sort"
+	"strings"
 	"time"
 
+	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
 )
 
@@ -30,7 +34,15 @@ type coverage struct {
 	seen      int // live stored scenes this scrape re-collected
 	dropped   int // stored scenes, live or deleted, this scrape did not re-collect
 	fresh     int // distinct scenes this scrape collected, before any carry-forward
+	newScenes int // fresh scenes matching no stored scene, live or deleted
+	churn     fieldChurn
 	traversal
+}
+
+// fieldChurn counts live stored scenes this scrape re-collected with a
+// different non-empty value. A blank is not churn: preserveEnrichment owns it.
+type fieldChurn struct {
+	title, date, performers int
 }
 
 const (
@@ -41,6 +53,11 @@ const (
 	// minStoredForCoverageCheck keeps the ratio off small studios, where one
 	// or two scenes swing it past any threshold.
 	minStoredForCoverageCheck = 10
+	// fieldChurnRatio is the share of re-collected scenes a field may change on
+	// in one run. A parser reading the wrong element changes nearly all of
+	// them; a site correcting its own data changes a few.
+	fieldChurnRatio        = 0.5
+	minReseenForChurnCheck = minStoredForCoverageCheck
 )
 
 func coverageOf(existing map[sceneKey]models.Scene, seen map[sceneKey]bool, tr traversal) coverage {
@@ -68,6 +85,45 @@ func (c coverage) collapsed() bool {
 		return false
 	}
 	return float64(c.seen)/float64(c.stored) < coverageCollapseRatio
+}
+
+// churnedFields names the fields that changed on more than fieldChurnRatio of
+// the re-collected scenes, with their counts, in a fixed order.
+func (c coverage) churnedFields() []string {
+	if c.seen < minReseenForChurnCheck || c.incomplete {
+		return nil
+	}
+	var out []string
+	for _, f := range []struct {
+		name string
+		n    int
+	}{{"title", c.churn.title}, {"date", c.churn.date}, {"performers", c.churn.performers}} {
+		if float64(f.n)/float64(c.seen) > fieldChurnRatio {
+			out = append(out, fmt.Sprintf("%s in %d of %d (%d%%)", f.name, f.n, c.seen, f.n*100/c.seen))
+		}
+	}
+	return out
+}
+
+// churnBlocks reports field churn worth asking about. Dates only report:
+// several scrapers derive them from "3 days ago" against the scrape time, so
+// they move on every run of a working scraper.
+func (c coverage) churnBlocks() bool {
+	if c.seen < minReseenForChurnCheck || c.incomplete {
+		return false
+	}
+	return float64(c.churn.title)/float64(c.seen) > fieldChurnRatio ||
+		float64(c.churn.performers)/float64(c.seen) > fieldChurnRatio
+}
+
+// allNew reports a catalogue-sized set of scenes none of which the store knows:
+// the scraper probably changed how it derives IDs. A smaller unknown set is a
+// collapse, not drift, and has its own guard.
+func (c coverage) allNew() bool {
+	if c.stored < minStoredForCoverageCheck || c.incomplete || c.stoppedEarly || c.fresh == 0 {
+		return false
+	}
+	return c.newScenes == c.fresh && float64(c.fresh) >= coverageCollapseRatio*float64(c.stored)
 }
 
 func (c coverage) percent() int {
@@ -99,7 +155,7 @@ type mergeOutcome struct {
 // mergeRun is the one place the three scrape modes differ: the absent policy.
 // An incomplete traversal never drops or soft-deletes, since an unreached scene
 // may simply not have been fetched.
-func mergeRun(existing, fresh []models.Scene, tr traversal, policy absentPolicy, preserve bool, now time.Time) mergeOutcome {
+func mergeRun(existing, fresh []models.Scene, tr traversal, policy absentPolicy, preserve bool, now time.Time, cr churnRules) mergeOutcome {
 	existingByKey := make(map[sceneKey]models.Scene, len(existing))
 	for _, s := range existing {
 		existingByKey[keyOf(s)] = s
@@ -107,6 +163,7 @@ func mergeRun(existing, fresh []models.Scene, tr traversal, policy absentPolicy,
 
 	out := mergeOutcome{scenes: make([]models.Scene, 0, len(fresh)+len(existing))}
 	seen := make(map[sceneKey]bool, len(fresh))
+	var churn fieldChurn
 	for _, s := range fresh {
 		k := keyOf(s)
 		if seen[k] {
@@ -114,6 +171,9 @@ func mergeRun(existing, fresh []models.Scene, tr traversal, policy absentPolicy,
 		}
 		seen[k] = true
 		if prev, ok := existingByKey[k]; ok {
+			if prev.DeletedAt == nil {
+				cr.count(&churn, s, prev)
+			}
 			s = carryOver(s, prev, preserve)
 		} else {
 			out.newCount++
@@ -139,7 +199,51 @@ func mergeRun(existing, fresh []models.Scene, tr traversal, policy absentPolicy,
 	}
 
 	out.cov = coverageOf(existingByKey, seen, tr)
+	out.cov.newScenes = out.newCount
+	out.cov.churn = churn
 	return out
+}
+
+// churnRules says how to compare a re-collected scene with its stored copy.
+// Operator relabelling is not churn: --performer replaces every credit, and a
+// creator file folds branding on the fresh side only, so it is applied to the
+// stored side too.
+type churnRules struct {
+	skipPerformers bool
+	canon          func(studio string, names []string) []string
+}
+
+func (cr churnRules) count(c *fieldChurn, fresh, stored models.Scene) {
+	if a, b := match.NormalizeName(fresh.Title), match.NormalizeName(stored.Title); a != "" && b != "" && a != b {
+		c.title++
+	}
+	if !fresh.Date.IsZero() && !stored.Date.IsZero() && fresh.Date.UTC().Format(time.DateOnly) != stored.Date.UTC().Format(time.DateOnly) {
+		c.date++
+	}
+	if cr.skipPerformers {
+		return
+	}
+	prev := stored.Performers
+	if cr.canon != nil {
+		prev = cr.canon(stored.Studio, prev)
+	}
+	if a, b := nameSet(fresh.Performers), nameSet(prev); a != "" && b != "" && a != b {
+		c.performers++
+	}
+}
+
+// nameSet is an order- and duplicate-insensitive key for a name list.
+func nameSet(names []string) string {
+	keys := make([]string, 0, len(names))
+	seen := map[string]bool{}
+	for _, n := range names {
+		if k := match.NormalizeName(n); k != "" && !seen[k] {
+			seen[k] = true
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	return strings.Join(keys, "\x00")
 }
 
 // carryOver folds a stored scene into the freshly-scraped one that replaces it:

@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -416,4 +417,58 @@ func baseNames(paths []string) []string {
 		out[i] = filepath.Base(p)
 	}
 	return out
+}
+
+var goldenGuardOnce sync.Once
+
+// The guards' warnings go to stderr, so the text goldens hold both streams.
+func TestGoldenScrapeGuards(t *testing.T) {
+	const churnURL, newURL = "https://goldenchurn.example.com", "https://goldenallnew.example.com"
+	day := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	seed := func(url, site string) []models.Scene {
+		var out []models.Scene
+		for i := 0; i < 12; i++ {
+			out = append(out, models.Scene{ID: fmt.Sprint(i), SiteID: site, StudioURL: url, Title: fmt.Sprintf("Scene %d", i),
+				URL: fmt.Sprintf("%s/v/%d", url, i), Date: day.AddDate(0, 0, i), ScrapedAt: day})
+		}
+		return out
+	}
+	goldenGuardOnce.Do(func() {
+		churned := seed(churnURL, "goldenchurn")
+		for i := range churned {
+			churned[i].Title = "Golden Site"
+		}
+		renamed := seed(newURL, "goldenallnew")
+		for i := range renamed {
+			renamed[i].ID = "n" + renamed[i].ID
+		}
+		scraper.Register(&fakePartial{id: "goldenchurn", url: churnURL, scenes: churned})
+		scraper.Register(&fakePartial{id: "goldenallnew", url: newURL, scenes: renamed})
+	})
+	withPrompt(t, false, "")
+
+	for _, tc := range []struct{ name, url, site, mode string }{
+		{"scrape_churn", churnURL, "goldenchurn", "--refresh"},
+		{"scrape_allnew", newURL, "goldenallnew", ""},
+	} {
+		for _, format := range []string{"text", "json"} {
+			dir := t.TempDir()
+			if err := store.NewFlat(dir, []string{"json"}).Save(store.KeyFor(tc.url), seed(tc.url, tc.site)); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"scrape", "--delay", "0", "--db=", "--creators-dir", t.TempDir(), "--out-dir", dir, "--output", "json"}
+			if tc.mode != "" {
+				args = append(args, tc.mode)
+			}
+			if format == "json" {
+				args = append(args, "--format", "json")
+			}
+			var out string
+			stderr := captureStderr(t, func() { out, _ = runGolden(t, append(args, tc.url)...) })
+			if format == "text" {
+				out += "--- stderr ---\n" + stderr
+			}
+			checkGolden(t, tc.name+"."+format+".golden", normalizeOut(out, dir))
+		}
+	}
 }

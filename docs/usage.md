@@ -34,7 +34,7 @@ For choosing a store, inspecting a database, and moving between the two, see [st
 | `--workers`, `-w` | int | 0 | Max parallel metadata fetchers; `0` (the default, also `workers: 0` in config) lets each scraper use its own default pool size. **Changed:** the config default used to be 3, which silently overrode every scraper's own default (4, 6, 8 …); only an explicit value now does. Every scraper with a detail pool honours it; a scraper that caps its concurrency for the origin's sake (a listing walk that degrades under fan-out) says so in `docs/scrapers.md` |
 | `--full` | bool | false | Full traversal (no early-stop); preserves price history; drops scenes no longer on the site |
 | `--refresh` | bool | false | Re-fetch metadata for all known scenes; soft-delete missing ones |
-| `--force` | bool | false | Allow a destructive `--full`/`--refresh` against a populated studio without being asked — covers both the 0-scene case and a coverage collapse (see [Broken-scraper detection](#broken-scraper-detection)) |
+| `--force` | bool | false | Allow a destructive `--full`/`--refresh` against a populated studio without being asked — covers the 0-scene case, a coverage collapse, field churn and an all-new scrape (see [Broken-scraper detection](#broken-scraper-detection)) |
 | `--no-preserve` | bool | false | Let a re-scrape blank fields it no longer returns. By default a fresh scene inherits any field it left empty from the stored one, so a broken parser cannot wipe metadata — see [metadata.md](metadata.md) |
 | `--output`, `-o` | string | `json` | Export format(s): `json`, `csv`, or `json,csv` |
 | `--out-dir` | string | `.` | Output directory |
@@ -337,7 +337,7 @@ fss completion fish | source            # fish
 |------|---------|
 | 0 | Success. A traversal that merely came back incomplete (some pages failed but scenes were saved) still exits 0. |
 | 1 | Failure: an error, any `scrape` target failing, `stash import --apply` with failed scenes, `fss import` with unreadable or unsaveable files, or a `fss doctor` check failing. |
-| 2 | A save was refused or declined and nothing was written: the 0-scene guard, or a coverage-collapse prompt answered no or skipped because stdin is not a terminal (`--force` overrides both). |
+| 2 | A save was refused or declined and nothing was written: the 0-scene guard, or a coverage-collapse, field-churn or all-new prompt answered no or skipped because stdin is not a terminal (`--force` overrides all of them). |
 | 3 | Interrupted by SIGINT/SIGTERM. Partial results may have been saved; later targets did not run. |
 
 With several `scrape` targets the most severe code wins (3, then 1, then 2). Errors print once, without the flag list.
@@ -754,6 +754,84 @@ fewer than 10 stored scenes), counts only live stored scenes, and refuses if the
 studio cannot be re-read to check. Scenes already soft-deleted are excluded from
 the coverage figures, and from the incremental run's `KnownIDs`, so a scene the
 site brings back is revived by the next incremental run.
+
+#### Field churn and all-new scrapes
+
+**Release note:** two more guards sit beside the coverage check and share its
+prompt, its `--force`, its not-a-terminal rule and exit code 2. A cron
+`--full`/`--refresh` that trips one now skips its save instead of writing.
+
+**Field churn** catches a parser that still finds every scene but reads the
+wrong part of the page — every title becomes the site's name, every date
+today's. Coverage is 100%, nothing is blank, so neither the coverage check nor
+[`preserveEnrichment`](metadata.md#re-scrapes-never-blank-a-field) notices. For
+each scene the run re-collected, fss compares the fresh **title**, **date** and
+**performers** with the stored ones. When **more than half** of at least **10**
+re-collected scenes changed any one of those fields, it says so:
+
+```
+[warn] example: re-collected scenes changed title in 412 of 412 (100%) — the scraper may be reading the wrong part of the page
+       this is an authoritative save: the new values would replace the stored ones
+       proceed anyway? [y/N]
+```
+
+What counts as a change: both values present and different. A blank fresh
+value is `preserveEnrichment`'s case, and a value appearing where none was
+stored is enrichment, so neither counts. Titles and performer names compare
+case-folded with whitespace collapsed; performers compare as a set (order and
+duplicates ignored); dates compare by UTC calendar day. `--performer` makes every
+credit change by design, so performers are not compared on such a run; a
+creator file's branding fold is applied to the stored credits too, so adding a
+creator file does not trip it.
+
+**Date churn only reports, in every mode.** A handful of sites publish no
+absolute date, only "3 days ago" or "2 years ago", and their scrapers subtract
+that from the scrape time — so a working scraper's dates move on every run, and
+a guard that asked about them would stop every unattended `--refresh` of those
+sites. A run where only dates churned prints the warning and saves:
+
+```
+[warn] example: re-collected scenes changed date in 412 of 412 (100%) — the scraper may be reading the wrong part of the page
+       dates are reported, not asked about: sites that publish only "3 days ago" shift them on every scrape
+```
+
+Title and performer churn ask, as described above.
+
+Expect it once, legitimately, when you switch a site's
+[content language](#fss-scrape-studio-url) (every title changes) or after an
+fss upgrade that deliberately changes how a scraper formats a field. Answer
+`y` or pass `--force` for that run.
+
+**All-new** catches a scraper that changed how it derives scene IDs. Every
+scene is then new, the stored ones are never re-collected, and the store ends
+up holding the catalogue twice — or, under `--full`, swaps it for copies that
+have lost their first-seen dates and price history. It fires when a completed
+traversal collected at least half as many scenes as the studio holds (at least
+10), and none of them was already stored:
+
+```
+[warn] example: all 412 scenes this scrape collected are new, and none of the 412 stored scenes came back — the scraper may have changed how it derives scene IDs
+```
+
+The coverage check fires on the same run (it re-saw 0%), and both are reported
+with one prompt. A smaller all-unknown set is left to the coverage check.
+
+| | `--full` / `--refresh` | Incremental |
+|---|---|---|
+| Field churn (title, performers) | Prompts; declined or unattended skips the save (exit 2) | Reports and saves |
+| Field churn (date only) | Reports and saves | Reports and saves |
+| All-new | Prompts; declined or unattended skips the save (exit 2) | Reports and saves |
+
+Incremental only reports, like the coverage check, so the cron default never
+starts failing — but unlike coverage, "report" does not mean nothing changed:
+an incremental run that trips field churn has saved the new values over the
+stored ones, and one that trips all-new has added a second copy of the
+catalogue. The warning says which, and names the URL to check.
+
+Both stay quiet on a first scrape, on a studio with fewer than 10 stored (or
+re-collected) scenes, and on an incomplete traversal. All-new also stays quiet
+when the incremental early stop fired. Neither replaces the 0-scene guard,
+which still refuses outright.
 
 ---
 

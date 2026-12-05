@@ -488,13 +488,17 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		}
 	}
 
-	// A scraper can break without failing: the site drops its pagination, or a
-	// redesign leaves one card template matching. The 0-scene guard above only
-	// catches the total loss. Everything short of that reaches here looking
-	// like a clean run, so check it against what is already stored.
-	if (cov.fresh > 0 || (!full && !refresh)) && cov.collapsed() && !proceedAfterCollapse(ctx, cov, studioURL, sc.ID(), full || refresh, force) {
-		oc.refusal = refusalCoverageCollapse
-		return &exitError{code: ExitRefused, err: fmt.Errorf("save declined: coverage collapsed for %s", studioURL), reported: true}
+	// A scraper can break without failing: the site drops its pagination, a
+	// redesign leaves one card template matching, a parser reads the wrong
+	// element, or IDs start being derived differently. The 0-scene guard above
+	// only catches the total loss. Everything short of that reaches here
+	// looking like a clean run, so check it against what is already stored.
+	if guards := guardsFired(cov, full || refresh); len(guards) > 0 {
+		oc.guards = guards
+		if !proceedAfterGuards(ctx, cov, guards, studioURL, sc.ID(), full || refresh, force) {
+			oc.refusal = guards[0]
+			return &exitError{code: ExitRefused, err: guardDeclined(guards[0], studioURL), reported: true}
+		}
 	}
 
 	// Normalise StudioURL to the URL being saved. Some scrapers stamp a
@@ -588,7 +592,11 @@ func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, s
 	}
 	w := outOf(ctx)
 
-	out := mergeRun(existing, fresh, tr, policy, preserve, time.Now().UTC())
+	cr := churnRules{skipPerformers: len(ov.performers) > 0}
+	if canon := ov.canon.For(studioURL); canon.Active() {
+		cr.canon = canon.Apply
+	}
+	out := mergeRun(existing, fresh, tr, policy, preserve, time.Now().UTC(), cr)
 	switch policy {
 	case absentDrop:
 		if tr.incomplete {
@@ -888,21 +896,98 @@ var (
 	promptIn io.Reader = os.Stdin
 )
 
-// proceedAfterCollapse reports whether to go ahead with the save after a
-// coverage collapse. Incremental merges, so it only reports; --full/--refresh
-// hand the stored scenes to an authoritative Save and ask first.
-func proceedAfterCollapse(ctx context.Context, cov coverage, studioURL, siteID string, destructive, force bool) bool {
-	_, _ = fmt.Fprintf(errOf(ctx),
-		"\n[warn] %s: this scrape re-saw %d of %d stored scenes (%d%%) — the site or the scraper may have changed\n",
-		siteID, cov.seen, cov.stored, cov.percent())
+// guardsFired lists the save guards a run trips, most established first: the
+// first one is the refusal reason when the save is declined.
+func guardsFired(cov coverage, destructive bool) []string {
+	var out []string
+	if (cov.fresh > 0 || !destructive) && cov.collapsed() {
+		out = append(out, refusalCoverageCollapse)
+	}
+	if cov.allNew() {
+		out = append(out, refusalAllNew)
+	}
+	if len(cov.churnedFields()) > 0 {
+		out = append(out, refusalFieldChurn)
+	}
+	return out
+}
 
-	if !destructive {
-		_, _ = fmt.Fprintf(errOf(ctx), "       incremental keeps the other %d, so nothing is lost; check %s if this is unexpected\n",
-			cov.stored-cov.seen, studioURL)
+// guardsBlock reports whether any fired guard asks before an authoritative
+// save; date-only churn does not.
+func guardsBlock(guards []string, cov coverage) bool {
+	for _, g := range guards {
+		if g != refusalFieldChurn || cov.churnBlocks() {
+			return true
+		}
+	}
+	return false
+}
+
+func guardDeclined(reason, studioURL string) error {
+	switch reason {
+	case refusalAllNew:
+		return fmt.Errorf("save declined: every scene is new to %s", studioURL)
+	case refusalFieldChurn:
+		return fmt.Errorf("save declined: re-collected scenes changed for %s", studioURL)
+	}
+	return fmt.Errorf("save declined: coverage collapsed for %s", studioURL)
+}
+
+// proceedAfterCollapse reports whether to go ahead with the save after a
+// coverage collapse.
+func proceedAfterCollapse(ctx context.Context, cov coverage, studioURL, siteID string, destructive, force bool) bool {
+	return proceedAfterGuards(ctx, cov, []string{refusalCoverageCollapse}, studioURL, siteID, destructive, force)
+}
+
+// proceedAfterGuards reports whether to go ahead with the save after one or
+// more guards fired. Incremental only reports; --full/--refresh hand the
+// stored scenes to an authoritative Save and ask once for all of them.
+func proceedAfterGuards(ctx context.Context, cov coverage, guards []string, studioURL, siteID string, destructive, force bool) bool {
+	w := errOf(ctx)
+	allNew := false
+	for _, g := range guards {
+		allNew = allNew || g == refusalAllNew
+	}
+	for _, g := range guards {
+		switch g {
+		case refusalCoverageCollapse:
+			_, _ = fmt.Fprintf(w,
+				"\n[warn] %s: this scrape re-saw %d of %d stored scenes (%d%%) — the site or the scraper may have changed\n",
+				siteID, cov.seen, cov.stored, cov.percent())
+			switch {
+			case destructive:
+				_, _ = fmt.Fprintf(w, "       this is an authoritative save: --full would drop %d stored scene(s), --refresh would mark %d deleted\n", cov.dropped, cov.stored-cov.seen)
+			case !allNew:
+				_, _ = fmt.Fprintf(w, "       incremental keeps the other %d, so nothing is lost; check %s if this is unexpected\n",
+					cov.stored-cov.seen, studioURL)
+			}
+		case refusalAllNew:
+			_, _ = fmt.Fprintf(w,
+				"\n[warn] %s: all %d scenes this scrape collected are new, and none of the %d stored scenes came back — the scraper may have changed how it derives scene IDs\n",
+				siteID, cov.fresh, cov.stored)
+			if destructive {
+				_, _ = fmt.Fprintln(w, "       this is an authoritative save: the stored scenes would be replaced by these, losing their first-seen dates and price history")
+			} else {
+				_, _ = fmt.Fprintf(w, "       incremental adds them beside the stored scenes, so the store may now hold the catalogue twice; check %s if this is unexpected\n", studioURL)
+			}
+		case refusalFieldChurn:
+			_, _ = fmt.Fprintf(w,
+				"\n[warn] %s: re-collected scenes changed %s — the scraper may be reading the wrong part of the page\n",
+				siteID, strings.Join(cov.churnedFields(), ", "))
+			switch {
+			case destructive && cov.churnBlocks():
+				_, _ = fmt.Fprintln(w, "       this is an authoritative save: the new values would replace the stored ones")
+			case destructive:
+				_, _ = fmt.Fprintln(w, "       dates are reported, not asked about: sites that publish only \"3 days ago\" shift them on every scrape")
+			default:
+				_, _ = fmt.Fprintf(w, "       incremental saves the new values over the stored ones; check %s if this is unexpected\n", studioURL)
+			}
+		}
+	}
+	if !destructive || !guardsBlock(guards, cov) {
 		return true
 	}
 
-	_, _ = fmt.Fprintf(errOf(ctx), "       this is an authoritative save: --full would drop %d stored scene(s), --refresh would mark %d deleted\n", cov.dropped, cov.stored-cov.seen)
 	if force {
 		_, _ = fmt.Fprintln(errOf(ctx), "       --force given, proceeding")
 		return true

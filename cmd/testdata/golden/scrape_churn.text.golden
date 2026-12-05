@@ -1,0 +1,8 @@
+Refresh scrape: https://goldenchurn.example.com
+  fetching: 1 scenes (<N>s elapsed)  fetching: 2 scenes (<N>s elapsed)  fetching: 3 scenes (<N>s elapsed)  fetching: 4 scenes (<N>s elapsed)  fetching: 5 scenes (<N>s elapsed)  fetching: 6 scenes (<N>s elapsed)  fetching: 7 scenes (<N>s elapsed)  fetching: 8 scenes (<N>s elapsed)  fetching: 9 scenes (<N>s elapsed)  fetching: 10 scenes (<N>s elapsed)  fetching: 11 scenes (<N>s elapsed)  fetching: 12 scenes (<N>s elapsed)
+  12 scraped, 12 total
+--- stderr ---
+
+[warn] goldenchurn: re-collected scenes changed title in 12 of 12 (100%) — the scraper may be reading the wrong part of the page
+       this is an authoritative save: the new values would replace the stored ones
+       not a terminal — skipping the save (pass --force to allow it unattended)

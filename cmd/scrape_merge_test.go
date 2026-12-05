@@ -32,7 +32,7 @@ func TestMergeRunAbsentPolicy(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			out := mergeRun(existing, fresh, traversal{incomplete: c.incomplete}, c.policy, true, now)
+			out := mergeRun(existing, fresh, traversal{incomplete: c.incomplete}, c.policy, true, now, churnRules{})
 			var ids []string
 			for _, s := range out.scenes {
 				ids = append(ids, s.ID)
