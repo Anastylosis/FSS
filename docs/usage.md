@@ -294,6 +294,50 @@ The scheme is optional — `fss check brazzers.com` and `fss check www.brazzers.
 
 `--format json` prints the answer as JSON; an unsupported URL is still exit 0 ([json-output.md](json-output.md#check)).
 
+#### Canary: `fss check --canary <url> [-n 20]`
+
+Runs the real scraper against the site until it has collected `-n` scenes
+(default 20), then stops it, and reports how many of those scenes carry each
+field and which fetches failed. **Nothing is saved**: no store is opened, so no
+studio lock is taken, no file is written and no run is recorded in the
+[run history](metadata.md#run-history). It is the cheap way to ask "does this
+scraper still work?" before a long `--full`, after an fss upgrade, or for a new
+scraper.
+
+```bash
+$ fss check --canary -n 5 https://www.example.com
+Scraper:  example
+Canary:   5 of 5 scenes (stopped at the limit, 3s elapsed)
+Filled:
+  title        100%
+  date         100%
+  performers   100%
+  tags          60%
+  duration     100%
+  thumbnail    100%
+  description    0%
+  price          0%
+Failures: 1 [1 transport]
+```
+
+`the listing ended first` instead of `stopped at the limit` means the site has
+fewer scenes than `-n`. A field at 0% that the site does show is the first sign
+of a parser that no longer finds it. The request pacing, cookie and content
+language come from the config exactly as `fss scrape` would use them
+(`delay`, `site_delays`, `site_cookies`, `site_languages`, `content_language`,
+`workers`), so a canary is as polite as a scrape; failures after the canary
+stops the scraper are the stop itself and are not counted.
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--canary` | bool | false | Scrape a few scenes and report fill rates and failures |
+| `--scenes`, `-n` | int | 20 | With `--canary`, stop after this many scenes. Without `--canary` it is an error |
+
+Exit codes: 0 when at least one scene came back; 1 when none did (with the
+failure's code, e.g. `parse`, in JSON), when no scraper handles the URL, or for
+an `-n` below 1; 3 when interrupted. A plain `fss check` of an unsupported URL
+still exits 0 — the canary is a probe of the scraper, and there is none to probe.
+
 ### `fss detect <url>`
 
 Fetches a URL once and checks the response for known platform signals (Aylo `instance_token`, Algolia API, `psmcdn.net`, ModelCentro, etc.). Reports the detected platform and corresponding util package. Useful when deciding whether a new site needs a standalone scraper or belongs to an existing shared package.

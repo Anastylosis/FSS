@@ -76,6 +76,26 @@ of such a URL fails with `unsupported_url` and says when and why it was retired.
 
 An unsupported URL is an answer, not an error: `ok` is true and the exit code is 0.
 
+With `--canary`, the result gains a `canary` object:
+
+```json
+{"url":"https://canary.example","supported":true,"scraper":"canarysite","patterns":["canary.example"],"canary":{"requested":5,"scenes":5,"limitReached":true,"fillRates":{"title":1,"date":1,"performers":0,"tags":0.6,"duration":1,"thumbnail":0,"description":0,"price":0},"failures":{"transport":1,"parse":0,"absent":0,"unknown":0},"elapsedSeconds":3.1}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `requested` | `-n` |
+| `scenes` | Scenes collected |
+| `limitReached` | True when the canary stopped the scraper at `requested`; false when the listing ended first |
+| `language` | The content language requested, when one was set |
+| `fillRates` | Share (0–1) of the collected scenes with each field filled: the same fields as the [run history](metadata.md#run-history). All 0 when `scenes` is 0 |
+| `failures` | Fetch errors by kind, as in [scrape](#scrape), up to the moment the canary stopped |
+| `elapsedSeconds` | Wall time |
+
+A canary that collected nothing is `ok: false`, exit 1, with `error.code` from the
+first failure (`parse`, `transport`) or `error`; the `canary` object is still
+filled in. An unsupported URL under `--canary` is `unsupported_url`, exit 1.
+
 ## detect
 
 ```json

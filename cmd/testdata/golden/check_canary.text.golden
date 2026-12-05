@@ -1,0 +1,12 @@
+Scraper:  canarysite
+Canary:   5 of 5 scenes (stopped at the limit, <N>s elapsed)
+Filled:
+  title        100%
+  date         100%
+  performers     0%
+  tags          60%
+  duration     100%
+  thumbnail      0%
+  description    0%
+  price          0%
+Failures: 1 [1 transport]

@@ -6,6 +6,7 @@
   "Browse and filter the scraped scenes": "«Browse and filter the scraped scenes»",
   "Check environment health: config, database, Stash, tools": "«Check environment health: config, database, Stash, tools»",
   "Check whether a URL is supported and show the matching scraper": "«Check whether a URL is supported and show the matching scraper»",
+  "Check whether a URL is supported and show the matching scraper.\n\nWith --canary, also run the scraper against the site for a few scenes and\nreport how many of them carry each field. Nothing is saved.": "«Check whether a URL is supported and show the matching scraper.\n\nWith --canary, also run the scraper against the site for a few scenes and\nreport how many of them carry each field. Nothing is saved.»",
   "Compare a creator's catalogue across the storefronts they sell it on": "«Compare a creator's catalogue across the storefronts they sell it on»",
   "Compare a creator's catalogue across the storefronts they sell it on.\n\nCreators list the same clips on several sites at different prices, and each site\nalso carries some the others do not. For every creator this reports what each\nstore holds, which titles are on more than one, where each shared title is\ncheapest, and what only one store has.\n\nStorefronts are grouped using creators.d. Without any creator files, the studios\nare clustered by the same heuristic as `fss creators suggest`, and the report\nsays so — define the creators to make the grouping exact.": "«Compare a creator's catalogue across the storefronts they sell it on.\n\nCreators list the same clips on several sites at different prices, and each site\nalso carries some the others do not. For every creator this reports what each\nstore holds, which titles are on more than one, where each shared title is\ncheapest, and what only one store has.\n\nStorefronts are grouped using creators.d. Without any creator files, the studios\nare clustered by the same heuristic as `fss creators suggest`, and the report\nsays so — define the creators to make the grouping exact.»",
   "Create a default config file": "«Create a default config file»",
@@ -126,6 +127,7 @@
   "report what would be imported without writing": "«report what would be imported without writing»",
   "revert every changelog entry for the scene (default: only the most recent)": "«revert every changelog entry for the scene (default: only the most recent)»",
   "scenes to skip": "«scenes to skip»",
+  "scrape a few scenes with the real scraper and report fill rates and failures; saves nothing": "«scrape a few scenes with the real scraper and report fill rates and failures; saves nothing»",
   "scrape every storefront defined for this creator in creators.d (repeatable)": "«scrape every storefront defined for this creator in creators.d (repeatable)»",
   "scrape every storefront of every creator in creators.d": "«scrape every storefront of every creator in creators.d»",
   "serve the scene tools from the SQLite store instead of JSON in out_dir (no value = the configured db, or the default location; the file must already exist)": "«serve the scene tools from the SQLite store instead of JSON in out_dir (no value = the configured db, or the default location; the file must already exist)»",
@@ -137,6 +139,7 @@
   "tag for stashbox overrides (default from config)": "«tag for stashbox overrides (default from config)»",
   "version for %s": "«version for %s»",
   "version for this command": "«version for this command»",
+  "with --canary, stop after this many scenes": "«with --canary, stop after this many scenes»",
   "with --update, install the latest release even if this build is newer": "«with --update, install the latest release even if this build is newer»",
   "with --write, overwrite creator files that already exist": "«with --write, overwrite creator files that already exist»",
   "write the proposals into the creators directory instead of printing them": "«write the proposals into the creators directory instead of printing them»"
