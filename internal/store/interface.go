@@ -55,22 +55,34 @@ func firstSeenFor(fresh models.Scene, prev *models.Scene) time.Time {
 	return time.Now().UTC()
 }
 
-// canonicalKey is the identity a studio is stored under. Callers pass whatever
-// URL the operator typed; the store keys on the canonical form so that
-// `http://x.com`, `https://x.com` and `https://x.com/` are one studio rather
-// than three.
+// StudioKey is the identity a studio is stored under: the canonical form of its
+// URL, so that `http://x.com`, `https://x.com` and `https://x.com/` are one
+// studio rather than three. It can only be built by KeyFor, so every Store
+// method that names a studio receives a canonical key by construction.
 //
-// Only the *key* is canonicalised. The URL handed to a scraper is never
+// Only the key is canonicalised. The URL handed to a scraper is never
 // rewritten — see output.CanonicalStudioURL.
+type StudioKey struct{ url string }
+
+// KeyFor returns the storage key for a studio URL as the operator typed it.
+// Canonicalisation is idempotent, so a key built from a stored URL equals it.
+func KeyFor(studioURL string) StudioKey {
+	return StudioKey{url: canonicalKey(studioURL)}
+}
+
+// String returns the canonical URL the key stands for.
+func (k StudioKey) String() string { return k.url }
+
+// canonicalKey canonicalises a URL that does not come through a Store method:
+// a studio file's own `studioUrl`, compared against a key.
 func canonicalKey(studioURL string) string {
 	return output.CanonicalStudioURL(studioURL)
 }
 
 // withCanonicalStudioURL returns a copy of scenes whose StudioURL matches the
-// key they are being stored under. Save canonicalises its parameter, and the
-// scene rows carry their own copy of the URL — the child tables key on it — so
-// the two must agree or Load finds nothing. Copying avoids mutating the
-// caller's slice.
+// key they are being stored under. The scene rows carry their own copy of the
+// URL — the child tables key on it — so it must equal Save's key or Load finds
+// nothing. Copying avoids mutating the caller's slice.
 func withCanonicalStudioURL(scenes []models.Scene, studioURL string) []models.Scene {
 	out := make([]models.Scene, len(scenes))
 	copy(out, scenes)
@@ -88,14 +100,14 @@ type Store interface {
 	// Load+Save. The caller must defer Close on the returned value to
 	// release the lock. On Unix the lock uses flock(2) on a sidecar
 	// `.lock` file; on Windows it is a no-op.
-	Lock(studioURL string) (io.Closer, error)
+	Lock(key StudioKey) (io.Closer, error)
 
 	// LockContext is Lock with a wait that ctx can cancel. A wait of a second
 	// or more prints a notice naming the studio.
-	LockContext(ctx context.Context, studioURL string) (io.Closer, error)
+	LockContext(ctx context.Context, key StudioKey) (io.Closer, error)
 
 	// Load returns all scenes previously scraped for this studio URL.
-	Load(studioURL string) ([]models.Scene, error)
+	Load(key StudioKey) ([]models.Scene, error)
 
 	// Save persists the full scene list for a studio URL, replacing any
 	// prior data: scenes whose (id, site_id) is absent from `scenes` are
@@ -118,17 +130,18 @@ type Store interface {
 	// on scenes the scraper no longer sees; callers wanting to preserve
 	// an existing soft-delete must include the existing scene (with its
 	// `DeletedAt` intact) in the `scenes` slice.
-	Save(studioURL string, scenes []models.Scene) error
+	Save(key StudioKey, scenes []models.Scene) error
 
 	// MarkDeleted soft-deletes scenes by ID — sets DeletedAt, does not remove records.
-	MarkDeleted(studioURL, siteID string, ids []string) error
+	MarkDeleted(key StudioKey, siteID string, ids []string) error
 
 	// Export writes scenes for a studio URL to a file in the given format ("json" or "csv").
 	// Used when SQLite is the source of truth and flat files are requested as output.
-	Export(format, path, studioURL string) error
+	Export(format, path string, key StudioKey) error
 
-	// UpsertStudio records or updates a studio entry. No-op for the flat store.
-	UpsertStudio(studio models.Studio) error
+	// UpsertStudio records or updates a studio entry under key; studio.URL is
+	// replaced by the key. No-op for the flat store.
+	UpsertStudio(key StudioKey, studio models.Studio) error
 
 	// ListStudios returns all known studios. Empty for the flat store.
 	ListStudios() ([]models.Studio, error)

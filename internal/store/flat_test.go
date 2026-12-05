@@ -123,11 +123,11 @@ func TestFlatSaveLoad(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	scenes := testScenes(now)
 
-	if err := f.Save(flatTestURL, scenes); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), scenes); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
-	got, err := f.Load(flatTestURL)
+	got, err := f.Load(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestFlatSaveLoad(t *testing.T) {
 
 func TestFlatLoadNonexistent(t *testing.T) {
 	f := newTestFlat(t)
-	got, err := f.Load("https://www.nonexistent.com/videos")
+	got, err := f.Load(KeyFor("https://www.nonexistent.com/videos"))
 	if err != nil {
 		t.Fatalf("Load nonexistent: %v", err)
 	}
@@ -168,7 +168,7 @@ func TestFlatLoadCorruptJSON(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{invalid json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := f.Load(flatTestURL)
+	_, err := f.Load(KeyFor(flatTestURL))
 	if err == nil {
 		t.Error("expected error for corrupt JSON")
 	}
@@ -179,7 +179,7 @@ func TestFlatSaveCreatesDir(t *testing.T) {
 	f := NewFlat(dir, []string{"json"})
 	now := time.Now().UTC().Truncate(time.Second)
 
-	if err := f.Save(flatTestURL, testScenes(now)); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), testScenes(now)); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 	if _, err := os.Stat(dir); err != nil {
@@ -191,7 +191,7 @@ func TestFlatSaveOverwrites(t *testing.T) {
 	f := newTestFlat(t)
 	now := time.Now().UTC().Truncate(time.Second)
 
-	if err := f.Save(flatTestURL, testScenes(now)); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), testScenes(now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -199,11 +199,11 @@ func TestFlatSaveOverwrites(t *testing.T) {
 		ID: "3", SiteID: "example", StudioURL: flatTestURL,
 		Title: "New Scene", URL: "https://www.example.com/video/3", ScrapedAt: now,
 	}}
-	if err := f.Save(flatTestURL, updated); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), updated); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := f.Load(flatTestURL)
+	got, err := f.Load(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,15 +216,15 @@ func TestFlatMarkDeleted(t *testing.T) {
 	f := newTestFlat(t)
 	now := time.Now().UTC().Truncate(time.Second)
 
-	if err := f.Save(flatTestURL, testScenes(now)); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), testScenes(now)); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := f.MarkDeleted(flatTestURL, "example", []string{"1"}); err != nil {
+	if err := f.MarkDeleted(KeyFor(flatTestURL), "example", []string{"1"}); err != nil {
 		t.Fatalf("MarkDeleted: %v", err)
 	}
 
-	got, err := f.Load(flatTestURL)
+	got, err := f.Load(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,20 +240,20 @@ func TestFlatMarkDeletedIdempotent(t *testing.T) {
 	f := newTestFlat(t)
 	now := time.Now().UTC().Truncate(time.Second)
 
-	if err := f.Save(flatTestURL, testScenes(now)); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), testScenes(now)); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := f.MarkDeleted(flatTestURL, "example", []string{"1"}); err != nil {
+	if err := f.MarkDeleted(KeyFor(flatTestURL), "example", []string{"1"}); err != nil {
 		t.Fatal(err)
 	}
-	got1, _ := f.Load(flatTestURL)
+	got1, _ := f.Load(KeyFor(flatTestURL))
 	firstDeleted := *got1[0].DeletedAt
 
-	if err := f.MarkDeleted(flatTestURL, "example", []string{"1"}); err != nil {
+	if err := f.MarkDeleted(KeyFor(flatTestURL), "example", []string{"1"}); err != nil {
 		t.Fatal(err)
 	}
-	got2, _ := f.Load(flatTestURL)
+	got2, _ := f.Load(KeyFor(flatTestURL))
 	if !got2[0].DeletedAt.Equal(firstDeleted) {
 		t.Error("second MarkDeleted should not change the timestamp")
 	}
@@ -263,14 +263,14 @@ func TestFlatMarkDeletedNonexistentID(t *testing.T) {
 	f := newTestFlat(t)
 	now := time.Now().UTC().Truncate(time.Second)
 
-	if err := f.Save(flatTestURL, testScenes(now)); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), testScenes(now)); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.MarkDeleted(flatTestURL, "example", []string{"nonexistent"}); err != nil {
+	if err := f.MarkDeleted(KeyFor(flatTestURL), "example", []string{"nonexistent"}); err != nil {
 		t.Fatal(err)
 	}
 
-	got, _ := f.Load(flatTestURL)
+	got, _ := f.Load(KeyFor(flatTestURL))
 	for _, s := range got {
 		if s.DeletedAt != nil {
 			t.Errorf("scene %s should not be deleted", s.ID)
@@ -287,17 +287,17 @@ func TestFlatSaveRejectsEmptyKeyFields(t *testing.T) {
 	now := time.Now().UTC()
 
 	emptyID := models.Scene{ID: "", SiteID: "example", StudioURL: flatTestURL, Title: "x", ScrapedAt: now}
-	if err := f.Save(flatTestURL, []models.Scene{emptyID}); err == nil {
+	if err := f.Save(KeyFor(flatTestURL), []models.Scene{emptyID}); err == nil {
 		t.Errorf("Save with empty ID should error")
 	}
 
 	emptySite := models.Scene{ID: "1", SiteID: "", StudioURL: flatTestURL, Title: "y", ScrapedAt: now}
-	if err := f.Save(flatTestURL, []models.Scene{emptySite}); err == nil {
+	if err := f.Save(KeyFor(flatTestURL), []models.Scene{emptySite}); err == nil {
 		t.Errorf("Save with empty SiteID should error")
 	}
 
 	// No JSON file should have been created.
-	loaded, _ := f.Load(flatTestURL)
+	loaded, _ := f.Load(KeyFor(flatTestURL))
 	if len(loaded) != 0 {
 		t.Errorf("rejected Save still wrote: got %d scenes", len(loaded))
 	}
@@ -315,13 +315,13 @@ func TestFlatSaveAutoRevives(t *testing.T) {
 		ID: "1", SiteID: "example", StudioURL: flatTestURL,
 		Title: "A", ScrapedAt: now,
 	}
-	if err := f.Save(flatTestURL, []models.Scene{scene}); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.MarkDeleted(flatTestURL, "example", []string{"1"}); err != nil {
+	if err := f.MarkDeleted(KeyFor(flatTestURL), "example", []string{"1"}); err != nil {
 		t.Fatal(err)
 	}
-	loaded, _ := f.Load(flatTestURL)
+	loaded, _ := f.Load(KeyFor(flatTestURL))
 	if loaded[0].DeletedAt == nil {
 		t.Fatal("setup: scene should be soft-deleted after MarkDeleted")
 	}
@@ -329,10 +329,10 @@ func TestFlatSaveAutoRevives(t *testing.T) {
 	// Re-emit the same scene with DeletedAt == nil — auto-revive.
 	revived := scene
 	revived.Title = "A (back)"
-	if err := f.Save(flatTestURL, []models.Scene{revived}); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), []models.Scene{revived}); err != nil {
 		t.Fatal(err)
 	}
-	loaded, _ = f.Load(flatTestURL)
+	loaded, _ = f.Load(KeyFor(flatTestURL))
 	if len(loaded) != 1 || loaded[0].DeletedAt != nil {
 		t.Errorf("Save with DeletedAt=nil should auto-revive, got %+v", loaded)
 	}
@@ -354,15 +354,15 @@ func TestFlatMarkDeletedSiteIDScoped(t *testing.T) {
 		{ID: "1", SiteID: "example", StudioURL: flatTestURL, Title: "from example", ScrapedAt: now},
 		{ID: "1", SiteID: "other", StudioURL: flatTestURL, Title: "from other", ScrapedAt: now},
 	}
-	if err := f.Save(flatTestURL, mixed); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), mixed); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := f.MarkDeleted(flatTestURL, "example", []string{"1"}); err != nil {
+	if err := f.MarkDeleted(KeyFor(flatTestURL), "example", []string{"1"}); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := f.Load(flatTestURL)
+	got, err := f.Load(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,10 +383,10 @@ func TestFlatMarkDeletedSiteIDScoped(t *testing.T) {
 	}
 
 	// MarkDeleted with a SiteID nobody owns must be a no-op.
-	if err := f.MarkDeleted(flatTestURL, "nobody", []string{"1"}); err != nil {
+	if err := f.MarkDeleted(KeyFor(flatTestURL), "nobody", []string{"1"}); err != nil {
 		t.Fatal(err)
 	}
-	got, _ = f.Load(flatTestURL)
+	got, _ = f.Load(KeyFor(flatTestURL))
 	for _, s := range got {
 		if s.SiteID == "other" && s.DeletedAt != nil {
 			t.Errorf("other/%s should still NOT be deleted after MarkDeleted(nobody)", s.ID)
@@ -397,7 +397,7 @@ func TestFlatMarkDeletedSiteIDScoped(t *testing.T) {
 func TestFlatLock(t *testing.T) {
 	f := newTestFlat(t)
 
-	unlock, err := f.Lock(flatTestURL)
+	unlock, err := f.Lock(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatalf("Lock: %v", err)
 	}
@@ -406,7 +406,7 @@ func TestFlatLock(t *testing.T) {
 	}
 
 	// Re-acquire after release.
-	unlock2, err := f.Lock(flatTestURL)
+	unlock2, err := f.Lock(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatalf("Lock after release: %v", err)
 	}
@@ -417,7 +417,7 @@ func TestFlatLockCreatesDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "nested", "deep")
 	f := NewFlat(dir, []string{"json"})
 
-	unlock, err := f.Lock(flatTestURL)
+	unlock, err := f.Lock(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatalf("Lock: %v", err)
 	}
@@ -432,7 +432,7 @@ func TestFlatSaveWithCSV(t *testing.T) {
 	f := newTestFlat(t, "json", "csv")
 	now := time.Now().UTC().Truncate(time.Second)
 
-	if err := f.Save(flatTestURL, testScenes(now)); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), testScenes(now)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(f.jsonPath(flatTestURL)); err != nil {
@@ -447,7 +447,7 @@ func TestFlatJSONStructure(t *testing.T) {
 	f := newTestFlat(t)
 	now := time.Now().UTC().Truncate(time.Second)
 
-	if err := f.Save(flatTestURL, testScenes(now)); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), testScenes(now)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -486,7 +486,7 @@ func TestFlatLoadUnversionedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	scenes, err := f.Load(flatTestURL)
+	scenes, err := f.Load(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatalf("unversioned file should load: %v", err)
 	}
@@ -495,7 +495,7 @@ func TestFlatLoadUnversionedFile(t *testing.T) {
 	}
 
 	// A re-Save stamps the current version.
-	if err := f.Save(flatTestURL, scenes); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), scenes); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(f.jsonPath(flatTestURL))
@@ -527,11 +527,11 @@ func TestFlatRejectsNewerSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := f.Load(flatTestURL); err == nil {
+	if _, err := f.Load(KeyFor(flatTestURL)); err == nil {
 		t.Fatal("expected Load to reject a newer schema version")
 	}
 	// Save must refuse too — it loads first for the collision check.
-	if err := f.Save(flatTestURL, testScenes(time.Now().UTC())); err == nil {
+	if err := f.Save(KeyFor(flatTestURL), testScenes(time.Now().UTC())); err == nil {
 		t.Fatal("expected Save to refuse overwriting a newer-schema file")
 	}
 	data, err := os.ReadFile(path)
@@ -570,7 +570,7 @@ func TestFlatSaveReadOnlyDir(t *testing.T) {
 	f := NewFlat(nested, []string{"json"})
 	now := time.Now().UTC().Truncate(time.Second)
 
-	err := f.Save(flatTestURL, testScenes(now))
+	err := f.Save(KeyFor(flatTestURL), testScenes(now))
 	if err == nil {
 		t.Error("expected error saving to read-only directory")
 	}
@@ -578,7 +578,7 @@ func TestFlatSaveReadOnlyDir(t *testing.T) {
 
 func TestFlatExportNoop(t *testing.T) {
 	f := newTestFlat(t)
-	if err := f.Export("json", "/tmp/out.json", flatTestURL); err != nil {
+	if err := f.Export("json", "/tmp/out.json", KeyFor(flatTestURL)); err != nil {
 		t.Errorf("Export should be no-op, got: %v", err)
 	}
 }
@@ -614,22 +614,22 @@ func TestFlatSlugCollision(t *testing.T) {
 			now := time.Now().UTC().Truncate(time.Second)
 
 			scenesA := []models.Scene{{ID: "A", SiteID: "a", StudioURL: urlA, Title: "from A", ScrapedAt: now}}
-			if err := f.Save(urlA, scenesA); err != nil {
+			if err := f.Save(KeyFor(urlA), scenesA); err != nil {
 				t.Fatalf("Save(urlA): %v", err)
 			}
 			scenesB := []models.Scene{{ID: "B", SiteID: "b", StudioURL: urlB, Title: "from B", ScrapedAt: now}}
-			if err := f.Save(urlB, scenesB); err != nil {
+			if err := f.Save(KeyFor(urlB), scenesB); err != nil {
 				t.Fatalf("Save(urlB) should succeed now, got: %v", err)
 			}
 
-			gotA, err := f.Load(urlA)
+			gotA, err := f.Load(KeyFor(urlA))
 			if err != nil {
 				t.Fatalf("Load(urlA): %v", err)
 			}
 			if len(gotA) != 1 || gotA[0].ID != "A" {
 				t.Errorf("urlA data wrong: got %+v", gotA)
 			}
-			gotB, err := f.Load(urlB)
+			gotB, err := f.Load(KeyFor(urlB))
 			if err != nil {
 				t.Fatalf("Load(urlB): %v", err)
 			}
@@ -647,14 +647,14 @@ func TestFlatSaveSameURLOverwrites(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 
 	first := []models.Scene{{ID: "1", SiteID: "x", StudioURL: flatTestURL, Title: "v1", ScrapedAt: now}}
-	if err := f.Save(flatTestURL, first); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), first); err != nil {
 		t.Fatalf("first Save: %v", err)
 	}
 	second := []models.Scene{{ID: "1", SiteID: "x", StudioURL: flatTestURL, Title: "v2", ScrapedAt: now}}
-	if err := f.Save(flatTestURL, second); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), second); err != nil {
 		t.Fatalf("second Save: %v", err)
 	}
-	got, err := f.Load(flatTestURL)
+	got, err := f.Load(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -681,7 +681,7 @@ func TestFlatMigratesLegacyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := f.Load(url)
+	got, err := f.Load(KeyFor(url))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -708,18 +708,18 @@ func TestFlatMigratesLegacyFile(t *testing.T) {
 // also keeps the two Store implementations honouring the same contract.
 func TestFlatMarkDeletedUnderHeldLock(t *testing.T) {
 	f := newTestFlat(t)
-	if err := f.Save(flatTestURL, testScenes(time.Now().UTC().Truncate(time.Second))); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), testScenes(time.Now().UTC().Truncate(time.Second))); err != nil {
 		t.Fatal(err)
 	}
 
-	unlock, err := f.Lock(flatTestURL)
+	unlock, err := f.Lock(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatalf("Lock: %v", err)
 	}
 	defer func() { _ = unlock.Close() }()
 
 	done := make(chan error, 1)
-	go func() { done <- f.MarkDeleted(flatTestURL, "example", []string{"1"}) }()
+	go func() { done <- f.MarkDeleted(KeyFor(flatTestURL), "example", []string{"1"}) }()
 
 	select {
 	case err := <-done:
@@ -731,7 +731,7 @@ func TestFlatMarkDeletedUnderHeldLock(t *testing.T) {
 			"lock is not re-entrant and the scrape would hang with no error")
 	}
 
-	got, err := f.Load(flatTestURL)
+	got, err := f.Load(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -751,15 +751,15 @@ func TestFlatMarkDeletedUnderHeldLock(t *testing.T) {
 // it holds the studio.
 func TestFlatLockReleasedOnlyByLastHolder(t *testing.T) {
 	f := newTestFlat(t)
-	if err := f.Save(flatTestURL, testScenes(time.Now().UTC().Truncate(time.Second))); err != nil {
+	if err := f.Save(KeyFor(flatTestURL), testScenes(time.Now().UTC().Truncate(time.Second))); err != nil {
 		t.Fatal(err)
 	}
 
-	outer, err := f.Lock(flatTestURL)
+	outer, err := f.Lock(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatal(err)
 	}
-	inner, err := f.Lock(flatTestURL)
+	inner, err := f.Lock(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -780,7 +780,7 @@ func TestFlatLockReleasedOnlyByLastHolder(t *testing.T) {
 	}
 
 	// And it can be taken again cleanly.
-	again, err := f.Lock(flatTestURL)
+	again, err := f.Lock(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatalf("re-Lock after full release: %v", err)
 	}
@@ -793,12 +793,12 @@ func TestFlatLockReleasedOnlyByLastHolder(t *testing.T) {
 func TestFlatLockIsPerStudio(t *testing.T) {
 	f := newTestFlat(t)
 
-	a, err := f.Lock("https://example.com/studio-a")
+	a, err := f.Lock(KeyFor("https://example.com/studio-a"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.Close() }()
-	b, err := f.Lock("https://example.com/studio-b")
+	b, err := f.Lock(KeyFor("https://example.com/studio-b"))
 	if err != nil {
 		t.Fatalf("locking a second studio while the first is held: %v", err)
 	}
@@ -847,7 +847,7 @@ func TestFlatMigratesURLVariant(t *testing.T) {
 		"http://www.example.com",
 		"https://WWW.Example.com/",
 	} {
-		got, err := f.Load(ask)
+		got, err := f.Load(KeyFor(ask))
 		if err != nil {
 			t.Fatalf("Load(%q): %v", ask, err)
 		}
@@ -878,7 +878,7 @@ func TestFlatSaveCanonicalisesKey(t *testing.T) {
 		"https://www.example.com/",
 		"https://WWW.Example.com",
 	} {
-		if err := f.Save(url, scene(url)); err != nil {
+		if err := f.Save(KeyFor(url), scene(url)); err != nil {
 			t.Fatalf("Save(%q): %v", url, err)
 		}
 	}

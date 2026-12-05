@@ -23,11 +23,11 @@ func TestSQLitePriceHistorySameSecondKeepsInsertionOrder(t *testing.T) {
 		{Date: at.Add(-time.Hour), Regular: 25},
 	}
 	const url = "https://example.com/s"
-	if err := s.Save(url, []models.Scene{sc}); err != nil {
+	if err := s.Save(KeyFor(url), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
 	for range 5 {
-		got, err := s.Load(url)
+		got, err := s.Load(KeyFor(url))
 		if err != nil || len(got) != 1 {
 			t.Fatalf("load: %v %d", err, len(got))
 		}
@@ -41,19 +41,19 @@ func TestSQLitePriceHistorySameSecondKeepsInsertionOrder(t *testing.T) {
 func TestFlatVariantScanMemoClearedBySave(t *testing.T) {
 	f := NewFlat(t.TempDir(), []string{"json"})
 	const url = "https://example.com/m"
-	if got, err := f.Load(url); err != nil || len(got) != 0 {
+	if got, err := f.Load(KeyFor(url)); err != nil || len(got) != 0 {
 		t.Fatalf("first load: %v %v", got, err)
 	}
 	if !f.noVariant[url] {
 		t.Fatal("scan result was not remembered")
 	}
-	if err := f.Save(url, []models.Scene{{ID: "1", SiteID: "x", Title: "t", URL: "u", ScrapedAt: time.Now()}}); err != nil {
+	if err := f.Save(KeyFor(url), []models.Scene{{ID: "1", SiteID: "x", Title: "t", URL: "u", ScrapedAt: time.Now()}}); err != nil {
 		t.Fatal(err)
 	}
 	if f.noVariant[url] {
 		t.Fatal("Save left a stale memo")
 	}
-	if got, err := f.Load(url); err != nil || len(got) != 1 {
+	if got, err := f.Load(KeyFor(url)); err != nil || len(got) != 1 {
 		t.Fatalf("load after save: %v %v", got, err)
 	}
 }

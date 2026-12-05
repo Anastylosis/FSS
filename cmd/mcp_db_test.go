@@ -27,10 +27,10 @@ func newMCPDBFixture(t *testing.T, sceneDB string) (*mcpFixture, string) {
 		t.Fatal(err)
 	}
 	for url, sc := range map[string]models.Scene{storeA: priced(storeA, "Alpha Scene", 30), storeB: priced(storeB, "Alpha Scene", 10)} {
-		if err := sq.Save(url, []models.Scene{sc}); err != nil {
+		if err := sq.Save(store.KeyFor(url), []models.Scene{sc}); err != nil {
 			t.Fatal(err)
 		}
-		if err := sq.UpsertStudio(models.Studio{URL: url, SiteID: "t", AddedAt: time.Now().UTC()}); err != nil {
+		if err := sq.UpsertStudio(store.KeyFor(url), models.Studio{URL: url, SiteID: "t", AddedAt: time.Now().UTC()}); err != nil {
 			t.Fatal(err)
 		}
 	}

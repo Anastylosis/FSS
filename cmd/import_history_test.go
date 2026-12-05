@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/models"
 )
 
@@ -23,7 +24,7 @@ func TestReimportDoesNotDuplicatePriceHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, _ := db.Load(importURL)
+	got, _ := db.Load(store.KeyFor(importURL))
 	if len(got) != 1 || len(got[0].PriceHistory) != 2 {
 		t.Fatalf("history after 3 imports = %+v, want 2 snapshots", got)
 	}

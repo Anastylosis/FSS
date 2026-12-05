@@ -221,7 +221,7 @@ func TestGoldenListStudios(t *testing.T) {
 		{URL: "https://b.example.com", SiteID: "bsite", Name: "Bee", AddedAt: ts, LastScrapedAt: &ts},
 		{URL: "https://a.example.com", SiteID: "asite", AddedAt: ts},
 	} {
-		if err := st.UpsertStudio(s); err != nil {
+		if err := st.UpsertStudio(store.KeyFor(s.URL), s); err != nil {
 			t.Fatal(err)
 		}
 	}

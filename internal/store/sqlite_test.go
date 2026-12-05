@@ -31,7 +31,7 @@ func TestSQLiteUpsertListStudios(t *testing.T) {
 		AddedAt:       now,
 		LastScrapedAt: &last,
 	}
-	if err := s.UpsertStudio(st); err != nil {
+	if err := s.UpsertStudio(KeyFor(st.URL), st); err != nil {
 		t.Fatalf("UpsertStudio: %v", err)
 	}
 
@@ -62,7 +62,7 @@ func TestSQLiteUpsertStudioPreservesName(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 
 	// First insert: with a name.
-	if err := s.UpsertStudio(models.Studio{
+	if err := s.UpsertStudio(KeyFor(testStudioURL), models.Studio{
 		URL: testStudioURL, SiteID: "manyvids", Name: "Jane Eyre", AddedAt: now,
 	}); err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestSQLiteUpsertStudioPreservesName(t *testing.T) {
 
 	// Second upsert: no name (e.g. scrape without --name flag) — should not clear the existing name.
 	later := now.Add(time.Hour)
-	if err := s.UpsertStudio(models.Studio{
+	if err := s.UpsertStudio(KeyFor(testStudioURL), models.Studio{
 		URL: testStudioURL, SiteID: "manyvids", Name: "", AddedAt: now, LastScrapedAt: &later,
 	}); err != nil {
 		t.Fatal(err)
@@ -89,13 +89,13 @@ func TestSQLiteUpsertStudioUpdatesName(t *testing.T) {
 	s := newTestDB(t)
 	now := time.Now().UTC().Truncate(time.Second)
 
-	if err := s.UpsertStudio(models.Studio{
+	if err := s.UpsertStudio(KeyFor(testStudioURL), models.Studio{
 		URL: testStudioURL, SiteID: "manyvids", Name: "Old Name", AddedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	// Passing a new non-empty name should overwrite.
-	if err := s.UpsertStudio(models.Studio{
+	if err := s.UpsertStudio(KeyFor(testStudioURL), models.Studio{
 		URL: testStudioURL, SiteID: "manyvids", Name: "New Name", AddedAt: now,
 	}); err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestSQLiteLock(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 
-	unlock, err := s.Lock(testStudioURL)
+	unlock, err := s.Lock(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatalf("Lock: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestSQLiteLock(t *testing.T) {
 	}
 
 	// Re-acquire after release.
-	unlock2, err := s.Lock(testStudioURL)
+	unlock2, err := s.Lock(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatalf("Lock after release: %v", err)
 	}
@@ -194,11 +194,11 @@ func TestSQLiteSaveLoad(t *testing.T) {
 		Date: now, Regular: 29.99, Discounted: 14.99, IsOnSale: true, DiscountPercent: 50,
 	})
 
-	if err := s.Save(testStudioURL, scenes); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), scenes); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
-	loaded, err := s.Load(testStudioURL)
+	loaded, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -277,17 +277,17 @@ func TestSQLiteSaveIdempotent(t *testing.T) {
 		ID: "1", SiteID: "manyvids", StudioURL: testStudioURL,
 		Title: "Original", ScrapedAt: now,
 	}
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Save again with updated title — should replace, not duplicate.
 	scene.Title = "Updated"
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, err := s.Load(testStudioURL)
+	loaded, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,16 +329,16 @@ func TestSQLiteSaveDropsMissing(t *testing.T) {
 	original[1].AddPrice(models.PriceSnapshot{Date: now, Regular: 9.99})
 	original[2].AddPrice(models.PriceSnapshot{Date: now, Regular: 4.99})
 
-	if err := s.Save(testStudioURL, original); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), original); err != nil {
 		t.Fatal(err)
 	}
 
 	// Second save omits ID 2 and 3. The contract requires both to vanish.
-	if err := s.Save(testStudioURL, []models.Scene{original[0]}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{original[0]}); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, err := s.Load(testStudioURL)
+	loaded, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,12 +378,12 @@ func TestSQLiteSaveOnlyAffectsOwnStudio(t *testing.T) {
 	const otherURL = "https://www.manyvids.com/Profile/999/other/Store/Videos"
 
 	// Two unrelated studios each with one scene.
-	if err := s.Save(testStudioURL, []models.Scene{
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{
 		{ID: "1", SiteID: "manyvids", StudioURL: testStudioURL, Title: "A", ScrapedAt: now},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Save(otherURL, []models.Scene{
+	if err := s.Save(KeyFor(otherURL), []models.Scene{
 		{ID: "1", SiteID: "manyvids", StudioURL: otherURL, Title: "B", ScrapedAt: now},
 	}); err != nil {
 		t.Fatal(err)
@@ -391,14 +391,14 @@ func TestSQLiteSaveOnlyAffectsOwnStudio(t *testing.T) {
 
 	// Empty save for testStudioURL must NOT touch otherURL's scene even
 	// though both share the same (id, site_id).
-	if err := s.Save(testStudioURL, nil); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), nil); err != nil {
 		t.Fatal(err)
 	}
 
-	if got, _ := s.Load(testStudioURL); len(got) != 0 {
+	if got, _ := s.Load(KeyFor(testStudioURL)); len(got) != 0 {
 		t.Errorf("testStudioURL should be empty after Save(nil), got %d scenes", len(got))
 	}
-	got, err := s.Load(otherURL)
+	got, err := s.Load(KeyFor(otherURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,21 +416,21 @@ func TestSQLitePriceHistoryAccumulates(t *testing.T) {
 	}
 	scene.AddPrice(models.PriceSnapshot{Date: now, Regular: 29.99})
 
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Second scrape: load, add new price, save.
-	loaded, err := s.Load(testStudioURL)
+	loaded, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
 	loaded[0].AddPrice(models.PriceSnapshot{Date: now.Add(24 * time.Hour), Regular: 24.99, IsOnSale: true, Discounted: 24.99})
-	if err := s.Save(testStudioURL, loaded); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), loaded); err != nil {
 		t.Fatal(err)
 	}
 
-	final, err := s.Load(testStudioURL)
+	final, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,14 +450,14 @@ func TestSQLiteMarkDeleted(t *testing.T) {
 		{ID: "1", SiteID: "manyvids", StudioURL: testStudioURL, Title: "A", ScrapedAt: now},
 		{ID: "2", SiteID: "manyvids", StudioURL: testStudioURL, Title: "B", ScrapedAt: now},
 	}
-	if err := s.Save(testStudioURL, scenes); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), scenes); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MarkDeleted(testStudioURL, "manyvids", []string{"1"}); err != nil {
+	if err := s.MarkDeleted(KeyFor(testStudioURL), "manyvids", []string{"1"}); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, err := s.Load(testStudioURL)
+	loaded, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,10 +474,10 @@ func TestSQLiteMarkDeleted(t *testing.T) {
 
 	// Mark deleted is idempotent — calling again should not change DeletedAt.
 	firstDeletedAt := *byID["1"].DeletedAt
-	if err := s.MarkDeleted(testStudioURL, "manyvids", []string{"1"}); err != nil {
+	if err := s.MarkDeleted(KeyFor(testStudioURL), "manyvids", []string{"1"}); err != nil {
 		t.Fatal(err)
 	}
-	loaded2, _ := s.Load(testStudioURL)
+	loaded2, _ := s.Load(KeyFor(testStudioURL))
 	for _, sc := range loaded2 {
 		if sc.ID == "1" && !sc.DeletedAt.Equal(firstDeletedAt) {
 			t.Error("MarkDeleted should not update DeletedAt if already set")
@@ -492,17 +492,17 @@ func TestSQLiteMarkDeletedNonexistentID(t *testing.T) {
 	scenes := []models.Scene{
 		{ID: "1", SiteID: "manyvids", StudioURL: testStudioURL, Title: "A", ScrapedAt: now},
 	}
-	if err := s.Save(testStudioURL, scenes); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), scenes); err != nil {
 		t.Fatal(err)
 	}
 
 	// MarkDeleted with a non-existent ID should not error.
-	if err := s.MarkDeleted(testStudioURL, "manyvids", []string{"nonexistent"}); err != nil {
+	if err := s.MarkDeleted(KeyFor(testStudioURL), "manyvids", []string{"nonexistent"}); err != nil {
 		t.Fatalf("MarkDeleted for non-existent ID should not error: %v", err)
 	}
 
 	// Existing scene should be unaffected.
-	loaded, err := s.Load(testStudioURL)
+	loaded, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -544,11 +544,11 @@ func TestSQLiteRelationLookupNoColonCollision(t *testing.T) {
 	scenes[0].AddPrice(models.PriceSnapshot{Date: now, Regular: 1.00})
 	scenes[1].AddPrice(models.PriceSnapshot{Date: now, Regular: 2.00})
 
-	if err := s.Save(testStudioURL, scenes); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), scenes); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, err := s.Load(testStudioURL)
+	loaded, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -611,10 +611,10 @@ func TestSQLiteLoadOrderDeterministic(t *testing.T) {
 		{ID: "y", SiteID: "manyvids", StudioURL: testStudioURL, Title: "Y", ScrapedAt: t1},
 		{ID: "x", SiteID: "manyvids", StudioURL: testStudioURL, Title: "X", ScrapedAt: t1},
 	}
-	if err := s.Save(testStudioURL, scenes); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), scenes); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := s.Load(testStudioURL)
+	loaded, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -638,21 +638,21 @@ func TestSQLiteSaveRejectsEmptyKeyFields(t *testing.T) {
 	now := time.Now().UTC()
 
 	emptyID := models.Scene{ID: "", SiteID: "manyvids", StudioURL: testStudioURL, Title: "x", ScrapedAt: now}
-	if err := s.Save(testStudioURL, []models.Scene{emptyID}); err == nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{emptyID}); err == nil {
 		t.Errorf("Save with empty ID should error")
 	} else if !strings.Contains(err.Error(), "ID is required") {
 		t.Errorf("error should mention ID: %v", err)
 	}
 
 	emptySite := models.Scene{ID: "1", SiteID: "", StudioURL: testStudioURL, Title: "y", ScrapedAt: now}
-	if err := s.Save(testStudioURL, []models.Scene{emptySite}); err == nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{emptySite}); err == nil {
 		t.Errorf("Save with empty SiteID should error")
 	} else if !strings.Contains(err.Error(), "SiteID is required") {
 		t.Errorf("error should mention SiteID: %v", err)
 	}
 
 	// Nothing should have been written.
-	loaded, _ := s.Load(testStudioURL)
+	loaded, _ := s.Load(KeyFor(testStudioURL))
 	if len(loaded) != 0 {
 		t.Errorf("rejected Save still wrote: got %d scenes", len(loaded))
 	}
@@ -666,13 +666,13 @@ func TestSQLiteSaveAutoRevives(t *testing.T) {
 		ID: "1", SiteID: "manyvids", StudioURL: testStudioURL,
 		Title: "A", ScrapedAt: now,
 	}
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MarkDeleted(testStudioURL, "manyvids", []string{"1"}); err != nil {
+	if err := s.MarkDeleted(KeyFor(testStudioURL), "manyvids", []string{"1"}); err != nil {
 		t.Fatal(err)
 	}
-	loaded, _ := s.Load(testStudioURL)
+	loaded, _ := s.Load(KeyFor(testStudioURL))
 	if loaded[0].DeletedAt == nil {
 		t.Fatal("setup: scene should be soft-deleted after MarkDeleted")
 	}
@@ -680,10 +680,10 @@ func TestSQLiteSaveAutoRevives(t *testing.T) {
 	// Re-emit the same scene with DeletedAt == nil — auto-revive.
 	revived := scene
 	revived.Title = "A (back)"
-	if err := s.Save(testStudioURL, []models.Scene{revived}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{revived}); err != nil {
 		t.Fatal(err)
 	}
-	loaded, _ = s.Load(testStudioURL)
+	loaded, _ = s.Load(KeyFor(testStudioURL))
 	if len(loaded) != 1 {
 		t.Fatalf("got %d scenes, want 1", len(loaded))
 	}
@@ -708,10 +708,10 @@ func TestSQLiteSavePreservesExplicitDeletedAt(t *testing.T) {
 		ID: "1", SiteID: "manyvids", StudioURL: testStudioURL,
 		Title: "A", ScrapedAt: now, DeletedAt: &earlier,
 	}
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
-	loaded, _ := s.Load(testStudioURL)
+	loaded, _ := s.Load(KeyFor(testStudioURL))
 	if loaded[0].DeletedAt == nil || !loaded[0].DeletedAt.Equal(earlier) {
 		t.Errorf("DeletedAt = %v, want %v", loaded[0].DeletedAt, earlier)
 	}
@@ -729,18 +729,18 @@ func TestSQLiteRelationDiffAddRemove(t *testing.T) {
 		Performers: []string{"Alice", "Bob"},
 		Tags:       []string{"red", "green"},
 	}
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Drop Bob, add Carol; drop "green", add "blue".
 	scene.Performers = []string{"Alice", "Carol"}
 	scene.Tags = []string{"red", "blue"}
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, err := s.Load(testStudioURL)
+	loaded, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -772,16 +772,16 @@ func TestSQLiteRelationDiffPositionUpdate(t *testing.T) {
 		ID: "1", SiteID: "manyvids", StudioURL: testStudioURL, Title: "X", ScrapedAt: now,
 		Performers: []string{"Alice", "Bob"},
 	}
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
 
 	scene.Performers = []string{"Bob", "Alice"}
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, _ := s.Load(testStudioURL)
+	loaded, _ := s.Load(KeyFor(testStudioURL))
 	got := loaded[0].Performers
 	if len(got) != 2 || got[0] != "Bob" || got[1] != "Alice" {
 		t.Errorf("Performers after reorder = %v, want [Bob, Alice]", got)
@@ -807,7 +807,7 @@ func TestSQLitePriceHistoryDiff(t *testing.T) {
 		ID: "1", SiteID: "manyvids", StudioURL: testStudioURL, Title: "X", ScrapedAt: now,
 	}
 	scene.AddPrice(models.PriceSnapshot{Date: now, Regular: 29.99})
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -817,7 +817,7 @@ func TestSQLitePriceHistoryDiff(t *testing.T) {
 	}
 
 	// Re-save with no change: row id must be preserved (no DELETE+reinsert churn).
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
 	var afterResaveID int64
@@ -830,7 +830,7 @@ func TestSQLitePriceHistoryDiff(t *testing.T) {
 
 	// Add a new snapshot. Original row id must still be preserved.
 	scene.AddPrice(models.PriceSnapshot{Date: now.Add(24 * time.Hour), Regular: 24.99, IsOnSale: true, Discounted: 24.99})
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
 	var rowCount int
@@ -859,7 +859,7 @@ func TestSQLiteRelationFastPathPreservesEntities(t *testing.T) {
 		ID: "1", SiteID: "manyvids", StudioURL: testStudioURL, Title: "X", ScrapedAt: now,
 		Performers: []string{"Alice"},
 	}
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
 	var firstAliceID int64
@@ -868,7 +868,7 @@ func TestSQLiteRelationFastPathPreservesEntities(t *testing.T) {
 	}
 
 	// Re-save unchanged: Alice's id and her junction row must be untouched.
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatal(err)
 	}
 	var afterAliceID int64
@@ -899,12 +899,12 @@ func TestSQLiteExportJSON(t *testing.T) {
 		Performers: []string{"Alice"}, Tags: []string{"tag1"},
 		Duration: 600, ScrapedAt: now,
 	}}
-	if err := s.Save(testStudioURL, scenes); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), scenes); err != nil {
 		t.Fatal(err)
 	}
 
 	path := filepath.Join(t.TempDir(), "export.json")
-	if err := s.Export("json", path, testStudioURL); err != nil {
+	if err := s.Export("json", path, KeyFor(testStudioURL)); err != nil {
 		t.Fatalf("Export JSON: %v", err)
 	}
 
@@ -936,12 +936,12 @@ func TestSQLiteExportCSV(t *testing.T) {
 		Title: "CSV Scene", Performers: []string{"Bob", "Carol"},
 		Tags: []string{"t1", "t2"}, Duration: 1200, ScrapedAt: now,
 	}}
-	if err := s.Save(testStudioURL, scenes); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), scenes); err != nil {
 		t.Fatal(err)
 	}
 
 	path := filepath.Join(t.TempDir(), "export.csv")
-	if err := s.Export("csv", path, testStudioURL); err != nil {
+	if err := s.Export("csv", path, KeyFor(testStudioURL)); err != nil {
 		t.Fatalf("Export CSV: %v", err)
 	}
 
@@ -966,7 +966,7 @@ func TestSQLiteExportCSV(t *testing.T) {
 
 func TestSQLiteExportUnknownFormat(t *testing.T) {
 	s := newTestDB(t)
-	err := s.Export("xml", "/tmp/nope.xml", testStudioURL)
+	err := s.Export("xml", "/tmp/nope.xml", KeyFor(testStudioURL))
 	if err == nil {
 		t.Error("expected error for unknown format")
 	}
@@ -1064,7 +1064,7 @@ func TestSQLiteMigration1(t *testing.T) {
 	}
 
 	// Verify junction table data via Load.
-	scenes, err := s.Load(testStudioURL)
+	scenes, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatalf("Load after migration: %v", err)
 	}
@@ -1169,7 +1169,7 @@ func TestSQLiteMigration1NullJSON(t *testing.T) {
 		t.Fatalf("applyMigration11: %v", err)
 	}
 
-	scenes, err := s.Load(testStudioURL)
+	scenes, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1272,7 +1272,7 @@ func TestSQLiteForeignKeysCascade(t *testing.T) {
 		Tags:       []string{"red", "blue"},
 		Categories: []string{"solo"},
 	}
-	if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
@@ -1333,16 +1333,16 @@ func TestSQLiteCompositePKNoCrossStudioSteal(t *testing.T) {
 		return sc
 	}
 
-	if err := s.Save(urlA, []models.Scene{mk(urlA, "A title", "Alice", "tagA", 9.99)}); err != nil {
+	if err := s.Save(KeyFor(urlA), []models.Scene{mk(urlA, "A title", "Alice", "tagA", 9.99)}); err != nil {
 		t.Fatalf("Save A: %v", err)
 	}
-	if err := s.Save(urlB, []models.Scene{mk(urlB, "B title", "Bob", "tagB", 4.99)}); err != nil {
+	if err := s.Save(KeyFor(urlB), []models.Scene{mk(urlB, "B title", "Bob", "tagB", 4.99)}); err != nil {
 		t.Fatalf("Save B: %v", err)
 	}
 
 	check := func(url, wantTitle, wantPerformer, wantTag string, wantPrice float64) {
 		t.Helper()
-		got, err := s.Load(url)
+		got, err := s.Load(KeyFor(url))
 		if err != nil {
 			t.Fatalf("Load %s: %v", url, err)
 		}
@@ -1369,10 +1369,10 @@ func TestSQLiteCompositePKNoCrossStudioSteal(t *testing.T) {
 	check(urlB, "B title", "Bob", "tagB", 4.99)
 
 	// An authoritative Save that empties studio A must not touch studio B.
-	if err := s.Save(urlA, nil); err != nil {
+	if err := s.Save(KeyFor(urlA), nil); err != nil {
 		t.Fatalf("Save A empty: %v", err)
 	}
-	if got, _ := s.Load(urlA); len(got) != 0 {
+	if got, _ := s.Load(KeyFor(urlA)); len(got) != 0 {
 		t.Errorf("studio A should be empty, got %d", len(got))
 	}
 	check(urlB, "B title", "Bob", "tagB", 4.99)
@@ -1390,7 +1390,7 @@ func TestLoadToleratesNullColumns(t *testing.T) {
 	defer func() { _ = st.Close() }()
 
 	const studioURL = "https://example.com/studio"
-	if err := st.Save(studioURL, []models.Scene{{
+	if err := st.Save(KeyFor(studioURL), []models.Scene{{
 		ID:        "1",
 		SiteID:    "example",
 		StudioURL: studioURL,
@@ -1412,7 +1412,7 @@ func TestLoadToleratesNullColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	scenes, err := st.Load(studioURL)
+	scenes, err := st.Load(KeyFor(studioURL))
 	if err != nil {
 		t.Fatalf("Load failed on a row with NULL columns: %v", err)
 	}
@@ -1456,7 +1456,7 @@ func TestSQLiteTagAndCategoryOrderPreserved(t *testing.T) {
 	reTags := []string{"beta", "9lives", "zebra", "Mango", "alpha"}
 	reCats := []string{"amateur", "BDSM", "Solo", "anal"}
 
-	if err := s.Save(testStudioURL, []models.Scene{
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{
 		{
 			ID: "1", SiteID: "manyvids", StudioURL: testStudioURL,
 			Title: "T1", URL: "https://example.com/1", ScrapedAt: now,
@@ -1471,7 +1471,7 @@ func TestSQLiteTagAndCategoryOrderPreserved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := s.Load(testStudioURL)
+	got, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1509,17 +1509,17 @@ func TestSQLiteTagOrderUpdatedOnResave(t *testing.T) {
 
 	first := []string{"one", "two", "three"}
 	base.Tags = first
-	if err := s.Save(testStudioURL, []models.Scene{base}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{base}); err != nil {
 		t.Fatal(err)
 	}
 
 	reordered := []string{"three", "one", "two"}
 	base.Tags = reordered
-	if err := s.Save(testStudioURL, []models.Scene{base}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{base}); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := s.Load(testStudioURL)
+	got, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1542,10 +1542,10 @@ func TestSQLiteMigration3AllUpgradePaths(t *testing.T) {
 
 	t.Run("fresh database", func(t *testing.T) {
 		s := newTestDB(t)
-		if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+		if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 			t.Fatal(err)
 		}
-		got, err := s.Load(testStudioURL)
+		got, err := s.Load(KeyFor(testStudioURL))
 		if err != nil {
 			t.Fatalf("Load on a fresh database: %v", err)
 		}
@@ -1559,10 +1559,10 @@ func TestSQLiteMigration3AllUpgradePaths(t *testing.T) {
 		if err := s.migrate(); err != nil {
 			t.Fatalf("full migrate from v0: %v", err)
 		}
-		if err := s.Save(testStudioURL, []models.Scene{scene}); err != nil {
+		if err := s.Save(KeyFor(testStudioURL), []models.Scene{scene}); err != nil {
 			t.Fatal(err)
 		}
-		got, err := s.Load(testStudioURL)
+		got, err := s.Load(KeyFor(testStudioURL))
 		if err != nil {
 			t.Fatalf("Load after upgrading from v0: %v", err)
 		}
@@ -1622,7 +1622,7 @@ func TestSQLiteSaveSkipsUnchangedScenes(t *testing.T) {
 		build("1", "One", []string{"a", "b"}),
 		build("2", "Two", []string{"c"}),
 	}
-	if err := s.Save(testStudioURL, scenes); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), scenes); err != nil {
 		t.Fatal(err)
 	}
 	before := storedHashes(t, s, testStudioURL)
@@ -1632,7 +1632,7 @@ func TestSQLiteSaveSkipsUnchangedScenes(t *testing.T) {
 
 	// Re-save with scene 2 changed; scene 1 must keep its hash and its data.
 	scenes[1].Title = "Two (updated)"
-	if err := s.Save(testStudioURL, scenes); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), scenes); err != nil {
 		t.Fatal(err)
 	}
 	after := storedHashes(t, s, testStudioURL)
@@ -1643,7 +1643,7 @@ func TestSQLiteSaveSkipsUnchangedScenes(t *testing.T) {
 		t.Error("changed scene 2 kept its old content_hash")
 	}
 
-	got, err := s.Load(testStudioURL)
+	got, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1670,17 +1670,17 @@ func TestSQLiteSaveUpdatesScrapedAtOnUnchangedScene(t *testing.T) {
 		Title: "One", URL: "https://example.com/1",
 		Tags: []string{"a"}, ScrapedAt: first,
 	}
-	if err := s.Save(testStudioURL, []models.Scene{sc}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
 
 	later := first.Add(24 * time.Hour)
 	sc.ScrapedAt = later
-	if err := s.Save(testStudioURL, []models.Scene{sc}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := s.Load(testStudioURL)
+	got, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1705,10 +1705,10 @@ func TestSQLiteMarkDeletedInvalidatesContentHash(t *testing.T) {
 		ID: "1", SiteID: "t", StudioURL: testStudioURL,
 		Title: "One", URL: "https://example.com/1", ScrapedAt: now,
 	}
-	if err := s.Save(testStudioURL, []models.Scene{sc}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MarkDeleted(testStudioURL, "t", []string{"1"}); err != nil {
+	if err := s.MarkDeleted(KeyFor(testStudioURL), "t", []string{"1"}); err != nil {
 		t.Fatal(err)
 	}
 	if h := storedHashes(t, s, testStudioURL)["1"]; h != "" {
@@ -1716,10 +1716,10 @@ func TestSQLiteMarkDeletedInvalidatesContentHash(t *testing.T) {
 	}
 
 	// Re-saving the same scene with DeletedAt == nil must revive it.
-	if err := s.Save(testStudioURL, []models.Scene{sc}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := s.Load(testStudioURL)
+	got, _ := s.Load(KeyFor(testStudioURL))
 	if len(got) != 1 || got[0].DeletedAt != nil {
 		t.Errorf("scene not revived: %+v", got)
 	}
@@ -1744,10 +1744,10 @@ func TestSceneContentHashSurvivesRoundTrip(t *testing.T) {
 	}
 	sc.AddPrice(models.PriceSnapshot{Date: price, Regular: 9.99})
 
-	if err := s.Save(testStudioURL, []models.Scene{sc}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Load(testStudioURL)
+	got, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1813,7 +1813,7 @@ func TestSQLiteUpgradeFromPreHashDatabase(t *testing.T) {
 		ScrapedAt:  now,
 	}
 	sc.AddPrice(models.PriceSnapshot{Date: now, Regular: 4.99})
-	if err := s.Save(testStudioURL, []models.Scene{sc}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1824,14 +1824,14 @@ func TestSQLiteUpgradeFromPreHashDatabase(t *testing.T) {
 	}
 
 	// A Save of the same content must take the full write path and re-stamp.
-	if err := s.Save(testStudioURL, []models.Scene{sc}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
 	if h := storedHashes(t, s, testStudioURL)["1"]; h == "" {
 		t.Fatal("content_hash still empty after a save — pre-hash rows were skipped")
 	}
 
-	got, err := s.Load(testStudioURL)
+	got, err := s.Load(KeyFor(testStudioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1850,7 +1850,7 @@ func TestSQLiteUpgradeFromPreHashDatabase(t *testing.T) {
 
 	// And the now-stamped row is skipped on the next save.
 	before := storedHashes(t, s, testStudioURL)
-	if err := s.Save(testStudioURL, []models.Scene{sc}); err != nil {
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
 	if storedHashes(t, s, testStudioURL)["1"] != before["1"] {
@@ -1877,18 +1877,18 @@ func TestSQLiteRelationsAreStudioScoped(t *testing.T) {
 			Tags: tags, Performers: performers, ScrapedAt: now,
 		}
 	}
-	if err := s.Save(urlA, []models.Scene{mk(urlA, []string{"a-tag"}, []string{"Alice"})}); err != nil {
+	if err := s.Save(KeyFor(urlA), []models.Scene{mk(urlA, []string{"a-tag"}, []string{"Alice"})}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Save(urlB, []models.Scene{mk(urlB, []string{"b-tag"}, []string{"Bob"})}); err != nil {
+	if err := s.Save(KeyFor(urlB), []models.Scene{mk(urlB, []string{"b-tag"}, []string{"Bob"})}); err != nil {
 		t.Fatal(err)
 	}
 
-	gotA, err := s.Load(urlA)
+	gotA, err := s.Load(KeyFor(urlA))
 	if err != nil {
 		t.Fatal(err)
 	}
-	gotB, err := s.Load(urlB)
+	gotB, err := s.Load(KeyFor(urlB))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2043,7 +2043,7 @@ func TestSQLiteMigration9MergesURLVariants(t *testing.T) {
 			Tags: tags, ScrapedAt: when,
 		}
 	}
-	if err := s.Save(httpURL, []models.Scene{
+	if err := s.Save(KeyFor(httpURL), []models.Scene{
 		mk("shared", "old title", httpURL, older, []string{"old-tag"}),
 		mk("only-http", "Only HTTP", httpURL, older, nil),
 	}); err != nil {
@@ -2078,7 +2078,7 @@ func TestSQLiteMigration9MergesURLVariants(t *testing.T) {
 	}
 
 	canonical := "https://www.example.com"
-	got, err := s.Load(canonical)
+	got, err := s.Load(KeyFor(canonical))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2138,16 +2138,16 @@ func TestSQLiteMigration9NoopWhenAlreadyCanonical(t *testing.T) {
 	s := newTestDB(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	url := "https://www.example.com/studio"
-	if err := s.Save(url, []models.Scene{
+	if err := s.Save(KeyFor(url), []models.Scene{
 		{ID: "1", SiteID: "x", StudioURL: url, Title: "One", Tags: []string{"t"}, ScrapedAt: now},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := s.Load(url)
+	before, _ := s.Load(KeyFor(url))
 	if err := s.applyMigration9(); err != nil {
 		t.Fatalf("applyMigration9: %v", err)
 	}
-	after, err := s.Load(url)
+	after, err := s.Load(KeyFor(url))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2212,7 +2212,7 @@ func TestUnreferencedVocabularyAndPrune(t *testing.T) {
 		Tags:       []string{"Tockings", "Silk"},
 		Categories: []string{"Solo"},
 	}
-	if err := db.Save(studio, []models.Scene{sc}); err != nil {
+	if err := db.Save(KeyFor(studio), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
 	if counts, err := db.UnreferencedVocabulary(); err != nil {
@@ -2224,7 +2224,7 @@ func TestUnreferencedVocabularyAndPrune(t *testing.T) {
 	// The scrape that corrects a truncated tag: the junction rows move, the old
 	// vocabulary row is left behind.
 	sc.Tags = []string{"Stockings", "Silk"}
-	if err := db.Save(studio, []models.Scene{sc}); err != nil {
+	if err := db.Save(KeyFor(studio), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
 	counts, err := db.UnreferencedVocabulary()
@@ -2253,7 +2253,7 @@ func TestUnreferencedVocabularyAndPrune(t *testing.T) {
 	}
 
 	// Pruning must not touch anything a scene still references.
-	got, err := db.Load(studio)
+	got, err := db.Load(KeyFor(studio))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2271,14 +2271,14 @@ func TestPruneVocabularyKeepsSharedEntities(t *testing.T) {
 	mk := func(studio, id string, tags ...string) models.Scene {
 		return models.Scene{ID: id, SiteID: "s", StudioURL: studio, Title: id, ScrapedAt: now, Tags: tags}
 	}
-	if err := db.Save(a, []models.Scene{mk(a, "1", "Shared")}); err != nil {
+	if err := db.Save(KeyFor(a), []models.Scene{mk(a, "1", "Shared")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Save(b, []models.Scene{mk(b, "2", "Shared")}); err != nil {
+	if err := db.Save(KeyFor(b), []models.Scene{mk(b, "2", "Shared")}); err != nil {
 		t.Fatal(err)
 	}
 	// Studio A stops using the tag; studio B still does.
-	if err := db.Save(a, []models.Scene{mk(a, "1")}); err != nil {
+	if err := db.Save(KeyFor(a), []models.Scene{mk(a, "1")}); err != nil {
 		t.Fatal(err)
 	}
 	if removed, err := db.PruneVocabulary(); err != nil {
@@ -2286,7 +2286,7 @@ func TestPruneVocabularyKeepsSharedEntities(t *testing.T) {
 	} else if removed["tags"] != 0 {
 		t.Errorf("pruned %d tags, want 0 — the tag is still on studio B", removed["tags"])
 	}
-	got, err := db.Load(b)
+	got, err := db.Load(KeyFor(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2303,13 +2303,13 @@ func TestSQLiteSceneCountsPerStudio(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 
 	const otherStudio = "https://www.manyvids.com/Profile/999/other/Store/Videos"
-	if err := s.Save(testStudioURL, []models.Scene{
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{
 		{ID: "1", SiteID: "manyvids", StudioURL: testStudioURL, Title: "One", ScrapedAt: now},
 		{ID: "2", SiteID: "manyvids", StudioURL: testStudioURL, Title: "Two", ScrapedAt: now},
 	}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	if err := s.Save(otherStudio, []models.Scene{
+	if err := s.Save(KeyFor(otherStudio), []models.Scene{
 		{ID: "1", SiteID: "manyvids", StudioURL: otherStudio, Title: "Solo", ScrapedAt: now},
 	}); err != nil {
 		t.Fatalf("Save other: %v", err)
@@ -2337,13 +2337,13 @@ func TestSQLiteSceneCountsExcludesSoftDeleted(t *testing.T) {
 	s := newTestDB(t)
 	now := time.Now().UTC().Truncate(time.Second)
 
-	if err := s.Save(testStudioURL, []models.Scene{
+	if err := s.Save(KeyFor(testStudioURL), []models.Scene{
 		{ID: "1", SiteID: "manyvids", StudioURL: testStudioURL, Title: "One", ScrapedAt: now},
 		{ID: "2", SiteID: "manyvids", StudioURL: testStudioURL, Title: "Two", ScrapedAt: now},
 	}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	if err := s.MarkDeleted(testStudioURL, "manyvids", []string{"2"}); err != nil {
+	if err := s.MarkDeleted(KeyFor(testStudioURL), "manyvids", []string{"2"}); err != nil {
 		t.Fatalf("MarkDeleted: %v", err)
 	}
 
@@ -2363,7 +2363,7 @@ func TestSQLiteSceneCountsKeysCanonically(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 
 	const variant = "http://WWW.ManyVids.com/Profile/123/test-creator/Store/Videos/"
-	if err := s.Save(variant, []models.Scene{
+	if err := s.Save(KeyFor(variant), []models.Scene{
 		{ID: "1", SiteID: "manyvids", StudioURL: variant, Title: "One", ScrapedAt: now},
 	}); err != nil {
 		t.Fatalf("Save: %v", err)
@@ -2406,11 +2406,11 @@ func TestSQLiteUpsertStudioNeverMovesLastScrapedBackwards(t *testing.T) {
 		{"older keeps", &older, newer},
 		{"newer wins", &newest, newest},
 	}
-	if err := s.UpsertStudio(models.Studio{URL: testStudioURL, SiteID: "x", AddedAt: now, LastScrapedAt: &newer}); err != nil {
+	if err := s.UpsertStudio(KeyFor(testStudioURL), models.Studio{URL: testStudioURL, SiteID: "x", AddedAt: now, LastScrapedAt: &newer}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range cases {
-		if err := s.UpsertStudio(models.Studio{URL: testStudioURL, SiteID: "x", AddedAt: now, LastScrapedAt: c.in}); err != nil {
+		if err := s.UpsertStudio(KeyFor(testStudioURL), models.Studio{URL: testStudioURL, SiteID: "x", AddedAt: now, LastScrapedAt: c.in}); err != nil {
 			t.Fatal(err)
 		}
 		got, _ := s.ListStudios()

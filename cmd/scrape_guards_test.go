@@ -22,7 +22,7 @@ func TestScrapeOne_emptyRefreshGuard(t *testing.T) {
 	}
 	scraper.Register(&fakeRegistered{id: "a1gempty", url: url})
 	st := store.NewFlat(t.TempDir(), []string{"json"})
-	if err := st.Save(url, seed); err != nil {
+	if err := st.Save(store.KeyFor(url), seed); err != nil {
 		t.Fatal(err)
 	}
 
@@ -34,14 +34,14 @@ func TestScrapeOne_emptyRefreshGuard(t *testing.T) {
 		}
 	}
 	run(false)
-	got, _ := st.Load(url)
+	got, _ := st.Load(store.KeyFor(url))
 	for _, s := range got {
 		if s.DeletedAt != nil {
 			t.Fatalf("scene %s soft-deleted by an empty --refresh without --force", s.ID)
 		}
 	}
 	run(true)
-	got, _ = st.Load(url)
+	got, _ = st.Load(store.KeyFor(url))
 	for _, s := range got {
 		if s.DeletedAt == nil {
 			t.Errorf("--force should soft-delete, scene %s is live", s.ID)
@@ -74,7 +74,7 @@ func TestScrapeIncremental_deletedNotKnown(t *testing.T) {
 	const url = "https://example.com/a7"
 	now := time.Now().UTC()
 	st := store.NewFlat(t.TempDir(), []string{"json"})
-	if err := st.Save(url, []models.Scene{
+	if err := st.Save(store.KeyFor(url), []models.Scene{
 		{ID: "live", SiteID: "a7", StudioURL: url, Title: "L", URL: "u1", ScrapedAt: now},
 		{ID: "gone", SiteID: "a7", StudioURL: url, Title: "G", URL: "u2", ScrapedAt: now, DeletedAt: &now},
 	}); err != nil {
@@ -106,12 +106,12 @@ type failSecondLoad struct {
 	loads int
 }
 
-func (f *failSecondLoad) Load(u string) ([]models.Scene, error) {
+func (f *failSecondLoad) Load(k store.StudioKey) ([]models.Scene, error) {
 	f.loads++
 	if f.loads > 1 {
 		return nil, fmt.Errorf("boom")
 	}
-	return f.Store.Load(u)
+	return f.Store.Load(k)
 }
 
 // A-14: a Load failure in the guard refuses instead of saving the empty set.
@@ -119,7 +119,7 @@ func TestScrapeOne_guardLoadErrorRefuses(t *testing.T) {
 	const url = "https://example.com/a14"
 	scraper.Register(&fakeRegistered{id: "a14", url: url})
 	base := store.NewFlat(t.TempDir(), []string{"json"})
-	if err := base.Save(url, []models.Scene{{ID: "1", SiteID: "a14", StudioURL: url, Title: "x", URL: "u", ScrapedAt: time.Now().UTC()}}); err != nil {
+	if err := base.Save(store.KeyFor(url), []models.Scene{{ID: "1", SiteID: "a14", StudioURL: url, Title: "x", URL: "u", ScrapedAt: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}
 	st := &failSecondLoad{Store: base}
@@ -128,7 +128,7 @@ func TestScrapeOne_guardLoadErrorRefuses(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error from guard Load failure")
 	}
-	got, _ := base.Load(url)
+	got, _ := base.Load(store.KeyFor(url))
 	if len(got) != 1 {
 		t.Errorf("scene count = %d, want 1 untouched", len(got))
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,7 +66,7 @@ func TestImportFileRoundTrip(t *testing.T) {
 		t.Errorf("imported %d, want 2", n)
 	}
 
-	got, err := db.Load(importURL)
+	got, err := db.Load(store.KeyFor(importURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestImportFileRoundTrip(t *testing.T) {
 func TestImportMergesByDefault(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	db := newImportDB(t)
-	if err := db.Save(importURL, []models.Scene{importScene("1", "One", now), importScene("9", "Nine", now)}); err != nil {
+	if err := db.Save(store.KeyFor(importURL), []models.Scene{importScene("1", "One", now), importScene("9", "Nine", now)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -108,7 +109,7 @@ func TestImportMergesByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, _ := db.Load(importURL)
+	got, _ := db.Load(store.KeyFor(importURL))
 	if len(got) != 3 {
 		t.Fatalf("got %d scenes, want 3 (2 stored + 1 imported)", len(got))
 	}
@@ -117,7 +118,7 @@ func TestImportMergesByDefault(t *testing.T) {
 func TestImportReplaceIsAuthoritative(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	db := newImportDB(t)
-	if err := db.Save(importURL, []models.Scene{importScene("1", "One", now), importScene("9", "Nine", now)}); err != nil {
+	if err := db.Save(store.KeyFor(importURL), []models.Scene{importScene("1", "One", now), importScene("9", "Nine", now)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -129,7 +130,7 @@ func TestImportReplaceIsAuthoritative(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, _ := db.Load(importURL)
+	got, _ := db.Load(store.KeyFor(importURL))
 	if len(got) != 1 || got[0].ID != "1" {
 		t.Fatalf("got %+v, want only scene 1", got)
 	}
@@ -142,7 +143,7 @@ func TestImportPreservesEnrichment(t *testing.T) {
 	db := newImportDB(t)
 	rich := importScene("1", "One", now)
 	rich.Description = "detailed"
-	if err := db.Save(importURL, []models.Scene{rich}); err != nil {
+	if err := db.Save(store.KeyFor(importURL), []models.Scene{rich}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -155,7 +156,7 @@ func TestImportPreservesEnrichment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, _ := db.Load(importURL)
+	got, _ := db.Load(store.KeyFor(importURL))
 	if len(got) != 1 || got[0].Description != "detailed" || len(got[0].Tags) != 1 {
 		t.Errorf("enrichment lost: %+v", got)
 	}
@@ -171,7 +172,7 @@ func TestImportDryRunWritesNothing(t *testing.T) {
 	if _, _, err := importFile(db, path, false, true); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := db.Load(importURL); len(got) != 0 {
+	if got, _ := db.Load(store.KeyFor(importURL)); len(got) != 0 {
 		t.Errorf("dry run wrote %d scenes", len(got))
 	}
 }
@@ -338,12 +339,39 @@ func TestImportNewerFileWinsRegardlessOfName(t *testing.T) {
 		}
 	}
 
-	got, _ := db.Load(importURL)
+	got, _ := db.Load(store.KeyFor(importURL))
 	if len(got) != 1 {
 		t.Fatalf("got %d scenes, want 1", len(got))
 	}
 	if got[0].Title != "May title" {
 		t.Errorf("title = %q, want the newer file's value", got[0].Title)
+	}
+}
+
+// Two files under different spellings of one studio land in one stored studio,
+// so the duplicate warning must fire for them as it does for identical URLs.
+func TestImportWarnsOnSpellingVariantsOfOneStudio(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	writeImportStudioFile(t, dir, "a.json", models.StudioFile{
+		StudioURL: "http://Example.com/studio/import/",
+		Scenes:    []models.Scene{{ID: "1", SiteID: "imp", Title: "One", ScrapedAt: now}},
+	})
+	writeImportStudioFile(t, dir, "b.json", models.StudioFile{
+		StudioURL: importURL,
+		Scenes:    []models.Scene{{ID: "1", SiteID: "imp", Title: "One", ScrapedAt: now}},
+	})
+	dbPath := filepath.Join(t.TempDir(), "fss.db")
+
+	var err error
+	stderr := captureStderr(t, func() {
+		_, err = runGolden(t, "import", "--db="+dbPath, dir)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr, "both contain") {
+		t.Errorf("no duplicate-studio warning; stderr = %q", stderr)
 	}
 }
 

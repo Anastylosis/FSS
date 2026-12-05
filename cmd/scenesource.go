@@ -113,7 +113,7 @@ func loadScenesFromDB(path string) ([]models.Scene, map[string]string, error) {
 	var all []models.Scene
 	for _, st := range studios {
 		names[st.URL] = st.Name
-		scenes, err := db.Load(st.URL)
+		scenes, err := db.Load(store.KeyFor(st.URL))
 		if err != nil {
 			return nil, nil, fmt.Errorf("loading %s: %w", st.URL, err)
 		}

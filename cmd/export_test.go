@@ -49,10 +49,10 @@ func seedDB(t *testing.T, studioURL string) string {
 		URL: studioURL + "/v/1", Performers: []string{"Alice"},
 		Tags: []string{"tag"}, Studio: "Example", ScrapedAt: now,
 	}}
-	if err := db.Save(studioURL, scenes); err != nil {
+	if err := db.Save(store.KeyFor(studioURL), scenes); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	if err := db.UpsertStudio(models.Studio{
+	if err := db.UpsertStudio(store.KeyFor(studioURL), models.Studio{
 		URL: studioURL, SiteID: "ex", Name: "Example", AddedAt: now,
 	}); err != nil {
 		t.Fatalf("UpsertStudio: %v", err)
@@ -159,13 +159,13 @@ func TestExportDoesNotOverwriteLargerFlatFile(t *testing.T) {
 	for _, id := range []string{"1", "2", "3"} {
 		sc = append(sc, models.Scene{ID: id, SiteID: "ex", StudioURL: u, Title: "t", URL: u + "/" + id, ScrapedAt: now})
 	}
-	if err := fl.Save(u, sc); err != nil {
+	if err := fl.Save(store.KeyFor(u), sc); err != nil {
 		t.Fatal(err)
 	}
 	if err := runExport(exportCmdFor(t, "--db="+dbPath, "--out-dir", out), []string{u}); err == nil {
 		t.Fatal("expected refusal")
 	}
-	if got, _ := fl.Load(u); len(got) != 3 {
+	if got, _ := fl.Load(store.KeyFor(u)); len(got) != 3 {
 		t.Fatalf("flat file clobbered: %d scenes", len(got))
 	}
 	if err := runExport(exportCmdFor(t, "--db="+dbPath, "--out-dir", out, "--force"), []string{u}); err != nil {
@@ -204,7 +204,7 @@ func TestExportRefusesLegacyNamedFlatFile(t *testing.T) {
 	if err := runExport(exportCmdFor(t, "--db="+dbPath, "--out-dir", out), []string{u}); err == nil {
 		t.Fatal("expected refusal")
 	}
-	if got, _ := store.NewFlat(out, nil).Load(u); len(got) != 3 {
+	if got, _ := store.NewFlat(out, nil).Load(store.KeyFor(u)); len(got) != 3 {
 		t.Fatalf("legacy file lost: %d", len(got))
 	}
 }
@@ -220,7 +220,7 @@ func TestExportRefusesVariantNamedFlatFile(t *testing.T) {
 	if err := runExport(exportCmdFor(t, "--db="+dbPath, "--out-dir", out), []string{"https://example.com/a"}); err == nil {
 		t.Fatal("expected refusal")
 	}
-	if got, _ := store.NewFlat(out, nil).Load("https://example.com/a"); len(got) != 3 {
+	if got, _ := store.NewFlat(out, nil).Load(store.KeyFor("https://example.com/a")); len(got) != 3 {
 		t.Fatalf("variant file lost: %d", len(got))
 	}
 }
@@ -258,7 +258,7 @@ func TestExportEqualCountDifferentIDsRefused(t *testing.T) {
 	u := "https://example.com/a"
 	dbPath := seedDB(t, u)
 	out := t.TempDir()
-	if err := store.NewFlat(out, nil).Save(u, flatScenes(u, "other")); err != nil {
+	if err := store.NewFlat(out, nil).Save(store.KeyFor(u), flatScenes(u, "other")); err != nil {
 		t.Fatal(err)
 	}
 	if err := runExport(exportCmdFor(t, "--db="+dbPath, "--out-dir", out), []string{u}); err == nil {
@@ -270,7 +270,7 @@ func TestExportRefusedJSONLeavesCSVAlone(t *testing.T) {
 	u := "https://example.com/a"
 	dbPath := seedDB(t, u)
 	out := t.TempDir()
-	if err := store.NewFlat(out, nil).Save(u, flatScenes(u, "1", "2", "3")); err != nil {
+	if err := store.NewFlat(out, nil).Save(store.KeyFor(u), flatScenes(u, "1", "2", "3")); err != nil {
 		t.Fatal(err)
 	}
 	csvPath := filepath.Join(out, output.Slugify(u)+".csv")
@@ -292,24 +292,24 @@ func TestExportAllStudiosOneRefusedOthersWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Save(b, flatScenes(b, "1")); err != nil {
+	if err := db.Save(store.KeyFor(b), flatScenes(b, "1")); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.UpsertStudio(models.Studio{URL: b, SiteID: "ex", Name: "B", AddedAt: time.Now().UTC()}); err != nil {
+	if err := db.UpsertStudio(store.KeyFor(b), models.Studio{URL: b, SiteID: "ex", Name: "B", AddedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
 	_ = db.Close()
 	out := t.TempDir()
-	if err := store.NewFlat(out, nil).Save(a, flatScenes(a, "x", "y")); err != nil {
+	if err := store.NewFlat(out, nil).Save(store.KeyFor(a), flatScenes(a, "x", "y")); err != nil {
 		t.Fatal(err)
 	}
 	if err := runExport(exportCmdFor(t, "--db="+dbPath, "--out-dir", out), nil); err == nil {
 		t.Fatal("expected error")
 	}
-	if got, _ := store.NewFlat(out, nil).Load(b); len(got) != 1 {
+	if got, _ := store.NewFlat(out, nil).Load(store.KeyFor(b)); len(got) != 1 {
 		t.Fatalf("b not written: %d", len(got))
 	}
-	if got, _ := store.NewFlat(out, nil).Load(a); len(got) != 2 {
+	if got, _ := store.NewFlat(out, nil).Load(store.KeyFor(a)); len(got) != 2 {
 		t.Fatalf("a clobbered: %d", len(got))
 	}
 }
@@ -321,19 +321,19 @@ func TestScrapeDBExportGuardRefusesWithoutFailing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if err := db.Save(u, flatScenes(u, "1")); err != nil {
+	if err := db.Save(store.KeyFor(u), flatScenes(u, "1")); err != nil {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
 	fl := store.NewFlat(out, nil)
-	if err := fl.Save(u, flatScenes(u, "1", "2", "3")); err != nil {
+	if err := fl.Save(store.KeyFor(u), flatScenes(u, "1", "2", "3")); err != nil {
 		t.Fatal(err)
 	}
 	_, err = exportStudio(context.Background(), db, fl, u, out, []string{"json"}, nil, false, true)
 	if !errors.Is(err, errExportRefused) {
 		t.Fatalf("err = %v", err)
 	}
-	if got, _ := fl.Load(u); len(got) != 3 {
+	if got, _ := fl.Load(store.KeyFor(u)); len(got) != 3 {
 		t.Fatalf("clobbered: %d", len(got))
 	}
 }
@@ -347,10 +347,10 @@ func TestScrapeDBExportInOutDirDoesNotDeadlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if err := db.Save(u, flatScenes(u, "1")); err != nil {
+	if err := db.Save(store.KeyFor(u), flatScenes(u, "1")); err != nil {
 		t.Fatal(err)
 	}
-	held, err := db.Lock(u)
+	held, err := db.Lock(store.KeyFor(u))
 	if err != nil {
 		t.Fatal(err)
 	}

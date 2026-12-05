@@ -139,7 +139,7 @@ func TestMCPScrapeSucceeds(t *testing.T) {
 			t.Errorf("target = %+v", r)
 		}
 	}
-	got, err := store.NewFlat(dir, []string{"json"}).Load(u1)
+	got, err := store.NewFlat(dir, []string{"json"}).Load(store.KeyFor(u1))
 	if err != nil || len(got) != 2 {
 		t.Errorf("file: %d scenes, err %v", len(got), err)
 	}
@@ -229,11 +229,11 @@ func TestMCPScrapeCancelInterrupted(t *testing.T) {
 	if _, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "scrape", Arguments: map[string]any{"urls": []string{mcpsPrefix + "next"}}}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := store.NewFlat(dir, []string{"json"}).Load(hold)
+	got, err := store.NewFlat(dir, []string{"json"}).Load(store.KeyFor(hold))
 	if err != nil || len(got) != 2 {
 		t.Errorf("partial file: %d scenes, err %v", len(got), err)
 	}
-	if _, err := store.NewFlat(dir, []string{"json"}).Load(after); err != nil {
+	if _, err := store.NewFlat(dir, []string{"json"}).Load(store.KeyFor(after)); err != nil {
 		t.Logf("skipped target left no file: %v", err)
 	}
 	if matches, _ := filepath.Glob(filepath.Join(dir, "*")); len(matches) == 0 {

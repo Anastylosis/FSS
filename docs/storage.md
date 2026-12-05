@@ -47,6 +47,12 @@ downstream.
 | Concurrent studios | one file each | one database, row-level keys |
 | Queryable | no | yes |
 
+Both key a studio on the canonical form of its URL (`store.KeyFor`), so
+`http://x.com/` and `https://x.com` are one studio; the URL fetched is still the
+one you typed. The flat store's filename is the `Slugify` of that key, and a file saved
+under an older spelling is found by reading each file's `studioUrl` and renamed
+on first use.
+
 ### Measured cost
 
 On the largest real catalogue to hand — **59,254 scenes, a 104 MB studio file** —

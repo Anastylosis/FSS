@@ -112,15 +112,15 @@ func (f *Flat) csvPath(studioURL string) string {
 //
 // Cross-process locking is unchanged: a different process still blocks, which is
 // the point of the lock.
-func (f *Flat) Lock(studioURL string) (io.Closer, error) {
-	return f.LockContext(context.Background(), studioURL)
+func (f *Flat) Lock(key StudioKey) (io.Closer, error) {
+	return f.LockContext(context.Background(), key)
 }
 
 // LockContext is Lock with a cancellable wait. Flat.mu is never held while
 // blocked on another process, so releasing one studio is not stalled by a wait
 // on another.
-func (f *Flat) LockContext(ctx context.Context, studioURL string) (io.Closer, error) {
-	studioURL = canonicalKey(studioURL)
+func (f *Flat) LockContext(ctx context.Context, key StudioKey) (io.Closer, error) {
+	studioURL := key.url
 	if err := os.MkdirAll(f.dir, 0o755); err != nil {
 		return nil, fmt.Errorf("creating output dir for lock: %w", err)
 	}
@@ -178,9 +178,8 @@ func (f *Flat) acquire(ctx context.Context, path, label string) (io.Closer, erro
 	return &lockHandle{r: r}, nil
 }
 
-func (f *Flat) Load(studioURL string) ([]models.Scene, error) {
-	studioURL = canonicalKey(studioURL)
-	sf, err := f.loadStudioFile(studioURL)
+func (f *Flat) Load(key StudioKey) ([]models.Scene, error) {
+	sf, err := f.loadStudioFile(key.url)
 	if err != nil || sf == nil {
 		return nil, err
 	}
@@ -339,8 +338,8 @@ func (f *Flat) migrateURLVariant(studioURL, newPath string) (bool, error) {
 	return true, nil
 }
 
-func (f *Flat) Save(studioURL string, scenes []models.Scene) error {
-	studioURL = canonicalKey(studioURL)
+func (f *Flat) Save(key StudioKey, scenes []models.Scene) error {
+	studioURL := key.url
 	if err := validateScenes(scenes); err != nil {
 		return err
 	}
@@ -401,15 +400,14 @@ func withFirstSeen(scenes []models.Scene, prev *models.StudioFile) []models.Scen
 	return out
 }
 
-func (f *Flat) MarkDeleted(studioURL, siteID string, ids []string) error {
-	studioURL = canonicalKey(studioURL)
-	unlock, err := f.Lock(studioURL)
+func (f *Flat) MarkDeleted(key StudioKey, siteID string, ids []string) error {
+	unlock, err := f.Lock(key)
 	if err != nil {
 		return fmt.Errorf("locking studio for MarkDeleted: %w", err)
 	}
 	defer func() { _ = unlock.Close() }()
 
-	scenes, err := f.Load(studioURL)
+	scenes, err := f.Load(key)
 	if err != nil {
 		return err
 	}
@@ -428,14 +426,14 @@ func (f *Flat) MarkDeleted(studioURL, siteID string, ids []string) error {
 			scenes[i].DeletedAt = &now
 		}
 	}
-	return f.Save(studioURL, scenes)
+	return f.Save(key, scenes)
 }
 
 // Export is a no-op for the flat store — files are written directly by Save.
-func (f *Flat) Export(_, _, _ string) error { return nil }
+func (f *Flat) Export(_, _ string, _ StudioKey) error { return nil }
 
 // UpsertStudio is a no-op for the flat store — studio tracking requires SQLite.
-func (f *Flat) UpsertStudio(_ models.Studio) error { return nil }
+func (f *Flat) UpsertStudio(_ StudioKey, _ models.Studio) error { return nil }
 
 // ListStudios is a no-op for the flat store.
 func (f *Flat) ListStudios() ([]models.Studio, error) { return nil, nil }

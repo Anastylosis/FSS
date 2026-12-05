@@ -187,13 +187,13 @@ func TestDBInventoryCountsLiveScenesPerStudio(t *testing.T) {
 
 	const a = "https://example.com/studio-a"
 	const b = "https://example.com/studio-b"
-	if err := db.Save(a, []models.Scene{
+	if err := db.Save(store.KeyFor(a), []models.Scene{
 		{ID: "1", SiteID: "t", StudioURL: a, Title: "One", ScrapedAt: now},
 		{ID: "2", SiteID: "t", StudioURL: a, Title: "Two", ScrapedAt: now},
 	}); err != nil {
 		t.Fatalf("Save a: %v", err)
 	}
-	if err := db.Save(b, []models.Scene{
+	if err := db.Save(store.KeyFor(b), []models.Scene{
 		{ID: "1", SiteID: "t", StudioURL: b, Title: "Solo", ScrapedAt: now},
 	}); err != nil {
 		t.Fatalf("Save b: %v", err)
@@ -215,7 +215,7 @@ func TestDBInventoryCanonicalisesStudioURLs(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 
 	const variant = "http://WWW.Example.com/studio-a/"
-	if err := db.Save(variant, []models.Scene{
+	if err := db.Save(store.KeyFor(variant), []models.Scene{
 		{ID: "1", SiteID: "t", StudioURL: variant, Title: "One", ScrapedAt: now},
 	}); err != nil {
 		t.Fatalf("Save: %v", err)
@@ -250,13 +250,13 @@ func TestDBInventoryExcludesSoftDeleted(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 
 	const a = "https://example.com/studio-a"
-	if err := db.Save(a, []models.Scene{
+	if err := db.Save(store.KeyFor(a), []models.Scene{
 		{ID: "1", SiteID: "t", StudioURL: a, Title: "One", ScrapedAt: now},
 		{ID: "2", SiteID: "t", StudioURL: a, Title: "Two", ScrapedAt: now},
 	}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	if err := db.MarkDeleted(a, "t", []string{"2"}); err != nil {
+	if err := db.MarkDeleted(store.KeyFor(a), "t", []string{"2"}); err != nil {
 		t.Fatalf("MarkDeleted: %v", err)
 	}
 

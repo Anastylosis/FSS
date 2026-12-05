@@ -89,16 +89,31 @@ The `Store` interface decouples scraping from persistence:
 
 ```go
 type Store interface {
-    Lock(studioURL string) (io.Closer, error)
-    LockContext(ctx context.Context, studioURL string) (io.Closer, error)
-    Load(studioURL string) ([]models.Scene, error)
-    Save(studioURL string, scenes []models.Scene) error
-    MarkDeleted(studioURL, siteID string, ids []string) error
-    Export(format, path, studioURL string) error
-    UpsertStudio(studio models.Studio) error
+    Lock(key StudioKey) (io.Closer, error)
+    LockContext(ctx context.Context, key StudioKey) (io.Closer, error)
+    Load(key StudioKey) ([]models.Scene, error)
+    Save(key StudioKey, scenes []models.Scene) error
+    MarkDeleted(key StudioKey, siteID string, ids []string) error
+    Export(format, path string, key StudioKey) error
+    UpsertStudio(key StudioKey, studio models.Studio) error
     ListStudios() ([]models.Studio, error)
 }
 ```
+
+**Studios are addressed by `StudioKey`, not by URL string.** A key is the
+canonical form of the studio URL (`output.CanonicalStudioURL`: https, lowercase
+host, no default port, fragment or trailing slash), so `http://x.com`,
+`https://x.com` and `https://x.com/` are one studio. The type has one unexported
+field and is built only by `store.KeyFor(rawURL)`, so a method cannot be reached
+with a non-canonical spelling; this used to be a `canonicalKey` call at the top
+of every method, and missing one in `UpsertStudio` once orphaned a studios row.
+`UpsertStudio` takes the key separately because `models.Studio.URL` is a public
+string field; the key overwrites it. `TestStoreMethodsTakeStudioKey` fails if a
+new method takes a string where a key belongs. Canonicalisation is idempotent,
+so `KeyFor` of a URL read back from the store (`ListStudios`, a studio file's
+`studioUrl`) is that URL. Only the key is canonical: scrapers still fetch the
+URL the operator typed, and the site-vouched alias rewrite
+(`scraper.PreferredStudioURL`) stays in the cmd layer.
 
 Both implementations are held to one suite, `internal/store/contract_test.go`, so
 behaviour is identical apart from cost. Scrapers never know which store is active.
@@ -142,7 +157,7 @@ way. `SetMaxOpenConns(1)` because SQLite has no concurrent writers.
 
 Measured trade-offs, and which store to use, are in [storage.md](storage.md).
 
-**Process-level locking:** `Lock(studioURL)` takes an exclusive `flock(2)` on a
+**Process-level locking:** `Lock(key)` takes an exclusive `flock(2)` on a
 `<slug>.lock` sidecar so two concurrent `fss scrape` runs of the same URL cannot
 race on Load+Save. It is re-entrant within a process (`MarkDeleted` locks
 internally and would otherwise self-deadlock) and a no-op on Windows.

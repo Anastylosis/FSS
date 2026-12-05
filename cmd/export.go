@@ -118,8 +118,9 @@ var errExportRefused = errors.New("export refused")
 type exportSceneKey struct{ id, site string }
 
 func exportStudio(ctx context.Context, src store.Store, flat *store.Flat, studioURL, outDir string, formats []string, known map[string]bool, force, lockFlat bool) (int, error) {
-	canon := output.CanonicalStudioURL(studioURL)
-	scenes, err := src.Load(canon)
+	key := store.KeyFor(studioURL)
+	canon := key.String()
+	scenes, err := src.Load(key)
 	if err != nil {
 		return 0, fmt.Errorf("loading %s: %w", studioURL, err)
 	}
@@ -128,7 +129,7 @@ func exportStudio(ctx context.Context, src store.Store, flat *store.Flat, studio
 	}
 
 	if lockFlat {
-		lock, err := flat.LockContext(ctx, canon)
+		lock, err := flat.LockContext(ctx, key)
 		if err != nil {
 			return 0, err
 		}
@@ -137,7 +138,7 @@ func exportStudio(ctx context.Context, src store.Store, flat *store.Flat, studio
 
 	slug := output.Slugify(canon)
 	if !force && slices.Contains(formats, "json") {
-		if err := checkFlatFile(flat, canon, scenes, filepath.Join(outDir, slug+".json")); err != nil {
+		if err := checkFlatFile(flat, key, scenes, filepath.Join(outDir, slug+".json")); err != nil {
 			return 0, fmt.Errorf("%w: %w (use --force to overwrite)", errExportRefused, err)
 		}
 	}
@@ -146,7 +147,7 @@ func exportStudio(ctx context.Context, src store.Store, flat *store.Flat, studio
 	var errs []error
 	for _, format := range formats {
 		path := filepath.Join(outDir, slug+"."+format)
-		if err := src.Export(format, path, canon); err != nil {
+		if err := src.Export(format, path, key); err != nil {
 			errs = append(errs, fmt.Errorf("exporting %s as %s: %w", studioURL, format, err))
 			continue
 		}
@@ -156,10 +157,10 @@ func exportStudio(ctx context.Context, src store.Store, flat *store.Flat, studio
 	return written, errors.Join(errs...)
 }
 
-func checkFlatFile(flat *store.Flat, canon string, scenes []models.Scene, path string) error {
-	existing, err := flat.Load(canon)
+func checkFlatFile(flat *store.Flat, key store.StudioKey, scenes []models.Scene, path string) error {
+	existing, err := flat.Load(key)
 	if err != nil {
-		return fmt.Errorf("cannot read the existing studio file for %s: %w", canon, err)
+		return fmt.Errorf("cannot read the existing studio file for %s: %w", key, err)
 	}
 	have := make(map[exportSceneKey]bool, len(scenes))
 	for _, sc := range scenes {

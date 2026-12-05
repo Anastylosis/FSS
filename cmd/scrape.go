@@ -416,7 +416,8 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		scraper.WarnURLFallthrough(sc.ID(), studioURL)
 	}
 
-	unlock, err := st.LockContext(ctx, studioURL)
+	key := store.KeyFor(studioURL)
+	unlock, err := st.LockContext(ctx, key)
 	if err != nil {
 		return fmt.Errorf("locking studio: %w", err)
 	}
@@ -505,7 +506,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		scenes[i].StudioURL = studioURL
 	}
 
-	if err := st.Save(studioURL, scenes); err != nil {
+	if err := st.Save(key, scenes); err != nil {
 		return fmt.Errorf("saving results: %w", err)
 	}
 	oc.saved = len(scenes)
@@ -529,7 +530,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	if !cov.incomplete && ctx.Err() == nil {
 		stamp = &now
 	}
-	if uErr := st.UpsertStudio(models.Studio{
+	if uErr := st.UpsertStudio(key, models.Studio{
 		URL:           studioURL,
 		SiteID:        sc.ID(),
 		Name:          name,
@@ -566,7 +567,7 @@ func scrapeRefresh(ctx context.Context, sc scraper.StudioScraper, st store.Store
 }
 
 func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, studioURL string, opts scraper.ListOpts, preserve bool, ov sceneOverrides, policy absentPolicy) ([]models.Scene, coverage, error) {
-	existing, err := st.Load(studioURL)
+	existing, err := st.Load(store.KeyFor(studioURL))
 	if err != nil {
 		return nil, coverage{}, fmt.Errorf("loading existing scenes: %w", err)
 	}

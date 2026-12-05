@@ -180,7 +180,7 @@ func TestScrapeCore_triStateBehaviour(t *testing.T) {
 	if _, err := scrapeCore(context.Background(), &config.Config{Output: "json", Delay: 0}, o); err != nil {
 		t.Fatal(err)
 	}
-	got, err := store.NewFlat(o.outDir, []string{"json"}).Load(pkgbFast + "ts2")
+	got, err := store.NewFlat(o.outDir, []string{"json"}).Load(store.KeyFor(pkgbFast + "ts2"))
 	if err != nil || len(got) != 5 || !reflect.DeepEqual(got[0].Performers, []string{"X", "Y"}) {
 		t.Errorf("override not applied: %v %+v", err, got)
 	}
@@ -211,7 +211,7 @@ func TestScrapeCore_interruptMidTarget(t *testing.T) {
 	if !sum.Interrupted || sum.Skipped != 1 {
 		t.Errorf("summary = %+v", sum)
 	}
-	got, err := store.NewFlat(dir, []string{"json"}).Load(pkgbBlock)
+	got, err := store.NewFlat(dir, []string{"json"}).Load(store.KeyFor(pkgbBlock))
 	if err != nil || len(got) != 3 {
 		t.Errorf("partial file: %d scenes, err %v; want 3", len(got), err)
 	}
@@ -256,7 +256,7 @@ func TestScrapeCore_machineNeverTouchesStdoutOrStdin(t *testing.T) {
 	for i := range seed {
 		seed[i] = models.Scene{ID: "old" + string(rune('a'+i)), SiteID: "pkgbfast", StudioURL: url, Title: "t", URL: "u", ScrapedAt: time.Now().UTC()}
 	}
-	if err := store.NewFlat(dir, []string{"json"}).Save(url, seed); err != nil {
+	if err := store.NewFlat(dir, []string{"json"}).Save(store.KeyFor(url), seed); err != nil {
 		t.Fatal(err)
 	}
 
@@ -311,7 +311,7 @@ func TestScrapeCore_concurrentRuns(t *testing.T) {
 			}
 		}
 		for _, u := range []string{urlsA, urlsB} {
-			got, err := store.NewFlat(dir, []string{"json"}).Load(u)
+			got, err := store.NewFlat(dir, []string{"json"}).Load(store.KeyFor(u))
 			if err != nil || len(got) != 5 {
 				t.Errorf("%s: %d scenes, err %v", u, len(got), err)
 			}
@@ -346,7 +346,7 @@ func TestScrapeCore_machineWarningsGoToBoundStderr(t *testing.T) {
 		for i := range seed {
 			seed[i] = models.Scene{ID: "old" + string(rune('a'+i)), SiteID: u.site, StudioURL: u.url, Title: "t", URL: "u", ScrapedAt: time.Now().UTC()}
 		}
-		if err := store.NewFlat(dir, []string{"json"}).Save(u.url, seed); err != nil {
+		if err := store.NewFlat(dir, []string{"json"}).Save(store.KeyFor(u.url), seed); err != nil {
 			t.Fatal(err)
 		}
 	}

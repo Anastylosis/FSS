@@ -85,13 +85,13 @@ func (s *SQLite) enableForeignKeys() error {
 
 func (s *SQLite) Close() error { return s.db.Close() }
 
-func (s *SQLite) Lock(studioURL string) (io.Closer, error) {
-	return s.LockContext(context.Background(), studioURL)
+func (s *SQLite) Lock(key StudioKey) (io.Closer, error) {
+	return s.LockContext(context.Background(), key)
 }
 
 // LockContext is Lock with a cancellable wait.
-func (s *SQLite) LockContext(ctx context.Context, studioURL string) (io.Closer, error) {
-	studioURL = canonicalKey(studioURL)
+func (s *SQLite) LockContext(ctx context.Context, key StudioKey) (io.Closer, error) {
+	studioURL := key.url
 	if err := os.MkdirAll(s.lockDir, 0o700); err != nil {
 		return nil, fmt.Errorf("creating lock dir: %w", err)
 	}
@@ -248,8 +248,8 @@ type rowQuerier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-func (s *SQLite) Load(studioURL string) ([]models.Scene, error) {
-	studioURL = canonicalKey(studioURL)
+func (s *SQLite) Load(key StudioKey) ([]models.Scene, error) {
+	studioURL := key.url
 	// Every column below carrying a DEFAULT is still nullable — a DEFAULT only
 	// applies when the column is omitted on insert, not when NULL is written
 	// explicitly. A single NULL would otherwise fail the row scan and take the
@@ -328,7 +328,7 @@ func (s *SQLite) Load(studioURL string) ([]models.Scene, error) {
 	return scenes, nil
 }
 
-// Save replaces the stored scene set for studioURL with the passed
+// Save replaces the stored scene set for key with the passed
 // slice. Scenes whose `(id, site_id)` is absent from `scenes` are hard-
 // deleted from the `scenes` table (the `scene_performers`,
 // `scene_tags`, `scene_categories` join rows cascade away via the
@@ -340,8 +340,8 @@ func (s *SQLite) Load(studioURL string) ([]models.Scene, error) {
 // contract: it builds `result` from freshly-scraped scenes only and
 // expects everything not present to disappear. Incremental and
 // `--refresh` modes pass the merged set so nothing is dropped.
-func (s *SQLite) Save(studioURL string, scenes []models.Scene) error {
-	studioURL = canonicalKey(studioURL)
+func (s *SQLite) Save(key StudioKey, scenes []models.Scene) error {
+	studioURL := key.url
 	if err := validateScenes(scenes); err != nil {
 		return err
 	}
@@ -457,8 +457,8 @@ type storedScene struct {
 	scrapedAt string
 }
 
-func (s *SQLite) MarkDeleted(studioURL, siteID string, ids []string) error {
-	studioURL = canonicalKey(studioURL)
+func (s *SQLite) MarkDeleted(key StudioKey, siteID string, ids []string) error {
+	studioURL := key.url
 	now := timeStr(time.Now().UTC())
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -484,10 +484,10 @@ func (s *SQLite) MarkDeleted(studioURL, siteID string, ids []string) error {
 	return tx.Commit()
 }
 
-func (s *SQLite) UpsertStudio(studio models.Studio) error {
-	// Key on the canonical URL like every other entry point, or a studio row
-	// lands under a spelling its scenes are not stored under and is orphaned.
-	studio.URL = canonicalKey(studio.URL)
+func (s *SQLite) UpsertStudio(key StudioKey, studio models.Studio) error {
+	// The key wins over studio.URL, or a studio row could land under a
+	// spelling its scenes are not stored under and be orphaned.
+	studio.URL = key.url
 	_, err := s.db.Exec(`
 		INSERT INTO studios (url, site_id, name, added_at, last_scraped_at)
 		VALUES (?, ?, ?, ?, ?)
@@ -531,9 +531,9 @@ func (s *SQLite) ListStudios() ([]models.Studio, error) {
 	return studios, rows.Err()
 }
 
-func (s *SQLite) Export(format, path, studioURL string) error {
-	studioURL = canonicalKey(studioURL)
-	scenes, err := s.Load(studioURL)
+func (s *SQLite) Export(format, path string, key StudioKey) error {
+	studioURL := key.url
+	scenes, err := s.Load(key)
 	if err != nil {
 		return err
 	}

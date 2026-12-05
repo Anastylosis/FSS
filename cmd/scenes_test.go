@@ -82,10 +82,10 @@ func dbScenesCfg(t *testing.T) (*config.Config, sourceOpts) {
 		t.Fatal(err)
 	}
 	for url, sc := range scenesFixture() {
-		if err := db.UpsertStudio(models.Studio{URL: url, SiteID: sc[0].SiteID, AddedAt: scDay("2025-01-01")}); err != nil {
+		if err := db.UpsertStudio(store.KeyFor(url), models.Studio{URL: url, SiteID: sc[0].SiteID, AddedAt: scDay("2025-01-01")}); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Save(url, sc); err != nil {
+		if err := db.Save(store.KeyFor(url), sc); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -408,10 +408,10 @@ func TestScenesMissingFirstSeenAtAgreesAcrossStores(t *testing.T) {
 		t.Fatal(err)
 	}
 	for url, sc := range fixture() {
-		if err := db.UpsertStudio(models.Studio{URL: url, SiteID: sc[0].SiteID, AddedAt: scDay("2025-01-01")}); err != nil {
+		if err := db.UpsertStudio(store.KeyFor(url), models.Studio{URL: url, SiteID: sc[0].SiteID, AddedAt: scDay("2025-01-01")}); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Save(url, sc); err != nil {
+		if err := db.Save(store.KeyFor(url), sc); err != nil {
 			t.Fatal(err)
 		}
 	}

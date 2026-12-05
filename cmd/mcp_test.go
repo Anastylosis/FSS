@@ -76,10 +76,10 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := sq.UpsertStudio(models.Studio{URL: storeURL, SiteID: "example", AddedAt: time.Now().UTC()}); err != nil {
+	if err := sq.UpsertStudio(store.KeyFor(storeURL), models.Studio{URL: storeURL, SiteID: "example", AddedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := sq.Save(storeURL, mcpScenes(storeURL)); err != nil {
+	if err := sq.Save(store.KeyFor(storeURL), mcpScenes(storeURL)); err != nil {
 		t.Fatal(err)
 	}
 	_ = sq.Close()

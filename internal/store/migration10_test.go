@@ -61,7 +61,7 @@ func TestMigration10RepairsMigration9(t *testing.T) {
 		Tags: []string{"good"}, Performers: []string{"Alice"}, Categories: []string{"c"},
 		ExternalIDs: map[string]string{"stashdb": "1"},
 	}
-	if err := s.Save(url, []models.Scene{sc}); err != nil {
+	if err := s.Save(KeyFor(url), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -111,10 +111,10 @@ func TestMigration10RepairsMigration9(t *testing.T) {
 	}
 
 	// Re-saving the true content heals the stale union.
-	if err := s.Save(url, []models.Scene{sc}); err != nil {
+	if err := s.Save(KeyFor(url), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Load(url)
+	got, err := s.Load(KeyFor(url))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestMigration10RepairsMigration9(t *testing.T) {
 	}
 
 	// Hard delete cascades again.
-	if err := s.Save(url, nil); err != nil {
+	if err := s.Save(KeyFor(url), nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range []string{"scene_performers", "scene_tags", "scene_categories", "scene_external_ids"} {
@@ -150,7 +150,7 @@ func TestMigration10Recanonicalises(t *testing.T) {
 	if err := s.migrate(); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Load("https://x.com/a")
+	got, err := s.Load(KeyFor("https://x.com/a"))
 	if err != nil || len(got) != 1 {
 		t.Fatalf("Load = %v, %v", got, err)
 	}
@@ -261,10 +261,10 @@ func TestEverySceneFieldSurvivesSQLiteRoundTrip(t *testing.T) {
 	sc := fillScene(t)
 	sc.ScrapedAt = time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	sc.LowestPrice = 4.5
-	if err := s.Save(sc.StudioURL, []models.Scene{sc}); err != nil {
+	if err := s.Save(KeyFor(sc.StudioURL), []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Load(sc.StudioURL)
+	got, err := s.Load(KeyFor(sc.StudioURL))
 	if err != nil || len(got) != 1 {
 		t.Fatalf("Load = %v, %v", got, err)
 	}
@@ -309,7 +309,7 @@ func TestMigration10CollisionKeepsWinnerChildrenOnly(t *testing.T) {
 	if err := s.migrate(); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Load("https://x.com/a")
+	got, err := s.Load(KeyFor("https://x.com/a"))
 	if err != nil || len(got) != 1 {
 		t.Fatalf("Load = %v, %v", got, err)
 	}

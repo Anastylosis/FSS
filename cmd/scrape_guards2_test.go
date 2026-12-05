@@ -22,7 +22,7 @@ func seedDeleted(t *testing.T, st store.Store, url, site string, n int) {
 		seed = append(seed, models.Scene{ID: fmt.Sprint(i), SiteID: site, StudioURL: url,
 			Title: "S", URL: fmt.Sprintf("https://example.com/v/%d", i), ScrapedAt: now, DeletedAt: &now})
 	}
-	if err := st.Save(url, seed); err != nil {
+	if err := st.Save(store.KeyFor(url), seed); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -37,7 +37,7 @@ func TestScrapeOne_fullGuardCountsSoftDeleted(t *testing.T) {
 		true, false, false, true, 1, siteSettings{}, sceneOverrides{}); exitCodeOf(err) != ExitRefused {
 		t.Fatalf("want ExitRefused, got %v", err)
 	}
-	if got, _ := st.Load(url); len(got) != 30 {
+	if got, _ := st.Load(store.KeyFor(url)); len(got) != 30 {
 		t.Errorf("%d scenes remain, want 30", len(got))
 	}
 }
@@ -52,7 +52,7 @@ func TestScrapeOne_incrementalZeroFreshWarns(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		seed = append(seed, models.Scene{ID: fmt.Sprint(i), SiteID: "inczero", StudioURL: url, Title: "S", URL: fmt.Sprint("u", i), ScrapedAt: now})
 	}
-	if err := st.Save(url, seed); err != nil {
+	if err := st.Save(store.KeyFor(url), seed); err != nil {
 		t.Fatal(err)
 	}
 	out := captureStderr(t, func() {
@@ -87,7 +87,7 @@ func TestLoadFSSScenes_includeDeleted(t *testing.T) {
 	const url = "https://example.com/lf"
 	dir := t.TempDir()
 	now := time.Now().UTC().Truncate(time.Second)
-	if err := store.NewFlat(dir, []string{"json"}).Save(url, []models.Scene{
+	if err := store.NewFlat(dir, []string{"json"}).Save(store.KeyFor(url), []models.Scene{
 		{ID: "1", SiteID: "lf", StudioURL: url, Title: "live", URL: "u1", ScrapedAt: now},
 		{ID: "2", SiteID: "lf", StudioURL: url, Title: "gone", URL: "u2", ScrapedAt: now, DeletedAt: &now},
 	}); err != nil {

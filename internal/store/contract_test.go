@@ -72,7 +72,7 @@ func TestContract_LoadEmpty(t *testing.T) {
 	for _, sf := range storeFactories(t) {
 		t.Run(sf.name, func(t *testing.T) {
 			s := sf.new(t)
-			got, err := s.Load(contractURL)
+			got, err := s.Load(KeyFor(contractURL))
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
@@ -90,11 +90,11 @@ func TestContract_SaveLoadRoundTrip(t *testing.T) {
 			now := time.Now().UTC().Truncate(time.Second)
 			scenes := contractScenes(now)
 
-			if err := s.Save(contractURL, scenes); err != nil {
+			if err := s.Save(KeyFor(contractURL), scenes); err != nil {
 				t.Fatalf("Save: %v", err)
 			}
 
-			got, err := s.Load(contractURL)
+			got, err := s.Load(KeyFor(contractURL))
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
@@ -135,16 +135,16 @@ func TestContract_SaveDropsMissing(t *testing.T) {
 			s := sf.new(t)
 			now := time.Now().UTC().Truncate(time.Second)
 
-			if err := s.Save(contractURL, contractScenes(now)); err != nil {
+			if err := s.Save(KeyFor(contractURL), contractScenes(now)); err != nil {
 				t.Fatalf("Save 1: %v", err)
 			}
 
 			kept := []models.Scene{contractScenes(now)[0]}
-			if err := s.Save(contractURL, kept); err != nil {
+			if err := s.Save(KeyFor(contractURL), kept); err != nil {
 				t.Fatalf("Save 2: %v", err)
 			}
 
-			got, err := s.Load(contractURL)
+			got, err := s.Load(KeyFor(contractURL))
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
@@ -165,12 +165,12 @@ func TestContract_SaveRejectsEmptyKeys(t *testing.T) {
 			now := time.Now().UTC().Truncate(time.Second)
 
 			noID := []models.Scene{{SiteID: "x", Title: "no-id", ScrapedAt: now}}
-			if err := s.Save(contractURL, noID); err == nil {
+			if err := s.Save(KeyFor(contractURL), noID); err == nil {
 				t.Error("Save with empty ID should fail")
 			}
 
 			noSite := []models.Scene{{ID: "1", Title: "no-site", ScrapedAt: now}}
-			if err := s.Save(contractURL, noSite); err == nil {
+			if err := s.Save(KeyFor(contractURL), noSite); err == nil {
 				t.Error("Save with empty SiteID should fail")
 			}
 		})
@@ -184,15 +184,15 @@ func TestContract_MarkDeleted(t *testing.T) {
 			now := time.Now().UTC().Truncate(time.Second)
 			scenes := contractScenes(now)
 
-			if err := s.Save(contractURL, scenes); err != nil {
+			if err := s.Save(KeyFor(contractURL), scenes); err != nil {
 				t.Fatalf("Save: %v", err)
 			}
 
-			if err := s.MarkDeleted(contractURL, "ctest", []string{"s1"}); err != nil {
+			if err := s.MarkDeleted(KeyFor(contractURL), "ctest", []string{"s1"}); err != nil {
 				t.Fatalf("MarkDeleted: %v", err)
 			}
 
-			got, err := s.Load(contractURL)
+			got, err := s.Load(KeyFor(contractURL))
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
@@ -222,15 +222,15 @@ func TestContract_MarkDeletedSiteIDScoped(t *testing.T) {
 				{ID: "shared", SiteID: "site-a", StudioURL: contractURL, Title: "A", ScrapedAt: now},
 				{ID: "shared", SiteID: "site-b", StudioURL: contractURL, Title: "B", ScrapedAt: now},
 			}
-			if err := s.Save(contractURL, scenes); err != nil {
+			if err := s.Save(KeyFor(contractURL), scenes); err != nil {
 				t.Fatalf("Save: %v", err)
 			}
 
-			if err := s.MarkDeleted(contractURL, "site-a", []string{"shared"}); err != nil {
+			if err := s.MarkDeleted(KeyFor(contractURL), "site-a", []string{"shared"}); err != nil {
 				t.Fatalf("MarkDeleted: %v", err)
 			}
 
-			got, err := s.Load(contractURL)
+			got, err := s.Load(KeyFor(contractURL))
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
@@ -253,19 +253,19 @@ func TestContract_AutoRevive(t *testing.T) {
 			now := time.Now().UTC().Truncate(time.Second)
 			scenes := contractScenes(now)
 
-			if err := s.Save(contractURL, scenes); err != nil {
+			if err := s.Save(KeyFor(contractURL), scenes); err != nil {
 				t.Fatalf("Save 1: %v", err)
 			}
-			if err := s.MarkDeleted(contractURL, "ctest", []string{"s1"}); err != nil {
+			if err := s.MarkDeleted(KeyFor(contractURL), "ctest", []string{"s1"}); err != nil {
 				t.Fatalf("MarkDeleted: %v", err)
 			}
 
 			// Re-save with s1 having nil DeletedAt — should auto-revive.
-			if err := s.Save(contractURL, scenes); err != nil {
+			if err := s.Save(KeyFor(contractURL), scenes); err != nil {
 				t.Fatalf("Save 2: %v", err)
 			}
 
-			got, err := s.Load(contractURL)
+			got, err := s.Load(KeyFor(contractURL))
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
@@ -293,11 +293,11 @@ func TestContract_PriceHistory(t *testing.T) {
 			}
 			scene.AddPrice(models.PriceSnapshot{Date: now, Regular: 9.99})
 
-			if err := s.Save(contractURL, []models.Scene{scene}); err != nil {
+			if err := s.Save(KeyFor(contractURL), []models.Scene{scene}); err != nil {
 				t.Fatalf("Save 1: %v", err)
 			}
 
-			got, err := s.Load(contractURL)
+			got, err := s.Load(KeyFor(contractURL))
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
@@ -329,20 +329,20 @@ func TestContract_SaveOtherStudioUnaffected(t *testing.T) {
 			s1 := []models.Scene{{ID: "a1", SiteID: "sa", StudioURL: url1, Title: "A1", ScrapedAt: now}}
 			s2 := []models.Scene{{ID: "b1", SiteID: "sb", StudioURL: url2, Title: "B1", ScrapedAt: now}}
 
-			if err := s.Save(url1, s1); err != nil {
+			if err := s.Save(KeyFor(url1), s1); err != nil {
 				t.Fatalf("Save url1: %v", err)
 			}
-			if err := s.Save(url2, s2); err != nil {
+			if err := s.Save(KeyFor(url2), s2); err != nil {
 				t.Fatalf("Save url2: %v", err)
 			}
 
 			// Overwrite url1 with empty — should not affect url2.
-			if err := s.Save(url1, nil); err != nil {
+			if err := s.Save(KeyFor(url1), nil); err != nil {
 				t.Fatalf("Save url1 empty: %v", err)
 			}
 
-			got1, _ := s.Load(url1)
-			got2, _ := s.Load(url2)
+			got1, _ := s.Load(KeyFor(url1))
+			got2, _ := s.Load(KeyFor(url2))
 
 			if len(got1) != 0 {
 				t.Errorf("url1 should be empty, got %d", len(got1))
@@ -362,10 +362,10 @@ func TestContract_FirstSeenAtIsSticky(t *testing.T) {
 			s := sf.new(t)
 			first := time.Now().UTC().Truncate(time.Second).Add(-72 * time.Hour)
 
-			if err := s.Save(contractURL, contractScenes(first)); err != nil {
+			if err := s.Save(KeyFor(contractURL), contractScenes(first)); err != nil {
 				t.Fatalf("Save: %v", err)
 			}
-			got, err := s.Load(contractURL)
+			got, err := s.Load(KeyFor(contractURL))
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
@@ -378,10 +378,10 @@ func TestContract_FirstSeenAtIsSticky(t *testing.T) {
 			// Re-scrape later: ScrapedAt moves, FirstSeenAt must not.
 			later := first.Add(48 * time.Hour)
 			fresh := contractScenes(later) // fresh scenes carry no FirstSeenAt
-			if err := s.Save(contractURL, fresh); err != nil {
+			if err := s.Save(KeyFor(contractURL), fresh); err != nil {
 				t.Fatalf("re-Save: %v", err)
 			}
-			got, err = s.Load(contractURL)
+			got, err = s.Load(KeyFor(contractURL))
 			if err != nil {
 				t.Fatalf("Load after re-save: %v", err)
 			}
@@ -411,7 +411,7 @@ func TestContract_ExternalIDsRoundTrip(t *testing.T) {
 				models.ExternalStashDB: "uuid-1",
 				models.ExternalTPDB:    "tpdb-1",
 			}
-			if err := s.Save(contractURL, scenes); err != nil {
+			if err := s.Save(KeyFor(contractURL), scenes); err != nil {
 				t.Fatalf("Save: %v", err)
 			}
 
@@ -425,7 +425,7 @@ func TestContract_ExternalIDsRoundTrip(t *testing.T) {
 
 			// Dropping a source removes its row; changing one updates it.
 			scenes[0].ExternalIDs = map[string]string{models.ExternalStashDB: "uuid-2"}
-			if err := s.Save(contractURL, scenes); err != nil {
+			if err := s.Save(KeyFor(contractURL), scenes); err != nil {
 				t.Fatalf("re-Save: %v", err)
 			}
 			got = loadByID(t, s, contractURL)
@@ -439,7 +439,7 @@ func TestContract_ExternalIDsRoundTrip(t *testing.T) {
 
 func loadByID(t *testing.T, s Store, studioURL string) map[string]models.Scene {
 	t.Helper()
-	scenes, err := s.Load(studioURL)
+	scenes, err := s.Load(KeyFor(studioURL))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -456,16 +456,16 @@ func TestContract_MarkDeletedNonexistentID(t *testing.T) {
 			s := sf.new(t)
 			now := time.Now().UTC().Truncate(time.Second)
 
-			if err := s.Save(contractURL, contractScenes(now)); err != nil {
+			if err := s.Save(KeyFor(contractURL), contractScenes(now)); err != nil {
 				t.Fatalf("Save: %v", err)
 			}
 
 			// Marking a nonexistent ID should not error.
-			if err := s.MarkDeleted(contractURL, "ctest", []string{"nonexistent"}); err != nil {
+			if err := s.MarkDeleted(KeyFor(contractURL), "ctest", []string{"nonexistent"}); err != nil {
 				t.Fatalf("MarkDeleted nonexistent: %v", err)
 			}
 
-			got, _ := s.Load(contractURL)
+			got, _ := s.Load(KeyFor(contractURL))
 			for _, sc := range got {
 				if sc.DeletedAt != nil {
 					t.Errorf("scene %q should not be soft-deleted", sc.ID)
@@ -572,7 +572,7 @@ func TestContract_StudioURLVariantsAreOneStudio(t *testing.T) {
 			}
 
 			// Save under the first spelling.
-			if err := s.Save(variants[0], []models.Scene{{
+			if err := s.Save(KeyFor(variants[0]), []models.Scene{{
 				ID: "1", SiteID: "v", StudioURL: variants[0],
 				Title: "One", Tags: []string{"t"}, ScrapedAt: now,
 			}}); err != nil {
@@ -581,7 +581,7 @@ func TestContract_StudioURLVariantsAreOneStudio(t *testing.T) {
 
 			// Every other spelling finds it.
 			for _, u := range variants[1:] {
-				got, err := s.Load(u)
+				got, err := s.Load(KeyFor(u))
 				if err != nil {
 					t.Fatalf("Load(%q): %v", u, err)
 				}
@@ -592,13 +592,13 @@ func TestContract_StudioURLVariantsAreOneStudio(t *testing.T) {
 
 			// Saving under another spelling updates the same studio rather than
 			// creating a second one.
-			if err := s.Save(variants[2], []models.Scene{{
+			if err := s.Save(KeyFor(variants[2]), []models.Scene{{
 				ID: "1", SiteID: "v", StudioURL: variants[2],
 				Title: "Updated", Tags: []string{"t"}, ScrapedAt: now.Add(time.Hour),
 			}}); err != nil {
 				t.Fatalf("Save under a variant: %v", err)
 			}
-			got, err := s.Load(variants[0])
+			got, err := s.Load(KeyFor(variants[0]))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -620,12 +620,12 @@ func TestContract_UpsertStudioCanonicalisesURL(t *testing.T) {
 			raw := "http://www.upsert-test.com/"
 			canonical := "https://www.upsert-test.com"
 
-			if err := s.Save(raw, []models.Scene{
+			if err := s.Save(KeyFor(raw), []models.Scene{
 				{ID: "1", SiteID: "u", StudioURL: raw, Title: "One", ScrapedAt: now},
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.UpsertStudio(models.Studio{URL: raw, SiteID: "u", AddedAt: now}); err != nil {
+			if err := s.UpsertStudio(KeyFor(raw), models.Studio{URL: raw, SiteID: "u", AddedAt: now}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -640,7 +640,7 @@ func TestContract_UpsertStudioCanonicalisesURL(t *testing.T) {
 				t.Fatalf("studios = %+v, want a single row at %q", studios, canonical)
 			}
 			// And it is not an orphan: its scenes are under the same key.
-			scenes, err := s.Load(studios[0].URL)
+			scenes, err := s.Load(KeyFor(studios[0].URL))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -668,11 +668,11 @@ func TestContract_SaveStampsTheStudioURLItWasCalledWith(t *testing.T) {
 				ScrapedAt: now,
 			}}
 
-			if err := s.Save(requested, scenes); err != nil {
+			if err := s.Save(KeyFor(requested), scenes); err != nil {
 				t.Fatalf("Save: %v", err)
 			}
 
-			got, err := s.Load(requested)
+			got, err := s.Load(KeyFor(requested))
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
@@ -709,15 +709,15 @@ func TestContract_SameSceneKeyInTwoStudios(t *testing.T) {
 				}}
 			}
 
-			if err := s.Save(urlA, mk(urlA, "A")); err != nil {
+			if err := s.Save(KeyFor(urlA), mk(urlA, "A")); err != nil {
 				t.Fatalf("Save A: %v", err)
 			}
-			if err := s.Save(urlB, mk(urlB, "B")); err != nil {
+			if err := s.Save(KeyFor(urlB), mk(urlB, "B")); err != nil {
 				t.Fatalf("Save B: %v", err)
 			}
 
-			gotA, _ := s.Load(urlA)
-			gotB, _ := s.Load(urlB)
+			gotA, _ := s.Load(KeyFor(urlA))
+			gotB, _ := s.Load(KeyFor(urlB))
 			if len(gotA) != 1 || gotA[0].Title != "A" {
 				t.Errorf("studio A = %v, want one scene titled A", gotA)
 			}
@@ -729,10 +729,10 @@ func TestContract_SameSceneKeyInTwoStudios(t *testing.T) {
 			}
 
 			// Deleting the pair from one studio must leave the other intact.
-			if err := s.MarkDeleted(urlA, "net", []string{"shared-1"}); err != nil {
+			if err := s.MarkDeleted(KeyFor(urlA), "net", []string{"shared-1"}); err != nil {
 				t.Fatalf("MarkDeleted: %v", err)
 			}
-			gotB, _ = s.Load(urlB)
+			gotB, _ = s.Load(KeyFor(urlB))
 			if len(gotB) != 1 || gotB[0].DeletedAt != nil {
 				t.Errorf("studio B was affected by a delete in studio A: %v", gotB)
 			}

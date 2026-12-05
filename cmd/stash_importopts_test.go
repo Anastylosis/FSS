@@ -393,10 +393,10 @@ func seedTestDB(t *testing.T, path, studioURL string, titles ...string) {
 			Title: title, URL: studioURL + "/scene/1", ScrapedAt: time.Now().UTC(),
 		})
 	}
-	if err := db.Save(studioURL, scenes); err != nil {
+	if err := db.Save(store.KeyFor(studioURL), scenes); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.UpsertStudio(models.Studio{
+	if err := db.UpsertStudio(store.KeyFor(studioURL), models.Studio{
 		URL: studioURL, SiteID: "example", Name: "Example Studio", AddedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)

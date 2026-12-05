@@ -96,7 +96,7 @@ func TestScrapeJSONZeroSceneFullIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now().UTC()
 	st := store.NewFlat(dir, []string{"json"})
-	if err := st.Save(url, []models.Scene{{ID: "1", SiteID: "sj", StudioURL: url, Title: "T", URL: "u", ScrapedAt: now}}); err != nil {
+	if err := st.Save(store.KeyFor(url), []models.Scene{{ID: "1", SiteID: "sj", StudioURL: url, Title: "T", URL: "u", ScrapedAt: now}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -179,7 +179,7 @@ func TestScrapeJSONSummaryReportsTheErrorBehindTheExitCode(t *testing.T) {
 	scraper.Register(&fakeRegistered{id: "sjmixed", url: url})
 	dir := t.TempDir()
 	st := store.NewFlat(dir, []string{"json"})
-	if err := st.Save(url, []models.Scene{{ID: "1", SiteID: "sj", StudioURL: url, Title: "T", URL: "u", ScrapedAt: time.Now().UTC()}}); err != nil {
+	if err := st.Save(store.KeyFor(url), []models.Scene{{ID: "1", SiteID: "sj", StudioURL: url, Title: "T", URL: "u", ScrapedAt: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -205,7 +205,7 @@ func TestScrapeJSONRefusedSummaryCarriesReason(t *testing.T) {
 	scraper.Register(&fakeRegistered{id: "sjreason", url: url})
 	dir := t.TempDir()
 	st := store.NewFlat(dir, []string{"json"})
-	if err := st.Save(url, []models.Scene{{ID: "1", SiteID: "sj", StudioURL: url, Title: "T", URL: "u", ScrapedAt: time.Now().UTC()}}); err != nil {
+	if err := st.Save(store.KeyFor(url), []models.Scene{{ID: "1", SiteID: "sj", StudioURL: url, Title: "T", URL: "u", ScrapedAt: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}
 	stdout, _, _ := runScrapeCLI(t, "--format", "json", "--full", "--out-dir", dir, url)

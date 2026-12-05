@@ -354,7 +354,7 @@ func TestScrapeAll_preservesPriceHistory(t *testing.T) {
 			st := factory(t)
 
 			// Initial scrape: store one snapshot at $9.99.
-			if err := st.Save(studioURL, []models.Scene{build(t0, 9.99)}); err != nil {
+			if err := st.Save(store.KeyFor(studioURL), []models.Scene{build(t0, 9.99)}); err != nil {
 				t.Fatalf("seed save: %v", err)
 			}
 
@@ -367,11 +367,11 @@ func TestScrapeAll_preservesPriceHistory(t *testing.T) {
 			if err != nil {
 				t.Fatalf("scrapeAll: %v", err)
 			}
-			if err := st.Save(studioURL, scenes); err != nil {
+			if err := st.Save(store.KeyFor(studioURL), scenes); err != nil {
 				t.Fatalf("save: %v", err)
 			}
 
-			got, err := st.Load(studioURL)
+			got, err := st.Load(store.KeyFor(studioURL))
 			if err != nil {
 				t.Fatalf("load: %v", err)
 			}
@@ -414,7 +414,7 @@ func TestScrapeAll_dropsMissingScenes(t *testing.T) {
 	}
 
 	st := store.NewFlat(t.TempDir(), []string{"json"})
-	if err := st.Save(studioURL, []models.Scene{build("1"), build("2")}); err != nil {
+	if err := st.Save(store.KeyFor(studioURL), []models.Scene{build("1"), build("2")}); err != nil {
 		t.Fatalf("seed save: %v", err)
 	}
 
@@ -642,7 +642,7 @@ func TestScrapeRefresh_softDeleteAndRevive(t *testing.T) {
 
 	st := store.NewFlat(t.TempDir(), []string{"json"})
 	// Seed: scenes 1, 2, 3 all present.
-	if err := st.Save(studioURL, []models.Scene{build("1"), build("2"), build("3")}); err != nil {
+	if err := st.Save(store.KeyFor(studioURL), []models.Scene{build("1"), build("2"), build("3")}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -655,11 +655,11 @@ func TestScrapeRefresh_softDeleteAndRevive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Save(studioURL, result); err != nil {
+	if err := st.Save(store.KeyFor(studioURL), result); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded, _ := st.Load(studioURL)
+	loaded, _ := st.Load(store.KeyFor(studioURL))
 	byID := map[string]models.Scene{}
 	for _, s := range loaded {
 		byID[s.ID] = s
@@ -680,11 +680,11 @@ func TestScrapeRefresh_softDeleteAndRevive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Save(studioURL, result2); err != nil {
+	if err := st.Save(store.KeyFor(studioURL), result2); err != nil {
 		t.Fatal(err)
 	}
 
-	loaded2, _ := st.Load(studioURL)
+	loaded2, _ := st.Load(store.KeyFor(studioURL))
 	for _, s := range loaded2 {
 		if s.ID == "2" && s.DeletedAt != nil {
 			t.Error("scene 2 should be revived after reappearing")
@@ -789,7 +789,7 @@ func TestRunScrape_normalizesSchemelessURL(t *testing.T) {
 	}
 
 	st := store.NewFlat(outDir, []string{"json"})
-	got, err := st.Load(canonical)
+	got, err := st.Load(store.KeyFor(canonical))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -840,7 +840,7 @@ func TestScrapeOne_normalizesStudioURL(t *testing.T) {
 		t.Fatalf("scrapeOne: %v", err)
 	}
 
-	got, err := st.Load(requested)
+	got, err := st.Load(store.KeyFor(requested))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -905,7 +905,7 @@ func TestScrapeAll_incompletePreservesExisting(t *testing.T) {
 
 	st := store.NewFlat(t.TempDir(), []string{"json"})
 	// Seed three existing scenes.
-	if err := st.Save(studioURL, []models.Scene{mk("1"), mk("2"), mk("3")}); err != nil {
+	if err := st.Save(store.KeyFor(studioURL), []models.Scene{mk("1"), mk("2"), mk("3")}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -918,10 +918,10 @@ func TestScrapeAll_incompletePreservesExisting(t *testing.T) {
 	if len(scenes) != 3 {
 		t.Fatalf("got %d scenes, want 3 (existing preserved on tr.incomplete run)", len(scenes))
 	}
-	if err := st.Save(studioURL, scenes); err != nil {
+	if err := st.Save(store.KeyFor(studioURL), scenes); err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	got, err := st.Load(studioURL)
+	got, err := st.Load(store.KeyFor(studioURL))
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -940,7 +940,7 @@ func TestScrapeAll_completeDropsMissing(t *testing.T) {
 			Title: "Scene " + id, URL: "https://example.com/v/" + id, ScrapedAt: now}
 	}
 	st := store.NewFlat(t.TempDir(), []string{"json"})
-	if err := st.Save(studioURL, []models.Scene{mk("1"), mk("2"), mk("3")}); err != nil {
+	if err := st.Save(store.KeyFor(studioURL), []models.Scene{mk("1"), mk("2"), mk("3")}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 	sc := &fakeScraper{id: "a1c", batches: [][]models.Scene{{mk("1")}}} // clean, only scene 1
@@ -964,7 +964,7 @@ func TestScrapeRefresh_incompleteSkipsSoftDelete(t *testing.T) {
 			Title: "Scene " + id, URL: "https://example.com/v/" + id, ScrapedAt: now}
 	}
 	st := store.NewFlat(t.TempDir(), []string{"json"})
-	if err := st.Save(studioURL, []models.Scene{mk("1"), mk("2")}); err != nil {
+	if err := st.Save(store.KeyFor(studioURL), []models.Scene{mk("1"), mk("2")}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -992,7 +992,7 @@ func TestScrapeOne_emptyWipeGuard(t *testing.T) {
 	scraper.Register(&fakeRegistered{id: "a2empty", url: url}) // emits 0 scenes
 
 	st := store.NewFlat(t.TempDir(), []string{"json"})
-	if err := st.Save(url, []models.Scene{seed}); err != nil {
+	if err := st.Save(store.KeyFor(url), []models.Scene{seed}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 
@@ -1001,7 +1001,7 @@ func TestScrapeOne_emptyWipeGuard(t *testing.T) {
 		true, false, false, true, 1, siteSettings{}, sceneOverrides{}); exitCodeOf(err) != ExitRefused {
 		t.Fatalf("scrapeOne (guard): want ExitRefused, got %v", err)
 	}
-	got, _ := st.Load(url)
+	got, _ := st.Load(store.KeyFor(url))
 	if len(got) != 1 {
 		t.Fatalf("guard failed: %d scenes after 0-scene --full, want 1 preserved", len(got))
 	}
@@ -1011,7 +1011,7 @@ func TestScrapeOne_emptyWipeGuard(t *testing.T) {
 		true, false, true, true, 1, siteSettings{}, sceneOverrides{}); err != nil {
 		t.Fatalf("scrapeOne (force): %v", err)
 	}
-	got, _ = st.Load(url)
+	got, _ = st.Load(store.KeyFor(url))
 	if len(got) != 0 {
 		t.Errorf("--force should wipe, got %d scenes", len(got))
 	}
@@ -1063,7 +1063,7 @@ func TestScrapeRefresh_preservesEnrichment(t *testing.T) {
 	run := func(t *testing.T, preserve bool) models.Scene {
 		t.Helper()
 		st := store.NewFlat(t.TempDir(), []string{"json"})
-		if err := st.Save(studioURL, []models.Scene{rich}); err != nil {
+		if err := st.Save(store.KeyFor(studioURL), []models.Scene{rich}); err != nil {
 			t.Fatal(err)
 		}
 		sc := &fakeScraper{id: "fakesite", batches: [][]models.Scene{{stripped}}}
@@ -1071,10 +1071,10 @@ func TestScrapeRefresh_preservesEnrichment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.Save(studioURL, result); err != nil {
+		if err := st.Save(store.KeyFor(studioURL), result); err != nil {
 			t.Fatal(err)
 		}
-		loaded, _ := st.Load(studioURL)
+		loaded, _ := st.Load(store.KeyFor(studioURL))
 		if len(loaded) != 1 {
 			t.Fatalf("got %d scenes, want 1", len(loaded))
 		}
@@ -1217,7 +1217,7 @@ func TestScrapeOneCollapseSkipsDestructiveSave(t *testing.T) {
 			Title: fmt.Sprintf("Scene %d", i), ScrapedAt: time.Now().UTC().Truncate(time.Second),
 		})
 	}
-	if err := st.Save(studioURL, stored); err != nil {
+	if err := st.Save(store.KeyFor(studioURL), stored); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1229,7 +1229,7 @@ func TestScrapeOneCollapseSkipsDestructiveSave(t *testing.T) {
 		true, false, false, true, 1, siteSettings{}, sceneOverrides{}); exitCodeOf(err) != ExitRefused {
 		t.Fatalf("scrapeOne: want ExitRefused, got %v", err)
 	}
-	after, err := st.Load(studioURL)
+	after, err := st.Load(store.KeyFor(studioURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1243,7 +1243,7 @@ func TestScrapeOneCollapseSkipsDestructiveSave(t *testing.T) {
 		true, false, false, true, 1, siteSettings{}, sceneOverrides{}); err != nil {
 		t.Fatalf("scrapeOne (confirmed): %v", err)
 	}
-	after, err = st.Load(studioURL)
+	after, err = st.Load(store.KeyFor(studioURL))
 	if err != nil {
 		t.Fatal(err)
 	}

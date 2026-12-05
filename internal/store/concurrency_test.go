@@ -117,7 +117,7 @@ func TestSQLiteTwoHandlesSaveDifferentStudios(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				if err := tc.s.Save(tc.url, mk(tc.url, 50)); err != nil {
+				if err := tc.s.Save(KeyFor(tc.url), mk(tc.url, 50)); err != nil {
 					errs <- err
 				}
 			}()
@@ -129,7 +129,7 @@ func TestSQLiteTwoHandlesSaveDifferentStudios(t *testing.T) {
 		t.Errorf("Save: %v", err)
 	}
 	for _, u := range []string{"https://a.example/s", "https://b.example/s"} {
-		got, err := a.Load(u)
+		got, err := a.Load(KeyFor(u))
 		if err != nil || len(got) != 50 {
 			t.Errorf("Load(%s) = %d scenes, err %v; want 50", u, len(got), err)
 		}
@@ -176,9 +176,9 @@ func TestLockContextWaitIsCancellableAndAnnounced(t *testing.T) {
 		other := NewFlat(dir, nil) // a second handle stands in for another process
 		f := NewFlat(dir, nil)
 		check(t,
-			func() (interface{ Close() error }, error) { return other.Lock("https://example.com/studio") },
+			func() (interface{ Close() error }, error) { return other.Lock(KeyFor("https://example.com/studio")) },
 			func(ctx context.Context) error {
-				_, err := f.LockContext(ctx, "https://example.com/studio")
+				_, err := f.LockContext(ctx, KeyFor("https://example.com/studio"))
 				return err
 			})
 	})
@@ -186,9 +186,9 @@ func TestLockContextWaitIsCancellableAndAnnounced(t *testing.T) {
 		buf.Reset()
 		s := newFileDB(t, dir)
 		check(t,
-			func() (interface{ Close() error }, error) { return s.Lock("https://example.com/studio") },
+			func() (interface{ Close() error }, error) { return s.Lock(KeyFor("https://example.com/studio")) },
 			func(ctx context.Context) error {
-				_, err := s.LockContext(ctx, "https://example.com/studio")
+				_, err := s.LockContext(ctx, KeyFor("https://example.com/studio"))
 				return err
 			})
 	})
@@ -215,7 +215,7 @@ func lockedWithin(f *Flat, url string, d time.Duration) (ok bool, release func()
 	}
 	ch := make(chan res, 1)
 	go func() {
-		c, err := f.Lock(url)
+		c, err := f.Lock(KeyFor(url))
 		ch <- res{c, err}
 	}()
 	select {
@@ -228,12 +228,12 @@ func lockedWithin(f *Flat, url string, d time.Duration) (ok bool, release func()
 
 func TestFlatDoubleCloseKeepsNewerHolder(t *testing.T) {
 	f := NewFlat(t.TempDir(), nil)
-	first, err := f.Lock(flatTestURL)
+	first, err := f.Lock(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = first.Close()
-	second, err := f.Lock(flatTestURL)
+	second, err := f.Lock(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,23 +252,23 @@ func TestFlatWaitOnOneStudioDoesNotBlockAnother(t *testing.T) {
 	f := NewFlat(dir, nil)
 	foreign := NewFlat(dir, nil)
 
-	heldA, err := f.Lock("https://example.com/a")
+	heldA, err := f.Lock(KeyFor("https://example.com/a"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	blocker, err := foreign.Lock("https://example.com/b")
+	blocker, err := foreign.Lock(KeyFor("https://example.com/b"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	waiting := make(chan error, 1)
-	go func() { _, err := f.LockContext(ctx, "https://example.com/b"); waiting <- err }()
+	go func() { _, err := f.LockContext(ctx, KeyFor("https://example.com/b")); waiting <- err }()
 	time.Sleep(100 * time.Millisecond)
 
 	closed := make(chan struct{})
 	go func() {
 		_ = heldA.Close()
-		c, err := f.Lock("https://example.com/c")
+		c, err := f.Lock(KeyFor("https://example.com/c"))
 		if err == nil {
 			_ = c.Close()
 		}
@@ -286,7 +286,7 @@ func TestFlatWaitOnOneStudioDoesNotBlockAnother(t *testing.T) {
 	_ = blocker.Close()
 
 	// A failed wait leaves no stale entry behind.
-	c, err := f.Lock("https://example.com/b")
+	c, err := f.Lock(KeyFor("https://example.com/b"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,19 +297,19 @@ func TestFlatJoinerRetriesWhenAcquirerIsCancelled(t *testing.T) {
 	dir := t.TempDir()
 	f := NewFlat(dir, nil)
 	foreign := NewFlat(dir, nil)
-	blocker, err := foreign.Lock(flatTestURL)
+	blocker, err := foreign.Lock(KeyFor(flatTestURL))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	ctxA, cancelA := context.WithCancel(context.Background())
 	aDone := make(chan error, 1)
-	go func() { _, err := f.LockContext(ctxA, flatTestURL); aDone <- err }()
+	go func() { _, err := f.LockContext(ctxA, KeyFor(flatTestURL)); aDone <- err }()
 	time.Sleep(100 * time.Millisecond)
 
 	bDone := make(chan error, 1)
 	go func() {
-		c, err := f.LockContext(context.Background(), flatTestURL)
+		c, err := f.LockContext(context.Background(), KeyFor(flatTestURL))
 		if err == nil {
 			_ = c.Close()
 		}

@@ -83,7 +83,7 @@ func runImport(cmd *cobra.Command, args []string) error {
 	// alongside the original) and silently destructive: the merge is
 	// last-write-wins per field, so whichever lands second decides. Name both
 	// rather than let the outcome depend on filenames.
-	seenStudios := map[string]string{}
+	seenStudios := map[store.StudioKey]string{}
 
 	var imported, skipped int
 	for _, path := range files {
@@ -93,13 +93,14 @@ func runImport(cmd *cobra.Command, args []string) error {
 			skipped++
 			continue
 		}
-		if prev, dup := seenStudios[studioURL]; dup {
+		key := store.KeyFor(studioURL)
+		if prev, dup := seenStudios[key]; dup {
 			fmt.Fprintf(os.Stderr,
 				"warning: %s and %s both contain %s — the later file wins field by field; "+
 					"files are processed oldest-first by modification time\n",
 				filepath.Base(prev), filepath.Base(path), studioURL)
 		}
-		seenStudios[studioURL] = path
+		seenStudios[key] = path
 		imported += n
 	}
 
@@ -197,18 +198,19 @@ func importFile(db *store.SQLite, path string, replace, dryRun bool) (int, strin
 	if len(sf.Scenes) == 0 {
 		return 0, "", nil
 	}
+	key := store.KeyFor(sf.StudioURL)
 
 	// db is nil only on a dry run against a database that does not exist yet:
 	// there is nothing to lock and nothing stored to merge against.
 	var existing []models.Scene
 	if db != nil {
-		unlock, err := db.Lock(sf.StudioURL)
+		unlock, err := db.Lock(key)
 		if err != nil {
 			return 0, "", fmt.Errorf("locking studio: %w", err)
 		}
 		defer func() { _ = unlock.Close() }()
 
-		existing, err = db.Load(sf.StudioURL)
+		existing, err = db.Load(key)
 		if err != nil {
 			return 0, "", fmt.Errorf("loading stored scenes: %w", err)
 		}
@@ -248,10 +250,10 @@ func importFile(db *store.SQLite, path string, replace, dryRun bool) (int, strin
 		return len(incoming), sf.StudioURL, nil
 	}
 
-	if err := db.Save(sf.StudioURL, incoming); err != nil {
+	if err := db.Save(key, incoming); err != nil {
 		return 0, "", fmt.Errorf("saving: %w", err)
 	}
-	if err := db.UpsertStudio(studioFromFile(sf, incoming)); err != nil {
+	if err := db.UpsertStudio(key, studioFromFile(sf, incoming)); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: %s: could not update studio record: %v\n", path, err)
 	}
 	fmt.Printf("  %-50s  →  %s (%d scene(s))\n", truncate(filepath.Base(path), 50), sf.StudioURL, len(incoming))
