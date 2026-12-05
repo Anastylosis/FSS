@@ -324,28 +324,54 @@ func readBounded(path string, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-// LoadJSONFiles reads FSS JSON files and returns all scenes.
-// Files that don't match the expected format are silently skipped.
+// LoadJSONFiles reads FSS JSON files and returns all scenes. A file that is
+// not a studio file is skipped with a "[warn]" line on stderr naming it, so a
+// run never quietly matches against fewer studios.
 func LoadJSONFiles(paths []string) ([]models.Scene, error) {
+	scenes, skipped, err := LoadJSONFilesReport(paths)
+	for _, s := range skipped {
+		fmt.Fprintf(os.Stderr, "[warn] skipping %s: not a readable studio file (%v)\n", s.Path, s.Err)
+	}
+	return scenes, err
+}
+
+// SkippedFile names a file LoadJSONFilesReport could not parse.
+type SkippedFile struct {
+	Path string
+	Err  error
+}
+
+// LoadJSONFilesReport is LoadJSONFiles that returns the unparseable files
+// instead of printing them.
+func LoadJSONFilesReport(paths []string) ([]models.Scene, []SkippedFile, error) {
 	var all []models.Scene
+	var skipped []SkippedFile
 	for _, p := range paths {
 		data, err := readBounded(p, maxJSONFileBytes)
 		if err != nil {
-			return nil, fmt.Errorf("reading %s: %w", p, err)
+			return nil, nil, fmt.Errorf("reading %s: %w", p, err)
 		}
 		var sf models.StudioFile
 		if err := json.Unmarshal(data, &sf); err != nil {
-			continue
-		}
-		if len(sf.Scenes) == 0 {
+			skipped = append(skipped, SkippedFile{Path: p, Err: err})
 			continue
 		}
 		all = append(all, sf.Scenes...)
 	}
-	return all, nil
+	return all, skipped, nil
 }
 
-// LoadJSONDir reads all *.json files in a directory.
+const changelogName = "fss-stashbox-changelog"
+
+// isChangelogFile matches the stash-import changelog and its corrupt backups,
+// which live in out_dir beside the studio files but are not studio files.
+func isChangelogFile(name string) bool {
+	name = strings.ToLower(name)
+	return name == changelogName+".json" || strings.HasPrefix(name, changelogName+".corrupt-")
+}
+
+// LoadJSONDir reads all *.json files in a directory, except the stash-import
+// changelog and its corrupt backups.
 func LoadJSONDir(dir string) ([]models.Scene, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -353,7 +379,7 @@ func LoadJSONDir(dir string) ([]models.Scene, error) {
 	}
 	var paths []string
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".json") {
+		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".json") && !isChangelogFile(e.Name()) {
 			paths = append(paths, filepath.Join(dir, e.Name()))
 		}
 	}

@@ -370,6 +370,9 @@ import "github.com/Anastylosis/FSS/match"
 // Load scenes from FSS JSON files.
 scenes, err := match.LoadJSONFiles([]string{"manyvids.json", "clips4sale.json"})
 // or: scenes, err := match.LoadJSONDir("./data")
+// Files that are not studio files are skipped with a "[warn]" line on stderr;
+// match.LoadJSONFilesReport returns them instead. LoadJSONDir ignores the
+// stash-import changelog (fss-stashbox-changelog*.json).
 
 // Build a title index.
 idx := match.BuildIndex(scenes)
