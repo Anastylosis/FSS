@@ -137,7 +137,14 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 		if err != nil {
 			return dbPath + " — " + err.Error(), false
 		}
-		_ = s.Close()
+		defer func() { _ = s.Close() }()
+		missing, err := s.MissingTables()
+		if err != nil {
+			return dbPath + " — " + err.Error(), false
+		}
+		if len(missing) > 0 {
+			return dbPath + " — missing table(s): " + strings.Join(missing, ", "), false
+		}
 		return dbPath, true
 	})
 	check("active store", func() (string, bool) {
@@ -261,6 +268,27 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 		_ = os.Remove(name)
 		return dir, true
 	})
+
+	// Shown only once there is a history, so a store that never ran a scrape
+	// since this landed reads exactly as before.
+	runs, histErr := runHistoryFor(c)
+	if histErr != nil || len(runs) > 0 {
+		section("Scrape history")
+		if histErr != nil {
+			check("run history", func() (string, bool) { return histErr.Error(), false })
+		} else {
+			order, _ := byStudio(runs)
+			check("fill rates", func() (string, bool) {
+				return historyDetail(fillRateDrops(runs), len(order), "no field dropped")
+			})
+			check("scene counts", func() (string, bool) {
+				return historyDetail(shrinkingCounts(runs), len(order), "none shrinking")
+			})
+			check("run outcomes", func() (string, bool) {
+				return historyDetail(failingStreaks(runs), len(order), "none failing repeatedly")
+			})
+		}
+	}
 
 	section("Stash")
 	check("stash connection", func() (string, bool) {

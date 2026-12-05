@@ -189,6 +189,15 @@ ingest spent a third of its CPU re-parsing SQL and resolved every
 performer/tag/category name with its own round trip. Its statements are bound to
 the transaction, so the session is closed before `Commit`.
 
+### Migration 12 adds `scrape_runs`
+
+Creates the run-history table and its `(studio_url, id)` index; nothing
+existing is touched, and `CREATE … IF NOT EXISTS` makes a replay harmless. The
+flat store keeps the same history as `fss-runs.jsonl` in `out_dir`. What a run
+record holds, and how it is bounded, is in
+[metadata.md](metadata.md#run-history); what `fss doctor` makes of it is in
+[usage.md](usage.md#fss-doctor).
+
 ### Migration 11 adds `price_history.currency`
 
 Adds a `currency TEXT NOT NULL DEFAULT ''` column; no rows are rewritten.
@@ -316,6 +325,9 @@ database but not on disk is normal after exporting or tidying JSON away, and a
 scene-count mismatch is reported so it can be re-imported. An unreadable studio
 file is reported separately — `fss import` cannot fix a corrupt file, so
 counting it as "absent" would send you after the wrong remedy.
+
+The `SQLite` check also names any table a migrated database lacks, such as a
+`scrape_runs` that migration 12 should have created.
 
 ### One flag, every case
 

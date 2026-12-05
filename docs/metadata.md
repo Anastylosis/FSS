@@ -243,8 +243,64 @@ Changes to the metadata layout are additive. Concretely:
   in migration 11. Existing snapshots stay unlabelled; a snapshot's currency is
   part of its identity, so a scraper that starts reporting one appends a new
   snapshot on its next scrape rather than rewriting history.
+- **Run history** — SQLite gains `scrape_runs` in migration 12. An older build
+  refuses the database (it is newer than it understands); the JSONL file is
+  invisible to an older build.
 - **CSV** — new columns are appended, never inserted, so positional readers keep
   working. `firstSeenAt` and `externalIds` are the last two columns.
+
+## Run history
+
+**Release note:** every scrape target is now recorded. With the flat store that
+is one JSON line appended to `fss-runs.jsonl` in `out_dir`; with `--db` it is a
+row in the `scrape_runs` table (migration 12) instead. `fss doctor` reads it.
+
+Coverage, guards and errors judge one run against the store. What none of them
+can see is slow decay: `preserveEnrichment` restores every field a re-collected
+scene left empty, so a parser that stops returning tags keeps the catalogue
+looking whole, and only the *new* scenes arrive without them. The run record
+keeps, per run, what the fresh scenes looked like, so a later run can be
+compared with earlier ones.
+
+| Field | Meaning |
+|---|---|
+| `studioUrl`, `siteId` | The studio (canonical key) and the scraper |
+| `mode` | `incremental`, `full` or `refresh` |
+| `startedAt`, `durationSeconds` | When the target started, and its wall time |
+| `status` | `saved`, `partial`, `refused`, `failed` or `interrupted`, as in the [scrape JSON](json-output.md#scrape) |
+| `reason` | The refusal reason (`zero_scenes`, `coverage_collapse`, `all_new`, `field_churn`), or the error code of a failed run |
+| `exitCode` | What this target alone would have exited with |
+| `complete`, `stoppedEarly` | Whether fetch errors cost scenes, and whether the incremental early stop fired |
+| `fresh` | Distinct scenes collected |
+| `stored`, `seen`, `coverage` | Live stored scenes before the run, how many were re-collected, and `seen / stored` (absent when nothing was stored) |
+| `new` | Fresh scenes the store did not hold |
+| `removed`, `softDeleted` | Scenes `--full` dropped and `--refresh` marked deleted; 0 unless the save happened |
+| `failures` | Fetch errors by kind: `transport`, `parse`, `absent`, `unknown` |
+| `guards` | The save guards that fired, refused or reported |
+| `filled` | How many fresh scenes had each field filled: `title`, `date`, `performers`, `tags`, `duration`, `thumbnail`, `description`, `price` (a price snapshot). The fill rate is `filled.<field> / fresh` |
+
+Fill counts are taken from the fresh scenes as scraped, after `--performer` and
+creator-file relabelling but before `preserveEnrichment` fills anything in;
+counts rather than rates so that 0 of 0 stays distinguishable from 0%.
+
+What is not recorded: a target that never reached its scraper (no scraper
+matched, the studio lock could not be taken, the content language was refused).
+Those say nothing about the scraper's health.
+
+**Retention.** The newest 50 runs per studio are kept. SQLite trims in the same
+transaction as the insert. The flat file is trimmed once per `fss scrape`
+process, before its first append, so a run over many targets rewrites it once
+rather than once per target; between trims a studio can briefly hold a few more
+than 50.
+
+**A failed write never fails the scrape.** The record is a side effect: if it
+cannot be written, the run prints `warning: could not record the run in the
+scrape history: …` and exits as it would have.
+
+**Concurrency.** Appends to `fss-runs.jsonl` take an exclusive lock on the
+`fss-runs.jsonl.lock` sidecar (like the stash changelog's), each record is one
+`write` of one line, and the trim rewrites through a temp file and a rename. A
+line torn by a crash is skipped when read and dropped at the next trim.
 
 ## Scraping multiple studios
 

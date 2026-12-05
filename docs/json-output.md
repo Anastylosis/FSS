@@ -147,7 +147,12 @@ describes; `--brief` leaves out `description`, `priceHistory`, `tags`,
 ```
 
 When a check fails, the result is still filled in, `ok` is false and the exit
-code is 1. `--prune` still deletes, and the `vocabulary` check's `detail` says
+code is 1.
+
+Once scrapes have been recorded, a `Scrape history` section adds the checks
+`fill rates`, `scene counts` and `run outcomes`; a store with no history has
+none of them. A failing one lists the studios it flags in `detail`, one per
+line. See [usage.md](usage.md#fss-doctor). `--prune` still deletes, and the `vocabulary` check's `detail` says
 what was removed.
 
 ## version

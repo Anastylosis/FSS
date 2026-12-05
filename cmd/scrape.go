@@ -347,7 +347,9 @@ func (r scrapeRun) all(ctx context.Context, st store.Store, targets []scrapeTarg
 				note(err)
 			}
 		}
-		rep.target(ctx, r, tgt, &oc, err, time.Since(start))
+		elapsed := time.Since(start)
+		r.record(ctx, st, tgt, &oc, err, start, elapsed)
+		rep.target(ctx, r, tgt, &oc, err, elapsed)
 		if ctx.Err() != nil {
 			rep.skipped(r, targets[i+1:])
 			break

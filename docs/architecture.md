@@ -97,6 +97,8 @@ type Store interface {
     Export(format, path string, key StudioKey) error
     UpsertStudio(key StudioKey, studio models.Studio) error
     ListStudios() ([]models.Studio, error)
+    RecordRun(key StudioKey, run RunRecord) error
+    Runs() ([]RunRecord, error)
 }
 ```
 

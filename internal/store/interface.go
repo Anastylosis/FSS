@@ -145,4 +145,12 @@ type Store interface {
 
 	// ListStudios returns all known studios. Empty for the flat store.
 	ListStudios() ([]models.Studio, error)
+
+	// RecordRun appends one scrape to the run history, keeping the newest
+	// RunsKeptPerStudio per studio; run.StudioURL is replaced by the key.
+	// SQLite writes scrape_runs, the flat store fss-runs.jsonl in its dir.
+	RecordRun(key StudioKey, run RunRecord) error
+
+	// Runs returns the retained run history, oldest first.
+	Runs() ([]RunRecord, error)
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
 )
@@ -29,13 +30,15 @@ type traversal struct {
 // drops its pagination, or a parser that only matches one of two card
 // templates — looks like a clean success to every other check here.
 type coverage struct {
-	stored    int // live (not soft-deleted) scenes already in the store
-	storedAll int // every stored scene, soft-deleted included
-	seen      int // live stored scenes this scrape re-collected
-	dropped   int // stored scenes, live or deleted, this scrape did not re-collect
-	fresh     int // distinct scenes this scrape collected, before any carry-forward
-	newScenes int // fresh scenes matching no stored scene, live or deleted
-	churn     fieldChurn
+	stored      int // live (not soft-deleted) scenes already in the store
+	storedAll   int // every stored scene, soft-deleted included
+	seen        int // live stored scenes this scrape re-collected
+	dropped     int // stored scenes, live or deleted, this scrape did not re-collect
+	fresh       int // distinct scenes this scrape collected, before any carry-forward
+	newScenes   int // fresh scenes matching no stored scene, live or deleted
+	softDeleted int // scenes this run stamped deleted
+	churn       fieldChurn
+	filled      store.FieldCounts // fresh scenes with each field filled, before carry-forward
 	traversal
 }
 
@@ -164,12 +167,14 @@ func mergeRun(existing, fresh []models.Scene, tr traversal, policy absentPolicy,
 	out := mergeOutcome{scenes: make([]models.Scene, 0, len(fresh)+len(existing))}
 	seen := make(map[sceneKey]bool, len(fresh))
 	var churn fieldChurn
+	var filled store.FieldCounts
 	for _, s := range fresh {
 		k := keyOf(s)
 		if seen[k] {
 			continue // duplicate (id, site_id) from pagination overlap
 		}
 		seen[k] = true
+		countFilled(&filled, s)
 		if prev, ok := existingByKey[k]; ok {
 			if prev.DeletedAt == nil {
 				cr.count(&churn, s, prev)
@@ -201,6 +206,8 @@ func mergeRun(existing, fresh []models.Scene, tr traversal, policy absentPolicy,
 	out.cov = coverageOf(existingByKey, seen, tr)
 	out.cov.newScenes = out.newCount
 	out.cov.churn = churn
+	out.cov.filled = filled
+	out.cov.softDeleted = out.newlyDeleted
 	return out
 }
 

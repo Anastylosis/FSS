@@ -1,0 +1,20 @@
+[
+  {
+    "section": "Scrape history",
+    "name": "fill rates",
+    "ok": false,
+    "detail": "1 of 1 studio(s)\n    https://doctor.example: tags 0% (was 76%)"
+  },
+  {
+    "section": "Scrape history",
+    "name": "scene counts",
+    "ok": false,
+    "detail": "1 of 1 studio(s)\n    https://doctor.example: 30 scenes on the last complete run, median 100 before"
+  },
+  {
+    "section": "Scrape history",
+    "name": "run outcomes",
+    "ok": false,
+    "detail": "1 of 1 studio(s)\n    https://doctor.example: last 3 runs refused (coverage_collapse), refused (coverage_collapse), partial"
+  }
+]

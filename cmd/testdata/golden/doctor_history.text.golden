@@ -1,0 +1,7 @@
+Scrape history:
+  fill rates             FAIL  (1 of 1 studio(s)
+    https://doctor.example: tags 0% (was 76%))
+  scene counts           FAIL  (1 of 1 studio(s)
+    https://doctor.example: 30 scenes on the last complete run, median 100 before)
+  run outcomes           FAIL  (1 of 1 studio(s)
+    https://doctor.example: last 3 runs refused (coverage_collapse), refused (coverage_collapse), partial)

@@ -319,6 +319,27 @@ The `vocabulary` check counts entity rows nothing links to. `Save` deletes a sce
 
 A non-zero count is worth reading before pruning: a cluster of near-miss names (`Tockings`, `Triptease`, `Eductress`) is the fingerprint of a parser that briefly truncated what it wrote, long after the junction rows were corrected.
 
+The `SQLite` check also fails when a migrated database is missing one of its
+tables (`missing table(s): scrape_runs`), which a migration should have created.
+
+**Scrape history.** Once `fss scrape` has recorded runs (see
+[metadata.md](metadata.md#run-history)), doctor reads them from the active store
+— the configured database, or `fss-runs.jsonl` in `out_dir` — and adds a
+`Scrape history` section with three checks. Each fails and names the studios it
+flags:
+
+| Check | Flags a studio when |
+|---|---|
+| `fill rates` | A field (title, date, performers, tags, duration, thumbnail, description, price) is filled on more than 30 points fewer of its recent fresh scenes than of the runs before them, e.g. `tags 0% (was 76%)`. Recent and earlier runs are each pooled until they hold at least 10 fresh scenes (up to five runs), so a two-scene incremental cannot decide alone |
+| `scene counts` | Its latest complete traversal (no fetch losses, no early stop) collected under half the median of up to five such runs before it, and that median is at least 10 |
+| `run outcomes` | Its last three runs all came back `partial`, `failed` or `refused`. Interrupted runs are skipped, not counted |
+
+This is what catches slow parser decay. `preserveEnrichment` carries stored
+values forward, so a parser that stopped returning tags in March looks healthy
+on every re-collected scene; only the *fresh* scenes show it, and only the
+history can compare them. A store with no recorded runs shows no section, so
+doctor's output is unchanged until the first scrape after upgrading.
+
 ### `fss completion <bash|zsh|fish|powershell>`
 
 Generates shell completion scripts. Usage:
@@ -633,6 +654,18 @@ The JSON file wraps the scene list with a small header:
 
 Each scene is a JSON object with the fields listed in the [Data model](#data-model) section. Optional fields are omitted when empty. A JSON Schema for the whole file is at [schema/studio-file.schema.json](schema/studio-file.schema.json).
 
+### Run history: `fss-runs.jsonl`
+
+Every scrape target appends one line to `fss-runs.jsonl` in the output
+directory (or, with `--db`, a row to the database's `scrape_runs` table instead).
+It is the history `fss doctor` reads; the fields are described in
+[metadata.md](metadata.md#run-history). It is not a studio file — nothing that
+reads `*.json` from the directory picks it up — and `jq` reads it directly:
+
+```bash
+jq -c 'select(.status != "saved") | {studioUrl, status, reason}' out/fss-runs.jsonl
+```
+
 JSON is **always written** by the flat store — it is the backing format for incremental updates. Even if you request `--output csv` only, a JSON file is also created alongside it.
 
 **Important:** all scenes are collected in memory first, then the entire JSON file is written at the end of the scrape. If you cancel mid-scrape (Ctrl+C), no output file is produced. For large sites (e.g. ~1750 pages), a scrape can take several minutes — use `--delay` to throttle requests and avoid being blocked. The progress line (`fetching: N / total scenes`) and the final `Done:` / `Partial save complete:` line both include elapsed wall-clock time. **`--delay` is the whole run's request spacing, not each worker's.** One shared limiter hands out one slot per delay to whichever goroutine asks next, so `--delay 500` means two requests a second no matter what `--workers` is set to. It used to be per worker, which meant eight workers at the 500ms default hit a site ~16 times a second — the shape of traffic a rate limit exists to stop. Raising `--workers` therefore no longer raises the request rate; it only decides how many requests may be in flight while the limiter allows them. If a site is slow rather than rate-limited, lower `--delay`.
@@ -857,8 +890,8 @@ The data directory is created automatically if it doesn't exist. When `--db` is 
 
 ### Schema
 
-Eleven tables (three core + six junction/lookup + one metadata + `schema_version`),
-at schema version 11. Inspect with any SQLite client (`sqlite3`, DB Browser for
+Twelve tables (three core + six junction/lookup + one metadata + the run
+history + `schema_version`), at schema version 12. Inspect with any SQLite client (`sqlite3`, DB Browser for
 SQLite, DBeaver, Datasette, …). Migrations run automatically on open.
 
 **`scenes`** — one row per scene. Primary key is **`(id, site_id, studio_url)`**:
@@ -959,6 +992,17 @@ the same shape, including `position`:
 
 Indexed on `(source, external_id)`, so "which stored scenes are this StashDB
 UUID" is answerable across every site and studio.
+
+**`scrape_runs`** — the run history, one row per scrape of one studio (migration
+12). The columns are the run-record fields described in
+[metadata.md](metadata.md#run-history), in snake case: `studio_url`, `site_id`,
+`mode`, `started_at`, `duration_seconds`, `status`, `reason`, `exit_code`,
+`complete`, `stopped_early`, `fresh`, `stored`, `seen`, `coverage` (NULL when
+nothing was stored), `new_scenes`, `removed`, `soft_deleted`,
+`failures_transport`/`_parse`/`_absent`/`_unknown`, `guards` (comma-separated)
+and `filled_title`, `filled_date`, `filled_performers`, `filled_tags`,
+`filled_duration`, `filled_thumbnail`, `filled_description`, `filled_price`.
+Indexed on `(studio_url, id)`; the newest 50 rows per studio are kept.
 
 **`schema_version`** — tracks migration state (single `version INTEGER` column).
 

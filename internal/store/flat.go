@@ -32,6 +32,9 @@ type Flat struct {
 	// so Load and the Save that follows do not each read the whole library.
 	// Cleared when Save writes the studio.
 	noVariant map[string]bool
+
+	// runsCompacted is set once this Flat has trimmed the run log.
+	runsCompacted bool
 }
 
 func NewFlat(dir string, formats []string) *Flat {

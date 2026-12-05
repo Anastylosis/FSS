@@ -237,6 +237,11 @@ func (s *SQLite) migrate() error {
 			return fmt.Errorf("migration 11: %w", err)
 		}
 	}
+	if version < 12 {
+		if err := s.applyMigration12(); err != nil {
+			return fmt.Errorf("migration 12: %w", err)
+		}
+	}
 	return nil
 }
 
