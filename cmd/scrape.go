@@ -580,12 +580,20 @@ func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, s
 
 	if policy == absentKeep {
 		knownIDs := make(map[string]bool, len(existing))
+		sites := map[string]bool{}
 		for _, s := range existing {
 			if s.DeletedAt == nil {
 				knownIDs[s.ID] = true
+				sites[s.SiteID] = true
 			}
 		}
-		opts.KnownIDs = knownIDs
+		// KnownIDs is keyed on the bare ID, so on a studio holding several
+		// SiteIDs a new scene could be taken for a stored one from another site.
+		if len(sites) > 1 {
+			_, _ = fmt.Fprintf(errOf(ctx), "  note: stored scenes span %d sites; walking the whole listing instead of stopping at stored IDs\n", len(sites))
+		} else {
+			opts.KnownIDs = knownIDs
+		}
 	}
 
 	fresh, tr, err := collectScenes(ctx, sc, studioURL, opts, ov)

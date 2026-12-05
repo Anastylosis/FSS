@@ -771,6 +771,8 @@ The fastest option. Suitable for routine daily runs.
 
 **Trade-off:** if the site re-orders or back-fills scenes you may miss them. Use `--refresh` periodically to catch that.
 
+**Multi-site studios walk in full.** Known IDs are matched on the bare ID, but a scene is identified by `(id, site_id)`. When the stored (non-deleted) scenes of a studio URL span more than one `site_id` (a network or multi-brand scraper such as TeamSkeet's bare domains), incremental mode withholds the known IDs, prints a `note:` on stderr and walks the whole listing, so a new scene on one site is never mistaken for a stored scene of another that shares its ID. The result is the same as `--full` without the deletions, at the cost of the extra requests. The stored set is the only signal: a studio whose stored scenes all belong to one site keeps the early stop.
+
 ### `--full`
 
 Full traversal — no early-stop hint. Fetches every page and every scene.

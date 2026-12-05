@@ -208,7 +208,9 @@ opts := scraper.ListOpts{
 
     // Incremental mode: stop once these IDs are reached. A scraper that
     // sorts newest-first finishes the page holding the first known scene
-    // (skipping it) and then stops, leaving older pages unfetched.
+    // (skipping it) and then stops, leaving older pages unfetched. The set
+    // is keyed on the bare ID, so pass it only for a studio whose scenes
+    // share one SiteID; fss withholds it otherwise.
     KnownIDs: map[string]bool{
         "existing-scene-id": true,
     },
