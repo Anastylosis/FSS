@@ -194,7 +194,7 @@ func (s *Scraper) walkListing(ctx context.Context, base string, catID, videosID 
 		if ctx.Err() != nil {
 			return items, false, false
 		}
-		if page > 1 && !sleep(ctx, opts.Delay) {
+		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
 			return items, false, false
 		}
 
@@ -247,7 +247,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, cats
 		go func() {
 			defer wg.Done()
 			for it := range work {
-				if !sleep(ctx, opts.Delay) {
+				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
 				scene, err := s.buildScene(ctx, studioURL, base, cats, it)
@@ -490,18 +490,6 @@ func (s *Scraper) fetchPage(ctx context.Context, u string) ([]byte, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	return httpx.ReadBody(resp.Body)
-}
-
-func sleep(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return ctx.Err() == nil
-	}
-	select {
-	case <-time.After(d):
-		return true
-	case <-ctx.Done():
-		return false
-	}
 }
 
 func send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneResult) bool {

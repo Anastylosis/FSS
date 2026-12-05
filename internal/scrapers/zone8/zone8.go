@@ -317,7 +317,7 @@ func (s *Scraper) fetchAll(ctx context.Context, studioURL, base string, entries 
 		go func() {
 			defer wg.Done()
 			for e := range work {
-				if !sleep(ctx, opts.Delay) {
+				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
 				sc := s.buildScene(ctx, studioURL, base, e, out)
@@ -698,18 +698,6 @@ func absolutize(ref, base string) string {
 		return ref
 	default:
 		return base + "/" + ref
-	}
-}
-
-func sleep(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return ctx.Err() == nil
-	}
-	select {
-	case <-time.After(d):
-		return true
-	case <-ctx.Done():
-		return false
 	}
 }
 

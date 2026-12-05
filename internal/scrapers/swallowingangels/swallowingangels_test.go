@@ -79,8 +79,11 @@ func TestListScenes(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := 0
+	stopped := false
 	for r := range ch {
 		switch r.Kind {
+		case scraper.KindStoppedEarly:
+			stopped = true
 		case scraper.KindScene:
 			n++
 			if !strings.HasPrefix(r.Scene.URL, srv.URL) {
@@ -92,5 +95,8 @@ func TestListScenes(t *testing.T) {
 	}
 	if n != 2 {
 		t.Errorf("got %d scenes, want 2", n)
+	}
+	if !stopped {
+		t.Error("no StoppedEarly sent")
 	}
 }

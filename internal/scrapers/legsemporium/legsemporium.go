@@ -118,12 +118,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	scraper.Debugf(1, "discovered %d leaf categories: %v", len(leaves), leaves)
 
 	var entries []productEntry
+	stoppedEarly := false
 	for _, leaf := range leaves {
 		if ctx.Err() != nil {
 			return
 		}
 		for _, tab := range []string{"video", "photo"} {
-			products, err := paginateLeaf(ctx, sess, leaf, tab, opts)
+			products, stopped, err := paginateLeaf(ctx, sess, leaf, tab, opts)
 			if err != nil {
 				select {
 				case out <- scraper.Error(fmt.Errorf("paginating %s/%s: %w", leaf, tab, err)):
@@ -134,11 +135,20 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 			scraper.Debugf(1, "  %s/%s: %d products", leaf, tab, len(products))
 			entries = append(entries, products...)
+			stoppedEarly = stoppedEarly || stopped
 		}
 	}
 
 	entries = dedup(entries)
 	scraper.Debugf(1, "%d entries after dedup", len(entries))
+
+	if stoppedEarly {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+			return
+		}
+	}
 
 	select {
 	case out <- scraper.Progress(len(entries)):
@@ -402,13 +412,13 @@ func fetchAjaxPage(ctx context.Context, sess *session, body string, headers map[
 	return ar, nil
 }
 
-func paginateLeaf(ctx context.Context, sess *session, slug, tab string, opts scraper.ListOpts) ([]productEntry, error) {
+func paginateLeaf(ctx context.Context, sess *session, slug, tab string, opts scraper.ListOpts) ([]productEntry, bool, error) {
 	var all []productEntry
 	page := 1
 
 	for {
 		if ctx.Err() != nil {
-			return all, ctx.Err()
+			return all, false, ctx.Err()
 		}
 
 		scraper.Debugf(1, "paginate: %s/%s page %d", slug, tab, page)
@@ -426,7 +436,7 @@ func paginateLeaf(ctx context.Context, sess *session, slug, tab string, opts scr
 
 		ar, err := fetchAjaxPage(ctx, sess, body, h)
 		if err != nil {
-			return all, fmt.Errorf("page %d: %w", page, err)
+			return all, false, fmt.Errorf("page %d: %w", page, err)
 		}
 
 		if len(ar.HTMLMod) == 0 {
@@ -449,7 +459,7 @@ func paginateLeaf(ctx context.Context, sess *session, slug, tab string, opts scr
 			}
 		}
 		if stopped {
-			return all, nil
+			return all, true, nil
 		}
 
 		all = append(all, entries...)
@@ -463,11 +473,11 @@ func paginateLeaf(ctx context.Context, sess *session, slug, tab string, opts scr
 		}
 
 		if !scraper.Pace(ctx, opts.Delay) {
-			return all, ctx.Err()
+			return all, false, ctx.Err()
 		}
 	}
 
-	return all, nil
+	return all, false, nil
 }
 
 // parseProductCards splits the listing into one block per card and reads each

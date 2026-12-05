@@ -94,8 +94,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 
 	now := time.Now().UTC()
+	skipped := false
 	for _, v := range filtered {
 		if opts.KnownIDs[v.ID] {
+			skipped = true
 			continue
 		}
 		scene := s.toScene(studioURL, v, now)
@@ -103,6 +105,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		case out <- scraper.Scene(scene):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if skipped {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

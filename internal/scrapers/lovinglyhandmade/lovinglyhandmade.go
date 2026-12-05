@@ -111,17 +111,25 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	go func() {
 		defer close(work)
+		skipped := false
 		for _, slug := range slugs {
 			if ctx.Err() != nil {
 				return
 			}
 			if opts.KnownIDs[slug] {
+				skipped = true
 				continue
 			}
 			select {
 			case work <- slug:
 			case <-ctx.Done():
 				return
+			}
+		}
+		if skipped {
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
 			}
 		}
 	}()

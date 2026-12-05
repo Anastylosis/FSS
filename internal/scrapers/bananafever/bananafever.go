@@ -176,7 +176,7 @@ func (s *Scraper) fetchAll(ctx context.Context, studioURL, base string, paths []
 		go func() {
 			defer wg.Done()
 			for p := range work {
-				if !sleep(ctx, opts.Delay) {
+				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
 				sc := s.buildScene(ctx, studioURL, base, p, out)
@@ -307,18 +307,6 @@ func firstSubmatch(re *regexp.Regexp, s string) string {
 		return strings.TrimSpace(m[1])
 	}
 	return ""
-}
-
-func sleep(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return ctx.Err() == nil
-	}
-	select {
-	case <-time.After(d):
-		return true
-	case <-ctx.Done():
-		return false
-	}
 }
 
 func send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneResult) bool {

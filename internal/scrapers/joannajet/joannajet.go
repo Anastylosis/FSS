@@ -131,7 +131,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		go func() {
 			defer wg.Done()
 			for vid := range work {
-				if !sleep(ctx, opts.Delay) {
+				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
 				sc, found := s.fetchScene(ctx, studioURL, base, strconv.Itoa(vid), out)
@@ -145,10 +145,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}()
 	}
 
+	skipped := false
 	for vid := 1; vid <= limit; vid++ {
 		if opts.KnownIDs[strconv.Itoa(vid)] {
 			// The sweep is by id, not by date, so a stored id says nothing
 			// about the ids after it — it is skipped, never a stop.
+			skipped = true
 			continue
 		}
 		select {
@@ -157,6 +159,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			close(work)
 			wg.Wait()
 			return
+		}
+	}
+	if skipped {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 	close(work)
@@ -175,7 +183,7 @@ func (s *Scraper) highestVID(ctx context.Context, base string, opts scraper.List
 		if ctx.Err() != nil {
 			return 0, false
 		}
-		if i > 0 && !sleep(ctx, opts.Delay) {
+		if i > 0 && !scraper.Pace(ctx, opts.Delay) {
 			return 0, false
 		}
 		body, err := s.fetch(ctx, p)
@@ -194,7 +202,7 @@ func (s *Scraper) highestVID(ctx context.Context, base string, opts scraper.List
 	// The DVD pages carry the vids the index pages do not, and the newest
 	// release is not always on the front page.
 	for _, id := range movieIDs {
-		if ctx.Err() != nil || !sleep(ctx, opts.Delay) {
+		if ctx.Err() != nil || !scraper.Pace(ctx, opts.Delay) {
 			break
 		}
 		body, err := s.fetch(ctx, base+"/movies_m.php?action=display&movieid="+id)
@@ -345,18 +353,6 @@ func firstSubmatch(re *regexp.Regexp, s string) string {
 		return strings.TrimSpace(m[1])
 	}
 	return ""
-}
-
-func sleep(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return ctx.Err() == nil
-	}
-	select {
-	case <-time.After(d):
-		return true
-	case <-ctx.Done():
-		return false
-	}
 }
 
 func send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneResult) bool {

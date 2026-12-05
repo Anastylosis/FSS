@@ -107,7 +107,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 func (s *Scraper) discoverListing(ctx context.Context, baseURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listingItem) {
 	seen := map[string]bool{}
 	for page := 1; ; page++ {
-		if page > 1 && !sleep(ctx, opts.Delay) {
+		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
 			return
 		}
 
@@ -225,7 +225,7 @@ func (s *Scraper) discoverCatalogue(ctx context.Context, studioURL string, opts 
 		}
 		listURL := fmt.Sprintf("%s/works/list/genre/%s", origin, id)
 		for page := 1; ; page++ {
-			if !sleep(ctx, opts.Delay) {
+			if !scraper.Pace(ctx, opts.Delay) {
 				return
 			}
 			body, err := s.fetchPage(ctx, buildPageURL(listURL, page))
@@ -290,18 +290,6 @@ func (s *Scraper) discoverCatalogue(ctx context.Context, studioURL string, opts 
 		case out <- scraper.StoppedEarly():
 		case <-ctx.Done():
 		}
-	}
-}
-
-func sleep(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return ctx.Err() == nil
-	}
-	select {
-	case <-time.After(d):
-		return true
-	case <-ctx.Done():
-		return false
 	}
 }
 

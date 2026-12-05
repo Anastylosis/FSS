@@ -100,6 +100,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				filtered = append(filtered, u)
 			}
 		}
+		if len(filtered) < len(urls) {
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+				return
+			}
+		}
 		urls = filtered
 		scraper.Debugf(1, "%s: %d scene URLs after KnownIDs filter", siteID, len(urls))
 	}

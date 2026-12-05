@@ -84,8 +84,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 
 	now := time.Now().UTC()
+	skipped := false
 	for _, e := range entries {
 		if opts.KnownIDs[e.id] {
+			skipped = true
 			continue
 		}
 		if !scraper.Pace(ctx, opts.Delay) {
@@ -102,6 +104,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if !send(ctx, out, scraper.Scene(toScene(e, page, studioURL, u, now))) {
 			return
 		}
+	}
+	if skipped {
+		send(ctx, out, scraper.StoppedEarly())
 	}
 }
 

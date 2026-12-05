@@ -148,6 +148,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		scraper.Debugf(1, "reflectivedesire: %d new scenes after known-ID filter", len(work))
 	}
 
+	if len(work) < len(items) {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+			return
+		}
+	}
+
 	select {
 	case out <- scraper.Progress(len(work)):
 	case <-ctx.Done():

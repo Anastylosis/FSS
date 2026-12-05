@@ -125,18 +125,26 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	go func() {
 		defer close(work)
+		skipped := false
 		for _, e := range entries {
 			if ctx.Err() != nil {
 				return
 			}
 			if opts.KnownIDs[e.slug] {
 				scraper.Debugf(1, "cearalynch: skipping known ID %s", e.slug)
+				skipped = true
 				continue
 			}
 			select {
 			case work <- e:
 			case <-ctx.Done():
 				return
+			}
+		}
+		if skipped {
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
 			}
 		}
 	}()

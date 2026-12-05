@@ -134,7 +134,7 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 		if ctx.Err() != nil {
 			return sent
 		}
-		if page > 1 && !sleep(ctx, opts.Delay) {
+		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
 			return sent
 		}
 
@@ -191,7 +191,7 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 
 func (s *Scraper) detailWorker(ctx context.Context, studioURL, base string, work <-chan listEntry, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	for e := range work {
-		if !sleep(ctx, opts.Delay) {
+		if !scraper.Pace(ctx, opts.Delay) {
 			return
 		}
 		sc := s.buildScene(ctx, studioURL, base, e, out)
@@ -411,18 +411,6 @@ func absolutize(ref, base string) string {
 		return base + ref
 	default:
 		return base + "/" + ref
-	}
-}
-
-func sleep(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return ctx.Err() == nil
-	}
-	select {
-	case <-time.After(d):
-		return true
-	case <-ctx.Done():
-		return false
 	}
 }
 

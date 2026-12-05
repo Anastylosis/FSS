@@ -178,9 +178,7 @@ func (s *Scraper) runModel(ctx context.Context, w *walker, name string, known ma
 			return
 		}
 		if page > 0 && w.delay > 0 {
-			select {
-			case <-time.After(w.delay):
-			case <-ctx.Done():
+			if !scraper.Pace(ctx, w.delay) {
 				return
 			}
 		}
@@ -341,9 +339,7 @@ func (w *walker) fetchAll(ctx context.Context, ids []int) []probe {
 				return
 			}
 			if w.delay > 0 {
-				select {
-				case <-time.After(w.delay):
-				case <-ctx.Done():
+				if !scraper.Pace(ctx, w.delay) {
 					return
 				}
 			}

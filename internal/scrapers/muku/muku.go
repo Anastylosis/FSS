@@ -128,7 +128,7 @@ func (s *Scraper) catalogue(ctx context.Context, studioURL string, workers int, 
 		if ctx.Err() != nil {
 			return
 		}
-		delay(ctx, opts.Delay)
+		scraper.Pace(ctx, opts.Delay)
 		body, err := s.fetchPage(ctx, s.base+"/actress/"+kana)
 		if err != nil {
 			send(ctx, out, scraper.Error(err))
@@ -147,7 +147,7 @@ func (s *Scraper) catalogue(ctx context.Context, studioURL string, workers int, 
 		if ctx.Err() != nil {
 			return
 		}
-		delay(ctx, opts.Delay)
+		scraper.Pace(ctx, opts.Delay)
 		emit(fmt.Sprintf("%s/actress/detail/%s", s.base, id))
 	}
 	scraper.Debugf(1, "muku: %d works in the catalogue", total)
@@ -178,7 +178,7 @@ func (s *Scraper) fetchWorks(ctx context.Context, codes []string, studioURL stri
 		go func() {
 			defer wg.Done()
 			for code := range work {
-				delay(ctx, pause)
+				scraper.Pace(ctx, pause)
 				pageURL := fmt.Sprintf("%s/works/detail/%s", s.base, code)
 				body, err := s.fetchPage(ctx, pageURL)
 				if err != nil {
@@ -297,16 +297,6 @@ func linkTexts(cell string) []string {
 
 func cleanText(s string) string {
 	return strings.Join(strings.Fields(html.UnescapeString(tagStripRe.ReplaceAllString(s, " "))), " ")
-}
-
-func delay(ctx context.Context, d time.Duration) {
-	if d <= 0 {
-		return
-	}
-	select {
-	case <-time.After(d):
-	case <-ctx.Done():
-	}
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, pageURL string) (string, error) {

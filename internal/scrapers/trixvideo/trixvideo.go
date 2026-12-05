@@ -221,7 +221,7 @@ func (s *Scraper) collect(ctx context.Context, studioURL, base string, pageURL f
 		if ctx.Err() != nil {
 			return
 		}
-		if page > 1 && !sleep(ctx, opts.Delay) {
+		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
 			return
 		}
 
@@ -301,7 +301,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, entr
 		go func() {
 			defer wg.Done()
 			for e := range work {
-				if !sleep(ctx, opts.Delay) {
+				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
 				scene, err := s.fetchDetail(ctx, studioURL, base, e)
@@ -578,18 +578,6 @@ func resolveURL(base, tourPath, ref string) string {
 		return base + ref
 	default:
 		return base + tourPath + "/" + ref
-	}
-}
-
-func sleep(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return ctx.Err() == nil
-	}
-	select {
-	case <-time.After(d):
-		return true
-	case <-ctx.Done():
-		return false
 	}
 }
 

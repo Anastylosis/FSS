@@ -147,6 +147,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	if !send(ctx, out, scraper.Progress(len(items))) {
 		return
 	}
+	if len(fresh) < len(items) {
+		if !send(ctx, out, scraper.StoppedEarly()) {
+			return
+		}
+	}
 	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers (%d already known)", siteID, len(fresh), workers, len(items)-len(fresh))
 

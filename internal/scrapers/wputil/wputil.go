@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -307,6 +308,7 @@ func RunWorkerPool(ctx context.Context, client *http.Client, headers map[string]
 
 	work := make(chan SitemapURL, opts.Workers)
 	var wg sync.WaitGroup
+	var skippedKnown atomic.Bool
 
 	for i := 0; i < opts.Workers; i++ {
 		wg.Add(1)
@@ -343,6 +345,7 @@ func RunWorkerPool(ctx context.Context, client *http.Client, headers map[string]
 					continue
 				}
 				if opts.KnownIDs[scene.ID] {
+					skippedKnown.Store(true)
 					continue
 				}
 				select {
@@ -366,4 +369,10 @@ func RunWorkerPool(ctx context.Context, client *http.Client, headers map[string]
 
 	close(work)
 	wg.Wait()
+	if skippedKnown.Load() {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }

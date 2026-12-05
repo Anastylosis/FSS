@@ -182,7 +182,7 @@ func (s *Scraper) fetchAll(ctx context.Context, cards []storeCard, studioURL str
 		go func() {
 			defer wg.Done()
 			for c := range work {
-				if !sleep(ctx, opts.Delay) {
+				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
 				sc, err := s.fetchProduct(ctx, c, studioURL, now)
@@ -320,18 +320,6 @@ func cleanText(s string) string {
 	s = html.UnescapeString(s)
 	s = strings.ReplaceAll(s, " ", " ")
 	return strings.Join(strings.Fields(s), " ")
-}
-
-func sleep(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return ctx.Err() == nil
-	}
-	select {
-	case <-time.After(d):
-		return true
-	case <-ctx.Done():
-		return false
-	}
 }
 
 func send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneResult) bool {

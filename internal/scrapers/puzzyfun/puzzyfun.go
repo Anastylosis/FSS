@@ -153,9 +153,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, slugs []string, studioURL st
 			defer wg.Done()
 			for idx := range work {
 				if pause > 0 {
-					select {
-					case <-time.After(pause):
-					case <-ctx.Done():
+					if !scraper.Pace(ctx, pause) {
 						return
 					}
 				}

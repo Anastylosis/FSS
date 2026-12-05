@@ -467,13 +467,20 @@ func TestListScenesKnownIDs(t *testing.T) {
 	}
 
 	var count int
+	var stopped bool
 	for r := range ch {
 		if r.Kind == scraper.KindScene {
 			count++
 		}
+		if r.Kind == scraper.KindStoppedEarly {
+			stopped = true
+		}
 	}
 	if count != 1 {
 		t.Errorf("got %d scenes, want 1 (early stop at known ID)", count)
+	}
+	if !stopped {
+		t.Error("no StoppedEarly sent")
 	}
 }
 

@@ -165,6 +165,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			fresh = append(fresh, sc)
 		}
 	}
+	if len(fresh) < len(scenes) {
+		if !send(ctx, out, scraper.StoppedEarly()) {
+			return
+		}
+	}
 	workers := scraper.WorkerCount(opts, detailWorkers)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(fresh), workers)
 	for start := 0; start < len(fresh); start += batchSize {

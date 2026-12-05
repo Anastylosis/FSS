@@ -132,6 +132,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 	}
 
+	skipped := false
 	pages := 1
 	for page := 1; page <= pages; page++ {
 		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
@@ -152,6 +153,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 		}
 		for _, item := range items {
+			if opts.KnownIDs[item.id] {
+				skipped = true
+			}
 			if seen[item.id] || opts.KnownIDs[item.id] {
 				continue
 			}
@@ -180,6 +184,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				return
 			}
 		}
+	}
+	if skipped {
+		send(scraper.StoppedEarly())
 	}
 }
 
