@@ -128,10 +128,12 @@ an existing value and stamps an absent one. See [metadata.md](metadata.md).
 store — `Load()` parses it, `Save()` re-marshals and atomically replaces it. Every
 save rewrites the whole file. CSV is written alongside as an export.
 
-**SQLite store** (`--db`): auto-migrates on open via the `schema_version` table
-(currently 7). Scenes, price history, studios and external IDs live in relational
-tables; performers, tags and categories are normalised into global lookup tables
-with junction tables carrying a `position` column. The legacy JSON columns in
+**SQLite store** (`--db`): auto-migrates on open: numbered migrations (in
+`internal/store/`, applied in order by `migrate` in `sqlite.go`) bring a database up to
+`latestSchemaVersion`, which is recorded in the `schema_version` table. A database whose
+version is newer than the binary is refused. Scenes, price history, studios and
+external IDs live in relational tables; performers, tags and categories are
+normalised into global lookup tables with junction tables carrying a `position` column. The legacy JSON columns in
 `scenes` are kept but never read or written.
 
 Two things make it more than a swap-in:
@@ -278,7 +280,11 @@ YAML config at the XDG path (`~/.config/fss/config.yaml` on Linux). Loaded once 
 
 Resolution order: CLI flags > config file > hardcoded defaults.
 
-No validation or dynamic reload. The Stash API key can also come from `FSS_STASH_API_KEY` env var (checked at flag parse time in `cmd/stash.go`).
+Loading checks the file, but there is no dynamic reload. Unknown keys produce a warning
+(a typo such as `dealy:` would otherwise be silently ignored), and `Config.Validate` rejects
+negative `workers`, `delay` and `site_delays` values, a newline in a `site_cookies` value
+and an unknown `output` format. Scraper IDs named in `site_delays`, `site_cookies` and
+`site_languages` are checked against the registry when `scrape` starts. The Stash API key can also come from `FSS_STASH_API_KEY` env var (checked at flag parse time in `cmd/stash.go`).
 
 ## Stash Integration
 

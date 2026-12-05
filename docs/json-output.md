@@ -49,10 +49,10 @@ Branch on `code`. The `message` is for people and its wording can change.
 | `invalid_args` | Bad flag, argument or flag combination | Fix the invocation |
 | `config` | The config file could not be loaded | Check `fss config path` |
 | `unsupported_url` | No scraper handles the URL | `fss check` / `fss detect` |
-| `transport` | A page never arrived (network, 5xx, 403, 429). See `httpStatus` | Retry later, raise `--delay` |
+| `transport` | A page never arrived (network failure or any HTTP error status, 404 included). See `httpStatus` | Retry later, raise `--delay` |
 | `parse` | A page arrived but could not be read; the site probably changed | Report it, retrying will not help |
 | `refused` | fss declined to save. `reason` is `zero_scenes`, `coverage_collapse`, `all_new` or `field_churn` | Inspect, then `--force` if the site really changed |
-| `interrupted` | SIGINT/SIGTERM. Partial results were saved | Re-run; see the no-resume caveat in usage.md |
+| `interrupted` | SIGINT/SIGTERM. On a target that was running, whatever it had collected was saved. On a `skipped` scrape target that never started, nothing was saved | Re-run; see the no-resume caveat in usage.md |
 | `stash_unreachable` | Stash did not answer | Check `stash_url` / API key |
 | `error` | Anything else | Read `message` |
 
@@ -125,6 +125,7 @@ match is `count: 0` with `scrapers: []`.
 ```
 
 Needs `--db`. `lastScrapedAt` is `null` for a studio that has never finished a scrape.
+`name` is left out for a studio that has no name (text mode prints `(no name)`).
 
 ## scenes
 
@@ -153,6 +154,15 @@ Needs `--db`. `lastScrapedAt` is `null` for a studio that has never finished a s
   "error": null
 }
 ```
+
+On the wire the envelope is one compact line. The same call with `--brief
+--limit 1`, and a filter that matches nothing:
+
+```json
+{"formatVersion":1,"command":"scenes","ok":true,"result":{"source":{"kind":"json","path":"/home/me/fss-out"},"total":2,"offset":0,"limit":1,"count":1,"hasMore":true,"scenes":[{"id":"123","siteId":"example","studioUrl":"https://example.com","title":"Some Title","url":"https://example.com/123","date":"2025-03-10T00:00:00Z","performers":["Jane"],"firstSeenAt":"2025-06-01T00:00:00Z","scrapedAt":"2025-06-01T00:00:00Z"}]},"error":null}
+{"formatVersion":1,"command":"scenes","ok":true,"result":{"source":{"kind":"json","path":"/home/me/fss-out"},"total":0,"offset":0,"limit":50,"count":0,"hasMore":false,"scenes":[]},"error":null}
+```
+
 `source.kind` is `json` or `db`; `source.path` is the directory, `N file(s)`, or the database path.
 
 `total` counts every match, `count` the scenes on this page. Each entry in
@@ -332,14 +342,14 @@ Target result fields:
 
 | Field | Meaning |
 | --- | --- |
-| `url`, `siteId` | The studio URL as scraped, and the scraper that handled it (`siteId` is absent when no scraper matched) |
+| `url`, `siteId` | The studio URL as scraped, and the scraper that handled it. `siteId` is absent when no scraper matched the URL (`unsupported_url`) and on a `skipped` target, which never got as far as choosing one |
 | `creator` | Set when the target came from `--creator`/`--all-creators` |
 | `mode` | `incremental`, `full` or `refresh` |
 | `language` | The content language requested, when one was set |
 | `status` | See below |
 | `scenesSaved` | Scenes in the store for this studio after the save, not only the new ones |
-| `coverage` | `stored` live scenes before, `seen` of them re-collected, `dropped` stored scenes not re-collected, `fresh` distinct scenes collected. Absent when the scrape never ran |
-| `complete` | False when fetch errors cost scenes or the run was cancelled; such a run never drops or soft-deletes |
+| `coverage` | `stored` live scenes before, `seen` of them re-collected, `dropped` stored scenes not re-collected, `fresh` distinct scenes collected. Absent when the scrape never ran (see `complete`) |
+| `complete` | False when fetch errors cost scenes or the run was cancelled; such a run never drops or soft-deletes. Absent, like `coverage`, when the target ended before its scraper started collecting: an unsupported URL, a studio lock or store that could not be taken or opened, a content language the scraper cannot serve, or a `skipped` target. Treat absent as "unknown", not as `true` |
 | `stoppedEarly` | The incremental early stop fired |
 | `failures` | Fetch errors by kind: `transport`, `parse`, `absent`, `unknown` |
 | `written` | The database file when `--db` is in use, plus the export files (`.json`/`.csv`); empty when nothing was saved |
@@ -355,8 +365,8 @@ Target result fields:
 | `partial` | true | Saved, but the traversal was incomplete (`complete` is false) |
 | `refused` | false | Nothing was written; see `refusalReason`. Error code `refused`, exit 2 |
 | `failed` | false | The target errored. Error codes `unsupported_url`, `transport`, `parse` or `error` |
-| `interrupted` | false | SIGINT/SIGTERM. Whatever was collected is still saved and reported (`scenesSaved`, `written`). Error code `interrupted`, exit 3 |
-| `skipped` | false | Not started because an earlier target was interrupted |
+| `interrupted` | false | SIGINT/SIGTERM while this target was running. Whatever it had collected is still saved and reported (`scenesSaved`, `written`). Error code `interrupted`, exit 3 |
+| `skipped` | false | Not started because an earlier target was interrupted. Nothing was fetched or saved. Its error is `{"code":"interrupted","message":"skipped: run interrupted"}`, the same code as an interrupted target; tell them apart by `status` |
 
 `refusalReason` values, also repeated in `error.reason`:
 
@@ -368,3 +378,14 @@ Target result fields:
 When several guards fire, the reason is the first in `guardWarnings`. See [usage.md](usage.md#field-churn-and-all-new-scrapes) for what each compares.
 
 Targets dropped by `--stale` are not reported as lines.
+
+## Golden files are not wire format
+
+`cmd/testdata/golden/` holds one text and one JSON file per command, and
+`cmd/golden_test.go` fails when a refactor changes any of them. They are for
+reviewing a change, not for copying into a parser. Values that differ between
+runs are replaced with placeholders: `<TS>` for a timestamp, `<DIRA>`, `<DIRB>`
+for a temporary directory, `<HOST>` for the loopback test server, and
+`elapsedSeconds` is always `0`. Some files (`doctor`, `list_scrapers`,
+`version`) are also pretty-printed so a diff reads well. Real output is compact,
+one line per envelope, and carries real values.

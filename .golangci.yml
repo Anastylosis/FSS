@@ -24,15 +24,17 @@ linters:
         - transational
 
     gocyclo:
-      # The worst remaining function is gasm's run() at 45. Everything above it
-      # has been refactored (detectPlatform was 75, now table-driven and under
-      # 20), so 50 gates new outliers with a little headroom.
+      # Nothing is above 50 today (measured with gocyclo: the worst are
+      # doctorCore at 47 and scenesCore at 44, and the largest scraper entry
+      # point, gasm's run(), is at 42). detectPlatform was 75 and is now
+      # table-driven and under 20, so 50 gates new outliers with a little
+      # headroom.
       #
-      # Deliberately not lower: ~60 of the functions between 20 and 40 are
-      # scraper run/runPaginated entry points whose complexity is the URL-mode
-      # dispatch the design calls for (see "Check for URL filtering modes"),
-      # plus a dozen table-driven tests. Dropping the threshold to 20 would
-      # flag ~142 functions that are almost all working as intended.
+      # Deliberately not lower: about 60 of the roughly 190 functions above 20
+      # are scraper run/runPaginated entry points whose complexity is the
+      # URL-mode dispatch the design calls for (see "Check for URL filtering
+      # modes"), plus a dozen table-driven tests. Dropping the threshold to 20
+      # would flag all of them, and they are almost all working as intended.
       min-complexity: 50
 
     revive:
@@ -70,7 +72,7 @@ linters:
       # godoc comments only matter for code other modules can import.
       # internal/ is unimportable by definition, and the ~1,900 scrapers there
       # implement the same four-method StudioScraper interface — documenting
-      # each identically would be ~2,100 findings of pure churn. The nine
+      # each identically would be ~2,100 findings of pure churn. The eight
       # public packages (scraper, models, match, output, parseutil, nfo,
       # identify, scrapers/all) stay gated: see docs/library.md.
       - path: internal/
@@ -78,12 +80,11 @@ linters:
           - revive
         text: '^(exported|package-comments):'
 
-      # Permanent. All 40 empty-block hits under internal/ are `for range ch {}`
+      # Permanent. The empty blocks under internal/ are `for range ch {}`
       # — the channel-drain idiom. Each one follows a cancel() and lets the
       # scraper goroutine finish its sends instead of blocking forever on an
-      # unread channel; deleting them leaks goroutines and hangs tests. revive
-      # has no way to special-case the drain, so the rule is off here rather
-      # than carrying 40 nolint comments.
+      # unread channel; deleting them leaks goroutines and hangs tests. The
+      # rule is off here rather than carrying a nolint comment on every drain.
       - path: internal/
         linters:
           - revive

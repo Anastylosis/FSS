@@ -283,7 +283,7 @@ A `KindError` result is non-fatal, but not every one of them means data went mis
 
 | Kind | Meaning | Cost |
 |------|---------|------|
-| `FailureTransport` | the page never arrived — network, timeout, 5xx, 429, 403 | scenes missing |
+| `FailureTransport` | the page never arrived — network, timeout, or any HTTP error status (404 included) | scenes missing |
 | `FailureParse` | the page arrived but could not be read | scenes missing |
 | `FailureAbsent` | an optional resource the scraper was probing isn't there | nothing missing |
 | `FailureUnknown` | unclassified | assume scenes missing |

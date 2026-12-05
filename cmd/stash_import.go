@@ -1083,7 +1083,7 @@ func parseFieldsFlag(fields []string) (map[string]bool, error) {
 	for _, f := range fields {
 		f = strings.TrimSpace(f)
 		if !validImportFields[f] {
-			return nil, fmt.Errorf("unknown field %q (valid: title,details,date,urls,tags,performers,studio,cover)", f)
+			return nil, fmt.Errorf("unknown field %q (valid: title,details,date,urls,tags,performers,studio,cover,organized)", f)
 		}
 		m[f] = true
 	}

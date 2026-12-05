@@ -35,7 +35,8 @@ const (
 
 	// FailureTransport means the page never arrived — a network error, a
 	// timeout, a cancelled context, or a status that says the server would
-	// not serve it (5xx, 429, 403).
+	// not serve it. Every HTTP status error counts, 404 and 410 included: the
+	// status cannot say whether the missing page mattered.
 	FailureTransport
 
 	// FailureParse means the page arrived intact but could not be read: a
@@ -44,9 +45,10 @@ const (
 	// will not fix itself on a retry.
 	FailureParse
 
-	// FailureAbsent means the requested resource is legitimately gone (404,
-	// 410) or the listing is genuinely empty. No data is missing, so a
-	// traversal that only saw these is still complete.
+	// FailureAbsent means the requested resource is legitimately gone or the
+	// listing is genuinely empty. No data is missing, so a traversal that only
+	// saw these is still complete. It is never inferred from a status code: a
+	// scraper opts in with AbsentError where it knows the resource is optional.
 	FailureAbsent
 )
 

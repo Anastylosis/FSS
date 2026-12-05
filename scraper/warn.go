@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// warnedDelays remembers which (siteID, recommended) pairs have already
+// warnedDelays remembers which siteIDs have already
 // emitted a delay warning so the message is logged at most once per
 // scraper-process lifetime even when ListScenes is called repeatedly.
 var (
@@ -55,7 +55,7 @@ func ResetWarnDelayBelow() {
 	warnedDelaysMu.Unlock()
 }
 
-// warnedFallthrough remembers which (siteID, path) pairs have already warned,
+// warnedFallthrough remembers which (siteID, raw URL) pairs have already warned,
 // so the message is logged at most once per scraper-process lifetime.
 var (
 	warnedFallthroughMu sync.Mutex
@@ -104,7 +104,7 @@ func URLHasNonRootPath(rawURL string) bool {
 // siteID. This is the loud signal for the case where a model/channel/tag URL
 // that the scraper did not recognise would otherwise silently scrape the whole
 // site under that URL's store key. It is a no-op for root URLs. Prints at most
-// once per (siteID, path) per process.
+// once per (siteID, URL) per process.
 func WarnURLFallthrough(siteID, rawURL string) {
 	if !URLHasNonRootPath(rawURL) {
 		return

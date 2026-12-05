@@ -26,8 +26,9 @@ type Config struct {
 	DB        *string `yaml:"db"`
 	Delay     int     `yaml:"delay"`
 	UserAgent string  `yaml:"user_agent"`
-	// Notices controls advisory messages, such as a heads-up that a default
-	// is going to change in a future release. Absent means enabled; set
+	// Notices controls advisory `[notice]` messages that explain a situation
+	// rather than report a result, such as the one-shot note that --delay
+	// spaces the whole run. Absent means enabled; set
 	// `notices: false` to silence them. A pointer so "absent" and "explicitly
 	// false" are distinguishable.
 	Notices *bool `yaml:"notices"`
@@ -124,12 +125,11 @@ func DBRef(v string) *string { return &v }
 // DBSetting returns the configured `db:` value and whether the key was present
 // at all.
 //
-// The distinction matters for a change already planned: SQLite is to become the
-// default store, and `fss scrape` tells operators to set `db: ""` if they want
-// to keep JSON files. If absent and explicitly-empty were the same value, that
-// instruction would stop working the moment the default flipped — an explicit
-// opt-out would be indistinguishable from never having chosen. A nil pointer
-// keeps them apart.
+// The distinction matters because a bare `--db` means "the configured
+// database", which has to tell "no database configured" from "configured as
+// none" (`db: ""`, the explicit choice of the flat store). A nil pointer keeps
+// them apart. The plan to make SQLite the default was retired; the flat store
+// stays the default.
 func (c *Config) DBSetting() (value string, set bool) {
 	if c == nil || c.DB == nil {
 		return "", false

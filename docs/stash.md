@@ -53,6 +53,8 @@ Pass `--format json` for a machine-readable result on stdout (matched scenes, pe
 | `--from-studio` | []string | _(none)_ | Only use scenes from these studios — URL, studio name, or sub-brand. Repeatable |
 | `--include-deleted` | bool | false | Also use scenes a `--refresh` marked as removed from the site (skipped by default) |
 | `--from-performer` | []string | _(none)_ | Only use scenes featuring these performers. Repeatable |
+| `--from-creator` | []string | _(none)_ | Only use scenes from this creator's storefronts, as defined in `creators.d`. Repeatable |
+| `--creators-dir` | string | _(from config)_ | Directory of creator YAML files |
 | `--tag` | string | `fss_import` | Import marker tag applied to every matched scene |
 | `--resolution-tags` | bool | from config | Add resolution tags (`4K Available`, `Full HD Available`, `HD Available`) |
 | `--organized` | bool | `false` | Set the organized flag on imported scenes |
@@ -60,7 +62,7 @@ Pass `--format json` for a machine-readable result on stdout (matched scenes, pe
 | `--stashbox-tag` | string | `fss_stashbox_override` | Tag applied to modified StashDB scenes for tracking |
 | `--cover` | bool | `false` | Download and set cover image from FSS thumbnail (also implicitly enabled when `cover` is in `--fields`) |
 | `--cover-allow-private` | bool | `false` | Allow cover URLs that resolve to private/loopback IPs (for personal media servers) |
-| `--fields` | []string | _(all)_ | Only update these fields: `title`,`details`,`date`,`urls`,`tags`,`performers`,`studio`,`cover` |
+| `--fields` | []string | _(all)_ | Only update these fields: `title`,`details`,`date`,`urls`,`tags`,`performers`,`studio`,`cover`,`organized` |
 | `--apply` | bool | `false` | Actually write changes to Stash |
 | `--performer` | string | _(none)_ | Filter Stash scenes by performer name |
 | `--studio` | string | _(none)_ | Filter Stash scenes by studio name |
@@ -130,8 +132,9 @@ Dry-run: 12 would match, 38 already up-to-date, 5 skipped, 0 ambiguous
 
 Scenes can come from JSON files or the SQLite store; see
 [Scene sources](usage.md#scene-sources-fss-stash-import-fss-identify-fss-compare-fss-creators-suggest) for the
-precedence rules and how `--from-studio` resolves. With `db:` set in config,
-`stash import` reads the database by default.
+precedence rules and how `--from-studio` resolves. A `db:` entry in config does
+not change where `stash import` reads: it is the default for `scrape` only, and
+the database is read when you pass `--db`.
 
 **`--from-*` and `--studio`/`--performer` are different filters.**
 `--from-studio`/`--from-performer` narrow the **FSS metadata** used for matching.
@@ -190,8 +193,9 @@ When the same scene title appears in multiple FSS JSON files (e.g. scraped from 
 | Title | First non-empty |
 | Description | Longest non-empty; runs of 3+ spaces are converted to newlines |
 | Cover image | First available thumbnail URL; downloaded and pushed as base64 (only when `--cover` is passed) |
-| Performers | Union (deduplicated, whitespace-trimmed) |
-| Tags | Union (deduplicated, whitespace-trimmed) |
+| Performers | Union (deduplicated case- and whitespace-insensitively; the first site's spelling is kept) |
+| Tags | Union (deduplicated case- and whitespace-insensitively; the first site's spelling is kept) |
+| Categories | Union, deduplicated the same way |
 | Duration | Maximum |
 | Resolution | Highest available |
 
@@ -212,8 +216,13 @@ performer instead of matching the existing one.
 Trimming happens during the merge rather than only in the scrapers, so catalogues already
 written to disk are repaired without a re-scrape.
 
-Case is deliberately **not** folded: sites legitimately differ on capitalisation, and
-folding it would change which spelling gets written to Stash.
+Case is folded for deduplication only. Performer, tag and category names that differ
+only in case or spacing (`JOI` and `joi`) are one entry, and the first contributing
+site's spelling is the one written to Stash. Keeping both spellings was tried and
+dropped: `import` looks entities up in Stash by exact name, so it created two Stash
+entities for one performer or tag. The dry run records where each field came from
+(`~ field: kept <site>, dropped <site: value>`). Matching, `--from-studio` filtering
+and merging all use the same key (`match.NormalizeName`), so they agree.
 
 ## Cover image fetching
 

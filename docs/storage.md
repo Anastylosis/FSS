@@ -15,7 +15,7 @@ FSS is three stages, and only the middle one is storage:
 ```
    scrape                    store                     consume
 ┌────────────┐        ┌────────────────┐        ┌────────────────────┐
-│ ~290 site  │───────▶│  Flat (JSON)   │───────▶│ fss stash import   │
+│    site    │───────▶│  Flat (JSON)   │───────▶│ fss stash import   │
 │  scrapers  │        │       or       │        │ fss identify (nfo) │
 │            │        │  SQLite (--db) │        │ fss export (csv)   │
 └────────────┘        └────────────────┘        └────────────────────┘

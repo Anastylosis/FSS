@@ -42,9 +42,12 @@ type ListOpts struct {
 	// Workers sets the number of concurrent detail-page fetchers for scrapers
 	// that use a worker pool. Zero uses the scraper's default (typically 4).
 	Workers int
-	// KnownIDs, when non-empty, signals the scraper to stop pagination as soon
-	// as it encounters an ID already in the set. Used for incremental runs where
-	// content is sorted newest-first and trailing pages are already stored.
+	// KnownIDs, when non-empty, signals the scraper to stop pagination once it
+	// has met an ID already in the set. Paginate finishes the page in hand
+	// (known scenes skipped, the rest emitted) and then stops; it never stops
+	// mid-page. Used for incremental runs where content is sorted newest-first
+	// and trailing pages are already stored. Keyed on the bare ID, so the cmd
+	// layer withholds it for studios whose stored scenes span several site IDs.
 	KnownIDs map[string]bool
 	// Delay is the duration to sleep between page fetches (and between detail
 	// fetches for scrapers that use a worker pool). Zero means no delay.
