@@ -26,19 +26,51 @@ adds or updates scenes, one scrape at a time. Nothing that deletes data or
 writes to Stash is exposed.
 
 stdout carries only the protocol; diagnostics go to stderr. Configuration is
-read once at start-up, exactly as for the other commands.`,
+read once at start-up, exactly as for the other commands.
+
+The scene tools read the JSON files in out_dir. Pass --db to read the SQLite
+store instead: bare --db means the configured database, --db <file> that file.
+It is the operator's choice at registration time; a configured db: alone
+changes nothing, and the client cannot pick a source.`,
 	Args: cobra.NoArgs,
 	RunE: runMCP,
 }
 
 func init() {
+	addMCPFlags(mcpCmd)
 	rootCmd.AddCommand(mcpCmd)
 }
 
+func addMCPFlags(cmd *cobra.Command) {
+	cmd.Flags().String("db", "", "serve the scene tools from the SQLite store instead of JSON in out_dir (no value = the configured db, or the default location; the file must already exist)")
+	cmd.Flags().Lookup("db").NoOptDefVal = "default"
+}
+
+// mcpSceneDB resolves --db once at start-up. "" keeps the JSON source; a path
+// must already exist, so a typo fails here and never creates a database.
+func mcpSceneDB(cmd *cobra.Command, c *config.Config) (string, error) {
+	if !cmd.Flags().Changed("db") {
+		return "", nil
+	}
+	v, _ := cmd.Flags().GetString("db")
+	path := dbPathFor(c, &v)
+	if path == "" {
+		return "", nil
+	}
+	if err := requireExistingDB(path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
 func runMCP(cmd *cobra.Command, _ []string) error {
+	sceneDB, err := mcpSceneDB(cmd, cfg)
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(cmdContext(cmd), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err := newMCPServer(cfg).Run(ctx, &mcp.StdioTransport{})
+	err = newMCPServerDB(cfg, sceneDB).Run(ctx, &mcp.StdioTransport{})
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, io.EOF) {
 		return nil
 	}
@@ -48,13 +80,17 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 // newMCPServer builds the server without connecting it, so tests can drive it
 // over an in-memory transport. The scrape tool is added by a separate
 // registration call below registerReadTools.
-func newMCPServer(c *config.Config) *mcp.Server {
+func newMCPServer(c *config.Config) *mcp.Server { return newMCPServerDB(c, "") }
+
+// newMCPServerDB is newMCPServer with the scene tools reading the database at
+// sceneDB; "" keeps the JSON files in out_dir.
+func newMCPServerDB(c *config.Config, sceneDB string) *mcp.Server {
 	version := buildVersion
 	if version == "" {
 		version = "dev"
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "fss", Title: "FullStudioScraper", Version: version}, nil)
-	registerReadTools(s, c)
+	registerReadTools(s, c, sceneDB)
 	registerScrapeTool(s, c)
 	return s
 }

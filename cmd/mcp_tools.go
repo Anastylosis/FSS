@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -45,20 +46,33 @@ func mcpDBPath(c *config.Config) string {
 // database, since read tools must not touch the filesystem.
 func requireExistingDB(path string) error {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return withCode(codeInvalidArgs, fmt.Errorf("the configured database %s does not exist: no database exists yet, scrape with it configured first", path))
+		return withCode(codeInvalidArgs, fmt.Errorf("the database %s does not exist: no database exists yet, scrape with it configured first", path))
 	}
 	return nil
 }
 
-// opts reads what the CLI reads with no source flags: the JSON files in
-// out_dir. A configured db: only says where scrape writes (see scenesource.go).
-func (in sceneSourceInput) opts(_ *config.Config) (sourceOpts, error) {
-	return sourceOpts{
+// opts reads the JSON files in out_dir, or the database at sceneDB when the
+// operator started the server with --db. A configured db: only says where
+// scrape writes (see scenesource.go). A relative out_dir is made absolute so
+// source.path says which directory was read, not where the client launched us.
+func (in sceneSourceInput) opts(c *config.Config, sceneDB string) (sourceOpts, error) {
+	o := sourceOpts{
 		studios:        in.FromStudio,
 		performers:     in.FromPerformer,
 		creators:       in.FromCreator,
 		includeDeleted: in.IncludeDeleted,
-	}, nil
+	}
+	switch {
+	case sceneDB != "":
+		o.db = &sceneDB
+	case c != nil && c.OutDir != "" && !filepath.IsAbs(c.OutDir):
+		abs, err := filepath.Abs(c.OutDir)
+		if err != nil {
+			return o, err
+		}
+		o.dir = abs
+	}
+	return o, nil
 }
 
 // guard turns a handler panic into a tool error so one bad call cannot take
@@ -118,7 +132,7 @@ type stashPreviewInput struct {
 
 // registerReadTools adds the tools that never write: the store, Stash and the
 // config are only read, and the network is touched only where annotated.
-func registerReadTools(s *mcp.Server, c *config.Config) {
+func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "check_url",
 		Description: "Check whether fss has a scraper for a studio or store URL, and which one. Use this first to decide if a URL can be scraped; it makes no network request.",
@@ -171,7 +185,7 @@ func registerReadTools(s *mcp.Server, c *config.Config) {
 		Description: "Search and page through the scenes already scraped locally, filtered by studio, performer, title, tag, site or date. Use it to answer questions about collected data; it never scrapes. Results are brief by default.",
 		Annotations: readOnlyAnnotations("Find scraped scenes", false),
 	}, guard("find_scenes", func(ctx context.Context, _ *mcp.CallToolRequest, in findScenesInput) (*mcp.CallToolResult, scenesResult, error) {
-		src, err := in.opts(c)
+		src, err := in.opts(c, sceneDB)
 		if err != nil {
 			return nil, scenesResult{}, mcpToolError(err)
 		}
@@ -201,7 +215,7 @@ func registerReadTools(s *mcp.Server, c *config.Config) {
 		Description: "Compare one creator's prices and catalogue across the stores defined for them in creators.d. Use it to find the cheapest store or titles sold in only one.",
 		Annotations: readOnlyAnnotations("Compare creator stores", false),
 	}, guard("compare_creator", func(ctx context.Context, _ *mcp.CallToolRequest, in compareInput) (*mcp.CallToolResult, compareResultJSON, error) {
-		src, err := in.opts(c)
+		src, err := in.opts(c, sceneDB)
 		if err != nil {
 			return nil, compareResultJSON{}, mcpToolError(err)
 		}
@@ -235,7 +249,7 @@ func registerReadTools(s *mcp.Server, c *config.Config) {
 		Description: "Dry-run matching scraped scenes to files in a Stash server and show what an import would change. It only reads from Stash and writes nothing; use it before telling the user to run the import themselves.",
 		Annotations: readOnlyAnnotations("Preview Stash import", true),
 	}, guard("stash_import_preview", func(ctx context.Context, _ *mcp.CallToolRequest, in stashPreviewInput) (*mcp.CallToolResult, importResultJSON, error) {
-		src, err := in.opts(c)
+		src, err := in.opts(c, sceneDB)
 		if err != nil {
 			return nil, importResultJSON{}, mcpToolError(err)
 		}

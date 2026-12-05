@@ -38,6 +38,38 @@ command = "fss"
 args = ["mcp"]
 ```
 
+### Reading scenes from the database
+
+A setup that keeps its scenes only in SQLite (`db:` set, no JSON studio files)
+sees nothing from `find_scenes`, `compare_creator` and `stash_import_preview`,
+because they read the JSON files in `out_dir`. Register the server with `--db`
+to point them at the database instead:
+
+```bash
+claude mcp add fss -- fss mcp --db
+```
+
+```json
+{"mcpServers": {"fss": {"command": "fss", "args": ["mcp", "--db"]}}}
+```
+
+```toml
+[mcp_servers.fss]
+command = "fss"
+args = ["mcp", "--db"]
+```
+
+`--db` means what it means on the other commands: with no value, the database
+named by `db:` in the config (or the default location); `--db /path/to/fss.db`
+names that file; without the flag the tools read JSON, as before. The file must
+already exist, or the server refuses to start; it never creates one. A
+configured `db:` on its own changes nothing, and the client cannot choose a
+source: the operator decides once, when registering the server.
+
+Without `--db` and with a relative `out_dir`, `source.path` in the results is the
+absolute directory that was read, not the directory the client happened to launch
+the server from.
+
 ChatGPT desktop and Grok: support for local (stdio) MCP servers varies by client
 and by version. Check the client's own documentation.
 
@@ -70,15 +102,16 @@ No tool accepts a directory, a database path, a Stash URL or a Stash API key.
 The operator's configuration decides all of them:
 
 - `find_scenes`, `compare_creator` and `stash_import_preview` read the JSON
-  files in `out_dir`, as the CLI does without `--db`. A configured `db:` only
+  files in `out_dir`, as the CLI does without `--db`, or the database when the
+  operator started the server with `fss mcp --db`. A configured `db:` only
   says where `scrape` writes. `list_studios` reads the configured database and
   needs `db:` in the config.
 - `stash_import_preview` talks only to the Stash in the config, with the API key
   from `FSS_STASH_API_KEY` or the config. A client cannot point it elsewhere.
 - `scrape` writes to the configured output directory and database.
 - The read tools never create files. If the configured database does not exist
-  yet, `list_studios` returns an `invalid_args` error naming the path. Scrape
-  first, with the database configured.
+  yet, `list_studios` returns an `invalid_args` error naming the path, and
+  `fss mcp --db` refuses to start. Scrape first, with the database configured.
 
 ### Network access of `detect_platform`
 
