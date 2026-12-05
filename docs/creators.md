@@ -19,6 +19,12 @@ possible, and it is the unit a cron job should work in.
 
 ## Where creators live
 
+The key a creator is looked up by (`creators.Key`) lowercases and drops every
+non-alphanumeric character. That is deliberately *tighter* than `match.NormalizeName`,
+which keeps spaces: only a space-insensitive key makes `Emma Woodhouse` and
+`EmmaWoodhouse` one name. A lookup tries an exact key first, then a unique prefix; an
+ambiguous prefix is an error naming the candidates, never a silent pick.
+
 One YAML file per creator, in a `creators.d` directory:
 
 ```
@@ -110,6 +116,13 @@ $ fss scrape --creator emma
   performer credits normalised to "Emma Woodhouse" (creators.d)
 ```
 
+**Why no aliases are needed.** The first design asked the operator to declare every
+alias by hand, which meant writing down a fact fss already had. The rule
+`Key(credit) == Key(scene.Studio)` needs no configuration, and measured across a real
+97,000-scene library, every credit equal to its own scene's `Studio` was the shop's own
+name, with no false positives. Do not reintroduce a requirement to declare aliases for
+the common case.
+
 A credit is treated as branding when it matches either:
 
 - **the scene's own `Studio` value.** A shop crediting itself fills both fields
@@ -131,7 +144,13 @@ exactly as published, however much it resembles the creator's name — a credit 
 deliberately not `--performer`, which replaces the whole list and would drop
 every co-star on a multi-performer scene.
 
-There is no fuzzy matching. Deciding that an unfamiliar name is really this
+It rewrites; it does not replace. Applying the creator's name the way `--performer`
+does was considered and rejected: on the same library it would have stripped co-stars
+from 1,361 scenes across three creators.
+
+There is no fuzzy matching. A rule loose enough to catch a credit that differs from the
+studio by one trailing character is also loose enough to catch a co-star who shares a
+first name. Deciding that an unfamiliar name is really this
 creator needs evidence a single scene does not carry — which storefronts credit
 it, and nothing else — so that judgement stays in `fss creators suggest`, which
 has the whole library to reason over and writes its conclusion to the file for
@@ -139,6 +158,12 @@ you to review.
 
 A store listed under two creators is skipped rather than assigned to whichever
 file loaded first. `fss creators` warns about the duplicate separately; spellings that differ only in scheme, host case, trailing slash or a scraper's vanity alias count as the same store.
+
+The rewrite table (every store of every creator, including those with no aliases) is
+built once per run, because whether a storefront belongs to a creator is a property of the
+run and not of each result. It is applied *before* `--performer`/`--studio`, which matters
+twice: an explicit `--performer` still wins, and the comparison sees the studio the site
+published rather than a `--studio` relabel.
 
 **This applies to every scrape**, not only `--creator` runs — naming a store's
 URL directly has to store the same names as reaching it through its creator, or

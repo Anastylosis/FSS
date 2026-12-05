@@ -190,7 +190,13 @@ returned unchanged. Scrapers opt in by implementing
 
 This is a *path* rewrite the scraper vouches for, unlike
 `output.CanonicalStudioURL`, which normalises scheme and host generically and
-never touches the path.
+never touches the path. It stays out of `output` for that reason: a path rewrite is
+only safe when a scraper vouches that the two forms are the same studio, which is
+site knowledge, and `Load`/`Save` must not rewrite paths or existing stores would
+become unreadable. The check is structural, like `FailureKind`, so the scrapers that
+do not implement it are unaffected. `fss scrape` applies it where it de-duplicates
+its targets, so both spellings collapse to one target; `check` and `detect` store
+nothing and do not.
 
 ## Controlling Scrape Behaviour
 
@@ -499,6 +505,13 @@ the library's:
 - Cover images are fetched by `internal/mediafetch`, which validates the URL
   against SSRF, caps the size and rejects an already-expired signed link. The
   library takes the finished data URI and does not fetch anything itself.
+  `mediafetch.Fetch` is the one hardened downloader: `stash import`'s cover
+  (`mediafetch.DataURI`) and `identify`'s poster both go through it, so there is no
+  second unprotected fetch path. `mediafetch.Expired(url, now)` decides offline that a
+  signed URL has lapsed, and is deliberately conservative: it returns false for anything
+  it cannot decode, since a false positive would discard a working URL. Image downloading
+  is always opt-in behind a flag, never default, because it is one request per scene
+  against hosts a scrape is already rate-limiting.
 
 ## Output Files (`output`)
 
@@ -541,6 +554,11 @@ spreadsheet formula guard `WriteCSV` applies, for callers writing their own CSV)
 stem never collide, and the result is **capped at 250 bytes** — `<slug>.json` must fit
 the 255-byte filename limit. Only the human-readable prefix is truncated; the hash is
 taken over the whole URL, so uniqueness is unaffected.
+
+`SweepStaleTempFiles(dir, maxAge)` removes `.fss-tmp-*` orphans left by a SIGKILL, OOM
+kill or power loss between `os.CreateTemp` and the deferred `os.Remove` inside the atomic
+writer. `fss scrape` calls it once at the start with a 10-minute floor, so it never races
+a concurrent live writer.
 
 `WriteCSV` prefixes `'` to any cell beginning `=`, `+`, `-`, `@`, tab or CR. Scene titles
 and descriptions are scraped, so they are attacker-controlled, and spreadsheets evaluate

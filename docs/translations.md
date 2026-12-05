@@ -246,6 +246,41 @@ then move each affected value onto the new key and commit both.
 not a language; it exists so the test suite can prove the localizer reaches
 every string, including the chrome.
 
+## How the localizer behaves
+
+These are the rules that keep it correct, for anyone changing `internal/i18n`,
+`internal/i18n/cobrai18n` or `cmd/i18n.go`.
+
+- **English is a hard short-circuit.** `Localize` returns immediately, setting no
+  template and mutating no flag, so default output stays byte-identical to what it
+  was before translation existed.
+- **A catalog is flat JSON keyed on the English source string**
+  (`internal/i18n/locales/<code>.json`, embedded with `//go:embed`), so a translator
+  needs no Go and there is no key registry to maintain. A missing key or an empty
+  value falls back to English string by string, which is what makes a half-finished
+  translation shippable and a stale one degrade instead of lie. `.gitignore`'s
+  repo-wide `*.json` rule needs the `!internal/i18n/locales/*.json` exception, or a
+  fresh clone fails to build.
+- **`Use` is never translated.** `Name()` is `Use` up to the first space and `Find()`
+  resolves user input against it, so translating it renames the command. It is locked
+  behind `const translateUseLine = false`. Flag names, `<studio-url>` and `[command]`
+  stay ASCII for the same reason.
+- **`Keys` and `Localize` share one walk**, so the extractor cannot drift from the
+  localizer. Cobra's generated `help` and `version` flags are keyed on the *format*
+  (`"help for %s"`), never the concatenated instance (`"help for fss"`); `Localize`
+  translates the format and `Sprintf`s the name back in.
+- **Language resolution runs before cobra parses anything.** `--lang` is pre-scanned
+  out of `os.Args` by `langFromArgs`, never read through `GetString`. The first
+  *non-empty* source wins outright (`--lang`, then `FSS_LANG`, then config
+  `language:`, then `LC_ALL`/`LC_MESSAGES`/`LANG`), not the first that resolves, or
+  precedence is meaningless. Only the three explicit sources warn about an unknown
+  language; an ambient `LANG=fr_FR` must not nag a user who never asked for this.
+- **The walk covers `Short`, `Long`, flag usages and the usage-template chrome**,
+  rewritten just before `rootCmd.Execute()`, instead of wrapping the roughly 113
+  strings spread over the command files. Only `cmd/root.go` calls it.
+- **`TestEveryCatalogRendersHelp`** renders every command in every language, so a
+  stray `{{` fails in CI rather than panicking a user's `--help`.
+
 ## Why only help text
 
 The help strings are assembled at package `init()` time, long before any flag

@@ -185,9 +185,12 @@ migration 8 supersedes migration 7's narrow indexes. The cost is real: on a
 
 **Large saves share a `saveSession`** (`internal/store/savesession.go`), caching
 prepared statements by SQL text and entity name→id lookups. Without it a first
-ingest spent a third of its CPU re-parsing SQL and resolved every
-performer/tag/category name with its own round trip. Its statements are bound to
-the transaction, so the session is closed before `Commit`.
+ingest spent a third of its CPU re-parsing SQL (33% in `sqlite3_prepare_v2`, 48%
+cumulative in `Tx.QueryRow` resolving the same names) and resolved every
+performer/tag/category name with its own round trip; the session took a 59k-scene
+ingest from 54 s to 13 s. Its statements are bound to
+the transaction, so the session is closed before `Commit`. `syncRelationLegacy`
+is deliberately not converted; it is frozen for migration 1.
 
 ### Migration 12 adds `scrape_runs`
 
@@ -346,6 +349,18 @@ passing `--db`. A `--store files|sqlite` selector was rejected as redundant:
 `--output` is a different axis (which *files* to produce, not where data
 *lives*), and the one case `--store` would have covered — saying "JSON this
 time" when `db:` is set — is `--db=""`.
+
+Two details keep that table true. `resolveDBPath` tells "flag not passed" from
+"passed as empty" with `Flags().Changed("db")`, mirroring `config.DBSetting`. And
+`Config.DB` is a `*string` on purpose: an absent `db:` key and an explicit
+`db: ""` must stay distinguishable, because a bare `--db` means "the configured
+database" and has to tell "no database configured" from "configured as none". Read
+it through `cfg.DBSetting() (value string, set bool)`, never the field.
+`Config.Notices` is a `*bool` for the same reason.
+
+A configured `db:` says where `scrape` writes and must not change where anything
+*reads*; `TestLoadFSSScenesConfiguredDBDoesNotOverrideJSON` pins this for the
+commands that read through `loadFSSScenes`.
 
 ### Choosing where the database lives
 

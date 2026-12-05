@@ -109,6 +109,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 ```
 
+`Paginate`'s known-ID stop ends the walk at the end of the page, never mid-page, and a scraper that skips known IDs without using it must send `scraper.StoppedEarly()` itself (`TestScrapersSkippingKnownIDsReportStoppedEarly`); see [Stopping early on known scenes](docs/architecture.md#stopping-early-on-known-scenes).
+
 For scrapers that can't use `Paginate` (worker pools, cursor-based pagination), use the manual loop pattern — every channel send must be wrapped in `select` with `case <-ctx.Done(): return` to prevent goroutine leaks. See `manyvids` or `kink` for examples.
 
 **Critical rules:**
@@ -142,6 +144,30 @@ Add each supported URL pattern to `Patterns()` so `fss list-scrapers` shows them
 
 **Pitfall**: model pages often mix videos and galleries — only return video entries.
 
+**`Patterns()` is load-bearing, not documentation.** A scraper that does not recognise
+a filtered URL falls through to its whole catalogue and stores the result under the
+filtered URL's key: a successful-looking scrape of something else entirely.
+`scraper.URLLooksUnhandled` compares the operator's URL with the scraper's own patterns
+(`{name}` matches one path segment or query value; a subdomain of the pattern's host
+counts as the same site) and `scrape` warns when nothing matches. So a URL form the
+scraper handles but does not advertise produces a spurious warning, and one it
+advertises but does not handle hides a real problem. `TestEveryPatternMatchesItself`
+(in `internal/scrapers/all`) pins that every placeholder-free pattern matches itself. A
+scraper whose rows are *defined* by a URL form (a Gamma row carrying its own match
+regex exists because that channel or studio path is the filtered view it scrapes) can
+implement the opt-in `scraper.URLRecognizer` instead of restating the regex as a
+pattern.
+
+**A widened URL pattern claims a namespace; check what else lives there.** YourVids'
+bare-slug namespace holds ordinary viewer accounts alongside creator vanity URLs, and
+both return HTTP 200, so `MatchesURL` cannot tell them apart offline. Only
+`/api/creators/{slug}/videos` can, with a 404. The scraper therefore accepts the bare
+form, excludes the site's own top-level pages by name (`reservedPaths`, each verified to
+exist: five of nine plausible guesses such as `/about` and `/terms` do not), and rejects
+a non-creator at the first request with an error naming the problem. That error is
+deliberately **not** a `scraper.AbsentError`: the missing thing is the entire catalogue,
+so the run must count as incomplete and stay ineligible for an authoritative delete.
+
 ### 4c. Slicing repeated blocks
 
 Go's regexp is RE2: **no lookahead**. Closing a repeated block with an alternation
@@ -164,6 +190,106 @@ for i, m := range starts {
 
 This only bites when iterating *blocks*. A field extractor whose terminator is a
 closing tag or a sibling label is fine, because it runs once per block.
+
+### 4d. Concurrency, pacing and timeouts
+
+- **Size the detail pool with `scraper.WorkerCount(opts, <default>)`.** It returns the
+  operator's `--workers` when one was set and the scraper's own default otherwise. A
+  pool sized straight from a package constant silently ignores the flag, which is what
+  `--workers 1` on a fragile site used to do. A scraper that must cap its concurrency
+  independently of the flag (a listing walk that degrades the origin, see
+  `sexlikereal.maxPageWorkers`) keeps its own constant and says why.
+- **`--workers` sizes the detail pool, not the listing walk.** The usual shape, a serial
+  page walk feeding a pool of detail fetches, assumes list pages are cheap and details
+  dominate. When that is inverted, `--workers` cannot help and raising it makes things
+  worse. Before optimising, *time the live endpoints*, because this is invisible in the
+  code: compare median and mean per-page latency, since a fat tail (sexlikereal: median
+  0.96 s, mean 28 s) means a serial walk pays every stall end to end. `sexlikereal.go`
+  fans the page walk out only when there is no `KnownIDs` early stop to preserve, since
+  a parallel walk and an ordered early stop are mutually exclusive.
+- **Cap an independent page pool with its own constant, never `opts.Workers`.** Upstream
+  stall rates can *rise* with concurrency (sexlikereal: about 17% serial against 47% at
+  8-way), so an unbounded fan-out degrades the origin and the scrape together.
+  `sexlikereal.maxPageWorkers` is the pattern, with a test asserting `-w 500` still yields
+  at most 8 concurrent listing requests.
+- **A client timeout must clear the origin's own gateway ceiling.** If a site gives up at
+  about 30 s, a 30 s `httpx.NewClient()` timeout races it and cancels responses that were
+  about to arrive, turning slow pages into failed ones plus a retry storm. Set the
+  timeout above the observed ceiling and let the server decide when to quit.
+- **`--delay` paces the whole run, not each goroutine.** A `scraper.Pacer` on the context
+  hands out one slot per delay to whichever goroutine asks next. Call
+  `scraper.Pace(ctx, delay)` wherever you would have written
+  `select { case <-time.After(delay): case <-ctx.Done(): … }`; it returns false when the
+  context ended, so the cancellation branch becomes the `if` body. Without a Pacer on the
+  context it sleeps in the calling goroutine, so a scraper driven directly as a library
+  behaves as before. `Paginate` reserves a slot for page 1 without sleeping, so page 2
+  waits a full delay after page 1 starts. **Do not write a bare `time.After(delay)` in a
+  scraper:** a pool of N workers each sleeping on its own is what made eight workers at the
+  500 ms default hit a site about 16 times a second, which is the traffic shape the delay
+  exists to avoid. A scraper that genuinely needs its own cadence says why, in the
+  `pacingAllowed` map that `TestScrapersPaceThroughPacer`
+  (`internal/scrapers/all/pacing_test.go`) checks.
+- **Never override `opts.Delay` with a hardcoded floor.** All delay control comes from the
+  config and CLI layer. When a site has a known rate-limit floor, expose it as a
+  `RecommendedDelay` constant and call
+  `scraper.WarnDelayBelow(siteID, opts.Delay, RecommendedDelay)` at the start of `run()`.
+  It prints a one-shot `[warn]` per site per process when the configured delay is lower
+  and still honours the operator's choice. `julesjordanutil.RecommendedDelay` and
+  `newsensationsutil.RecommendedDelay` are the canonical examples.
+- **Before adding a delay, a retry or a disguise to a paginated API, check what its
+  page-size parameter accepts.** A bot check that counts requests is beaten by asking for
+  fewer, not by going slower: MyDirtyHobby's WAF challenges a client from roughly its
+  seventeenth request in a window, and the fix was the API's maximum `pageSize` (300),
+  not a delay. It is usually the cheapest fix for both sides.
+
+### 4e. Reporting failures
+
+- **Wrap a parse failure in `scraper.ParseError(url, err)` before sending it as
+  `scraper.Error(...)`.** HTTP failures classify themselves; "the page loaded but the
+  video block is gone" does not, and unclassified it is indistinguishable from an empty
+  page. A parser that quietly returns nothing is also indistinguishable from a site with
+  nothing on it, and that difference decides whether an authoritative `Save` may delete
+  scenes. Neither annotation is required (plain errors still work and stay conservative),
+  but a scraper that annotates gets a far better failure report.
+- **`scraper.AbsentError` is for an optional sub-listing that legitimately 404s**, so
+  probing for one does not make the whole traversal look incomplete. It is opt-in only and
+  never inferred from a status code; see [docs/library.md](docs/library.md#classifying-errors)
+  for why. Do not map a 404 on a scene's detail page to it: that is a known scene that went
+  uncollected, and `--full`'s authoritative `Save` would then delete it. Swallowing detail
+  errors is the bug to fix, and mapping their 404s to absent would turn a loud one into a
+  quiet destructive one.
+- The classification rests on `httpx` importing `scraper`, so `scraper` cannot import
+  `httpx` and the check is structural (`interface{ FailureKind() FailureKind }`). Do not
+  invert that import.
+
+### 4f. Sites with several content languages
+
+`scraper.ListOpts.Language` carries an operator-requested content language, resolved per
+target from a creator file's `stores[].language`, then `--site-language` /
+`site_languages:`, then `--content-language` / `content_language:`
+(`resolveTargetLanguage` in `cmd/scrapetargets.go`). A scraper advertises what it can
+serve with the opt-in `scraper.MultiLingual` interface, and `scraper.ResolveLanguage`
+decides in `scrapeOne` before anything is fetched.
+
+The asymmetry is deliberate. A site with **no** language dimension ignores the request,
+because failing there would break every `--all-creators` run that names a language for one
+storefront. A site that **has** one and cannot serve the requested tag fails *that target*
+rather than silently storing the wrong language. Three scrapers implement it, each with its
+set verified live rather than guessed: `mydirtyhobby` (`user_language`, refuses the rest with
+HTTP 422), `defloration` (`?language=`, which serves an unknown value as English instead of
+refusing it) and `dorcelclub` (the locale is in the *session*, and `?lang=` is inert). Each
+defaults to `en`, because that is what it has always stored: defaulting to a site's own
+German or French would rewrite every stored catalogue on the next ordinary scrape.
+
+**Verify before advertising a set.** `staxus`'s `lang=N`, `teencoreclub`'s `lang=` and
+`mymemberutil`'s `Accept-Language` all look like language levers and are inert, and
+dorcelclub's `?lang=` appeared to work until a session cookie was present. Dorcelclub also
+shows the second-order trap: the site redirects a locale path whose language the
+`Accept-Language` header contradicts, so a scraper that sets the path but not the header
+scrapes English while reporting success. Nothing records a stored scene's language: there is
+one catalogue per studio URL, so switching languages rewrites titles and descriptions, and
+`preserveEnrichment` does not intervene because those fields are not empty. Keep all of this
+apart from `--lang` / `language:`, which is help text only.
 
 ### 5. Build the Scene
 
@@ -198,6 +324,24 @@ For free sites (e.g. Pornhub):
 ```go
 scene.AddPrice(models.PriceSnapshot{Date: now, IsFree: true})
 ```
+
+### 5a. `*util` package conventions
+
+All `*util` packages use `New(cfg SiteConfig)` as the constructor and an unexported
+`cfg SiteConfig` struct field. Follow that pattern for a new one. An external test file
+that needs to inject a test client does `s := New(cfg)` and then `s.Client = ts.Client()`
+rather than building a struct literal.
+
+**When to extract a `*util` package.** When two or more scrapers look similar, do not
+extract a shared package until you have written down each scraper's API shape along these
+axes: pagination model (page number plus total, cursor, or empty-page detection), auth
+(none, or a session bootstrap), response shape (everything in the list, or list then
+detail), worker pool (yes or no), parsing (clean JSON, JSON in HTML, or regex-heavy HTML),
+date-sort applicability (does a `KnownIDs` early stop work?) and date format. Extract only
+if at least 80% of the columns line up. Surface similarity ("all four hit JSON APIs") is not
+enough: `manyvids`, `loyalfans`, `faphouse` and `clips4sale` were proposed for a
+`jsonapiutil` and rejected after this comparison. Every axis differed, and clips4sale's
+recommended-sort listing makes a `KnownIDs` early stop fundamentally inapplicable.
 
 ### 6. Check for an existing platform
 
@@ -234,7 +378,9 @@ resp, err := httpx.Do(ctx, s.client, httpx.Request{
 })
 ```
 
-This gives you connection pooling, automatic retries with backoff (0s/2s/4s), and fail-fast on non-retryable 4xx errors.
+This gives you connection pooling, automatic retries with backoff (0s/2s/4s), and fail-fast on non-retryable 4xx errors. `httpx.Do()` returns a `*http.Response`: `defer resp.Body.Close()` and read the body with `httpx.DecodeJSON(resp.Body, &v)` or `httpx.ReadBody(resp.Body)`, which are size-limited.
+
+Pick headers to match the request: `BrowserHeaders` describes a page navigation and is wrong on a JSON API call, where `httpx.XHRHeaders(ua, origin)` belongs. `DoJSON`, `DoWithStatus`, `NewLegacyTLSClient` and `NewBrowserTLSClient` each exist for one situation; the cases, and how to diagnose a TLS-fingerprint block, are in [docs/architecture.md](docs/architecture.md#choosing-a-client-and-headers).
 
 ### 9. Write tests
 
@@ -454,6 +600,36 @@ does), and pre-checking the status would skip scrapers that work perfectly well.
 A skip means the scraper is **untested, not known-good**. Re-run when the site
 is back rather than reading the skip as a pass.
 
+The classification has a few more cases, each added after a real site needed it:
+
+- A 4xx never skips, with one exception. When every error is a 4xx *and* the studio page's
+  own `<title>` is a maintenance notice (Heyzo answers 「メンテナンスのお知らせ」 under 403
+  on every path), the run skips (`underMaintenance`). Likewise when the site's home page
+  answers 404 or 410 (`homePageGone`), which a wrong scraper URL cannot cause.
+- A parse failure skips only when the home page has stopped being a page at all: a few bytes
+  of plain text with no markup (`placeholderHome`; VR Allure answers every path with just
+  `vrallure.com`).
+- A run whose errors were *all* timeouts falls through to the same probe and lets the site
+  answer. A host that alternates between refusing and hanging used to fail on the hanging
+  runs and skip on the refusing ones.
+- A CMS serving its licence-expiry page under HTTP 200 also skips (`cmsOutage`): the status
+  cannot say the tour is gone, and a vendor-wide expiry takes several tours down at once.
+
+**The probe must ask the way a scraper does**, through `httpx` with `BrowserHeaders`. A bare
+client sending only a User-Agent is not the request the site answered a moment earlier, and
+the difference decides verdicts: Score Group's CDN resets the HTTP/2 stream for a header set
+that thin, so 36 of its 93 sites reported "the site could not be reached" and skipped, while
+every one of them returned 200 to the same probe with browser headers and was in fact failing
+for a reason of our own (see [docs/platform-detection.md](docs/platform-detection.md)). A
+probe that fails for its own reasons excuses the scraper from a verdict it should have faced.
+
+`RunLiveScrape` leaves `Workers` unset, so each scraper uses its own default: pinning a
+number throttled the live tests below it once `scraper.WorkerCount` made the flag real.
+
+A table-driven live test that calls `t.Parallel()` per row fans out to `-parallel`'s width
+against one origin. For a network whose sites share a CDN that is a burst, so bound it with
+`testutil.NewGate(n)`: `t.Parallel()` then `gate.Enter(t)` as the subtest's first two lines.
+
 Run all of them:
 
 ```bash
@@ -483,6 +659,16 @@ If Stash isn't reachable, all tests skip gracefully — no failures.
 
 - Add a row to [docs/scrapers.md](docs/scrapers.md) with the site name, URL pattern, platform, and notes.
 - Run `go test ./internal/scrapers/all/...`. `TestReadmeScraperCount` and `TestSitesMdInSync` rewrite the site count in `README.md` and regenerate [docs/sites.md](docs/sites.md) from the registry; the first run fails to tell you they changed, so commit both files.
+
+### 10a. Retiring a scraper
+
+Keep its `docs/scrapers.md` rows. Strike every cell through (`~~…~~`) and open the notes
+cell with `**Retired YYYY-MM-DD** — <reason>`, so the table stays a record of what fss once
+covered, and add the studio to *Studios deliberately not covered* too. `TestSitesInSync`
+(`internal/retired`) parses those rows into `internal/retired/sites.go` (hosts from the link
+and the patterns cell, the date, the first sentence of the reason), so `fss check` and
+`fss scrape` report the site as retired instead of offering a support request. Run the test
+and commit the regenerated file.
 
 ### 11. Verify
 

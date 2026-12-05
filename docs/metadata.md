@@ -91,6 +91,27 @@ a measurement.
 
 `firstSeenAt` is also a CSV column, placed before `scrapedAt`.
 
+`deletedAt` is not sticky. `Save` writes it verbatim, so a scene re-emitted with no
+`deletedAt` is revived, which is how a scene the site brings back returns. A caller
+that wants to keep a soft-delete passes the stored scene with its `deletedAt`
+intact; `--refresh` does.
+
+## Price history
+
+`Scene.AddPrice()` records a snapshot and updates `LowestPrice`/`LowestPriceDate`.
+`carryOverPriceHistory()` in `cmd/scrape.go` merges history across scrapes by
+replaying the whole existing history through `AddPrice`. Because of that replay,
+`AddPrice` **drops a snapshot whose terms match the previous one**: price history is
+a log of changes, and appending unconditionally grew the stored history without
+bound on a repeating cron `--refresh`. Only consecutive repeats collapse, so a price
+that changes and returns is still recorded.
+
+A zero effective price counts toward `LowestPrice` only when it is real (`IsFree`,
+or `IsOnSale` with `DiscountPercent == 100`); otherwise it means "amount unknown"
+and is logged without affecting the lowest. Scrapers for sites that expose no
+pricing must not call `AddPrice` at all, since a zero-value snapshot records
+nothing.
+
 ## Re-scrapes never blank a field
 
 `Save` is authoritative: it writes what it is given and hard-deletes the rest.

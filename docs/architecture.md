@@ -81,6 +81,22 @@ makes the test vacuous.** Sends into a buffered channel never block, so the `sel
 around them is never exercised, and deleting the `ctx.Done()` case leaves the test green.
 Use an unbuffered channel and stop reading from it.
 
+### Stopping early on known scenes
+
+`ListOpts.KnownIDs` lets an incremental run stop once it reaches scenes the store
+already holds. **The stop ends the walk at the end of the page, not at the first
+stored scene** (`scraper.Paginate`): the page in hand is already paid for, and
+listings routinely pin a featured scene at the top or bump a re-published one, so
+stopping mid-page hid every new scene behind it. Known scenes are skipped, the
+rest of the page is emitted, and `StoppedEarly` follows.
+
+A scraper that skips scenes found in `KnownIDs` without using `Paginate` must send
+`scraper.StoppedEarly()` itself, because the coverage checks in `fss scrape` read
+that signal; `TestScrapersSkippingKnownIDsReportStoppedEarly` enforces it.
+`KnownIDs` is keyed on the bare scene ID, so the cmd layer withholds it when a
+studio's stored scenes span more than one `SiteID` (see
+[usage.md](usage.md#default--incremental-no-flag)).
+
 ## Store Abstraction
 
 **Files:** `internal/store/interface.go`, `internal/store/flat.go`, `internal/store/sqlite.go`
@@ -120,9 +136,33 @@ URL the operator typed, and the site-vouched alias rewrite
 Both implementations are held to one suite, `internal/store/contract_test.go`, so
 behaviour is identical apart from cost. Scrapers never know which store is active.
 
-`Save` is **authoritative**: scenes absent from the passed slice are deleted.
+`Save` also stamps each scene's `StudioURL` with the key's URL
+(`withCanonicalStudioURL`), because the child tables key on the scene's own copy.
+
+`Save` is **authoritative** in both stores: a scene whose `(id, site_id)` is absent
+from the passed slice is hard-deleted (in SQLite with its join rows and
+`price_history` rows; the flat store rewrites the whole file). The cmd layer
+depends on it. `--full` passes only freshly scraped scenes and expects everything
+else to disappear, while incremental and `--refresh` pass the merged
+existing-plus-fresh set so nothing is dropped.
+
+Soft-delete state is **not sticky across `Save`**: each scene's `DeletedAt` is
+written verbatim, so a re-emitted scene with `DeletedAt == nil` revives a prior
+soft-delete. That is the "site brought the scene back" path. A caller that wants
+to keep a soft-delete must pass the existing scene with its `DeletedAt` intact,
+which is what `scrapeRefresh` does.
+
 `FirstSeenAt` is the single exception to verbatim writing — the store preserves
 an existing value and stamps an absent one. See [metadata.md](metadata.md).
+
+**The slug is capped at 250 bytes** (`output.maxSlugLen`) so `<slug>.json` and the
+`<slug>.lock` sidecar both stay within the 255-byte filename limit. Without the
+cap a long studio URL produced a slug that could not be written at all, and the
+scrape failed with `ENAMETOOLONG` on `Save` after running to completion. 250 is
+deliberate: a 250-byte slug plus `.json` is exactly 255 and writes fine, so a
+lower cap would rename working store files. Do not lower it, and do not change
+`Slugify` otherwise: it names the files, so changing it breaks incremental
+scrapes of every studio already stored.
 
 **Flat store** (default): one JSON file per studio. The file _is_ the backing
 store — `Load()` parses it, `Save()` re-marshals and atomically replaces it. Every
@@ -154,7 +194,10 @@ Two things make it more than a swap-in:
   cannot use them, and the trailing columns let the `GROUP BY` stream instead of
   sorting.
 - **Large saves share a `saveSession`**, caching prepared statements and entity
-  name→id lookups for the lifetime of one `Save`.
+  name→id lookups for the lifetime of one `Save`. It must be closed before
+  `Commit`, because its statements are bound to the transaction.
+  `syncRelationLegacy` is deliberately not converted to it: it is frozen for
+  migration 1.
 
 `Export()` regenerates JSON/CSV from the database; `fss import` goes the other
 way. `SetMaxOpenConns(1)` because SQLite has no concurrent writers.
@@ -260,7 +303,7 @@ For Up-Timely CMS platform sites (DAS!, Idea Pocket, Madonna, MOODYZ, S1 NO.1 ST
 All scrapers share a single HTTP transport (`MaxIdleConnsPerHost: 10`) for connection pooling across requests to the same host.
 
 `httpx.Do()` wraps requests with:
-- **Retry with backoff**: network errors, 429, 5xx are retried up to 3 times with `attempt * 2s` sleep, or longer when a 429 or 503 carries `Retry-After` (seconds or an HTTP date, capped at 5 minutes). A POST/PATCH is replayed only when nothing reached the server (dial failure, 429) unless the call sets `Request.Idempotent` — the read-only listing POSTs scrapers make all do. A retry after a written request could apply a mutation twice. Failures no retry can fix (an unverifiable certificate, a redirect loop, an unsupported scheme) fail on the first attempt
+- **Retry with backoff**: network errors, 429, 5xx are retried up to 3 times with `attempt * 2s` sleep, or longer when a 429 or 503 carries `Retry-After` (seconds or an HTTP date, capped at 5 minutes). Retry errors are joined with `errors.Join`, so the full attempt chronology is visible in the final message. A POST/PATCH is replayed only when nothing reached the server (dial failure, 429) unless the call sets `Request.Idempotent` — the read-only listing POSTs scrapers make all do. A retry after a written request could apply a mutation twice. Failures no retry can fix (an unverifiable certificate, a redirect loop, an unsupported scheme) fail on the first attempt
 - **Fail-fast**: non-retryable 4xx errors return immediately as `*StatusError`
 - **Query strings stay out of logs**: a `*url.Error` from the transport quotes the full URL, so `Do` rewrites it through `redactURL` before logging or joining it into the returned error (signed CDN URLs carry credentials in the query)
 - **`DoJSON` and 204**: an empty `204 No Content` is a successful answer and leaves the target untouched; an empty `200` is still a malformed body and is retried
@@ -269,6 +312,79 @@ All scrapers share a single HTTP transport (`MaxIdleConnsPerHost: 10`) for conne
 - **Centralized UA strings**: `UserAgentFirefox` and `UserAgentChrome` constants, versioned in one place. Overridable via `user_agent` config field (`"firefox"`, `"chrome"`, or a custom string); applied at startup by `httpx.SetDefaultUA()`
 
 `httpx.NewClient(timeout)` creates a client using the shared transport.
+
+### Choosing a client and headers
+
+- **`DoJSON` retries a body that is not JSON at all**, on the same attempt budget
+  and backoff ladder as `Do`. That case is a transport failure wearing a parse
+  error's clothes: an edge or WAF answering a JSON endpoint with an HTML error
+  page under HTTP 200. It is expensive because `Paginate` aborts the whole walk on
+  any fetch error, so one blip on page 18 of 22 costs the tail of the catalogue
+  (seen on MyDirtyHobby). Well-formed JSON that does not fit the target is the
+  server's real answer and is **not** retried. The exhausted error is a
+  `*httpx.MalformedJSONError`, which classifies itself as `FailureParse` and quotes
+  the first 80 bytes of what arrived, the only record of it once the response is
+  gone.
+- **`BrowserHeaders` describes a page navigation; use `XHRHeaders` for API calls.**
+  `httpx.BrowserHeaders()` sends `Sec-Fetch-Dest: document`,
+  `Sec-Fetch-Mode: navigate` and `Sec-Fetch-User: ?1`. On a POST of
+  `application/json` that is a combination no browser produces, and a WAF that
+  reads it can tell (MyDirtyHobby challenges such a request from the 18th on). Use
+  `httpx.XHRHeaders(ua, origin)` for endpoints a page calls with `fetch()`. Some
+  existing scrapers still send `BrowserHeaders` on a request with a `Body`, several
+  of them genuine form posts; convert one when it shows the symptom, not as a
+  sweep.
+- **`DoWithStatus`** is for the rare site whose CMS returns a meaningful body on a
+  non-2xx status (SexMex answers HTTP 500 with valid HTML on model pages). Same
+  transport, network-error retry and level-2 debug logging, but any HTTP status is
+  passed through unclassified, and 429/5xx are not retried, because the caller
+  asked for the raw response.
+- **`NewLegacyTLSClient`** is for a host whose TLS stack Go's default cipher list
+  cannot negotiate at all. Zishy offers only DHE, which `crypto/tls` does not
+  implement, plus static-RSA key exchange, which Go no longer offers by default.
+  It is a separate connection pool naming the RSA suites explicitly. It still
+  verifies certificates: it widens key exchange, it does not disable checks. Reach
+  for it only after a scraper has been shown to fail with `tls: handshake failure`.
+- **`NewBrowserTLSClient`** (`internal/httpx/browsertls.go`) is the mirror case, a
+  host that rejects Go's *own* fingerprint. It dials with `utls`, presenting a
+  Chrome ClientHello over HTTP/2.
+
+**Diagnosing a fingerprint block.** NaughtyAmerica's AWS load balancer classified
+on the TLS ClientHello (JA3/JA4) before reading a header: every Go request got an
+identical bare 403, including one to the homepage, with full browser headers, over
+HTTP/1.1 or HTTP/2, from any address, while a browser on the same machine loaded
+the site. Headers, cookies, delays and retries were all irrelevant, so diagnose by
+fingerprint, not by traffic shape: if `curl` and Go both 403 the homepage but a
+browser does not, it is the hello. Pornhub is the narrower case: it rejects only
+Go's hello, so `curl` gets a 200 while Go gets a 403 dressed as a "Down for
+Maintenance" page. A Go-only 403 that `curl` does not reproduce has the same
+diagnosis. As of 2026-10-01 NaughtyAmerica no longer rejects Go's hello (the plain
+client passed all three of its live tests) and stays on the browser client as a
+precaution; Pornhub is the one site that still requires it. When re-testing a block
+like this, send the scraper's real headers: a bare `client.Get()` goes out as
+`Go-http-client/2.0`, which NaughtyAmerica 403s whatever the hello.
+
+This is not a way around a login, paywall or rate limit. It makes an anonymous
+request for public pages look like the browser the site already serves, and
+certificates are verified exactly as elsewhere. The maintenance cost is
+fingerprint drift: `HelloChrome_Auto` tracks the newest profile the pinned `utls`
+carries, so **if a site that worked starts returning 403 again, bump `utls` before
+suspecting the scraper.**
+
+The transport is HTTP/2-only on purpose. A browser hello advertises h2, so an
+HTTP/1.1 fallback could never be selected, and silently falling back would restore
+Go's fingerprint and defeat the point; the dialer refuses a server that does not
+negotiate h2. It is the stdlib `http.Transport` in unencrypted-HTTP/2
+(prior-knowledge) mode whose `DialContext` performs the uTLS handshake, with a
+`browserScheme` wrapper that rewrites `https://` to `http://` for the transport and
+restores the caller's request on the response. The indirection exists because
+`net/http` negotiates HTTP/2 only over its own `*tls.Conn`: handed a uTLS
+connection through `DialTLSContext`, it speaks HTTP/1.1 into an h2 session
+(`malformed HTTP response`). It replaced `x/net/http2.Transport`, which x/net 0.59
+deprecated, so FSS no longer depends on `x/net`. Two consequences: requests carry
+`:scheme: http` over the TLS connection (NaughtyAmerica, Pornhub, Google and httpbin
+all accept it), and `resp.TLS` is nil. Do not "simplify" it back to
+`DialTLSContext`.
 
 - **Record and replay**: the shared, legacy-TLS and browser-TLS transports each sit under a small `funnel` (`internal/httpx/funnel.go`) that costs one atomic load per request when nothing is enabled. With `FSS_RECORD_DIR` set, every exchange that crosses it (`Do`, `DoJSON`, `DoWithStatus` and clients from `NewClient`, `NewRetryClient`, `NewGraphQLRetryClient`, `NewLegacyTLSClient`, `NewBrowserTLSClient`) is written as one `.exchange` file: method, URL, request headers worth reviewing, request body (or its hash above 4 KiB), status, response headers and the raw response body. Credentials are scrubbed on the way to disk (cookies, `Authorization`, API-key and token headers, `Set-Cookie`, signed or secret query parameters, and the same names inside JSON and form request bodies), and the caller sees the response unchanged. In tests, `httpx.ReplayFixtures(t, dir)` routes every httpx client through a `ReplayTransport` that answers by method, URL and body hash with no network, fails the test naming any unmatched request, and reports recordings never asked for (`AssertAllUsed`). Replay answers by the original URL, so a scraper that follows absolute `<loc>` URLs needs no host rewriting. See `CONTRIBUTING.md` for the workflow.
 
@@ -285,6 +401,43 @@ Loading checks the file, but there is no dynamic reload. Unknown keys produce a 
 negative `workers`, `delay` and `site_delays` values, a newline in a `site_cookies` value
 and an unknown `output` format. Scraper IDs named in `site_delays`, `site_cookies` and
 `site_languages` are checked against the registry when `scrape` starts. The Stash API key can also come from `FSS_STASH_API_KEY` env var (checked at flag parse time in `cmd/stash.go`).
+
+The stashbox scraper (`internal/scrapers/stashbox`) is the one scraper that reads
+config outside the cmd layer: it calls `config.Load()` lazily, once (`sync.Once`),
+for its per-instance `stashbox:` entries.
+
+## Command Cores
+
+Every command is split in three (`cmd/core.go` and each command's own file):
+`xxxOptsFrom(cmd)` copies flags into an options struct, `xxxCore(ctx, c *config.Config,
+opts)` does the work and returns the `--format json` result struct, and `runXxx`
+only renders. Cores never read the global `cfg`, never write stdout and never read
+stdin, so the MCP server (`fss mcp`) can call them with stdout and stdin as its
+protocol channel. Flags whose absence differs from their zero value (`db`, `delay`,
+`content-language`, `resolution-tags`, the overrides) are pointers in the options.
+
+`scrapeCore` reports each finished target through `emit`; with `machine` set it
+never prompts and writes prose only to `stderr`. Two scrapes may run at once safely
+(each opens its own store, and the studio lock serialises the same studio), but
+pacing is per scrape, so a server must run one scrape at a time.
+`cmd/golden_test.go` pins every command's text and JSON output, so a refactor that
+changes a golden is a behaviour change. Any test that drives `rootCmd` loads config
+like a real run, so `cmd/main_test.go` points XDG at a temp directory; without that a
+test once wrote into the operator's real database. `fss scenes` is the read side:
+it filters, sorts and pages stored scenes from either store.
+
+## Operator-Supplied URLs
+
+Every `MatchesURL` regex is anchored on `^https?://`, so a pasted bare host
+(`21sextury.com`, `www.21sextury.com/`) would match nothing and report as
+unsupported. `cmd.normalizeInputURL` prefixes `https://` when the input names no
+scheme; `check`, `detect` and `scrape` all call it on the raw argument before
+`scraper.ForURL`, and any new command that takes a site URL must do the same. A URL
+that already names a scheme passes through untouched, because http-only sites must
+stay addressable: https is only guessed for input that expressed no preference. In
+`scrape` the normalised URL is also what gets fetched and what keys the store, so it
+is normalised once, at the top of `runScrape`. The normalisation belongs in the cmd
+layer, not in scrapers.
 
 ## Stash Integration
 

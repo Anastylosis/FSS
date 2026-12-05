@@ -64,7 +64,7 @@ the creator file itself, leaves co-stars alone, and happens whether the store wa
 reached by URL or by `--creator`; `--performer` overrides it. See
 [creators.md](creators.md#storefront-branding-in-performer-credits).
 
-**Site cookies.** A few hosts will not answer an anonymous request: an age gate the site sets from a button, a members area, or a bot check that answers an unrecognised client with a JavaScript challenge instead of a status code. `--site-cookie <id>="..."` (or `site_cookies.<id>` in config) supplies a `Cookie` header for that scraper's requests, and CLI overlays config the same way `--site-delay` does. Only the first `=` separates the scraper ID from the value, since a cookie contains one of its own — quote the whole value if it holds several cookies. The operator satisfies the gate themselves, in their own browser, and copies the cookie out of DevTools (Application → Cookies); fss neither obtains, solves nor refreshes one, so a cookie that expires is re-pasted. Treat a config holding these the way you treat one holding `api_key`. Currently read by `mydirtyhobby` (see [scrapers.md](scrapers.md)); scrapers that have no use for it ignore it.
+**Site cookies.** A few hosts will not answer an anonymous request: an age gate the site sets from a button, a members area, or a bot check that answers an unrecognised client with a JavaScript challenge instead of a status code. `--site-cookie <id>="..."` (or `site_cookies.<id>` in config) supplies a `Cookie` header for that scraper's requests, and CLI overlays config the same way `--site-delay` does. Only the first `=` separates the scraper ID from the value, since a cookie contains one of its own — quote the whole value if it holds several cookies. The operator satisfies the gate themselves, in their own browser, and copies the cookie out of DevTools (Application → Cookies); fss neither obtains, solves nor refreshes one, so a cookie that expires is re-pasted: running a site's challenge script would be defeating its bot detection, and that was declined deliberately. A value containing a newline is rejected by both the flag and the config, so a pasted cookie cannot inject a second header. Treat a config holding these the way you treat one holding `api_key`. Currently read by `mydirtyhobby` (see [scrapers.md](scrapers.md)); scrapers that have no use for it ignore it.
 
 **Content language.** A few sites publish the same catalogue in several languages — same scene IDs, same prices, translated titles and descriptions. `--content-language de` requests one for the whole run, `--site-language <id>=de` (or `site_languages.<id>` in config) for one scraper, and a creator file's `stores[].language` for one storefront. Precedence, most specific first: `stores[].language` > `--site-language`/`site_languages.<id>` > `--content-language`/`content_language` > the scraper's own default. This is unrelated to `--lang`/`language:`, which translates help text and nothing else.
 
@@ -97,7 +97,8 @@ fss scrape https://siteA.com --performer "Becky Sharp, Rawdon Crawley"   # same 
 ```
 
 The override applies to the scenes a run **scrapes**, not to everything already
-stored. An incremental run therefore relabels only what it re-collects; use
+stored. It is applied where the run collects scenes, before merging, before
+`preserveEnrichment` and before the save, so every mode sees it. An incremental run therefore relabels only what it re-collects; use
 `--full` or `--refresh` to relabel a whole catalogue. The run prints what it is
 doing (`overriding: performers → …`) so the relabel is not invisible.
 
@@ -261,6 +262,8 @@ Names are matched canonically — case-folded with whitespace collapsed — so `
 
 A filter matching nothing is an **error listing the available names**, not an empty run.
 
+The changelog directory that `fss stash revert` reads is resolved separately from the scene source (`changelogDir`): it always comes from `out_dir`, wherever the scenes were loaded from.
+
 **Combining filters:** repeated values of one flag are OR; different flags are AND. `--from-studio X --from-performer A` means scenes from X that also feature A.
 
 `--from-creator` resolves to that creator's store URLs and then behaves exactly like listing them under `--from-studio` — see [creators.md](creators.md).
@@ -359,7 +362,7 @@ Checks environment health: config file, scraper registry, database writability, 
 | `--prune` | bool | false | Delete performer/tag/category rows no scene references any more |
 | `--format` | string | `text` | `json` for every check as JSON on stdout. See [json-output.md](json-output.md#doctor) |
 
-The `vocabulary` check counts entity rows nothing links to. `Save` deletes a scene's junction rows but never the shared `performers`/`tags`/`categories` rows they pointed at — the entity may still belong to another studio, and proving otherwise costs a full scan of the junction table, which is exactly what `Save`'s content-hash short-circuit exists to avoid. So they accumulate, and this is where they get cleared.
+The `vocabulary` check counts entity rows nothing links to. `Save` deletes a scene's junction rows but never the shared `performers`/`tags`/`categories` rows they pointed at — the entity may still belong to another studio, and proving otherwise costs a full scan of the junction table, which is exactly what `Save`'s content-hash short-circuit exists to avoid (recording one new scene in a 59k-scene studio once issued about 296,000 statements). So they accumulate, and this is where they get cleared.
 
 A non-zero count is worth reading before pruning: a cluster of near-miss names (`Tockings`, `Triptease`, `Eductress`) is the fingerprint of a parser that briefly truncated what it wrote, long after the junction rows were corrected.
 
@@ -770,6 +773,8 @@ The fastest option. Suitable for routine daily runs.
 4. Merge new scenes in front of the existing set and save.
 
 **Trade-off:** if the site re-orders or back-fills scenes you may miss them. Use `--refresh` periodically to catch that.
+
+The early stop ends the walk at the end of the page that held a known scene, not at the scene itself: the page is already fetched, and listings often pin a featured scene at the top, so stopping mid-page hid the new scenes behind it.
 
 **Multi-site studios walk in full.** Known IDs are matched on the bare ID, but a scene is identified by `(id, site_id)`. When the stored (non-deleted) scenes of a studio URL span more than one `site_id` (a network or multi-brand scraper such as TeamSkeet's bare domains), incremental mode withholds the known IDs, prints a `note:` on stderr and walks the whole listing, so a new scene on one site is never mistaken for a stored scene of another that shares its ID. The result is the same as `--full` without the deletions, at the cost of the extra requests. The stored set is the only signal: a studio whose stored scenes all belong to one site keeps the early stop.
 
