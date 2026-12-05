@@ -98,8 +98,8 @@ type Store interface {
 	// Lock acquires a process-level advisory lock for the given studio URL,
 	// preventing concurrent scrapes of the same URL from racing on
 	// Load+Save. The caller must defer Close on the returned value to
-	// release the lock. On Unix the lock uses flock(2) on a sidecar
-	// `.lock` file; on Windows it is a no-op.
+	// release the lock. It is an exclusive lock on a `.lock` sidecar:
+	// flock(2) on Unix, LockFileEx on Windows.
 	Lock(key StudioKey) (io.Closer, error)
 
 	// LockContext is Lock with a wait that ctx can cancel. A wait of a second

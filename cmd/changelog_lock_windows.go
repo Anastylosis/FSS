@@ -2,5 +2,17 @@
 
 package cmd
 
-// lockChangelog is a no-op on Windows, like the store's lock.
-func lockChangelog(string) (func(), error) { return func() {}, nil }
+import (
+	"context"
+	"fmt"
+
+	"github.com/Anastylosis/FSS/internal/store"
+)
+
+func lockChangelog(path string) (func(), error) {
+	l, err := store.LockFile(context.Background(), path, "")
+	if err != nil {
+		return nil, fmt.Errorf("locking %s: %w", path, err)
+	}
+	return func() { _ = l.Close() }, nil
+}

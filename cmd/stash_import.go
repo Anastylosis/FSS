@@ -960,7 +960,7 @@ func (w *changelogWriter) flush() error {
 }
 
 // changelogMu serialises writers within one process; the file lock covers
-// other processes (a no-op on Windows).
+// other processes.
 var changelogMu sync.Mutex
 
 // appendChangelog adds entries to the changelog under a file lock, creating the

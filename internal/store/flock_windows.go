@@ -3,16 +3,60 @@
 package store
 
 import (
-	"context"
+	"errors"
 	"os"
+	"syscall"
+	"unsafe"
 )
 
-// lockFile on Windows opens the file but does not acquire an advisory
-// lock. Concurrent scrapes of the same studio URL may race on Windows.
-func lockFile(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+// syscall has no LockFileEx; golang.org/x/sys is only an indirect dependency,
+// so the two procs come straight from kernel32 (a KnownDLL, never searched for).
+var (
+	modkernel32      = syscall.NewLazyDLL("kernel32.dll")
+	procLockFileEx   = modkernel32.NewProc("LockFileEx")
+	procUnlockFileEx = modkernel32.NewProc("UnlockFileEx")
+)
+
+const (
+	lockfileFailImmediately = 0x1
+	lockfileExclusiveLock   = 0x2
+
+	errorLockViolation syscall.Errno = 33
+
+	// The whole range, as cmd/go's filelock does. A locked range blocks other
+	// handles' reads and writes, which is harmless: nothing reads the sidecar.
+	lockRangeLow  = ^uint32(0)
+	lockRangeHigh = ^uint32(0)
+)
+
+// os.OpenFile opens with FILE_SHARE_READ|FILE_SHARE_WRITE, so another process
+// can open the sidecar to contend, and non-inheritable, so a child process
+// never keeps the lock alive. Without FILE_SHARE_DELETE a held sidecar cannot
+// be deleted or renamed. Windows drops the lock when the process dies.
+func tryLock(f *os.File) (bool, error) {
+	// LockFileEx needs an OVERLAPPED even on a synchronous handle; its zero
+	// offset is the start of the range.
+	var ol syscall.Overlapped
+	r1, _, err := procLockFileEx.Call(f.Fd(),
+		lockfileExclusiveLock|lockfileFailImmediately, 0,
+		uintptr(lockRangeLow), uintptr(lockRangeHigh), uintptr(unsafe.Pointer(&ol)))
+	if r1 != 0 {
+		return true, nil
+	}
+	if errors.Is(err, errorLockViolation) || errors.Is(err, syscall.ERROR_IO_PENDING) {
+		return false, nil
+	}
+	return false, err
 }
 
-func lockFileCtx(_ context.Context, path, _ string) (*os.File, error) {
-	return lockFile(path)
+// unlockFile releases explicitly: Windows releases a lock on close only once
+// the system gets round to it, so a waiter could otherwise see it still held.
+func unlockFile(f *os.File) error {
+	var ol syscall.Overlapped
+	r1, _, err := procUnlockFileEx.Call(f.Fd(), 0,
+		uintptr(lockRangeLow), uintptr(lockRangeHigh), uintptr(unsafe.Pointer(&ol)))
+	if r1 == 0 {
+		return err
+	}
+	return nil
 }

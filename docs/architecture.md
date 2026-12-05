@@ -157,15 +157,24 @@ way. `SetMaxOpenConns(1)` because SQLite has no concurrent writers.
 
 Measured trade-offs, and which store to use, are in [storage.md](storage.md).
 
-**Process-level locking:** `Lock(key)` takes an exclusive `flock(2)` on a
+**Process-level locking:** `Lock(key)` takes an exclusive lock on a
 `<slug>.lock` sidecar so two concurrent `fss scrape` runs of the same URL cannot
-race on Load+Save. It is re-entrant within a process (`MarkDeleted` locks
-internally and would otherwise self-deadlock) and a no-op on Windows.
-`LockContext(ctx, …)` is what `fss scrape` uses: the wait polls a non-blocking
-`flock`, so Ctrl+C ends it, and after about a second it prints
-`waiting for lock on <studio> (held by another fss)`. `Flat` never holds its
-internal mutex while waiting on another process, and closing a handle twice
-releases once.
+race on Load+Save: `flock(2)` on Unix, `LockFileEx` over the whole byte range
+on Windows. SQLite's own locking does not replace it — `Load` and `Save` are
+separate transactions with the scrape in between, so without the sidecar two
+processes would both load, and the second `Save` would overwrite the first.
+`Flat.Lock` is re-entrant within a process (`MarkDeleted` locks internally and
+would otherwise self-deadlock). `LockContext(ctx, …)` is what `fss scrape`
+uses: the wait polls a non-blocking attempt (`LOCK_NB` /
+`LOCKFILE_FAIL_IMMEDIATELY`), so Ctrl+C ends it, and after about a second it
+prints `waiting for lock on <studio> (held by another fss)`. `Flat` never holds
+its internal mutex while waiting on another process, and closing a handle twice
+releases once. The poll loop is shared (`internal/store/lockwait.go`); each OS
+supplies only the try-lock and unlock calls. The lock dies with its process on
+both. On Windows a held sidecar cannot be deleted or renamed (it is open
+without `FILE_SHARE_DELETE`); on Unix it can, and a later opener would then lock
+a fresh file, so nothing should delete sidecars while fss may run. The
+`stash import` changelog uses the same lock on Windows.
 
 **SQLite concurrency:** the pragmas travel in the DSN (`busy_timeout=60000`,
 `foreign_keys=1`, WAL, `synchronous=NORMAL`, `_txlock=immediate`) so every

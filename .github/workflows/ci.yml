@@ -33,7 +33,7 @@ jobs:
       coverpkg: true
       # Four runners split the ~6.5 min test step; a run takes ~4 min, not ~10.
       test-shards: 4
-      # flock_windows.go makes the process lock a no-op on Windows,
+      # flock_windows.go's LockFileEx lock is only ever executed here,
       # output.atomicWriteFile relies on rename-over-existing semantics that
       # differ there, and the 250-byte Slugify cap is reasoned from POSIX.
       platform-tests: true

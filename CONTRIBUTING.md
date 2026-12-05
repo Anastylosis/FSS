@@ -690,9 +690,9 @@ matrix job executes the suite on the other two platforms.
 This is not belt-and-braces. Several invariants are stated in terms of POSIX
 behaviour and have a different — sometimes absent — meaning elsewhere:
 
-- `internal/store/flock_windows.go` makes the process lock a **no-op** on Windows,
-  so the "two concurrent `fss scrape <same-url>` cannot race" guarantee simply
-  does not hold there.
+- `internal/store/flock_windows.go` implements the process lock with
+  `LockFileEx`; its tests (`flock_windows_test.go`) are only ever executed by
+  this job.
 - `output.atomicWriteFile` depends on rename-over-existing, whose failure modes
   differ on Windows when the destination is open.
 - The 250-byte `Slugify` cap is derived from the POSIX 255-byte *filename* limit;
