@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -697,6 +698,98 @@ func TestParseRetryAfter(t *testing.T) {
 	} {
 		if got := parseRetryAfter(v, now); got != want {
 			t.Errorf("parseRetryAfter(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
+
+func TestDo_errorTextRedactsQueryString(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	url := ts.URL + "/video?sig=SECRET"
+	ts.Close()
+
+	_, err := Do(context.Background(), http.DefaultClient, Request{URL: url, MaxAttempts: 1})
+	if err == nil {
+		t.Fatal("expected a connection error")
+	}
+	if strings.Contains(err.Error(), "SECRET") {
+		t.Errorf("error leaks the query string: %v", err)
+	}
+	var ue *neturl.Error
+	if !errors.As(err, &ue) {
+		t.Errorf("error no longer unwraps to *url.Error: %v", err)
+	}
+}
+
+func TestDo_doesNotRetryUntrustedCertificate(t *testing.T) {
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer ts.Close()
+
+	sleeps := 0
+	_, err := Do(context.Background(), &http.Client{}, Request{URL: ts.URL, BackoffSleep: func(context.Context, time.Duration) error {
+		sleeps++
+		return nil
+	}})
+	if err == nil {
+		t.Fatal("expected a certificate error")
+	}
+	if sleeps != 0 {
+		t.Errorf("retried an unverifiable certificate %d times", sleeps)
+	}
+}
+
+func TestDo_doesNotRetryRedirectLoop(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, ts.URL+"/again", http.StatusFound)
+	}))
+	defer ts.Close()
+
+	sleeps := 0
+	_, err := Do(context.Background(), ts.Client(), Request{URL: ts.URL, BackoffSleep: func(context.Context, time.Duration) error {
+		sleeps++
+		return nil
+	}})
+	if err == nil {
+		t.Fatal("expected a redirect error")
+	}
+	if sleeps != 0 {
+		t.Errorf("retried a redirect loop %d times", sleeps)
+	}
+}
+
+func TestDoJSON_noContentIsSuccess(t *testing.T) {
+	var calls int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer ts.Close()
+
+	var got map[string]any
+	err := DoJSON(context.Background(), ts.Client(), Request{URL: ts.URL, BackoffSleep: noopSleep}, &got)
+	if err != nil {
+		t.Fatalf("204 should succeed, got %v", err)
+	}
+	if n := atomic.LoadInt32(&calls); n != 1 {
+		t.Errorf("204 made %d calls, want 1", n)
+	}
+}
+
+func TestEmptyOKBodyIsStillMalformed(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer ts.Close()
+
+	var got map[string]any
+	err := DoJSON(context.Background(), ts.Client(), Request{URL: ts.URL, BackoffSleep: noopSleep}, &got)
+	if !malformedJSON(err) {
+		t.Errorf("empty 200 body: got %v, want malformed JSON", err)
+	}
+}
+
+func TestTransportsHonourProxyEnvironment(t *testing.T) {
+	for name, rt := range map[string]http.RoundTripper{"shared": sharedTransport, "legacy": legacyTLSTransport} {
+		if tr := rt.(*http.Transport); tr.Proxy == nil {
+			t.Errorf("%s transport ignores HTTP(S)_PROXY", name)
 		}
 	}
 }

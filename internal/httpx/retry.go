@@ -18,7 +18,8 @@ import (
 // an *http.Client and drive the request themselves.
 //
 // timeout bounds each attempt rather than the sequence, so a retried request
-// gets the full budget every time. Non-retryable responses, 4xx included, come
+// gets the full budget every time. A zero or negative timeout means none, as
+// for NewClient. Non-retryable responses, 4xx included, come
 // back untouched with their body intact.
 //
 // Only idempotent requests are replayed after the request was written: a POST
@@ -115,7 +116,10 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, errors.Join(append(attemptErrs, err)...)
 		}
 
-		ctx, cancel := context.WithTimeout(req.Context(), t.timeout)
+		ctx, cancel := req.Context(), context.CancelFunc(func() {})
+		if t.timeout > 0 {
+			ctx, cancel = context.WithTimeout(ctx, t.timeout)
+		}
 		attemptReq := req.Clone(ctx)
 		attemptReq.Body = body
 
@@ -124,7 +128,7 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			cancel()
 			scraper.Debugf(2, "  error: %v", err)
 			attemptErrs = append(attemptErrs, fmt.Errorf("attempt %d: %w", attempt+1, err))
-			if !replayable && !requestNotSent(err) {
+			if permanentNetErr(err) || (!replayable && !requestNotSent(err)) {
 				return nil, errors.Join(attemptErrs...)
 			}
 			continue

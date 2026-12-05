@@ -49,11 +49,44 @@ func TestClassify(t *testing.T) {
 			fmt.Errorf("page 3: %w", scraper.ParseError("u", errors.New("boom"))),
 			scraper.FailureParse,
 		},
-		// httpx joins one error per retry attempt; errors.As walks the tree,
-		// so a classified attempt anywhere in it classifies the whole failure.
+		// A join is classified leaf by leaf and the most severe kind wins: an
+		// absent probe must never hide a page that really went missing.
 		{
 			"joined attempts",
+			errors.Join(scraper.TransportError("u", errors.New("a")), scraper.TransportError("u", errors.New("b"))),
+			scraper.FailureTransport,
+		},
+		{
+			"absent beside transport",
+			errors.Join(scraper.AbsentError("u", errors.New("404")), scraper.TransportError("u", errors.New("boom"))),
+			scraper.FailureTransport,
+		},
+		{
+			"absent beside unclassified",
 			errors.Join(errors.New("attempt 1"), scraper.AbsentError("u", errors.New("404"))),
+			scraper.FailureUnknown,
+		},
+		{
+			"parse beats transport",
+			errors.Join(scraper.TransportError("u", errors.New("a")), scraper.ParseError("u", errors.New("b"))),
+			scraper.FailureParse,
+		},
+		{
+			"absent beside absent",
+			errors.Join(scraper.AbsentError("u", errors.New("a")), scraper.AbsentError("u", errors.New("b"))),
+			scraper.FailureAbsent,
+		},
+		{
+			"nested join",
+			fmt.Errorf("x: %w", errors.Join(scraper.AbsentError("u", errors.New("a")),
+				fmt.Errorf("y: %w", errors.Join(scraper.ParseError("u", errors.New("b")), context.Canceled)))),
+			scraper.FailureParse,
+		},
+		// An explicit annotation is a deliberate call-site decision and keeps
+		// its kind over whatever it wraps.
+		{
+			"absent wrapping transport",
+			scraper.AbsentError("u", scraper.TransportError("u", errors.New("404"))),
 			scraper.FailureAbsent,
 		},
 	}

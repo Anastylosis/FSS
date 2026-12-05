@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -64,7 +65,8 @@ var (
 // URLHasNonRootPath reports whether rawURL carries a path (or query) component
 // beyond the bare site root — i.e. it looks like a filtered view (model,
 // channel, category, tag, DVD) rather than the studio's front page. A trailing
-// "/" and the common root files ("/", "/en/", "/tour/") count as root.
+// "/", the common root files ("/", "/en/", "/tour/"), an index document
+// ("/index.php") and tracking-only queries ("?utm_source=x") count as root.
 //
 // Scrapers whose run() dispatches on URL shape can use this in their default
 // (full-catalogue) branch to detect a filtered URL that fell through to
@@ -75,9 +77,21 @@ func URLHasNonRootPath(rawURL string) bool {
 		return false
 	}
 	if u.RawQuery != "" {
-		return true
+		q, err := url.ParseQuery(u.RawQuery)
+		if err != nil {
+			return true
+		}
+		for k := range q {
+			if !strings.HasPrefix(strings.ToLower(k), "utm_") {
+				return true
+			}
+		}
 	}
 	p := strings.Trim(u.Path, "/")
+	switch path.Base(p) {
+	case "index.php", "index.html", "index.htm":
+		p = strings.Trim(path.Dir(p), "/.")
+	}
 	switch p {
 	case "", "en", "tour", "trial":
 		return false

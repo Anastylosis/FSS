@@ -3,7 +3,9 @@ package scraper
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/Anastylosis/FSS/models"
 )
@@ -23,6 +25,10 @@ func pageKey(scenes []models.Scene) string {
 // an end (or a callback that forgets to set Done); set far above any real
 // listing so it never trips in normal operation.
 const paginateSafetyCap = 100000
+
+// repeatWindow is how many recent page fingerprints the repeat guard remembers,
+// enough to catch a CMS that cycles A,B,A,B or echoes its last few pages.
+const repeatWindow = 8
 
 // PageResult is returned by a FetchPage callback to the pagination loop.
 type PageResult struct {
@@ -59,15 +65,15 @@ type PageResult struct {
 // pagination loop returns (e.g. worker pool teardown).
 //
 // Two guards bound the loop against CMSes that never report an end: a hard
-// page cap (paginateSafetyCap) and repeat-page detection (a page whose first
-// scene ID matches the previous page is the CMS echoing its last page, so the
+// page cap (paginateSafetyCap) and repeat-page detection (a page whose scene
+// IDs match one of the last few pages is the CMS echoing or cycling, so the
 // loop stops). Both prevent an unbounded --full crawl when a callback forgets
 // to set Done.
 func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- SceneResult,
 	fetchPage func(ctx context.Context, page int) (PageResult, error),
 ) {
 	progressSent := false
-	prevPageKey := ""
+	var recentKeys []string
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
 			return
@@ -76,7 +82,9 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 			Debugf(1, "%s: reached %d-page safety cap, stopping", siteID, paginateSafetyCap)
 			return
 		}
-		if page > 1 && !Pace(ctx, opts.Delay) {
+		if page == 1 {
+			PacerFrom(ctx).reserve(time.Now())
+		} else if !Pace(ctx, opts.Delay) {
 			return
 		}
 		Debugf(1, "%s: fetching page %d", siteID, page)
@@ -98,18 +106,21 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 		}
 
 		// Repeat-page detection: a CMS that ignores the page parameter echoes
-		// the same scenes forever. If this page's ordered scene IDs match the
-		// previous page's exactly, stop rather than loop. Comparing the whole
+		// the same scenes forever, or cycles between a few. If this page's
+		// ordered scene IDs match any recent page's exactly, stop rather than loop. Comparing the whole
 		// set (not just the first ID) avoids a false stop on listings that pin
 		// one scene at the top of every page. (Skipped for empty Continue
 		// pages, which carry no IDs to compare.)
 		if len(result.Scenes) > 0 {
 			key := pageKey(result.Scenes)
-			if key != "" && key == prevPageKey {
-				Debugf(1, "%s: page %d repeats the previous page's scenes, stopping", siteID, page)
+			if key != "" && slices.Contains(recentKeys, key) {
+				Debugf(1, "%s: page %d repeats a recent page's scenes, stopping", siteID, page)
 				return
 			}
-			prevPageKey = key
+			recentKeys = append(recentKeys, key)
+			if len(recentKeys) > repeatWindow {
+				recentKeys = recentKeys[1:]
+			}
 		}
 
 		if !progressSent && result.Total > 0 {

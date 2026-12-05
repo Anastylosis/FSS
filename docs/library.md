@@ -248,7 +248,10 @@ ch, err := s.ListScenes(ctx, studioURL, opts)
 ```
 
 With that in place `Delay` is the run's request spacing regardless of
-`Workers`. A zero delay yields a `Pacer` that never blocks.
+`Workers`. A zero delay yields a `Pacer` that never blocks. `Paginate` claims a
+slot for page 1 without waiting, so page 2 waits a full `Delay` after page 1
+starts, as it does without a `Pacer`. It also stops when a page repeats any of
+the last eight pages (a CMS that echoes or cycles), not just the previous one.
 
 ## Reading Results
 
@@ -289,6 +292,10 @@ case scraper.KindError:
         incomplete = true // this traversal is not the site's full state
     }
 ```
+
+A joined error is classified leaf by leaf and the most severe kind wins (parse, then
+transport, then unclassified, then absent), so an absent probe never hides a page that
+went missing. An error that classifies itself decides for everything it wraps.
 
 `MissingData()` is true for everything except `FailureAbsent`, so an unclassified error stays
 conservative. This matters for callers doing an authoritative write: a traversal that lost a

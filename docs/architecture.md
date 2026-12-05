@@ -232,8 +232,12 @@ For Up-Timely CMS platform sites (DAS!, Idea Pocket, Madonna, MOODYZ, S1 NO.1 ST
 All scrapers share a single HTTP transport (`MaxIdleConnsPerHost: 10`) for connection pooling across requests to the same host.
 
 `httpx.Do()` wraps requests with:
-- **Retry with backoff**: network errors, 429, 5xx are retried up to 3 times with `attempt * 2s` sleep, or longer when a 429 or 503 carries `Retry-After` (seconds or an HTTP date, capped at 5 minutes). A POST/PATCH is replayed only when nothing reached the server (dial failure, 429) unless the call sets `Request.Idempotent` — the read-only listing POSTs scrapers make all do. A retry after a written request could apply a mutation twice
+- **Retry with backoff**: network errors, 429, 5xx are retried up to 3 times with `attempt * 2s` sleep, or longer when a 429 or 503 carries `Retry-After` (seconds or an HTTP date, capped at 5 minutes). A POST/PATCH is replayed only when nothing reached the server (dial failure, 429) unless the call sets `Request.Idempotent` — the read-only listing POSTs scrapers make all do. A retry after a written request could apply a mutation twice. Failures no retry can fix (an unverifiable certificate, a redirect loop, an unsupported scheme) fail on the first attempt
 - **Fail-fast**: non-retryable 4xx errors return immediately as `*StatusError`
+- **Query strings stay out of logs**: a `*url.Error` from the transport quotes the full URL, so `Do` rewrites it through `redactURL` before logging or joining it into the returned error (signed CDN URLs carry credentials in the query)
+- **`DoJSON` and 204**: an empty `204 No Content` is a successful answer and leaves the target untouched; an empty `200` is still a malformed body and is retried
+- **Proxies**: the shared and legacy-TLS transports honour `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`. The browser-TLS transport (`NewBrowserTLSClient`) does not: its dialer performs the uTLS handshake itself, so proxying would need a CONNECT tunnel set up before the handshake, which is not implemented. Those sites connect directly even when a proxy variable is set
+- **`NewRetryClient(0)`** means no per-attempt timeout, like `NewClient(0)`
 - **Centralized UA strings**: `UserAgentFirefox` and `UserAgentChrome` constants, versioned in one place. Overridable via `user_agent` config field (`"firefox"`, `"chrome"`, or a custom string); applied at startup by `httpx.SetDefaultUA()`
 
 `httpx.NewClient(timeout)` creates a client using the shared transport.

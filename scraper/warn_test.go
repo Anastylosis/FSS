@@ -136,6 +136,13 @@ func TestURLHasNonRootPath(t *testing.T) {
 		{"https://site.com/tag/bar", true},
 		{"https://site.com/videos?o=mr", true},
 		{"https://site.com/?performer=jane", true},
+		{"https://site.com/index.php", false},
+		{"https://site.com/index.html", false},
+		{"https://site.com/tour/index.php", false},
+		{"https://site.com/?utm_source=x&utm_medium=y", false},
+		{"https://site.com/index.php?utm_campaign=z", false},
+		{"https://site.com/?utm_source=x&performer=jane", true},
+		{"https://site.com/models/index.php", true},
 		{"not a url ::::", false},
 	}
 	for _, c := range cases {

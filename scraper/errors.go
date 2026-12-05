@@ -136,33 +136,64 @@ type kinded interface{ FailureKind() FailureKind }
 
 // Classify determines the [FailureKind] of an error.
 //
-// It looks for an error in the chain that classifies itself (see [ScrapeError]),
-// then falls back to recognising cancellation and network errors as transport
-// failures. Anything else is [FailureUnknown], which callers must treat as
-// possibly-missing data.
+// An error that classifies itself (see [ScrapeError]) decides for its whole
+// subtree, so an explicit [AbsentError] around a status error stays absent.
+// Joined errors are classified leaf by leaf and the most severe kind wins
+// (parse, then transport, then unknown, then absent): one lost page makes the
+// traversal incomplete however many optional probes also failed. Cancellation
+// and network errors are transport failures. Anything else is
+// [FailureUnknown], which callers must treat as possibly-missing data.
 //
 // A nil error is [FailureUnknown]; callers should not be classifying success.
 func Classify(err error) FailureKind {
 	if err == nil {
 		return FailureUnknown
 	}
+	return classify(err)
+}
 
-	// errors.As walks joined errors too, which matters because httpx joins
-	// one error per retry attempt — the classification of any attempt in the
-	// chain is the classification of the whole failure.
-	var k kinded
-	if errors.As(err, &k) {
+// severity orders kinds for Classify; higher beats lower.
+func severity(k FailureKind) int {
+	switch k {
+	case FailureParse:
+		return 3
+	case FailureTransport:
+		return 2
+	case FailureUnknown:
+		return 1
+	}
+	return 0
+}
+
+func classify(err error) FailureKind {
+	if k, ok := err.(kinded); ok { //nolint:errorlint // classify walks the tree itself
 		return k.FailureKind()
 	}
-
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return FailureTransport
+	switch u := err.(type) { //nolint:errorlint // classify walks the tree itself
+	case interface{ Unwrap() []error }:
+		worst, seen := FailureAbsent, false
+		for _, e := range u.Unwrap() {
+			if e == nil {
+				continue
+			}
+			if k := classify(e); !seen || severity(k) > severity(worst) {
+				worst, seen = k, true
+			}
+		}
+		if !seen {
+			return FailureUnknown
+		}
+		return worst
+	case interface{ Unwrap() error }:
+		if inner := u.Unwrap(); inner != nil {
+			if k := classify(inner); k != FailureUnknown {
+				return k
+			}
+		}
 	}
-
 	var netErr net.Error
-	if errors.As(err, &netErr) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) {
 		return FailureTransport
 	}
-
 	return FailureUnknown
 }

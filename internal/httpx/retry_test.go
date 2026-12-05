@@ -235,3 +235,16 @@ func TestDoPOSTIdempotentOptIn(t *testing.T) {
 		})
 	}
 }
+
+func TestNewRetryClient_zeroTimeoutMeansNone(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer ts.Close()
+
+	resp, err := NewRetryClient(0).Get(ts.URL)
+	if err != nil {
+		t.Fatalf("zero timeout should not expire the request: %v", err)
+	}
+	_ = resp.Body.Close()
+}

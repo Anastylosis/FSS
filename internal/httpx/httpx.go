@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -202,6 +203,9 @@ func decodeBody(resp *http.Response, v any) error {
 	if err != nil {
 		return err
 	}
+	if resp.StatusCode == http.StatusNoContent && len(data) == 0 {
+		return nil
+	}
 	if err := json.Unmarshal(data, v); err != nil {
 		var syntax *json.SyntaxError
 		if errors.As(err, &syntax) || errors.Is(err, io.ErrUnexpectedEOF) {
@@ -278,6 +282,7 @@ func RequestID(ctx context.Context) uint64 {
 // sharedTransport is reused across all scrapers so TCP/TLS connections are
 // pooled per host instead of being re-established on every request.
 var sharedTransport http.RoundTripper = &http.Transport{
+	Proxy:               http.ProxyFromEnvironment,
 	MaxIdleConns:        100,
 	MaxIdleConnsPerHost: 10,
 	IdleConnTimeout:     90 * time.Second,
@@ -295,6 +300,7 @@ func NewClient(timeout time.Duration) *http.Client {
 // legacyTLSTransport is a separate pool for hosts whose TLS stack predates
 // Go's default cipher list. See NewLegacyTLSClient.
 var legacyTLSTransport http.RoundTripper = &http.Transport{
+	Proxy:               http.ProxyFromEnvironment,
 	MaxIdleConns:        100,
 	MaxIdleConnsPerHost: 10,
 	IdleConnTimeout:     90 * time.Second,
@@ -424,6 +430,32 @@ func redactURL(rawURL string) string {
 	return u.String()
 }
 
+// redactErr rewrites the URL inside a *url.Error through redactURL; its text
+// otherwise quotes the full URL, query string included.
+func redactErr(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return &url.Error{Op: ue.Op, URL: redactURL(ue.URL), Err: ue.Err}
+	}
+	return err
+}
+
+// permanentNetErr reports a failure no retry can fix: a certificate that does
+// not verify, a redirect loop, or a scheme the transport cannot speak.
+func permanentNetErr(err error) bool {
+	var (
+		verify  *tls.CertificateVerificationError
+		unknown x509.UnknownAuthorityError
+		invalid x509.CertificateInvalidError
+		host    x509.HostnameError
+	)
+	if errors.As(err, &verify) || errors.As(err, &unknown) || errors.As(err, &invalid) || errors.As(err, &host) {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "stopped after 10 redirects") || strings.Contains(msg, "unsupported protocol scheme")
+}
+
 // backoffBase is the unit of the retry ladder: attempt N waits N*backoffBase,
 // so the default gives the documented 0s/2s/4s.
 //
@@ -539,9 +571,10 @@ func doInner(ctx context.Context, client *http.Client, r Request, classifyStatus
 		replayable := r.Idempotent || idempotentMethod(method)
 		resp, err := client.Do(req)
 		if err != nil {
+			err = redactErr(err)
 			scraper.Debugf(2, "  error: %v", err)
 			attemptErrs = append(attemptErrs, fmt.Errorf("attempt %d: %w", attempt+1, err))
-			if !replayable && !requestNotSent(err) {
+			if permanentNetErr(err) || (!replayable && !requestNotSent(err)) {
 				return nil, errors.Join(attemptErrs...)
 			}
 			continue

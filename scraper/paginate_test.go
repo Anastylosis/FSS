@@ -443,3 +443,45 @@ func TestPaginate_cancelledWhileStoppedEarlySendBlocked(t *testing.T) {
 			"send was blocked")
 	}
 }
+
+func TestPaginate_cyclingPagesStop(t *testing.T) {
+	out := make(chan SceneResult, 100)
+	var fetched atomic.Int32
+	fetchPage := func(_ context.Context, page int) (PageResult, error) {
+		fetched.Add(1)
+		if page > 50 {
+			t.Fatalf("still fetching page %d, cycle not detected", page)
+		}
+		if page%2 == 1 {
+			return PageResult{Scenes: []models.Scene{scene("a")}}, nil
+		}
+		return PageResult{Scenes: []models.Scene{scene("b")}}, nil
+	}
+
+	Paginate(context.Background(), ListOpts{}, "test", out, fetchPage)
+	close(out)
+
+	if got := fetched.Load(); got != 3 {
+		t.Errorf("fetched %d pages, want 3 (A, B, A repeats)", got)
+	}
+}
+
+func TestPaginate_firstPageGapIsPaced(t *testing.T) {
+	const delay = 150 * time.Millisecond
+	ctx := WithPacer(context.Background(), NewPacer(delay))
+	out := make(chan SceneResult, 100)
+	var starts []time.Time
+	fetchPage := func(_ context.Context, page int) (PageResult, error) {
+		starts = append(starts, time.Now())
+		return PageResult{Scenes: []models.Scene{scene(fmt.Sprint(page))}, Done: page == 2}, nil
+	}
+
+	Paginate(ctx, ListOpts{Delay: delay}, "test", out, fetchPage)
+
+	if len(starts) != 2 {
+		t.Fatalf("fetched %d pages, want 2", len(starts))
+	}
+	if gap := starts[1].Sub(starts[0]); gap < delay*9/10 {
+		t.Errorf("page 1 to page 2 gap = %v, want >= %v", gap, delay)
+	}
+}
