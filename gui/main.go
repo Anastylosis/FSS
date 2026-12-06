@@ -3,18 +3,43 @@ package main
 
 import (
 	"embed"
+	"encoding/json"
 	"log"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/Anastylosis/FSS/gui/internal/bridge"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// Registered here, directly and with constant names, so the binding generator
+// finds them and types the frontend's event payloads.
+func init() {
+	application.RegisterEvent[bridge.ScrapeEvent](bridge.EventScrape)
+	application.RegisterEvent[bridge.ScrapeFinished](bridge.EventScrapeFinished)
+}
+
 func main() {
-	app := application.New(application.Options{
+	var app *application.App
+
+	settingsPath, err := bridge.DefaultSettingsPath()
+	if err != nil {
+		log.Printf("settings will not be saved: %v", err)
+	}
+	svc := bridge.New(bridge.Config{
+		SettingsPath: settingsPath,
+		EmitEvent:    func(e bridge.ScrapeEvent) { app.Event.Emit(bridge.EventScrape, e) },
+		EmitFinished: func(f bridge.ScrapeFinished) { app.Event.Emit(bridge.EventScrapeFinished, f) },
+	})
+
+	app = application.New(application.Options{
 		Name:        "fss-gui",
 		Description: "Desktop app for fss",
+		Services: []application.Service{
+			application.NewServiceWithOptions(svc, application.ServiceOptions{MarshalError: marshalError}),
+		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
@@ -33,4 +58,14 @@ func main() {
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// marshalError makes every error that leaves a service method arrive in the
+// frontend as the same {kind, code, message, detail} cause.
+func marshalError(err error) []byte {
+	b, merr := json.Marshal(bridge.MapError(err))
+	if merr != nil {
+		return nil
+	}
+	return b
 }

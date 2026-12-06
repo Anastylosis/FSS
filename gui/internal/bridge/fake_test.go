@@ -1,0 +1,106 @@
+package bridge
+
+import (
+	"context"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"github.com/Anastylosis/FSS/gui/internal/fssrunner"
+)
+
+type fakeRunner struct {
+	hs     fssrunner.Handshake
+	hsErr  error
+	doctor fssrunner.DoctorResult
+	docErr error
+	scrape func() (ScrapeRun, error)
+	hsWait func(ctx context.Context)
+}
+
+func (f *fakeRunner) Handshake(ctx context.Context) (fssrunner.Handshake, error) {
+	if f.hsWait != nil {
+		f.hsWait(ctx)
+		if ctx.Err() != nil {
+			return fssrunner.Handshake{}, ctx.Err()
+		}
+	}
+	return f.hs, f.hsErr
+}
+func (f *fakeRunner) Version(context.Context) (fssrunner.VersionResult, error) {
+	return fssrunner.VersionResult{Version: "v9"}, nil
+}
+func (f *fakeRunner) Check(_ context.Context, u string) (fssrunner.CheckResult, error) {
+	return fssrunner.CheckResult{URL: u, Supported: true}, nil
+}
+func (f *fakeRunner) ListStudios(context.Context, fssrunner.StudiosQuery) (fssrunner.StudiosResult, error) {
+	return fssrunner.StudiosResult{Count: 1}, nil
+}
+func (f *fakeRunner) Scenes(context.Context, fssrunner.ScenesQuery) (fssrunner.ScenesResult, error) {
+	return fssrunner.ScenesResult{Total: 3}, nil
+}
+func (f *fakeRunner) Creators(context.Context, string) (fssrunner.CreatorsResult, error) {
+	return fssrunner.CreatorsResult{Count: 2}, nil
+}
+func (f *fakeRunner) ConfigPath(context.Context) (fssrunner.ConfigPathResult, error) {
+	return fssrunner.ConfigPathResult{Path: "/c"}, nil
+}
+func (f *fakeRunner) Doctor(context.Context) (fssrunner.DoctorResult, error) {
+	return f.doctor, f.docErr
+}
+func (f *fakeRunner) StartScrape(context.Context, fssrunner.ScrapeOptions) (ScrapeRun, error) {
+	return f.scrape()
+}
+
+type fakeRun struct {
+	events chan fssrunner.Event
+	done   chan struct{}
+	res    fssrunner.ScrapeResult
+	err    error
+	stops  int
+}
+
+func newFakeRun() *fakeRun {
+	return &fakeRun{events: make(chan fssrunner.Event, 8), done: make(chan struct{})}
+}
+func (r *fakeRun) Events() <-chan fssrunner.Event { return r.events }
+func (r *fakeRun) Wait() (fssrunner.ScrapeResult, error) {
+	<-r.done
+	return r.res, r.err
+}
+func (r *fakeRun) Stop() { r.stops++ }
+
+func good() fssrunner.Handshake {
+	return fssrunner.Handshake{FormatVersion: 1, BuildInfo: fssrunner.BuildInfo{Version: "v1.2.3", OS: "linux", Arch: "amd64"}}
+}
+
+// harness builds a service whose locator and runner are fakes.
+type harness struct {
+	svc      *Service
+	runner   *fakeRunner
+	located  []string
+	settings string
+	events   []ScrapeEvent
+	finished chan ScrapeFinished
+	mu       sync.Mutex
+}
+
+func newHarness(t *testing.T, r *fakeRunner) *harness {
+	t.Helper()
+	h := &harness{runner: r, settings: filepath.Join(t.TempDir(), "fss-gui", "settings.json"), finished: make(chan ScrapeFinished, 4)}
+	h.svc = New(Config{
+		SettingsPath: h.settings,
+		NewRunner:    func(string) Runner { return h.runner },
+		Locate: func(explicit string) (string, string, error) {
+			h.located = append(h.located, explicit)
+			if explicit != "" {
+				return explicit, SourceSetting, nil
+			}
+			return "/usr/bin/fss", SourcePath, nil
+		},
+		EmitEvent:    func(e ScrapeEvent) { h.mu.Lock(); h.events = append(h.events, e); h.mu.Unlock() },
+		EmitFinished: func(f ScrapeFinished) { h.finished <- f },
+		Logf:         func(string, ...any) {},
+	})
+	return h
+}
