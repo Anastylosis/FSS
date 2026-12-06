@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -244,8 +245,10 @@ type latestRelease struct {
 	Assets  []selfupdate.Asset `json:"assets"`
 }
 
-// latestReleaseURL is a var so tests can point the check at a local server.
-var latestReleaseURL = "https://api.github.com/repos/Anastylosis/FSS/releases/latest"
+// releasesURL is a var so tests can point the check at a local server. One page
+// of 30 (GitHub's default) is enough: GUI and fss releases share the list, and
+// 30 spans many fss releases past any plausible run of GUI-only ones.
+var releasesURL = "https://api.github.com/repos/Anastylosis/FSS/releases?per_page=30"
 
 // fetchLatestRelease is a var so tests can pin the network call.
 var fetchLatestRelease = fetchLatestReleaseHTTP
@@ -263,7 +266,7 @@ func fetchLatestReleaseHTTP(ctx context.Context) (latestRelease, error) {
 	// stall the user with 0s/2s/4s retry backoff if GitHub is having
 	// a bad day.
 	resp, err := httpx.Do(ctx, client, httpx.Request{
-		URL:         latestReleaseURL,
+		URL:         releasesURL,
 		Headers:     map[string]string{"Accept": "application/vnd.github+json"},
 		MaxAttempts: 1,
 	})
@@ -272,9 +275,39 @@ func fetchLatestReleaseHTTP(ctx context.Context) (latestRelease, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	var release latestRelease
-	if err := httpx.DecodeJSON(resp.Body, &release); err != nil {
+	var list []listedRelease
+	if err := httpx.DecodeJSON(resp.Body, &list); err != nil {
 		return latestRelease{}, err
 	}
-	return release, nil
+	return pickRelease(list), nil
+}
+
+type listedRelease struct {
+	latestRelease
+	Draft      bool `json:"draft"`
+	Prerelease bool `json:"prerelease"`
+}
+
+var fssTag = regexp.MustCompile(`^v\d`)
+
+// pickRelease returns the highest-versioned published fss release. It is not
+// /releases/latest because that is whatever was last flagged Latest, and a
+// gui/vX.Y.Z release flagged by mistake would be announced as an fss update.
+// The list is in creation order, so the winner is chosen by semver. No match
+// yields the zero release, which callers already treat as "none found".
+func pickRelease(list []listedRelease) latestRelease {
+	var best latestRelease
+	for _, r := range list {
+		tag := strings.TrimSpace(r.TagName)
+		if r.Draft || r.Prerelease || !fssTag.MatchString(tag) || !selfupdate.ValidTag(tag) {
+			continue
+		}
+		if best.TagName != "" {
+			if c, ok := selfupdate.CompareVersions(tag, best.TagName); !ok || c <= 0 {
+				continue
+			}
+		}
+		best = r.latestRelease
+	}
+	return best
 }

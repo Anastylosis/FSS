@@ -514,6 +514,12 @@ the directory is writable — if it is not, fss says so instead of half-updating
 file keeps its original mode (and owner, when run as root); leftover `.fss-update-*` temp files
 from an interrupted update are swept on the next one, and Ctrl+C cleans up after itself.
 
+**Which release counts as "latest".** Both the notice and `--update` read the repository's list
+of releases (one request, the newest 30) and take the highest semver among those that are
+published, not pre-releases, and tagged `vN…`. They do not use GitHub's "Latest" flag, so a
+differently tagged release in the same repository (the desktop app's `gui/vX.Y.Z`) can never be
+announced or installed as an fss update, even if it is flagged Latest by mistake.
+
 **It never downgrades by accident.** If the running build is newer than the latest release (a
 withdrawn release, a pre-release build), `--update` refuses; `--allow-downgrade` overrides.
 Versions are compared by semver, so `v1.35.0-rc1` is older than `v1.35.0`.

@@ -1,7 +1,10 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"strings"
 	"testing"
@@ -259,5 +262,74 @@ func TestIsSystemPackageOnlyWhenPackageManagerOwnsTheCopy(t *testing.T) {
 		if got := isSystemPackage(selfupdate.Detect(c.env)); got != c.want {
 			t.Errorf("%s: isSystemPackage = %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestPickRelease(t *testing.T) {
+	rel := func(tag string, draft, pre bool) listedRelease {
+		return listedRelease{latestRelease: latestRelease{TagName: tag}, Draft: draft, Prerelease: pre}
+	}
+	tests := []struct {
+		name string
+		list []listedRelease
+		want string
+	}{
+		{"empty", nil, ""},
+		{"only gui", []listedRelease{rel("gui/v1.0.0", false, false)}, ""},
+		{"only draft and prerelease", []listedRelease{rel("v2.0.0", true, false), rel("v2.1.0-rc1", false, true)}, ""},
+		{"mixed, unsorted", []listedRelease{
+			rel("gui/v9.9.9", false, false),
+			rel("v9.0.0-rc1", false, true),
+			rel("v1.9.0", false, false),
+			rel("v8.0.0", true, false),
+			rel("v1.10.0", false, false),
+			rel("v1.2.0", false, false),
+		}, "v1.10.0"},
+		{"unparseable tag skipped", []listedRelease{rel("v1.0.0", false, false), rel("vNEXT", false, false)}, "v1.0.0"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := pickRelease(tc.list).TagName; got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFetchLatestReleaseHTTP(t *testing.T) {
+	var gotQuery string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`[
+			{"tag_name":"gui/v9.9.9","draft":false,"prerelease":false},
+			{"tag_name":"v9.0.0-rc1","draft":false,"prerelease":true},
+			{"tag_name":"v7.0.0","draft":true,"prerelease":false},
+			{"tag_name":"v1.3.0","draft":false,"prerelease":false},
+			{"tag_name":"v1.4.0","body":"> note\n","draft":false,"prerelease":false,"assets":[{"name":"a"}]},
+			{"tag_name":"v1.1.0","draft":false,"prerelease":false}
+		]`))
+	}))
+	defer ts.Close()
+	prev := releasesURL
+	t.Cleanup(func() { releasesURL = prev })
+	releasesURL = ts.URL + "/releases?per_page=30"
+
+	got, err := fetchLatestReleaseHTTP(context.Background())
+	if err != nil || got.TagName != "v1.4.0" || got.Body != "> note\n" || len(got.Assets) != 1 {
+		t.Fatalf("got %+v, %v; want v1.4.0 with body and assets", got, err)
+	}
+	if gotQuery != "per_page=30" {
+		t.Errorf("query = %q", gotQuery)
+	}
+
+	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[]`)) }))
+	defer empty.Close()
+	releasesURL = empty.URL
+	got, err = fetchLatestReleaseHTTP(context.Background())
+	if err != nil || got.TagName != "" {
+		t.Fatalf("empty list: got %+v, %v", got, err)
+	}
+	if lines := updateLines("v1.0.0", got.TagName, ""); len(lines) != 1 || lines[0] != "Could not determine the latest release." {
+		t.Errorf("empty list should read as no release found: %v", lines)
 	}
 }
