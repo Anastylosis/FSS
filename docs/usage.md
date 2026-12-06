@@ -125,7 +125,7 @@ Prints all registered scrapers and the URL patterns each one handles.
 
 ### `fss list-studios`
 
-Lists all studios in the SQLite database with scene counts and last-scraped timestamps. Needs a database: pass `--db`, or set `db:` in the config file and omit the flag. `--format json` prints the list as JSON ([json-output.md](json-output.md#list-studios)).
+Lists all studios in the SQLite database with their site and last-scraped timestamp. Needs a database: pass `--db`, or set `db:` in the config file and omit the flag. `--format json` prints the list as JSON ([json-output.md](json-output.md#list-studios)).
 
 ### `fss creators`
 
