@@ -441,6 +441,9 @@ func (f *Flat) UpsertStudio(_ StudioKey, _ models.Studio) error { return nil }
 // ListStudios is a no-op for the flat store.
 func (f *Flat) ListStudios() ([]models.Studio, error) { return nil, nil }
 
+// ListStudiosPage is a no-op for the flat store.
+func (f *Flat) ListStudiosPage(StudioQuery) ([]models.Studio, int, error) { return nil, 0, nil }
+
 func Slugify(rawURL string) string {
 	return output.Slugify(rawURL)
 }

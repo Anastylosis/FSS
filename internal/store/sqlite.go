@@ -509,9 +509,13 @@ func (s *SQLite) UpsertStudio(key StudioKey, studio models.Studio) error {
 }
 
 func (s *SQLite) ListStudios() ([]models.Studio, error) {
-	rows, err := s.db.Query(`
+	return s.queryStudios(`
 		SELECT url, site_id, name, added_at, last_scraped_at
 		FROM studios ORDER BY added_at ASC`)
+}
+
+func (s *SQLite) queryStudios(query string, args ...any) ([]models.Studio, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -534,6 +538,55 @@ func (s *SQLite) ListStudios() ([]models.Studio, error) {
 		studios = append(studios, st)
 	}
 	return studios, rows.Err()
+}
+
+// likeEscaper makes a user term literal inside LIKE ... ESCAPE '\'.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// studioOrder returns an ORDER BY body. Studios missing the sort value go last
+// in either direction and url breaks every tie, so pages never overlap.
+func studioOrder(sortKey string, asc bool) (string, error) {
+	dir := "DESC"
+	if asc {
+		dir = "ASC"
+	}
+	switch sortKey {
+	case "", "added":
+		return "added_at " + dir + ", url ASC", nil
+	case "name":
+		return "(name IS NULL OR name = '') ASC, name COLLATE NOCASE " + dir + ", url ASC", nil
+	case "scraped":
+		return "(last_scraped_at IS NULL OR last_scraped_at = '') ASC, last_scraped_at " + dir + ", url ASC", nil
+	}
+	return "", fmt.Errorf("unknown studio sort %q", sortKey)
+}
+
+func (s *SQLite) ListStudiosPage(q StudioQuery) ([]models.Studio, int, error) {
+	order, err := studioOrder(q.Sort, q.Asc)
+	if err != nil {
+		return nil, 0, err
+	}
+	where := ""
+	var args []any
+	if q.Filter != "" {
+		pat := "%" + likeEscaper.Replace(q.Filter) + "%"
+		where = ` WHERE name LIKE ? ESCAPE '\' OR url LIKE ? ESCAPE '\'`
+		args = append(args, pat, pat)
+	}
+	var total int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM studios`+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	query := `SELECT url, site_id, name, added_at, last_scraped_at FROM studios` + where + ` ORDER BY ` + order
+	if q.Limit > 0 {
+		query += ` LIMIT ? OFFSET ?`
+		args = append(args, q.Limit, q.Offset)
+	} else if q.Offset > 0 {
+		query += ` LIMIT -1 OFFSET ?`
+		args = append(args, q.Offset)
+	}
+	studios, err := s.queryStudios(query, args...)
+	return studios, total, err
 }
 
 func (s *SQLite) Export(format, path string, key StudioKey) error {

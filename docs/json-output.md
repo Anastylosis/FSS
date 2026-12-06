@@ -127,6 +127,14 @@ match is `count: 0` with `scrapers: []`.
 Needs `--db`. `lastScrapedAt` is `null` for a studio that has never finished a scrape.
 `name` is left out for a studio that has no name (text mode prints `(no name)`).
 
+With any of `--filter`, `--sort`, `--asc`, `--limit` or `--offset` the result gains the paging fields `fss scenes` uses, and only then, so a plain call keeps the shape above:
+
+```json
+{"count":2,"total":3,"offset":1,"limit":2,"hasMore":false,"studios":[…]}
+```
+
+`total` is the number of studios matching `--filter` before paging, `count` the size of this page. The MCP `list_studios` tool does not take these options.
+
 ## creators
 
 `fss creators --format json` lists every creator in `creators.d`. `suggest` has
