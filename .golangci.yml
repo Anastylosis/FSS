@@ -80,16 +80,6 @@ linters:
           - revive
         text: '^(exported|package-comments):'
 
-      # Permanent. The empty blocks under internal/ are `for range ch {}`
-      # — the channel-drain idiom. Each one follows a cancel() and lets the
-      # scraper goroutine finish its sends instead of blocking forever on an
-      # unread channel; deleting them leaks goroutines and hangs tests. The
-      # rule is off here rather than carrying a nolint comment on every drain.
-      - path: internal/
-        linters:
-          - revive
-        text: '^empty-block:'
-
       # Several *util packages export ParseListingPage/ParseSitemap so their
       # external _test packages can drive the parser directly. The returned
       # row types are genuinely package-private and exporting them would widen
