@@ -1,5 +1,5 @@
 // The one place screens import backend calls from; generated code stays behind it.
-import { Browser, Dialogs, Events } from '@wailsio/runtime';
+import { Browser, Clipboard, Dialogs, Events } from '@wailsio/runtime';
 import * as bridge from '../../bindings/github.com/Anastylosis/FSS/gui/internal/bridge';
 import * as eventNames from '../../bindings/events';
 import type * as fss from '../../bindings/github.com/Anastylosis/FSS/gui/internal/fssrunner/models';
@@ -70,6 +70,21 @@ export async function chooseFile(title: string): Promise<string | null> {
 }
 
 export const openExternal = (url: string) => Browser.OpenURL(url);
+
+/** Copies text; true when it worked. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await Clipboard.SetText(text);
+    return true;
+  } catch {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
 
 export interface ScrapeHandlers {
   onEvent: (e: bridge.ScrapeEvent) => void;
