@@ -210,6 +210,18 @@ empty.
 A failed update check is not an error: `latest` is `null` and
 `updateCheckError` says why. `--update` cannot be combined with `--format json`.
 
+`--offline` makes no network request and returns only the build identity, which
+is what a program driving `fss` should read first (`formatVersion` lives in the
+envelope). `latest`, `updateAvailable` and `updateCheckError` are absent, and
+`os`/`arch` are added:
+
+```json
+{"version":"v1.40.0","commit":"…","date":"…","channel":"release","os":"linux","arch":"amd64"}
+```
+
+`channel` is omitted when the build was not stamped with one. `--offline`
+cannot be combined with `--update`.
+
 ## stash import
 
 `fss stash import --format json` prints one envelope on stdout. The per-scene

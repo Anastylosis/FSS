@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -329,6 +332,55 @@ func TestGoldenVersion(t *testing.T) {
 	}
 	first, _, _ := strings.Cut(text, "\n")
 	checkGolden(t, "version.text.golden", first+"\n")
+}
+
+// --offline is local-only, so unlike the online form its whole output is pinned.
+// The release endpoint points at a server that fails the test if it is reached.
+func TestGoldenVersionOffline(t *testing.T) {
+	prev := []string{buildVersion, buildCommit, buildDate, buildChannel}
+	t.Cleanup(func() { buildVersion, buildCommit, buildDate, buildChannel = prev[0], prev[1], prev[2], prev[3] })
+	buildVersion, buildCommit, buildDate, buildChannel = "v9.9.9", "abc1234", "2026-01-02", "test"
+
+	ts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("--offline made a network request")
+	}))
+	defer ts.Close()
+	prevURL, prevFetch := latestReleaseURL, fetchLatestRelease
+	t.Cleanup(func() { latestReleaseURL, fetchLatestRelease = prevURL, prevFetch })
+	latestReleaseURL = ts.URL
+	fetchLatestRelease = fetchLatestReleaseHTTP
+
+	out, err := runGolden(t, "version", "--offline", "--format", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env map[string]any
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatal(err)
+	}
+	res := env["result"].(map[string]any)
+	if res["os"] != runtime.GOOS || res["arch"] != runtime.GOARCH {
+		t.Errorf("os/arch = %v/%v", res["os"], res["arch"])
+	}
+	res["os"], res["arch"] = "linux", "amd64"
+	b, err := json.MarshalIndent(env, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, "version-offline.json.golden", string(b)+"\n")
+	if !strings.Contains(out, `"result":{"version":"v9.9.9","commit":"abc1234","date":"2026-01-02","channel":"test","os":`) {
+		t.Errorf("version --offline key order changed: %s", out)
+	}
+
+	text, err := runGolden(t, "version", "--offline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, "version-offline.text.golden", text)
+
+	if _, err := runGolden(t, "version", "--offline", "--update"); err == nil {
+		t.Error("--offline with --update must be an error")
+	}
 }
 
 func goldenCompareFixture(t *testing.T) (dir, cdir string) {
