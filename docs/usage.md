@@ -482,6 +482,12 @@ https://github.com/Anastylosis/FSS/releases/latest
 
 Releases cut from a lightweight tag simply have no such message and print the notice alone.
 
+#### Offline: `fss version --offline`
+
+Prints this build's version line and nothing else, without contacting GitHub, so it returns
+instantly and works with no network. With `--format json` it also reports `os` and `arch`
+(see [json-output.md](json-output.md#version)). It cannot be combined with `--update`.
+
 #### Updating: `fss version --update`
 
 Downloads the latest release for this platform, checks it against the release's `SHA256SUMS`,

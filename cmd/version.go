@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -24,9 +25,11 @@ var versionCmd = &cobra.Command{
 
 func init() {
 	versionCmd.Flags().Bool("update", false, "download the latest release and replace this binary")
+	versionCmd.Flags().Bool("offline", false, "print only this build's identity; make no network request")
 	versionCmd.Flags().Bool("allow-downgrade", false, "with --update, install the latest release even if this build is newer")
 	addFormatFlag(versionCmd)
 	versionCmd.MarkFlagsMutuallyExclusive("update", "format")
+	versionCmd.MarkFlagsMutuallyExclusive("update", "offline")
 	rootCmd.AddCommand(versionCmd)
 }
 
@@ -38,6 +41,23 @@ type versionResult struct {
 	Latest           *string `json:"latest"`
 	UpdateAvailable  bool    `json:"updateAvailable"`
 	UpdateCheckError string  `json:"updateCheckError,omitempty"`
+}
+
+// versionOfflineResult is the build identity alone, with no update-check fields.
+type versionOfflineResult struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+	Date    string `json:"date"`
+	Channel string `json:"channel,omitempty"`
+	OS      string `json:"os"`
+	Arch    string `json:"arch"`
+}
+
+func versionOfflineCore() versionOfflineResult {
+	return versionOfflineResult{
+		Version: buildVersion, Commit: buildCommit, Date: buildDate, Channel: buildChannel,
+		OS: runtime.GOOS, Arch: runtime.GOARCH,
+	}
 }
 
 // cmdContext is the command's context, or Background for tests that call a
@@ -74,6 +94,13 @@ func versionLine(version, commit, date, channel string) string {
 }
 
 func runVersion(cmd *cobra.Command, _ []string) error {
+	if offline, _ := cmd.Flags().GetBool("offline"); offline {
+		if jsonMode(cmd) {
+			return emitJSON(cmd, versionOfflineCore(), nil)
+		}
+		fmt.Printf("fss %s\n", versionLine(buildVersion, buildCommit, buildDate, buildChannel))
+		return nil
+	}
 	if jsonMode(cmd) {
 		return emitJSON(cmd, versionCore(cmdContext(cmd)), nil)
 	}
@@ -217,6 +244,9 @@ type latestRelease struct {
 	Assets  []selfupdate.Asset `json:"assets"`
 }
 
+// latestReleaseURL is a var so tests can point the check at a local server.
+var latestReleaseURL = "https://api.github.com/repos/Anastylosis/FSS/releases/latest"
+
 // fetchLatestRelease is a var so tests can pin the network call.
 var fetchLatestRelease = fetchLatestReleaseHTTP
 
@@ -233,7 +263,7 @@ func fetchLatestReleaseHTTP(ctx context.Context) (latestRelease, error) {
 	// stall the user with 0s/2s/4s retry backoff if GitHub is having
 	// a bad day.
 	resp, err := httpx.Do(ctx, client, httpx.Request{
-		URL:         "https://api.github.com/repos/Anastylosis/FSS/releases/latest",
+		URL:         latestReleaseURL,
 		Headers:     map[string]string{"Accept": "application/vnd.github+json"},
 		MaxAttempts: 1,
 	})
