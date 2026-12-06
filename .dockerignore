@@ -9,6 +9,9 @@
 **/*.md
 docs/
 
+# The GUI is a separate module, never part of the image
+gui/
+
 # Build artifacts
 dist/
 fss

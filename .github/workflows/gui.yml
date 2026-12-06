@@ -1,0 +1,142 @@
+name: GUI
+
+on:
+  push:
+    branches: [main, master, gui]
+    paths:
+      - 'gui/**'
+      - 'docs/json-output.md'
+      - 'cmd/testdata/golden/**'
+      - '.github/workflows/gui.yml'
+  pull_request:
+    paths:
+      - 'gui/**'
+      - 'docs/json-output.md'
+      - 'cmd/testdata/golden/**'
+      - '.github/workflows/gui.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: gui-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  WAILS_VERSION: v3.1.0
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: gui
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: gui/go.mod
+          cache-dependency-path: gui/go.sum
+
+      - name: Set up Node
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: gui/frontend/package-lock.json
+
+      - name: Install Linux build packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev
+
+      - name: Install Wails CLI
+        run: |
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Install frontend dependencies
+        working-directory: gui/frontend
+        run: npm ci
+
+      # svelte-check and the Go build both need the generated bindings, and
+      # //go:embed needs frontend/dist. Bindings are generated from gui/ (the
+      # output path is relative to the working directory), with the flags the
+      # build Taskfile uses.
+      - name: Generate bindings
+        run: wails3 generate bindings -clean=true -ts -i
+
+      - name: Build frontend
+        working-directory: gui/frontend
+        run: npm run build
+
+      - name: Vet
+        run: go vet ./...
+
+      # The Windows runner's gcc is not something this workflow controls, and
+      # the GUI needs no cgo there; data races are OS-independent and the other
+      # two legs cover them.
+      - name: Test
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            go test -count=1 ./...
+          else
+            go test -race -count=1 ./...
+          fi
+
+      - name: Type-check frontend
+        working-directory: gui/frontend
+        run: npm run check
+
+      # Native architecture only; universal macOS builds belong to the release
+      # workflow.
+      - name: Production build
+        run: wails3 build
+
+      - name: Verify the binary
+        run: |
+          bin=bin/fss-gui
+          if [ "$RUNNER_OS" = Windows ]; then bin=bin/fss-gui.exe; fi
+          test -f "$bin" || { echo "::error::$bin was not produced"; ls -la bin; exit 1; }
+          echo "$bin: $(wc -c < "$bin") bytes"
+
+      # The build runs go mod tidy; a diff means the committed files are stale.
+      - name: Check go.mod and go.sum are tidy
+        run: git diff --exit-code -- go.mod go.sum
+
+  no-parent-import:
+    name: GUI does not import the fss module
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gui
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: gui/go.mod
+          cache-dependency-path: gui/go.sum
+
+      # The GUI talks to fss as a subprocess only; importing the parent module
+      # would pull the safety logic into a second place.
+      - name: Check dependency graph
+        run: |
+          bad=$(go list -deps ./... | grep -E '^github.com/Anastylosis/FSS(/|$)' | grep -v '^github.com/Anastylosis/FSS/gui' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::gui imports the parent module:"
+            echo "$bad"
+            exit 1
+          fi
