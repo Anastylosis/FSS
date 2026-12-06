@@ -98,58 +98,13 @@ func runStashRevert(cmd *cobra.Command, args []string) error {
 		}
 		ordered := revertOrder(matches, all)
 
-		current, found, err := client.FindScene(ctx, sceneID)
+		applied, failed, matched, err := revertScene(ctx, client, lookup, sceneID, ordered, allowed, apply)
 		if err != nil {
-			return fmt.Errorf("fetching scene %s: %w", sceneID, err)
+			return err
 		}
-		if !found {
-			fmt.Fprintf(os.Stderr, "warning: scene %s not found in Stash, skipping\n", sceneID)
-			continue
-		}
-		anyMatched += len(ordered)
-
-		// revertOrder applies the entries newest-first. Each entry is computed
-		// against the current (possibly already partially reverted) state.
-		for i, entry := range ordered {
-			input, plan, skipped := computeRevert(entry, *current, allowed)
-			fmt.Printf("scene %s (%s) [entry %s]:\n", sceneID, entry.Filename, entry.Timestamp.Format("2006-01-02T15:04:05Z"))
-			if len(plan) == 0 && len(skipped) == 0 {
-				fmt.Println("  nothing to revert")
-				continue
-			}
-			for _, line := range plan {
-				fmt.Printf("  %s\n", line)
-			}
-			for _, s := range skipped {
-				fmt.Printf("  (skipped) %s\n", s)
-			}
-
-			if !apply {
-				continue
-			}
-
-			if err := applyRevert(ctx, lookup, input, *current); err != nil {
-				// Subsequent entries for this scene compose on top of this one
-				// (newest-first unwinding), so a failure here leaves stale state
-				// — stop this scene rather than revert against it, and surface a
-				// non-zero exit at the end. Other scenes are independent.
-				fmt.Fprintf(os.Stderr, "error reverting scene %s: %v\n", sceneID, err)
-				anyFailed++
-				break
-			}
-			anyApplied++
-
-			// Refresh the in-memory current state for subsequent --all entries.
-			refreshed, ok, err := client.FindScene(ctx, sceneID)
-			if err != nil || !ok {
-				if i < len(ordered)-1 {
-					fmt.Fprintf(os.Stderr, "error: re-fetching scene %s after reverting: %v — not reverting its older entries against stale state\n", sceneID, err)
-					anyFailed++
-				}
-				break
-			}
-			current = refreshed
-		}
+		anyApplied += applied
+		anyFailed += failed
+		anyMatched += matched
 	}
 
 	fmt.Println()
@@ -162,6 +117,65 @@ func runStashRevert(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Dry-run: %d entries would be reverted\n", anyMatched)
 	}
 	return nil
+}
+
+// revertScene reverts one scene's entries in order and returns how many were
+// applied, how many scenes failed, and how many entries matched. A scene that
+// cannot be fetched is an error; one that no longer exists is skipped.
+func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup, sceneID string,
+	ordered []changelogEntry, allowed map[string]bool, apply bool,
+) (applied, failed, matched int, err error) {
+	current, found, err := client.FindScene(ctx, sceneID)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("fetching scene %s: %w", sceneID, err)
+	}
+	if !found {
+		fmt.Fprintf(os.Stderr, "warning: scene %s not found in Stash, skipping\n", sceneID)
+		return 0, 0, 0, nil
+	}
+	matched = len(ordered)
+
+	// revertOrder applies the entries newest-first. Each entry is computed
+	// against the current (possibly already partially reverted) state.
+	for i, entry := range ordered {
+		input, plan, skipped := computeRevert(entry, *current, allowed)
+		fmt.Printf("scene %s (%s) [entry %s]:\n", sceneID, entry.Filename, entry.Timestamp.Format("2006-01-02T15:04:05Z"))
+		if len(plan) == 0 && len(skipped) == 0 {
+			fmt.Println("  nothing to revert")
+			continue
+		}
+		for _, line := range plan {
+			fmt.Printf("  %s\n", line)
+		}
+		for _, s := range skipped {
+			fmt.Printf("  (skipped) %s\n", s)
+		}
+
+		if !apply {
+			continue
+		}
+
+		if err := applyRevert(ctx, lookup, input, *current); err != nil {
+			// Later entries compose on top of this one, so reverting them
+			// against stale state would undo the wrong thing. Other scenes are
+			// independent.
+			fmt.Fprintf(os.Stderr, "error reverting scene %s: %v\n", sceneID, err)
+			failed++
+			break
+		}
+		applied++
+
+		refreshed, ok, err := client.FindScene(ctx, sceneID)
+		if err != nil || !ok {
+			if i < len(ordered)-1 {
+				fmt.Fprintf(os.Stderr, "error: re-fetching scene %s after reverting: %v — not reverting its older entries against stale state\n", sceneID, err)
+				failed++
+			}
+			break
+		}
+		current = refreshed
+	}
+	return applied, failed, matched, nil
 }
 
 // parseRevertFields validates the --fields list against the revertable set.
@@ -247,6 +261,7 @@ type revertInput struct {
 	removePerfNames []string
 	removeTagIDs    []string
 	removePerfIDs   []string
+	removeURLs      []string
 	studioName      string
 	clearFields     []string
 }
@@ -299,11 +314,7 @@ func computeRevert(entry changelogEntry, current stash.Scene, allowed map[string
 			if len(diff.Added) == 0 {
 				continue
 			}
-			in.scene.URLs = subtractStrings(current.URLs, diff.Added)
-			if len(in.scene.URLs) == 0 {
-				in.scene.URLs = nil
-				in.clearFields = append(in.clearFields, "urls")
-			}
+			in.removeURLs = diff.Added
 			plan = append(plan, fmt.Sprintf("urls: -%v", diff.Added))
 
 		case "tags":
@@ -338,8 +349,7 @@ func computeRevert(entry changelogEntry, current stash.Scene, allowed map[string
 			case from != "":
 				in.studioName = from
 			default:
-				skipped = append(skipped, "studio: the scene had no studio before; Stash cannot clear it through an update, leaving current")
-				continue
+				in.clearFields = append(in.clearFields, "studio_id")
 			}
 			plan = append(plan, fmt.Sprintf("studio: %q → %q", stringValue(diff.To), from))
 
@@ -400,25 +410,10 @@ func subtractIDs(from, remove []string) []string {
 	return subtractStrings(from, remove)
 }
 
-func currentTagIDs(s stash.Scene) []string {
-	ids := make([]string, len(s.Tags))
-	for i, t := range s.Tags {
-		ids[i] = t.ID
-	}
-	return ids
-}
-
-func currentPerfIDs(s stash.Scene) []string {
-	ids := make([]string, len(s.Performers))
-	for i, p := range s.Performers {
-		ids[i] = p.ID
-	}
-	return ids
-}
-
-// applyRevert writes one computed revert: scalars and URLs through a scene
-// update, emptied fields through ClearSceneFields, and tags/performers through
-// the bulk REMOVE mutations (an update cannot empty a list).
+// applyRevert writes one computed revert: scalars through a scene update,
+// emptied fields through ClearSceneFields, and URLs, tags and performers
+// through the bulk REMOVE mutations, which leave anything else on the scene
+// alone and so need no fresh read of it.
 func applyRevert(ctx context.Context, l *entityLookup, in revertInput, current stash.Scene) error {
 	tagIDs := in.removeTagIDs
 	if len(tagIDs) == 0 && len(in.removeTagNames) > 0 {
@@ -458,6 +453,9 @@ func applyRevert(ctx context.Context, l *entityLookup, in revertInput, current s
 			return err
 		}
 	}
+	if err := l.client.RemoveSceneURLs(ctx, in.removeURLs, current.ID); err != nil {
+		return err
+	}
 	if err := l.client.RemoveSceneTags(ctx, tagIDs, current.ID); err != nil {
 		return err
 	}
@@ -465,7 +463,7 @@ func applyRevert(ctx context.Context, l *entityLookup, in revertInput, current s
 }
 
 func sceneUpdateHasChanges(u stash.SceneUpdate) bool {
-	return u.Title != nil || u.Date != nil || u.URLs != nil || u.StudioID != nil || u.Organized != nil
+	return u.Title != nil || u.Date != nil || u.StudioID != nil || u.Organized != nil
 }
 
 func lookupIDs(names []string, find func(string) (string, bool, error)) ([]string, error) {

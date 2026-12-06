@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -200,9 +201,9 @@ func TestComputeRevert_studioAndOrganized(t *testing.T) {
 	}
 
 	none := changelogEntry{Changes: map[string]changelogFieldDiff{"studio": {To: "New"}}}
-	_, _, skipped = computeRevert(none, stash.Scene{ID: "1"}, nil)
-	if len(skipped) != 1 {
-		t.Errorf("studio with no previous value must be reported, got %v", skipped)
+	in, _, skipped = computeRevert(none, stash.Scene{ID: "1"}, nil)
+	if len(skipped) != 0 || !reflect.DeepEqual(in.clearFields, []string{"studio_id"}) {
+		t.Errorf("studio with no previous value must be cleared, skipped=%v clear=%v", skipped, in.clearFields)
 	}
 }
 
@@ -215,11 +216,15 @@ func TestComputeRevert_emptiedListsAndScalarsAreCleared(t *testing.T) {
 	cur := stash.Scene{ID: "1", Title: "T", Date: "2026-01-01", URLs: []string{"https://a"}}
 	in, _, _ := computeRevert(entry, cur, nil)
 	if in.scene.URLs != nil || in.scene.Title != nil || in.scene.Date != nil {
-		t.Errorf("empty values must not go through the omitempty update: %+v", in.scene)
+		t.Errorf("empty values must not go through the update: %+v", in.scene)
 	}
 	got := append([]string(nil), in.clearFields...)
-	if len(got) != 3 {
-		t.Errorf("clearFields = %v, want title,date,urls", got)
+	sort.Strings(got)
+	if !reflect.DeepEqual(got, []string{"date", "title"}) {
+		t.Errorf("clearFields = %v, want date,title", got)
+	}
+	if !reflect.DeepEqual(in.removeURLs, []string{"https://a"}) {
+		t.Errorf("removeURLs = %v", in.removeURLs)
 	}
 }
 
@@ -228,27 +233,124 @@ func TestApplyRevert_removesByRecordedIDAndClearsEmptied(t *testing.T) {
 	in := revertInput{
 		removeTagIDs:  []string{"10"},
 		removePerfIDs: []string{"20"},
-		clearFields:   []string{"urls"},
+		removeURLs:    []string{"https://a"},
+		clearFields:   []string{"title"},
 	}
 	l := newEntityLookup(context.Background(), s.client())
 	if err := applyRevert(context.Background(), l, in, stash.Scene{ID: "42"}); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(s.with("bulkSceneUpdate")); n != 2 {
-		t.Errorf("bulk updates = %d, want 2 (tags, performers)", n)
+	if n := len(s.with("bulkSceneUpdate")); n != 3 {
+		t.Errorf("bulk updates = %d, want 3 (urls, tags, performers)", n)
+	}
+	var sawURLs bool
+	for _, r := range s.with("bulkSceneUpdate") {
+		b, _ := json.Marshal(r.Variables)
+		if strings.Contains(string(b), `"REMOVE"`) && strings.Contains(string(b), "https://a") {
+			sawURLs = true
+		}
+	}
+	if !sawURLs {
+		t.Error("the imported URL was not removed with a bulk REMOVE")
 	}
 	if n := len(s.with("findTags")); n != 0 {
 		t.Errorf("recorded IDs must not be re-resolved by name, saw %d lookups", n)
 	}
-	var sawClear bool
 	for _, r := range s.with("sceneUpdate") {
 		input, _ := r.Variables["input"].(map[string]any)
-		if u, ok := input["urls"].([]any); ok && len(u) == 0 {
-			sawClear = true
+		if _, ok := input["urls"]; ok {
+			t.Error("urls reached sceneUpdate")
+		}
+		if v, ok := input["title"]; !ok || v != "" {
+			t.Errorf("title not cleared: %v", input)
 		}
 	}
-	if !sawClear {
-		t.Error("urls were not cleared with an explicit empty list")
+}
+
+func TestApplyRevert_neverSendsAnEmptyListToUpdateScene(t *testing.T) {
+	s := newRecStash(t, nil)
+	entry := changelogEntry{Changes: map[string]changelogFieldDiff{
+		"urls":       {Added: []string{"https://a"}},
+		"tags":       {Added: []string{"t"}, AddedIDs: []string{"10"}},
+		"performers": {Added: []string{"p"}, AddedIDs: []string{"20"}},
+		"title":      {From: "Old", To: "New"},
+	}}
+	cur := stash.Scene{ID: "42", URLs: []string{"https://a"}, Tags: []stash.Tag{{ID: "10"}}, Performers: []stash.Performer{{ID: "20"}}}
+	in, _, _ := computeRevert(entry, cur, nil)
+	if err := applyRevert(context.Background(), newEntityLookup(context.Background(), s.client()), in, cur); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range s.with("sceneUpdate") {
+		input, _ := r.Variables["input"].(map[string]any)
+		for _, k := range []string{"urls", "tag_ids", "performer_ids"} {
+			if _, ok := input[k]; ok {
+				t.Errorf("%s reached sceneUpdate: %v", k, input)
+			}
+		}
+	}
+}
+
+func TestApplyRevert_clearingStudioSendsNull(t *testing.T) {
+	s := newRecStash(t, nil)
+	in := revertInput{clearFields: []string{"studio_id"}}
+	if err := applyRevert(context.Background(), newEntityLookup(context.Background(), s.client()), in, stash.Scene{ID: "42"}); err != nil {
+		t.Fatal(err)
+	}
+	reqs := s.with("sceneUpdate")
+	if len(reqs) != 1 {
+		t.Fatalf("sceneUpdate calls = %d", len(reqs))
+	}
+	input, _ := reqs[0].Variables["input"].(map[string]any)
+	if v, ok := input["studio_id"]; !ok || v != nil {
+		t.Errorf("studio_id = %v (present=%v), want null", v, ok)
+	}
+}
+
+// A failed re-fetch mid-`--all` must stop that scene's remaining entries: they
+// would be computed against the state from before the revert that just landed.
+func TestRevertScene_failedRefetchStopsOlderEntries(t *testing.T) {
+	var mu sync.Mutex
+	var fetches, updates int
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req recReq
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.Contains(req.Query, "findScene("):
+			fetches++
+			if fetches > 1 {
+				_, _ = fmt.Fprint(w, `{"errors":[{"message":"boom"}]}`)
+				return
+			}
+			_, _ = fmt.Fprint(w, `{"data":{"findScene":{"id":"42","title":"C"}}}`)
+		case strings.Contains(req.Query, "sceneUpdate"):
+			updates++
+			_, _ = fmt.Fprint(w, `{"data":{"sceneUpdate":{"id":"42"}}}`)
+		default:
+			_, _ = fmt.Fprint(w, `{"data":{}}`)
+		}
+	}))
+	t.Cleanup(ts.Close)
+
+	client := stash.NewClient(ts.URL)
+	entries := []changelogEntry{
+		{StashSceneID: "42", Changes: map[string]changelogFieldDiff{"title": {From: "B", To: "C"}}},
+		{StashSceneID: "42", Changes: map[string]changelogFieldDiff{"title": {From: "A", To: "B"}}},
+	}
+	var applied, failed int
+	stderr := captureStderr(t, func() {
+		applied, failed, _, _ = revertScene(context.Background(), client, newEntityLookup(context.Background(), client), "42", entries, nil, true)
+	})
+	if applied != 1 || failed != 1 {
+		t.Errorf("applied=%d failed=%d, want 1 and 1", applied, failed)
+	}
+	if updates != 1 || fetches != 2 {
+		t.Errorf("updates=%d fetches=%d, want 1 and 2: the older entry must not be reverted", updates, fetches)
+	}
+	if !strings.Contains(stderr, "re-fetching scene 42") {
+		t.Errorf("stderr = %q", stderr)
 	}
 }
 

@@ -349,10 +349,10 @@ fss stash revert 42 --fields tags,urls --apply
 |-------|-------------|-----|
 | `title` | ✓ | Restored to the original value recorded in the changelog |
 | `date` | ✓ | Restored to the original value |
-| `urls` | ✓ | The URLs added by the import are removed; URLs you added manually stay |
+| `urls` | ✓ | The URLs added by the import are removed one by one; URLs you added manually stay |
 | `tags` | ✓ | Tags added by the import are removed by recorded ID (older changelogs: by name, case-insensitive and through aliases) |
 | `performers` | ✓ | Performers added by the import are removed by recorded ID (older changelogs: by name) |
-| `studio` | ✓ | The previous studio is restored by recorded ID. A scene that had no studio keeps the new one (Stash cannot clear it through an update); this is reported |
+| `studio` | ✓ | The previous studio is restored by recorded ID. A scene that had no studio has its studio cleared |
 | `organized` | ✓ | Set back to unorganized |
 | `details` | ✗ | The changelog only records a 60-char preview, so the full original can't be restored. Skipped with a warning. |
 | `cover` | ✗ | The original cover URL was never recorded. Skipped with a warning. |
