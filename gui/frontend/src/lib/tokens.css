@@ -1,0 +1,187 @@
+/* Design tokens. Components read only these variables. Dark values appear twice
+   (OS preference and manual override) because plain CSS cannot share a block. */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  --surface-0: #f5f5f2; /* app background */
+  --surface-1: #ffffff; /* raised: cards, dialogs, inputs */
+  --surface-2: #ecece8; /* sunken: hover, table header */
+  --surface-3: #deded9; /* pressed, tracks */
+
+  --text: #1a1b20;
+  --text-2: #484a54;
+  --text-3: #62646f;
+
+  --border: #d9d9d3;
+  --border-strong: #82848f;
+
+  --accent: #3b45c4;
+  --accent-hover: #3039a8;
+  --accent-press: #262e8c;
+  --accent-on: #ffffff;
+  --accent-text: #3039a8;
+  --accent-soft: #e6e8fa;
+  --focus: #3b45c4;
+
+  --success: #17703d;
+  --success-soft: #e0f2e7;
+  --warning: #84540a;
+  --warning-soft: #faedcf;
+  --danger: #b0231b;
+  --danger-soft: #fbe3e0;
+  --danger-solid: #b0231b;
+  --danger-solid-hover: #961c15;
+  --danger-on: #ffffff;
+  --info: #1b5a9c;
+  --info-soft: #dfecf8;
+
+  --shadow-1: 0 1px 2px rgb(26 27 32 / 0.06), 0 1px 1px rgb(26 27 32 / 0.04);
+  --shadow-2: 0 4px 14px rgb(26 27 32 / 0.1), 0 1px 3px rgb(26 27 32 / 0.06);
+  --shadow-3: 0 18px 48px rgb(26 27 32 / 0.2), 0 4px 12px rgb(26 27 32 / 0.08);
+  --scrim: rgb(20 21 28 / 0.45);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --surface-0: #131418;
+    --surface-1: #1b1c22;
+    --surface-2: #24262d;
+    --surface-3: #30323b;
+
+    --text: #ececf0;
+    --text-2: #b6b8c2;
+    --text-3: #9295a3;
+
+    --border: #2c2e36;
+    --border-strong: #6d7080;
+
+    --accent: #8f9bff;
+    --accent-hover: #a5afff;
+    --accent-press: #b9c1ff;
+    --accent-on: #0d0f2e;
+    --accent-text: #a5afff;
+    --accent-soft: #252a52;
+    --focus: #a5afff;
+
+    --success: #66cc90;
+    --success-soft: #1a2e22;
+    --warning: #e6b958;
+    --warning-soft: #33290f;
+    --danger: #ff8d84;
+    --danger-soft: #3a1c1a;
+    --danger-solid: #ff8d84;
+    --danger-solid-hover: #ffa49d;
+    --danger-on: #2a0a08;
+    --info: #80b6ee;
+    --info-soft: #172a3d;
+
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-2: 0 4px 14px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.3);
+    --shadow-3: 0 18px 48px rgb(0 0 0 / 0.6), 0 4px 12px rgb(0 0 0 / 0.4);
+    --scrim: rgb(0 0 0 / 0.6);
+  }
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --surface-0: #131418;
+  --surface-1: #1b1c22;
+  --surface-2: #24262d;
+  --surface-3: #30323b;
+
+  --text: #ececf0;
+  --text-2: #b6b8c2;
+  --text-3: #9295a3;
+
+  --border: #2c2e36;
+  --border-strong: #6d7080;
+
+  --accent: #8f9bff;
+  --accent-hover: #a5afff;
+  --accent-press: #b9c1ff;
+  --accent-on: #0d0f2e;
+  --accent-text: #a5afff;
+  --accent-soft: #252a52;
+  --focus: #a5afff;
+
+  --success: #66cc90;
+  --success-soft: #1a2e22;
+  --warning: #e6b958;
+  --warning-soft: #33290f;
+  --danger: #ff8d84;
+  --danger-soft: #3a1c1a;
+  --danger-solid: #ff8d84;
+  --danger-solid-hover: #ffa49d;
+  --danger-on: #2a0a08;
+  --info: #80b6ee;
+  --info-soft: #172a3d;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-2: 0 4px 14px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.3);
+  --shadow-3: 0 18px 48px rgb(0 0 0 / 0.6), 0 4px 12px rgb(0 0 0 / 0.4);
+  --scrim: rgb(0 0 0 / 0.6);
+}
+
+/* Theme-independent tokens */
+:root {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI Variable Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-md: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.625rem;
+  --text-2xl: 2.125rem;
+
+  --leading-tight: 1.2;
+  --leading-snug: 1.35;
+  --leading-body: 1.55;
+  --tracking-tight: -0.014em;
+  --tracking-wide: 0.01em;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  --control-sm: 2rem;
+  --control-md: 2.5rem;
+  --control-lg: 3rem;
+  --row-height: 3.25rem;
+
+  --focus-width: 2px;
+  --focus-offset: 2px;
+
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+  --dur-spin: 800ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --sidebar-width: 13.5rem;
+  --sidebar-rail: 4rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0.01ms;
+    --dur-base: 0.01ms;
+    --dur-slow: 0.01ms;
+    --dur-spin: 2.4s; /* spinners slow down instead of stopping */
+  }
+}
