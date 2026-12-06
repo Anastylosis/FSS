@@ -26,21 +26,44 @@ var configInitCmd = &cobra.Command{
 var configPathCmd = &cobra.Command{
 	Use:   "path",
 	Short: "Print the config file path",
-	Run: func(cmd *cobra.Command, _ []string) {
-		active, _ := xdg.SearchConfigFile("fss/config.yaml")
-		for _, p := range config.SearchPaths() {
-			if p == active {
-				p += "  (in use)"
-			}
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), p)
+	RunE:  runConfigPath,
+}
+
+type configPathResult struct {
+	// Path is the file in use, or where `config init` would create it.
+	Path     string   `json:"path"`
+	Exists   bool     `json:"exists"`
+	Searched []string `json:"searched"`
+}
+
+func configPathCore() configPathResult {
+	active, _ := xdg.SearchConfigFile("fss/config.yaml")
+	res := configPathResult{Path: active, Exists: active != "", Searched: config.SearchPaths()}
+	if !res.Exists {
+		res.Path = config.DefaultPath()
+	}
+	return res
+}
+
+func runConfigPath(cmd *cobra.Command, _ []string) error {
+	res := configPathCore()
+	if jsonMode(cmd) {
+		return emitJSON(cmd, res, nil)
+	}
+	for _, p := range res.Searched {
+		if res.Exists && p == res.Path {
+			p += "  (in use)"
 		}
-	},
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), p)
+	}
+	return nil
 }
 
 func init() {
 	rootCmd.AddCommand(configCmd)
 	configCmd.AddCommand(configInitCmd)
 	configCmd.AddCommand(configPathCmd)
+	addFormatFlag(configPathCmd)
 }
 
 //go:embed config_default.yaml

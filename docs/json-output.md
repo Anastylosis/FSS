@@ -11,7 +11,7 @@ to `scrape --output json`, which picks the format of the files a scrape writes.
 
 | Command | Shape |
 |---|---|
-| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import` | one envelope |
+| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `creators`, `config path` | one envelope |
 | `scrape` | JSON Lines: one envelope per finished target, then a summary |
 
 For the files a scrape writes, see [schema/studio-file.schema.json](schema/studio-file.schema.json)
@@ -47,7 +47,7 @@ Branch on `code`. The `message` is for people and its wording can change.
 | `code` | Meaning | Usual next step |
 |---|---|---|
 | `invalid_args` | Bad flag, argument or flag combination | Fix the invocation |
-| `config` | The config file could not be loaded | Check `fss config path` |
+| `config` | The config file could not be loaded; for `creators`, also an unreadable `creators.d` | Check `fss config path`, or the files in `creators.d` |
 | `unsupported_url` | No scraper handles the URL | `fss check` / `fss detect` |
 | `transport` | A page never arrived (network failure or any HTTP error status, 404 included). See `httpStatus` | Retry later, raise `--delay` |
 | `parse` | A page arrived but could not be read; the site probably changed | Report it, retrying will not help |
@@ -126,6 +126,32 @@ match is `count: 0` with `scrapers: []`.
 
 Needs `--db`. `lastScrapedAt` is `null` for a studio that has never finished a scrape.
 `name` is left out for a studio that has no name (text mode prints `(no name)`).
+
+## creators
+
+`fss creators --format json` lists every creator in `creators.d`. `suggest` has
+no JSON form.
+
+```json
+{"dir":"/home/you/.config/fss/creators.d","count":1,"creators":[{"name":"Jane Eyre","aliases":["Jane E"],"file":"/home/you/.config/fss/creators.d/jane.yaml","stores":[{"url":"https://a.example.com/jane","enabled":true,"delay":1500,"language":"de","note":"main shop","lastScrapedAt":"2026-08-27T12:34:47Z"}]}]}
+```
+
+`dir` is the directory read, even when it does not exist (then `count` is 0 and
+`creators` is `[]`). `aliases` and `stores` are always arrays. `enabled` is
+always present and false for a store skipped by creator-driven scrapes.
+`delay` (milliseconds), `language` and `note` appear only when the creator file
+sets them. `lastScrapedAt` appears only when a database is configured and has
+scraped that store. An unreadable or invalid directory is a `config` error.
+
+## config path
+
+```json
+{"path":"/home/you/.config/fss/config.yaml","exists":true,"searched":["/home/you/.config/fss/config.yaml","/etc/xdg/fss/config.yaml"]}
+```
+
+`searched` lists every location in lookup order. `path` is the file in use, or
+where `fss config init` would create it when `exists` is false. It never loads the config,
+so it works when the file is broken.
 
 ## scenes
 

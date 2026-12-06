@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,6 +53,7 @@ func init() {
 	// Local, not persistent: `suggest` gets its own copy from
 	// addSceneSourceFlags, and an inherited flag of the same name would shadow
 	// it confusingly.
+	addFormatFlag(creatorsCmd)
 	creatorsCmd.Flags().String("creators-dir", "", "directory of creator YAML files (default: config creators_dir, else ~/.config/fss/creators.d)")
 
 	addSceneSourceFlags(creatorsSuggestCmd)
@@ -74,28 +76,91 @@ func resolveCreatorsDir(cmd *cobra.Command) string {
 	return cfg.CreatorsPath()
 }
 
-func runCreators(cmd *cobra.Command, _ []string) error {
-	dir := resolveCreatorsDir(cmd)
+type creatorsListOpts struct{ dir string }
+
+type creatorStoreInfo struct {
+	URL           string     `json:"url"`
+	Enabled       bool       `json:"enabled"`
+	Delay         *int       `json:"delay,omitempty"`
+	Language      string     `json:"language,omitempty"`
+	Note          string     `json:"note,omitempty"`
+	LastScrapedAt *time.Time `json:"lastScrapedAt,omitempty"`
+}
+
+type creatorInfo struct {
+	Name    string             `json:"name"`
+	Aliases []string           `json:"aliases"`
+	File    string             `json:"file"`
+	Stores  []creatorStoreInfo `json:"stores"`
+}
+
+type creatorsListResult struct {
+	Dir      string        `json:"dir"`
+	Count    int           `json:"count"`
+	Creators []creatorInfo `json:"creators"`
+}
+
+func creatorsOptsFrom(cmd *cobra.Command) creatorsListOpts {
+	var o creatorsListOpts
+	if f := cmd.Flags().Lookup("creators-dir"); f != nil {
+		o.dir = f.Value.String()
+	}
+	return o
+}
+
+func creatorsCore(_ context.Context, c *config.Config, opts creatorsListOpts) (creatorsListResult, error) {
+	dir := opts.dir
+	if dir == "" {
+		dir = c.CreatorsPath()
+	}
+	res := creatorsListResult{Dir: dir, Creators: []creatorInfo{}}
+	if res.Dir == "" {
+		res.Dir = creators.DefaultDir()
+	}
 	list, err := creators.Load(dir)
+	if err != nil {
+		return res, withCode(codeConfig, err)
+	}
+	if len(list) == 0 {
+		return res, nil
+	}
+	// Only the SQLite studios table records scrape times; the flat store has
+	// none, so the field is simply absent.
+	lastScraped := studioLastScraped(c)
+	for _, cr := range list {
+		ci := creatorInfo{Name: cr.Name, Aliases: append([]string{}, cr.Aliases...), File: cr.Path, Stores: []creatorStoreInfo{}}
+		for _, s := range cr.Stores {
+			si := creatorStoreInfo{URL: s.URL, Enabled: s.On(), Delay: s.Delay, Language: s.Language, Note: s.Note}
+			if when, ok := lastScraped[output.CanonicalStudioURL(s.URL)]; ok {
+				si.LastScrapedAt = &when
+			}
+			ci.Stores = append(ci.Stores, si)
+		}
+		res.Creators = append(res.Creators, ci)
+	}
+	res.Count = len(res.Creators)
+	return res, nil
+}
+
+func runCreators(cmd *cobra.Command, _ []string) error {
+	res, err := creatorsCore(cmdContext(cmd), cfg, creatorsOptsFrom(cmd))
+	if jsonMode(cmd) {
+		if err != nil {
+			return emitJSON(cmd, nil, err)
+		}
+		return emitJSON(cmd, res, nil)
+	}
 	if err != nil {
 		return err
 	}
-	shown := dir
-	if shown == "" {
-		shown = creators.DefaultDir()
-	}
-	if len(list) == 0 {
-		fmt.Printf("No creators defined in %s\n", shown)
+	if res.Count == 0 {
+		fmt.Printf("No creators defined in %s\n", res.Dir)
 		fmt.Println("Bootstrap them from the studios you already scrape:  fss creators suggest")
 		return nil
 	}
 
-	// Last-scraped times come from the SQLite studios table when there is one;
-	// the flat store has no such record, so the column is simply omitted.
-	lastScraped := studioLastScraped()
-
-	fmt.Printf("%d creator(s) in %s\n\n", len(list), shown)
-	for _, c := range list {
+	fmt.Printf("%d creator(s) in %s\n\n", res.Count, res.Dir)
+	for _, c := range res.Creators {
 		fmt.Printf("%s", c.Name)
 		if len(c.Aliases) > 0 {
 			fmt.Printf("  (aka %s)", strings.Join(c.Aliases, ", "))
@@ -103,14 +168,14 @@ func runCreators(cmd *cobra.Command, _ []string) error {
 		fmt.Printf("\n")
 		for _, s := range c.Stores {
 			marks := make([]string, 0, 3)
-			if !s.On() {
+			if !s.Enabled {
 				marks = append(marks, "disabled")
 			}
 			if s.Delay != nil {
 				marks = append(marks, fmt.Sprintf("delay %dms", *s.Delay))
 			}
-			if when, ok := lastScraped[output.CanonicalStudioURL(s.URL)]; ok {
-				marks = append(marks, "scraped "+when.Format("2006-01-02"))
+			if s.LastScrapedAt != nil {
+				marks = append(marks, "scraped "+s.LastScrapedAt.Format("2006-01-02"))
 			}
 			suffix := ""
 			if len(marks) > 0 {
@@ -128,9 +193,10 @@ func runCreators(cmd *cobra.Command, _ []string) error {
 
 // studioLastScraped returns each studio URL's last scrape time, or an empty map
 // when no database is configured.
-func studioLastScraped() map[string]time.Time {
+func studioLastScraped(c *config.Config) map[string]time.Time {
 	out := map[string]time.Time{}
-	path := config.ResolveDBPath(configuredDB())
+	raw, _ := c.DBSetting()
+	path := config.ResolveDBPath(raw)
 	if path == "" {
 		return out
 	}
@@ -149,17 +215,6 @@ func studioLastScraped() map[string]time.Time {
 		}
 	}
 	return out
-}
-
-// configuredDB returns the config's `db:` value, ignoring flags. Used by
-// read-only conveniences that enrich output when a database happens to exist
-// and stay silent when it does not.
-func configuredDB() string {
-	if cfg == nil {
-		return ""
-	}
-	v, _ := cfg.DBSetting()
-	return v
 }
 
 // --- suggest ---------------------------------------------------------------
