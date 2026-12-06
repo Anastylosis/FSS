@@ -182,8 +182,24 @@ code is 1.
 Once scrapes have been recorded, a `Scrape history` section adds the checks
 `fill rates`, `scene counts` and `run outcomes`; a store with no history has
 none of them. A failing one lists the studios it flags in `detail`, one per
-line. See [usage.md](usage.md#fss-doctor). `--prune` still deletes, and the `vocabulary` check's `detail` says
-what was removed.
+line. See [usage.md](usage.md#fss-doctor). `--prune` still deletes, and the
+`vocabulary` check's `detail` says what was removed.
+
+A flag covered by `fss doctor --ack` stays in `detail` as `acknowledged: …`
+and is also listed in the check's `acknowledged` array, which is absent
+otherwise; it does not fail the check.
+
+`fss doctor --ack <studio-url>` runs no checks and has its own result, with
+`ok` false and exit code 1 only on error:
+
+```json
+{"acknowledged":[{"studioUrl":"https://example.com/studio","flags":["https://example.com/studio: 30 scenes on the last complete run, median 100 before"]}],"nothingFlagged":["https://healthy.example"]}
+```
+
+`acknowledged` lists each studio whose flags were recorded, `nothingFlagged`
+each one that had none (nothing is written for those). A studio with no run
+history is `invalid_args`, and then nothing is acknowledged; the result is
+empty.
 
 ## version
 

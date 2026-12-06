@@ -51,6 +51,7 @@
   "Use \"%s [command] --help\" for more information about a command.": "Use \"%s [command] --help\" for more information about a command.",
   "Walk a directory of video files, match them against FSS scene metadata,\nand write .nfo sidecar files alongside each matched video.\n\nThe .nfo files can be picked up by Stash via the community NFO scraper.\n\nDefault is dry-run — shows what would be written. Pass --apply to write.": "Walk a directory of video files, match them against FSS scene metadata,\nand write .nfo sidecar files alongside each matched video.\n\nThe .nfo files can be picked up by Stash via the community NFO scraper.\n\nDefault is dry-run — shows what would be written. Pass --apply to write.",
   "Write studio JSON/CSV files out of the SQLite database": "Write studio JSON/CSV files out of the SQLite database",
+  "acknowledge a studio's flagged scrape history so it stops failing the check; repeatable": "acknowledge a studio's flagged scrape history so it stops failing the check; repeatable",
   "actually write .nfo files (default is dry-run)": "actually write .nfo files (default is dry-run)",
   "actually write changes (default is dry-run)": "actually write changes (default is dry-run)",
   "add resolution tags (4K/FHD/HD Available)": "add resolution tags (4K/FHD/HD Available)",

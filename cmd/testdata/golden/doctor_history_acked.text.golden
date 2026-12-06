@@ -1,0 +1,7 @@
+Scrape history:
+  fill rates             ok  (2 studio(s), 1 acknowledged
+    acknowledged: https://doctor.example: tags 0% (was 76%))
+  scene counts           ok  (2 studio(s), 1 acknowledged
+    acknowledged: https://doctor.example: 30 scenes on the last complete run, median 100 before)
+  run outcomes           ok  (2 studio(s), 1 acknowledged
+    acknowledged: https://doctor.example: last 3 runs refused (coverage_collapse), refused (coverage_collapse), partial)

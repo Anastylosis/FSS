@@ -201,6 +201,15 @@ record holds, and how it is bounded, is in
 [metadata.md](metadata.md#run-history); what `fss doctor` makes of it is in
 [usage.md](usage.md#fss-doctor).
 
+`fss doctor --ack` stores which flags an operator has seen, per studio: a
+`run_acks` table in SQLite, `fss-run-acks.jsonl` in `out_dir` for the flat store.
+The table is created by the first acknowledgement, not by a numbered migration,
+so the schema version stays 12 and a build without the feature still opens the
+database (it ignores the table, and the `SQLite` check does not require it). An
+acknowledgement keeps the flags' text and the start time of the studio's newest
+run at that moment; doctor treats a flag as acknowledged while it reads the same
+and no later run is `partial`, `failed` or `refused`.
+
 ### Migration 11 adds `price_history.currency`
 
 Adds a `currency TEXT NOT NULL DEFAULT ''` column; no rows are rewritten.

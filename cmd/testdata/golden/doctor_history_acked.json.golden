@@ -1,0 +1,29 @@
+[
+  {
+    "section": "Scrape history",
+    "name": "fill rates",
+    "ok": true,
+    "detail": "2 studio(s), 1 acknowledged\n    acknowledged: https://doctor.example: tags 0% (was 76%)",
+    "acknowledged": [
+      "https://doctor.example: tags 0% (was 76%)"
+    ]
+  },
+  {
+    "section": "Scrape history",
+    "name": "scene counts",
+    "ok": true,
+    "detail": "2 studio(s), 1 acknowledged\n    acknowledged: https://doctor.example: 30 scenes on the last complete run, median 100 before",
+    "acknowledged": [
+      "https://doctor.example: 30 scenes on the last complete run, median 100 before"
+    ]
+  },
+  {
+    "section": "Scrape history",
+    "name": "run outcomes",
+    "ok": true,
+    "detail": "2 studio(s), 1 acknowledged\n    acknowledged: https://doctor.example: last 3 runs refused (coverage_collapse), refused (coverage_collapse), partial",
+    "acknowledged": [
+      "https://doctor.example: last 3 runs refused (coverage_collapse), refused (coverage_collapse), partial"
+    ]
+  }
+]

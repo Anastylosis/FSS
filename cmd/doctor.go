@@ -28,6 +28,7 @@ var doctorCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(doctorCmd)
 	doctorCmd.Flags().Bool("prune", false, "delete performer/tag/category rows no scene references any more")
+	doctorCmd.Flags().StringSlice("ack", nil, "acknowledge a studio's flagged scrape history so it stops failing the check; repeatable")
 	addFormatFlag(doctorCmd)
 }
 
@@ -36,10 +37,14 @@ type doctorCheck struct {
 	Name    string `json:"name"`
 	OK      bool   `json:"ok"`
 	Detail  string `json:"detail,omitempty"`
+	// Acknowledged lists history flags covered by `fss doctor --ack`; they
+	// are in Detail too and do not fail the check.
+	Acknowledged []string `json:"acknowledged,omitempty"`
 }
 
 type doctorOpts struct {
 	prune bool
+	ack   []string // studio URLs to acknowledge instead of running the checks
 	stash stashOpts
 	w     io.Writer // streamed text; io.Discard when only the result matters
 }
@@ -52,6 +57,7 @@ type doctorResult struct {
 func doctorOptsFrom(cmd *cobra.Command) doctorOpts {
 	o := doctorOpts{stash: stashOptsFrom(cmd), w: io.Discard}
 	o.prune, _ = cmd.Flags().GetBool("prune")
+	o.ack, _ = cmd.Flags().GetStringSlice("ack")
 	return o
 }
 
@@ -59,6 +65,9 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 	o := doctorOptsFrom(cmd)
 	if !jsonMode(cmd) {
 		o.w = cmd.OutOrStdout()
+	}
+	if len(o.ack) > 0 {
+		return runDoctorAck(cmd, o)
 	}
 	res := doctorCore(cmdContext(cmd), cfg, o)
 	if jsonMode(cmd) {
@@ -271,22 +280,26 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 
 	// Shown only once there is a history, so a store that never ran a scrape
 	// since this landed reads exactly as before.
-	runs, histErr := runHistoryFor(c)
+	runs, acks, histErr := runHistoryFor(c)
 	if histErr != nil || len(runs) > 0 {
 		section("Scrape history")
 		if histErr != nil {
 			check("run history", func() (string, bool) { return histErr.Error(), false })
 		} else {
 			order, _ := byStudio(runs)
-			check("fill rates", func() (string, bool) {
-				return historyDetail(fillRateDrops(runs), len(order), "no field dropped")
-			})
-			check("scene counts", func() (string, bool) {
-				return historyDetail(shrinkingCounts(runs), len(order), "none shrinking")
-			})
-			check("run outcomes", func() (string, bool) {
-				return historyDetail(failingStreaks(runs), len(order), "none failing repeatedly")
-			})
+			covered := acknowledged(runs, acks)
+			history := func(name string, flags []string, okText string) {
+				var acked []string
+				check(name, func() (string, bool) {
+					d, ok, a := historyDetail(flags, len(order), okText, covered)
+					acked = a
+					return d, ok
+				})
+				checks[len(checks)-1].Acknowledged = acked
+			}
+			history("fill rates", fillRateDrops(runs), "no field dropped")
+			history("scene counts", shrinkingCounts(runs), "none shrinking")
+			history("run outcomes", failingStreaks(runs), "none failing repeatedly")
 		}
 	}
 

@@ -1,0 +1,4 @@
+Acknowledged 3 flag(s) for https://doctor.example:
+    https://doctor.example: tags 0% (was 76%)
+    https://doctor.example: 30 scenes on the last complete run, median 100 before
+    https://doctor.example: last 3 runs refused (coverage_collapse), refused (coverage_collapse), partial

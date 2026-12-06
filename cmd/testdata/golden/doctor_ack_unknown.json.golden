@@ -1,0 +1,1 @@
+{"formatVersion":1,"command":"doctor","ok":false,"result":{"acknowledged":[],"nothingFlagged":[]},"error":{"code":"invalid_args","message":"no run history for https://nope.example: scrape it first, or check the URL against `fss list-studios`"}}

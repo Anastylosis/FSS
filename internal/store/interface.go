@@ -153,4 +153,10 @@ type Store interface {
 
 	// Runs returns the retained run history, oldest first.
 	Runs() ([]RunRecord, error)
+
+	// AckRuns records that the operator has seen key's flagged run history,
+	// replacing any earlier acknowledgement; RunAcks reads them back. SQLite
+	// keeps them in a table made on first use, the flat store in RunAckName.
+	AckRuns(key StudioKey, ack RunAck) error
+	RunAcks() ([]RunAck, error)
 }

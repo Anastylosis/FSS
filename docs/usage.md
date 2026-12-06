@@ -360,6 +360,7 @@ Checks environment health: config file, scraper registry, database writability, 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
 | `--prune` | bool | false | Delete performer/tag/category rows no scene references any more |
+| `--ack` | string, repeatable | | Acknowledge a studio's flagged scrape history instead of running the checks; see below |
 | `--format` | string | `text` | `json` for every check as JSON on stdout. See [json-output.md](json-output.md#doctor) |
 
 The `vocabulary` check counts entity rows nothing links to. `Save` deletes a scene's junction rows but never the shared `performers`/`tags`/`categories` rows they pointed at — the entity may still belong to another studio, and proving otherwise costs a full scan of the junction table, which is exactly what `Save`'s content-hash short-circuit exists to avoid (recording one new scene in a 59k-scene studio once issued about 296,000 statements). So they accumulate, and this is where they get cleared.
@@ -386,6 +387,28 @@ values forward, so a parser that stopped returning tags in March looks healthy
 on every re-collected scene; only the *fresh* scenes show it, and only the
 history can compare them. A store with no recorded runs shows no section, so
 doctor's output is unchanged until the first scrape after upgrading.
+
+**Acknowledging a flag.** A flag is a fact about past runs, so it keeps failing
+doctor until enough healthy runs bury it, even when the cause was deliberate: a
+`--force` scrape after the site really did shrink its catalogue leaves
+`scene counts` failing for several runs. `fss doctor --ack <studio-url>` records
+that you have seen the studio's flags as they stand now (repeat `--ack` for more
+studios; it does not run the other checks). The URL is matched like any studio
+URL, so a trailing slash or `www.` makes no difference.
+
+```
+$ fss doctor --ack https://example.com/studio
+Acknowledged 1 flag(s) for https://example.com/studio:
+    https://example.com/studio: 30 scenes on the last complete run, median 100 before
+```
+
+Doctor then lists those flags as `acknowledged: …` under the check, which passes.
+The acknowledgement covers what was seen, not what follows: it lapses, and the
+studio fails again, as soon as a run recorded after it comes back `partial`,
+`failed` or `refused`, or when a flag's figures change. Acknowledging a studio
+with no flags says so and writes nothing; a studio with no recorded runs is an
+error (`invalid_args`), and no studio is acknowledged when any is unknown.
+`--ack` cannot be combined with `--prune`.
 
 ### `fss completion <bash|zsh|fish|powershell>`
 

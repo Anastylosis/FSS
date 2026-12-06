@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -25,22 +26,76 @@ const (
 	maxFlagsShown = 10
 )
 
-// runHistoryFor reads the active store's run history: the configured database,
-// or out_dir's run log.
-func runHistoryFor(c *config.Config) ([]store.RunRecord, error) {
+// runStore is the part of a store that holds the run history.
+type runStore interface {
+	Runs() ([]store.RunRecord, error)
+	AckRuns(key store.StudioKey, ack store.RunAck) error
+	RunAcks() ([]store.RunAck, error)
+}
+
+// runStoreFor opens the active store's run history: the configured database,
+// or out_dir's run log. The returned func closes it.
+func runStoreFor(c *config.Config) (runStore, func(), error) {
 	db, _, err := openConfiguredDB(c)
 	if err != nil {
-		return nil, nil // the SQLite check already reports this
+		return nil, nil, err
 	}
 	if db != nil {
-		defer func() { _ = db.Close() }()
-		return db.Runs()
+		return db, func() { _ = db.Close() }, nil
 	}
 	dir := "."
 	if c != nil && c.OutDir != "" {
 		dir = c.OutDir
 	}
-	return store.NewFlat(dir, nil).Runs()
+	return store.NewFlat(dir, nil), func() {}, nil
+}
+
+// runHistoryFor reads the active store's run history and acknowledgements.
+func runHistoryFor(c *config.Config) ([]store.RunRecord, []store.RunAck, error) {
+	st, done, err := runStoreFor(c)
+	if err != nil {
+		return nil, nil, nil // the SQLite check already reports this
+	}
+	defer done()
+	runs, err := st.Runs()
+	if err != nil {
+		return nil, nil, err
+	}
+	acks, err := st.RunAcks()
+	return runs, acks, err
+}
+
+func badRunStatus(status string) bool {
+	return status == statusPartial || status == statusFailed || status == statusRefused
+}
+
+// acknowledged reports whether a flag is covered by an acknowledgement: it was
+// standing when the studio was acknowledged, and no run has failed, come back
+// partial or been refused since. Runs before that moment were what the operator
+// looked at; a flag that changes wording has changed underneath them.
+func acknowledged(runs []store.RunRecord, acks []store.RunAck) func(flag string) bool {
+	byURL := map[string]store.RunAck{}
+	for _, a := range acks {
+		byURL[a.StudioURL] = a
+	}
+	reopened := map[string]bool{}
+	for _, r := range runs {
+		if a, ok := byURL[r.StudioURL]; ok && r.StartedAt.After(a.Through) && badRunStatus(r.Status) {
+			reopened[r.StudioURL] = true
+		}
+	}
+	return func(flag string) bool {
+		url, _, _ := strings.Cut(flag, ": ")
+		return !reopened[url] && slices.Contains(byURL[url].Flags, flag)
+	}
+}
+
+// studioFlags lists every flag standing against the studio's runs.
+func studioFlags(runs []store.RunRecord) []string {
+	var out []string
+	out = append(out, fillRateDrops(runs)...)
+	out = append(out, shrinkingCounts(runs)...)
+	return append(out, failingStreaks(runs)...)
 }
 
 // byStudio groups runs per studio, newest first, studios in first-seen order.
@@ -160,7 +215,7 @@ func failingStreaks(runs []store.RunRecord) []string {
 			if r.Status == statusInterrupted {
 				continue
 			}
-			if r.Status != statusPartial && r.Status != statusFailed && r.Status != statusRefused {
+			if !badRunStatus(r.Status) {
 				break
 			}
 			n++
@@ -180,22 +235,41 @@ func failingStreaks(runs []store.RunRecord) []string {
 	return out
 }
 
-// historyDetail renders one history check's verdict for doctor.
-func historyDetail(flags []string, studios int, okText string) (string, bool) {
-	if len(flags) == 0 {
-		return fmt.Sprintf("%d studio(s), %s", studios, okText), true
+// historyDetail renders one history check's verdict for doctor. Flags covered
+// by an acknowledgement are listed after the open ones and do not fail it; the
+// second result is those, for the JSON check.
+func historyDetail(flags []string, studios int, okText string, covered func(string) bool) (string, bool, []string) {
+	var open, acked []string
+	for _, f := range flags {
+		if covered != nil && covered(f) {
+			acked = append(acked, f)
+		} else {
+			open = append(open, f)
+		}
 	}
+	var b strings.Builder
+	if len(open) == 0 {
+		if len(acked) == 0 {
+			return fmt.Sprintf("%d studio(s), %s", studios, okText), true, nil
+		}
+		fmt.Fprintf(&b, "%d studio(s), %d acknowledged", studios, len(acked))
+	} else {
+		fmt.Fprintf(&b, "%d of %d studio(s)", len(open), studios)
+		writeFlags(&b, "", open)
+	}
+	writeFlags(&b, "acknowledged: ", acked)
+	return b.String(), len(open) == 0, acked
+}
+
+func writeFlags(b *strings.Builder, prefix string, flags []string) {
 	shown := flags
 	if len(shown) > maxFlagsShown {
 		shown = shown[:maxFlagsShown]
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "%d of %d studio(s)", len(flags), studios)
 	for _, f := range shown {
-		b.WriteString("\n    " + f)
+		b.WriteString("\n    " + prefix + f)
 	}
 	if n := len(flags) - len(shown); n > 0 {
-		fmt.Fprintf(&b, "\n    … and %d more", n)
+		fmt.Fprintf(b, "\n    … and %d more", n)
 	}
-	return b.String(), false
 }
