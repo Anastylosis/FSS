@@ -1,0 +1,49 @@
+# fss-gui
+
+Desktop app for [fss](../README.md), built with [Wails](https://v3.wails.io) v3.1.0
+(Go + Svelte/TypeScript). It is a separate Go module (`github.com/Anastylosis/FSS/gui`)
+inside this repository and is not part of the `fss` build.
+
+## Rule: the GUI only talks to `fss` as a subprocess
+
+Never import `github.com/Anastylosis/FSS/...` packages here, and never add a
+`replace`, a `require` or a `go.work` pointing at the parent module. The GUI runs
+`fss ...` and reads its JSON output; `fss` keeps all the safety logic.
+
+## Prerequisites
+
+- Go 1.26+, Node.js 20+ with npm
+- Wails CLI: `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
+- Linux (Debian/Ubuntu): `sudo apt install build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev`
+- Windows: nothing beyond Go and Node (no cgo). The WebView2 runtime ships with Windows 11
+  and is fetched by the installer on Windows 10.
+- macOS: Xcode command line tools
+
+## Commands
+
+Run from `gui/`.
+
+```
+(cd frontend && npm ci)        # once
+wails3 dev                     # live-reload development
+wails3 build                   # production binary for this OS -> bin/fss-gui
+wails3 build GOOS=windows ARCH=amd64   # cross-build bin/fss-gui.exe from Linux
+cd frontend && npm run check   # svelte-check
+```
+
+`wails3 build` generates the bindings, builds the frontend and then the Go binary.
+Plain `go vet ./...` works in a fresh clone without building the frontend
+(`frontend/dist/.gitkeep` keeps `//go:embed all:frontend/dist` valid). A plain
+`go build` needs `wails3 build` (or `wails3 generate bindings` and `npm run build`
+in `frontend/`) first, otherwise the window shows nothing.
+
+Lint with the repository config: `golangci-lint run --config ../.golangci.yml`.
+
+## Notes
+
+- Build metadata lives in `build/config.yml`; `wails3 task common:update:build-assets`
+  regenerates the platform files from it and restores a default copyright line, so
+  re-blank `LegalCopyright` / `NSHumanReadableCopyright` afterwards.
+- `build/android` and `build/ios` were removed on purpose.
+- Generated output (`bin/`, `frontend/dist/*`, `frontend/bindings/`, `frontend/node_modules/`)
+  is git-ignored.

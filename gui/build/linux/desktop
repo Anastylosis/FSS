@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=FSS
+Comment=Desktop app for fss
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/fss-gui %u
+Terminal=false
+Type=Application
+Icon=fss-gui
+Categories=Utility;
+StartupWMClass=fss-gui
+
+ 
