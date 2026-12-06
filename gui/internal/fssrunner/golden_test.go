@@ -1,0 +1,214 @@
+package fssrunner
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var (
+	goldenDir   = filepath.Join("..", "..", "testdata", "golden")
+	fixtureDir  = filepath.Join("..", "..", "testdata", "fixtures")
+	upstreamDir = filepath.Join("..", "..", "..", "cmd", "testdata", "golden")
+)
+
+// fss's golden harness writes <TS> for timestamps; it is not a valid time.
+func readContract(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.ReplaceAll(b, []byte(`"<TS>"`), []byte(`"2026-01-02T03:04:05Z"`))
+}
+
+// decodeStrict fails on fields the types do not know, so a field fss adds
+// shows up here. The runner itself always tolerates unknown fields.
+func decodeStrict[T any](t *testing.T, b []byte) Envelope[T] {
+	t.Helper()
+	var env Envelope[T]
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&env); err != nil {
+		t.Fatalf("strict decode: %v", err)
+	}
+	var lax Envelope[T]
+	if err := json.Unmarshal(b, &lax); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if env.FormatVersion != 1 || env.Command == "" {
+		t.Fatalf("envelope header: %+v", env)
+	}
+	return env
+}
+
+var goldenDecoders = map[string]func(t *testing.T, b []byte){
+	"check_supported.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[CheckResult](t, b).Result
+		if !r.Supported || r.Scraper != "brazzers" || len(r.Patterns) == 0 {
+			t.Errorf("%+v", r)
+		}
+	},
+	"check_unsupported.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[CheckResult](t, b).Result
+		if r.Supported || r.RequestSupportURL == "" {
+			t.Errorf("%+v", r)
+		}
+	},
+	"config_path.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[ConfigPathResult](t, b).Result
+		if r.Exists || r.Path == "" || len(r.Searched) != 2 {
+			t.Errorf("%+v", r)
+		}
+	},
+	"config_path_inuse.json.golden": func(t *testing.T, b []byte) {
+		if r := decodeStrict[ConfigPathResult](t, b).Result; !r.Exists {
+			t.Errorf("%+v", r)
+		}
+	},
+	"creators.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[CreatorsResult](t, b).Result
+		if r.Count != 1 || len(r.Creators[0].Stores) != 2 {
+			t.Fatalf("%+v", r)
+		}
+		s := r.Creators[0].Stores
+		if s[0].Delay == nil || *s[0].Delay != 1500 || s[0].Language != "de" || s[1].Enabled || s[1].Delay != nil {
+			t.Errorf("%+v", s)
+		}
+	},
+	"creators_empty.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[CreatorsResult](t, b).Result
+		if r.Count != 0 || r.Creators == nil {
+			t.Errorf("%+v", r)
+		}
+	},
+	"doctor.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[DoctorResult](t, b).Result
+		if !r.AllOK || len(r.Checks) == 0 || r.Checks[0].Section != "Config" {
+			t.Errorf("%+v", r)
+		}
+	},
+	"list_studios.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[StudiosResult](t, b).Result
+		if r.Count != 2 || r.Total != nil || r.HasMore != nil || r.Studios[0].LastScrapedAt == nil || r.Studios[1].LastScrapedAt != nil {
+			t.Errorf("%+v", r)
+		}
+	},
+	"list_studios_paged.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[StudiosResult](t, b).Result
+		if r.Total == nil || *r.Total != 3 || *r.Offset != 1 || *r.Limit != 2 || *r.HasMore {
+			t.Errorf("%+v", r)
+		}
+	},
+	"version.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[VersionResult](t, b).Result
+		if r.Version != "v9.9.9" || r.Latest != nil || r.UpdateAvailable {
+			t.Errorf("%+v", r)
+		}
+	},
+	"version-offline.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[BuildInfo](t, b).Result
+		if r.OS != "linux" || r.Arch != "amd64" || r.Channel != "test" {
+			t.Errorf("%+v", r)
+		}
+	},
+	"scrape.json.golden": func(t *testing.T, b []byte) {
+		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+		if len(lines) != 2 {
+			t.Fatalf("%d lines", len(lines))
+		}
+		decodeStrict[TargetResult](t, []byte(lines[0]))
+		decodeStrict[Summary](t, []byte(lines[1]))
+		tgt, sum := ParseLine([]byte(lines[0])), ParseLine([]byte(lines[1]))
+		if tgt.Type != EventTarget || tgt.Target.Status != StatusSaved || tgt.Target.Coverage.Fresh != 1 || !*tgt.Target.Complete {
+			t.Errorf("target %+v", tgt)
+		}
+		if sum.Type != EventSummary || !sum.OK || sum.Summary.Saved != 1 {
+			t.Errorf("summary %+v", sum)
+		}
+	},
+}
+
+func TestGoldensDecode(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(goldenDir, "*.json.golden"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != len(goldenDecoders) {
+		t.Errorf("%d golden files, %d decoders", len(files), len(goldenDecoders))
+	}
+	for _, f := range files {
+		name := filepath.Base(f)
+		t.Run(name, func(t *testing.T) {
+			dec, ok := goldenDecoders[name]
+			if !ok {
+				t.Fatal("no decoder for this golden")
+			}
+			dec(t, readContract(t, f))
+		})
+	}
+}
+
+// TestGoldensMatchUpstream fails when fss changes a golden the GUI copied:
+// update the copy and the types together.
+func TestGoldensMatchUpstream(t *testing.T) {
+	if _, err := os.Stat(upstreamDir); err != nil {
+		t.Skip("fss tree not present:", err)
+	}
+	for name := range goldenDecoders {
+		mine, err := os.ReadFile(filepath.Join(goldenDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		theirs, err := os.ReadFile(filepath.Join(upstreamDir, name))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if !bytes.Equal(mine, theirs) {
+			t.Errorf("%s differs from cmd/testdata/golden: copy it and update the types", name)
+		}
+	}
+}
+
+func TestFixturesDecode(t *testing.T) {
+	sc := decodeStrict[ScenesResult](t, readContract(t, filepath.Join(fixtureDir, "scenes.json"))).Result
+	if sc.Total != 120 || !sc.HasMore || len(sc.Scenes) != 1 {
+		t.Fatalf("%+v", sc)
+	}
+	s := sc.Scenes[0]
+	if s.Date == nil || s.FirstSeenAt == nil || s.ExternalIDs["stashdb"] != "abc" || s.PriceHistory[0].Currency != "USD" {
+		t.Errorf("%+v", s)
+	}
+
+	env := decodeStrict[*StudiosResult](t, readContract(t, filepath.Join(fixtureDir, "error_envelope.json")))
+	if env.OK || env.Result != nil || env.Error.Code != CodeInvalidArgs {
+		t.Errorf("%+v", env)
+	}
+}
+
+func TestUnknownFieldsTolerated(t *testing.T) {
+	line := `{"formatVersion":1,"command":"scrape","type":"target","ok":true,"newTop":1,"result":{"url":"u","mode":"full","status":"saved","newField":{"x":1}},"error":null}`
+	ev := ParseLine([]byte(line))
+	if ev.Type != EventTarget || ev.Target == nil || ev.DecodeError != "" {
+		t.Fatalf("%+v", ev)
+	}
+	var env Envelope[CheckResult]
+	if err := json.Unmarshal([]byte(`{"formatVersion":2,"command":"check","ok":true,"result":{"url":"u","supported":true,"extra":[1]},"error":null}`), &env); err != nil || !env.Result.Supported {
+		t.Fatalf("%v %+v", err, env)
+	}
+}
+
+func TestParseLineBadPayload(t *testing.T) {
+	ev := ParseLine([]byte(`{"formatVersion":1,"command":"scrape","type":"progress","ok":true,"result":{"scenes":"many"},"error":null}`))
+	if ev.Type != EventProgress || ev.Progress != nil || ev.DecodeError == "" {
+		t.Fatalf("%+v", ev)
+	}
+	ev = ParseLine([]byte(`[1,2]`))
+	if ev.Type != EventUnknown || ev.DecodeError == "" {
+		t.Fatalf("%+v", ev)
+	}
+}

@@ -1,0 +1,71 @@
+{
+  "command": "doctor",
+  "error": null,
+  "formatVersion": 1,
+  "ok": true,
+  "result": {
+    "allOk": true,
+    "checks": [
+      {
+        "name": "config file",
+        "ok": true,
+        "section": "Config"
+      },
+      {
+        "name": "scrapers registered",
+        "ok": true,
+        "section": "Config"
+      },
+      {
+        "detail": "disabled (flat JSON mode)",
+        "name": "SQLite",
+        "ok": true,
+        "section": "Database"
+      },
+      {
+        "detail": "flat JSON (no `db:` configured)",
+        "name": "active store",
+        "ok": true,
+        "section": "Database"
+      },
+      {
+        "detail": "no database to compare against",
+        "name": "store contents",
+        "ok": true,
+        "section": "Database"
+      },
+      {
+        "detail": "no database",
+        "name": "junction foreign keys",
+        "ok": true,
+        "section": "Database"
+      },
+      {
+        "detail": "no database",
+        "name": "vocabulary",
+        "ok": true,
+        "section": "Database"
+      },
+      {
+        "name": "output directory",
+        "ok": true,
+        "section": "Database"
+      },
+      {
+        "name": "stash connection",
+        "ok": true,
+        "section": "Stash"
+      },
+      {
+        "name": "ffprobe",
+        "ok": true,
+        "section": "Tools"
+      },
+      {
+        "name": "HTTP egress",
+        "ok": true,
+        "section": "Network"
+      }
+    ]
+  }
+}

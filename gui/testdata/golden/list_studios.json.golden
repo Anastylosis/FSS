@@ -1,0 +1,1 @@
+{"formatVersion":1,"command":"list-studios","ok":true,"result":{"count":2,"studios":[{"url":"https://b.example.com","siteId":"bsite","name":"Bee","lastScrapedAt":"<TS>"},{"url":"https://a.example.com","siteId":"asite","lastScrapedAt":null}]},"error":null}

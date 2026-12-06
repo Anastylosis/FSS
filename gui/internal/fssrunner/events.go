@@ -1,0 +1,188 @@
+package fssrunner
+
+import (
+	"bytes"
+	"encoding/json"
+)
+
+type EventType string
+
+// target and summary are what fss prints today. start, total, progress and
+// warning are the planned `scrape --progress` lines (GUI_PLAN.md Phase 1.2);
+// their payload field names are provisional until fss ships them.
+const (
+	EventTarget   EventType = "target"
+	EventSummary  EventType = "summary"
+	EventStart    EventType = "start"
+	EventTotal    EventType = "total"
+	EventProgress EventType = "progress"
+	EventWarning  EventType = "warning"
+	// EventUnknown is a line of a type this package does not know, or a line
+	// that is not a JSON object. It is never an error.
+	EventUnknown EventType = "unknown"
+)
+
+// Event is one line of the scrape stream. Exactly one payload pointer is set
+// for a known type; none for EventUnknown.
+type Event struct {
+	Type          EventType  `json:"type"`
+	LineType      string     `json:"lineType,omitempty"` // the type as written on the line
+	FormatVersion int        `json:"formatVersion"`
+	OK            bool       `json:"ok"`
+	Error         *ErrorInfo `json:"error,omitempty"`
+
+	Target   *TargetResult `json:"target,omitempty"`
+	Summary  *Summary      `json:"summary,omitempty"`
+	Start    *StartInfo    `json:"start,omitempty"`
+	Total    *TotalInfo    `json:"total,omitempty"`
+	Progress *ProgressInfo `json:"progress,omitempty"`
+	Warning  *WarningInfo  `json:"warning,omitempty"`
+
+	// DecodeError says why a line could not be read; the event is then
+	// EventUnknown, or a known type with a nil payload.
+	DecodeError string `json:"decodeError,omitempty"`
+	Raw         []byte `json:"-"`
+}
+
+const (
+	StatusSaved       = "saved"
+	StatusPartial     = "partial"
+	StatusRefused     = "refused"
+	StatusFailed      = "failed"
+	StatusInterrupted = "interrupted"
+	StatusSkipped     = "skipped"
+)
+
+const (
+	RefusalZeroScenes       = "zero_scenes"
+	RefusalCoverageCollapse = "coverage_collapse"
+)
+
+// TargetResult is the result of a "target" line. Coverage and Complete are
+// absent when the scrape never ran.
+type TargetResult struct {
+	URL            string    `json:"url"`
+	SiteID         string    `json:"siteId,omitempty"`
+	Creator        string    `json:"creator,omitempty"`
+	Mode           string    `json:"mode"`
+	Language       string    `json:"language,omitempty"`
+	Status         string    `json:"status"`
+	ScenesSaved    int       `json:"scenesSaved"`
+	Coverage       *Coverage `json:"coverage,omitempty"`
+	Complete       *bool     `json:"complete,omitempty"`
+	StoppedEarly   bool      `json:"stoppedEarly"`
+	Failures       Failures  `json:"failures"`
+	Written        []string  `json:"written"`
+	ElapsedSeconds float64   `json:"elapsedSeconds"`
+	RefusalReason  string    `json:"refusalReason,omitempty"`
+}
+
+type Coverage struct {
+	Stored  int `json:"stored"`
+	Seen    int `json:"seen"`
+	Dropped int `json:"dropped"`
+	Fresh   int `json:"fresh"`
+}
+
+type Failures struct {
+	Transport int `json:"transport"`
+	Parse     int `json:"parse"`
+	Absent    int `json:"absent"`
+	Unknown   int `json:"unknown"`
+}
+
+type Summary struct {
+	Targets     int  `json:"targets"`
+	Saved       int  `json:"saved"`
+	Failed      int  `json:"failed"`
+	Refused     int  `json:"refused"`
+	Skipped     int  `json:"skipped"`
+	Interrupted bool `json:"interrupted"`
+}
+
+// StartInfo is a planned "start" line: a target began.
+type StartInfo struct {
+	URL    string `json:"url"`
+	SiteID string `json:"siteId,omitempty"`
+	Mode   string `json:"mode,omitempty"`
+}
+
+// TotalInfo is a planned "total" line: the site announced its scene count.
+type TotalInfo struct {
+	URL   string `json:"url,omitempty"`
+	Total int    `json:"total"`
+}
+
+// ProgressInfo is a planned "progress" line: scenes collected so far.
+type ProgressInfo struct {
+	URL    string `json:"url,omitempty"`
+	Scenes int    `json:"scenes"`
+}
+
+// WarningInfo is a planned "warning" line: what text mode prints as
+// [warn] or [notice].
+type WarningInfo struct {
+	URL     string `json:"url,omitempty"`
+	Level   string `json:"level,omitempty"`
+	Message string `json:"message"`
+}
+
+type rawLine struct {
+	FormatVersion int             `json:"formatVersion"`
+	Command       string          `json:"command"`
+	Type          string          `json:"type"`
+	OK            bool            `json:"ok"`
+	Result        json.RawMessage `json:"result"`
+	Error         *ErrorInfo      `json:"error"`
+}
+
+// ParseLine decodes one line of the scrape stream. It never fails: anything
+// it cannot read becomes EventUnknown.
+func ParseLine(line []byte) Event {
+	line = bytes.TrimSpace(line)
+	ev := Event{Type: EventUnknown, Raw: line}
+	var rl rawLine
+	if err := json.Unmarshal(line, &rl); err != nil {
+		ev.DecodeError = err.Error()
+		return ev
+	}
+	ev.LineType, ev.FormatVersion, ev.OK, ev.Error = rl.Type, rl.FormatVersion, rl.OK, rl.Error
+
+	var target any
+	switch EventType(rl.Type) {
+	case EventTarget:
+		ev.Target = &TargetResult{}
+		target = ev.Target
+	case EventSummary:
+		ev.Summary = &Summary{}
+		target = ev.Summary
+	case EventStart:
+		ev.Start = &StartInfo{}
+		target = ev.Start
+	case EventTotal:
+		ev.Total = &TotalInfo{}
+		target = ev.Total
+	case EventProgress:
+		ev.Progress = &ProgressInfo{}
+		target = ev.Progress
+	case EventWarning:
+		ev.Warning = &WarningInfo{}
+		target = ev.Warning
+	default:
+		return ev
+	}
+	ev.Type = EventType(rl.Type)
+	if len(rl.Result) == 0 || bytes.Equal(rl.Result, []byte("null")) {
+		ev.clearPayload()
+		return ev
+	}
+	if err := json.Unmarshal(rl.Result, target); err != nil {
+		ev.clearPayload()
+		ev.DecodeError = err.Error()
+	}
+	return ev
+}
+
+func (ev *Event) clearPayload() {
+	ev.Target, ev.Summary, ev.Start, ev.Total, ev.Progress, ev.Warning = nil, nil, nil, nil, nil, nil
+}
