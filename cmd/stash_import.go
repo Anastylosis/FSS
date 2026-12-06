@@ -323,10 +323,12 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 		input.Date = &d
 	}
 	if fieldAllowed(o.allowedFields, "urls") {
-		input.URLs = mergedURLs
+		if len(mergedURLs) > 0 {
+			input.URLs = mergedURLs
+		}
 	}
 	if fieldAllowed(o.allowedFields, "tags") {
-		tagIDs := extractTagIDs(ss.Tags)
+		tagIDs := ss.TagIDs()
 		tagIDs = append(tagIDs, importTagID)
 		if hasStashbox {
 			sbTagID, tagErr := l.ensureTag(o.stashboxTag)
@@ -348,11 +350,13 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 			}
 			tagIDs = append(tagIDs, tid)
 		}
-		input.TagIDs = dedup(tagIDs)
-		res.addedTagIDs = subtractIDs(input.TagIDs, extractTagIDs(ss.Tags))
+		if ids := dedup(tagIDs); len(ids) > 0 {
+			input.TagIDs = ids
+		}
+		res.addedTagIDs = subtractIDs(input.TagIDs, ss.TagIDs())
 	}
 	if fieldAllowed(o.allowedFields, "performers") {
-		perfIDs := extractPerfIDs(ss.Performers)
+		perfIDs := ss.PerformerIDs()
 		for _, p := range merged.Performers {
 			pid, perfErr := l.ensurePerformer(p)
 			if perfErr != nil {
@@ -363,8 +367,10 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 			}
 			perfIDs = append(perfIDs, pid)
 		}
-		input.PerformerIDs = dedup(perfIDs)
-		res.addedPerfIDs = subtractIDs(input.PerformerIDs, extractPerfIDs(ss.Performers))
+		if ids := dedup(perfIDs); len(ids) > 0 {
+			input.PerformerIDs = ids
+		}
+		res.addedPerfIDs = subtractIDs(input.PerformerIDs, ss.PerformerIDs())
 	}
 	if fieldAllowed(o.allowedFields, "studio") && merged.Studio != "" && !keepStashboxStudio(ss) {
 		sid, studioErr := l.ensureStudio(merged.Studio)
@@ -667,8 +673,8 @@ func dropAlreadyPresent(changes map[string]changelogFieldDiff, ss stash.Scene, l
 	if len(changes) == 0 {
 		return changes
 	}
-	haveTags := idSet(extractTagIDs(ss.Tags))
-	havePerfs := idSet(extractPerfIDs(ss.Performers))
+	haveTags := idSet(ss.TagIDs())
+	havePerfs := idSet(ss.PerformerIDs())
 	for field, diff := range changes {
 		switch field {
 		case "tags":
@@ -1029,22 +1035,6 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	return os.Rename(name, path)
-}
-
-func extractTagIDs(tags []stash.Tag) []string {
-	ids := make([]string, len(tags))
-	for i, t := range tags {
-		ids[i] = t.ID
-	}
-	return ids
-}
-
-func extractPerfIDs(perfs []stash.Performer) []string {
-	ids := make([]string, len(perfs))
-	for i, p := range perfs {
-		ids[i] = p.ID
-	}
-	return ids
 }
 
 func dedup(ss []string) []string {

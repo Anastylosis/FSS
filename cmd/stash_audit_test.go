@@ -122,7 +122,7 @@ func TestDropAlreadyPresent_aliasResolvedTagIsNotAnAddition(t *testing.T) {
 		switch {
 		case strings.Contains(r.Query, "aliases"):
 			if v == "Female Domination" {
-				return `{"findTags":{"tags":[{"id":"7","name":"Femdom"}]}}`
+				return `{"findTags":{"tags":[{"id":"7","name":"Femdom","aliases":["Female Domination"]}]}}`
 			}
 			return `{"findTags":{"tags":[]}}`
 		case strings.Contains(r.Query, "findTags"):
@@ -138,17 +138,30 @@ func TestDropAlreadyPresent_aliasResolvedTagIsNotAnAddition(t *testing.T) {
 	}
 }
 
-func TestFindTag_rejectsWildcardMatchOfAnotherEntity(t *testing.T) {
+func TestFind_rejectsWildcardMatchOfAnotherEntity(t *testing.T) {
 	s := newRecStash(t, func(r recReq) string {
 		switch {
 		case strings.Contains(r.Query, "findTags"):
-			return `{"findTags":{"tags":[{"id":"5","name":"A1B"}]}}`
+			return `{"findTags":{"tags":[{"id":"5","name":"fssXimport","aliases":["fssXalias"]}]}}`
+		case strings.Contains(r.Query, "findPerformers"):
+			return `{"findPerformers":{"performers":[{"id":"6","name":"fssXimport"}]}}`
+		case strings.Contains(r.Query, "findStudios"):
+			return `{"findStudios":{"studios":[{"id":"7","name":"fssXimport"}]}}`
 		}
 		return ""
 	})
 	l := newEntityLookup(context.Background(), s.client())
-	if _, found, err := l.findTag("a_b"); err != nil || found {
-		t.Fatalf("a_b matched a different tag: found=%v err=%v", found, err)
+	if _, found, err := l.findTag("fss_import"); err != nil || found {
+		t.Errorf("tag fss_import matched fssXimport: found=%v err=%v", found, err)
+	}
+	if _, found, err := l.findTag("fss_alias"); err != nil || found {
+		t.Errorf("tag alias fss_alias matched fssXalias: found=%v err=%v", found, err)
+	}
+	if _, found, err := l.findPerformer("fss_import"); err != nil || found {
+		t.Errorf("performer fss_import matched fssXimport: found=%v err=%v", found, err)
+	}
+	if _, found, err := l.findStudio("fss_import"); err != nil || found {
+		t.Errorf("studio fss_import matched fssXimport: found=%v err=%v", found, err)
 	}
 }
 
@@ -242,7 +255,7 @@ func TestApplyRevert_removesByRecordedIDAndClearsEmptied(t *testing.T) {
 func TestApplyRevert_legacyNamesResolveThroughAlias(t *testing.T) {
 	s := newRecStash(t, func(r recReq) string {
 		if strings.Contains(r.Query, "aliases") {
-			return `{"findTags":{"tags":[{"id":"7","name":"Femdom"}]}}`
+			return `{"findTags":{"tags":[{"id":"7","name":"Femdom","aliases":["Female Domination"]}]}}`
 		}
 		if strings.Contains(r.Query, "findTags") {
 			return `{"findTags":{"tags":[]}}`

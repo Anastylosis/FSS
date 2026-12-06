@@ -103,24 +103,13 @@ func newEntityLookup(ctx context.Context, c *stash.Client) *entityLookup {
 	}
 }
 
-// hasLikeWildcard reports whether a name carries a character Stash's name
-// lookup may treat as a pattern; for those the returned entity is re-checked,
-// since the server can answer with a different entity that merely matches.
-func hasLikeWildcard(name string) bool { return strings.ContainsAny(name, "%_") }
-
 func (l *entityLookup) findTag(name string) (string, bool, error) {
 	if found, seen := l.tags[name]; seen {
 		return l.tagIDs[name], found, nil
 	}
 	id, found, err := l.client.FindTag(l.ctx, name)
-	if err == nil && found && hasLikeWildcard(name) {
-		found, err = l.tagNamed(id, name, false)
-	}
 	if err == nil && !found {
 		id, found, err = l.client.FindTagByAlias(l.ctx, name)
-		if err == nil && found && hasLikeWildcard(name) {
-			found, err = l.tagNamed(id, name, true)
-		}
 	}
 	if err != nil {
 		return "", false, err
@@ -129,33 +118,11 @@ func (l *entityLookup) findTag(name string) (string, bool, error) {
 	return id, found, nil
 }
 
-func (l *entityLookup) tagNamed(id, name string, alias bool) (bool, error) {
-	t, ok, err := l.client.FindTagByID(l.ctx, id)
-	if err != nil || !ok {
-		return false, err
-	}
-	if !alias {
-		return strings.EqualFold(t.Name, name), nil
-	}
-	for _, a := range t.Aliases {
-		if strings.EqualFold(a, name) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 func (l *entityLookup) findPerformer(name string) (string, bool, error) {
 	if found, seen := l.performers[name]; seen {
 		return l.perfIDs[name], found, nil
 	}
 	id, found, err := l.client.FindPerformer(l.ctx, name)
-	if err == nil && found && hasLikeWildcard(name) {
-		var p *stash.Performer
-		if p, found, err = l.client.FindPerformerByID(l.ctx, id); err == nil && found {
-			found = strings.EqualFold(p.Name, name)
-		}
-	}
 	if err != nil {
 		return "", false, err
 	}
@@ -168,12 +135,6 @@ func (l *entityLookup) findStudio(name string) (string, bool, error) {
 		return l.studioIDs[name], found, nil
 	}
 	id, found, err := l.client.FindStudio(l.ctx, name)
-	if err == nil && found && hasLikeWildcard(name) {
-		var st *stash.Studio
-		if st, found, err = l.client.FindStudioByID(l.ctx, id); err == nil && found {
-			found = strings.EqualFold(st.Name, name)
-		}
-	}
 	if err != nil {
 		return "", false, err
 	}
