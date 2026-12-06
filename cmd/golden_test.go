@@ -345,9 +345,9 @@ func TestGoldenVersionOffline(t *testing.T) {
 		t.Error("--offline made a network request")
 	}))
 	defer ts.Close()
-	prevURL, prevFetch := latestReleaseURL, fetchLatestRelease
-	t.Cleanup(func() { latestReleaseURL, fetchLatestRelease = prevURL, prevFetch })
-	latestReleaseURL = ts.URL
+	prevURL, prevFetch := releasesURL, fetchLatestRelease
+	t.Cleanup(func() { releasesURL, fetchLatestRelease = prevURL, prevFetch })
+	releasesURL = ts.URL
 	fetchLatestRelease = fetchLatestReleaseHTTP
 
 	out, err := runGolden(t, "version", "--offline", "--format", "json")
