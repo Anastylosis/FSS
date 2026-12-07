@@ -1,0 +1,1 @@
+{"formatVersion":1,"command":"config path","ok":true,"result":{"path":"<DIRA>/fss/config.yaml","exists":true,"searched":["<DIRA>/fss/config.yaml","<DIRB>/fss/config.yaml"]},"error":null}

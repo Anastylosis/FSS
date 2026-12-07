@@ -354,4 +354,8 @@ Emma Woodhouse  (aka Emma Woodhouse Films)
   https://clipstore.example/store/221/EmmaWoodhouse  [scraped 2026-08-16]
 ```
 
+`fss creators --format json` prints the same list as one JSON envelope, with
+each store's `delay`, `language`, `note` and `enabled`; see
+[json-output.md](json-output.md#creators).
+
 See [compare.md](compare.md) for what to do with the grouping once it exists.

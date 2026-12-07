@@ -134,6 +134,7 @@ Lists the creators defined in `creators.d`, with each store's last scrape date w
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
 | `--creators-dir` | string | _(from config)_ | Directory of creator YAML files |
+| `--format` | string | `text` | `json` for one JSON document on stdout. See [json-output.md](json-output.md#creators) |
 
 ### `fss creators suggest`
 
@@ -441,7 +442,7 @@ Creates a default config file at the XDG config path (e.g. `~/.config/fss/config
 
 ### `fss config path`
 
-Prints every location fss searches for the config file: the user config directory first, then each `XDG_CONFIG_DIRS` entry. The file actually in use is marked `(in use)`. `config init` creates the file at the first one.
+Prints every location fss searches for the config file: the user config directory first, then each `XDG_CONFIG_DIRS` entry. The file actually in use is marked `(in use)`. `config init` creates the file at the first one. `--format json` prints the path in use, whether it exists and every searched location ([json-output.md](json-output.md#config-path)).
 
 ### `fss version`
 
