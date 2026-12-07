@@ -1,19 +1,19 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Banner, Button, Details, Icon, Spinner, TextInput } from '../lib';
-  import { copyText, toBridgeError, type BridgeError } from '../lib/api';
+  import { copyText, errorDetail, errorText, toBridgeError, type BridgeError } from '../lib/api';
   import { router } from '../lib/router.svelte';
   import { scrape } from '../lib/scrape.svelte';
   import { checker } from './add/checker';
+  import { isDemo, loadDemo } from '../demo/registry';
+  type AddDemoModule = typeof import('./add/add.demo');
   import {
     humanPattern, looksLikeAddress, prettyDate, problemDetails, problemText, reportText, studioLabel, verdictOf,
     type Verdict
   } from './add/model';
 
-  // Dev only: ?demo=scrape&demo=add swaps in a fake checker. Dead-code-eliminated from production builds.
-  const demoModule = import.meta.env.DEV && new URLSearchParams(location.search).getAll('demo').includes('add')
-    ? import('./add/AddDemo.svelte')
-    : undefined;
+  // Dev only: ?demo=add shows an examples bar. Dead code in production builds.
+  const demoModule = isDemo('add') ? (loadDemo() as Promise<AddDemoModule | null>) : undefined;
 
   const DEBOUNCE_MS = 350;
 
@@ -194,12 +194,13 @@
 
   {#if startError}
     <Banner kind="error" title="Could not start the update">
-      {startError.message}
+      {errorText(startError)}
       {#snippet action()}<Button size="sm" onclick={addNow} disabled={busy}>Try again</Button>{/snippet}
     </Banner>
+    <Details summary="Details" text={errorDetail(startError)} />
   {/if}
 
-  {#if demoModule}{#await demoModule then m}<m.default onpick={(u: string) => (value = u)} />{/await}{/if}
+  {#if demoModule}{#await demoModule then m}{#if m}<m.Inline onpick={(u: string) => (value = u)} />{/if}{/await}{/if}
 </section>
 
 <style>

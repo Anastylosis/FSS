@@ -221,11 +221,9 @@ func TestCreateConfigFileFailure(t *testing.T) {
 func TestOpenConfigFile(t *testing.T) {
 	var gotPath string
 	var gotReveal bool
-	old := opener
-	opener = func(p string, reveal bool) error { gotPath, gotReveal = p, reveal; return nil }
-	t.Cleanup(func() { opener = old })
-
 	h := newHarness(t, nil)
+	h.svc.openFile = func(p string) error { gotPath, gotReveal = p, false; return nil }
+	h.svc.revealFile = func(p string) error { gotPath, gotReveal = p, true; return nil }
 	cr := &cfgRunner{fakeRunner: &fakeRunner{}, cp: fssrunner.ConfigPathResult{Path: "/x/config.yaml", Exists: true}}
 	h.svc.newRunner = func(string) Runner { return cr }
 	if err := h.svc.OpenConfigFile(context.Background()); err != nil || gotPath != "/x/config.yaml" || gotReveal {

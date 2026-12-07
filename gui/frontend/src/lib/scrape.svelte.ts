@@ -1,6 +1,6 @@
 // The one app-wide scrape store. Screens call start()/canStart; the panel, the status
 // strip and the dialogs read it. One run at a time, because pacing is per scrape.
-import { startScrape, stopScrape, watchScrape, toBridgeError, type BridgeError, type ScrapeEvent, type ScrapeFinished, type ScrapeHandlers } from './api';
+import { errorText, startScrape, stopScrape, watchScrape, toBridgeError, type BridgeError, type ScrapeEvent, type ScrapeFinished, type ScrapeHandlers } from './api';
 import { toasts } from './toasts.svelte';
 import {
   applyEvent, countsOf, currentTarget, decisionsOf, finalize, finishedCount, flagsFor, fractionOf,
@@ -117,7 +117,7 @@ class ScrapeStore {
       await this.#driver.stop();
     } catch (e) {
       if (this.phase === 'stopping') this.phase = 'running';
-      toasts.push(toBridgeError(e).message, { kind: 'error' });
+      toasts.push(errorText(toBridgeError(e)), { kind: 'error' });
     }
   }
 
@@ -139,7 +139,7 @@ class ScrapeStore {
     } catch (e) {
       this.decisions.unshift(d);
       this.batchResolved--;
-      toasts.push(toBridgeError(e).message, { kind: 'error' });
+      toasts.push(errorText(toBridgeError(e)), { kind: 'error' });
     }
     if (!this.decisions.length) this.#resolved(false);
   }

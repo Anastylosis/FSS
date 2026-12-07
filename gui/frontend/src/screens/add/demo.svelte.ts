@@ -1,6 +1,5 @@
-// Dev-only fake checker for ?demo=scrape&demo=add (the app shell only unlocks screens for
-// demo=scrape, and the second value turns this on). Loaded through a DEV-gated dynamic
-// import, so none of it reaches the production bundle (marker: FSS_ADD_DEMO_MARKER_3d8a).
+// Dev-only fake checker for ?demo=add, loaded through the DEV-only demo registry, so none
+// of it reaches the production bundle (marker: FSS_ADD_DEMO_MARKER_3d8a).
 import type { BridgeError, Studio } from '../../lib/api';
 import type { Checker } from './checker';
 import type { CheckView } from './model';

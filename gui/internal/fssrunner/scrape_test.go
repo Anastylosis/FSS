@@ -3,8 +3,12 @@ package fssrunner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -236,4 +240,109 @@ func TestScrapeCanceledContextDoesNotStart(t *testing.T) {
 	if _, err := r.StartScrape(ctx, ScrapeOptions{Targets: []string{"stub://big"}}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+func manyTargets(first string, n int) []string {
+	out := []string{first}
+	for i := 1; i < n; i++ {
+		out = append(out, fmt.Sprintf("https://studio%d.example/videos", i))
+	}
+	return out
+}
+
+// A list too long for a command line goes through a private temp file that is
+// gone once the run ends.
+func TestScrapeLongTargetListUsesAFile(t *testing.T) {
+	r := stubRunner(t)
+	r.CommandLineLimit = 2000
+	s, err := r.StartScrape(context.Background(), ScrapeOptions{Targets: manyTargets("stub://lines", 300)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(s.Args(), "--") || !strings.Contains(res.Stderr, "COUNT=300") {
+		t.Fatalf("args %q stderr %q", s.Args(), res.Stderr)
+	}
+	m := regexp.MustCompile(`TARGETSFILE=(\S+) MODE=(\d+)`).FindStringSubmatch(res.Stderr)
+	if m == nil {
+		t.Fatalf("no file reported: %q", res.Stderr)
+	}
+	if runtime.GOOS != "windows" && m[2] != "600" {
+		t.Errorf("mode %s", m[2])
+	}
+	if _, err := os.Stat(m[1]); !os.IsNotExist(err) {
+		t.Errorf("%s still exists", m[1])
+	}
+
+	short, err := r.StartScrape(context.Background(), ScrapeOptions{Targets: []string{"stub://lines"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := short.Wait(); err != nil || !slices.Contains(short.Args(), "--") {
+		t.Fatalf("a short list stays on the command line: %q %v", short.Args(), err)
+	}
+}
+
+func TestScrapeTargetsFileRemovedOnKill(t *testing.T) {
+	r := stubRunner(t)
+	r.CommandLineLimit = 2000
+	before := listTargetFiles(t)
+	s, err := r.StartScrape(context.Background(), ScrapeOptions{Targets: manyTargets("stub://ignore", 300), Grace: 50 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := listTargetFiles(t); len(after) != len(before)+1 {
+		t.Fatalf("expected one new targets file, got %v", after)
+	}
+	<-s.Events()
+	s.Stop()
+	res, _ := s.Wait()
+	if !res.Killed {
+		t.Fatalf("%+v", res)
+	}
+	if after := listTargetFiles(t); len(after) != len(before) {
+		t.Fatalf("targets file left behind after a kill: %v", after)
+	}
+}
+
+func TestScrapeTooLongForAnOldFss(t *testing.T) {
+	r := stubRunner(t)
+	r.CommandLineLimit = 2000
+	r.Env = append(r.Env, "FSSRUNNER_STUB_OLD=1")
+	// A fresh path, so the capability cache does not answer for the new stub.
+	link := filepath.Join(t.TempDir(), "fss-old")
+	if err := os.Link(r.Path, link); err != nil {
+		t.Skip("cannot link the test binary:", err)
+	}
+	r.Path = link
+	_, err := r.StartScrape(context.Background(), ScrapeOptions{Targets: manyTargets("stub://lines", 300)})
+	if !errors.Is(err, ErrCommandLineTooLong) {
+		t.Fatalf("err = %v", err)
+	}
+	s, err := r.StartScrape(context.Background(), ScrapeOptions{Targets: manyTargets("stub://lines", 3)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Wait(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCapabilities(t *testing.T) {
+	caps, err := stubRunner(t).Capabilities(context.Background())
+	if err != nil || !caps.ConfigEdit || !caps.TargetsFrom {
+		t.Fatalf("%+v %v", caps, err)
+	}
+}
+
+func listTargetFiles(t *testing.T) []string {
+	t.Helper()
+	m, err := filepath.Glob(filepath.Join(os.TempDir(), "fss-targets-*.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
 }

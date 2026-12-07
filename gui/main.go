@@ -32,6 +32,7 @@ func main() {
 		SettingsPath: settingsPath,
 		EmitEvent:    func(e bridge.ScrapeEvent) { app.Event.Emit(bridge.EventScrape, e) },
 		EmitFinished: func(f bridge.ScrapeFinished) { app.Event.Emit(bridge.EventScrapeFinished, f) },
+		OpenFile:     func(p string) error { return app.Browser.OpenFile(p) },
 	})
 
 	app = application.New(application.Options{

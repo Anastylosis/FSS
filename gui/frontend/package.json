@@ -9,7 +9,7 @@
     "build": "vite build --mode production",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "tsc src/lib/scrapeModel.ts --outDir node_modules/.cache/fss-test --module es2022 --target es2022 --strict --skipLibCheck && node --test src/lib/scrapeModel.test.mjs"
+    "test": "tsc src/lib/scrapeModel.ts src/lib/errors.ts --outDir node_modules/.cache/fss-test --module es2022 --target es2022 --strict --skipLibCheck && node --test src/lib/scrapeModel.test.mjs src/lib/errors.test.mjs"
   },
   "dependencies": {
     "@wailsio/runtime": "3.1.0"

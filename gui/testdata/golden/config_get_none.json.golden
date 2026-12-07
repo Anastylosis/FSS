@@ -1,0 +1,1 @@
+{"formatVersion":1,"command":"config get","ok":true,"result":{"path":"<DIRA>/fss/config.yaml","exists":false,"values":{"db":{"set":false,"value":""},"delay":{"set":false,"value":500},"out_dir":{"set":false,"value":"."},"output":{"set":false,"value":"json"}},"database":"","databaseExists":false,"defaultDatabase":"<DIRC>/fss/fss.db"},"error":null}

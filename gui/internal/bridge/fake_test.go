@@ -16,6 +16,11 @@ type fakeRunner struct {
 	docErr error
 	scrape func() (ScrapeRun, error)
 	hsWait func(ctx context.Context)
+	// cfg is what `config get` says; nil is a configured, existing database.
+	cfg    *fssrunner.ConfigGetResult
+	cfgErr error
+	oldFss bool
+	listed []fssrunner.StudiosQuery
 }
 
 func (f *fakeRunner) Handshake(ctx context.Context) (fssrunner.Handshake, error) {
@@ -33,8 +38,22 @@ func (f *fakeRunner) Version(context.Context) (fssrunner.VersionResult, error) {
 func (f *fakeRunner) Check(_ context.Context, u string) (fssrunner.CheckResult, error) {
 	return fssrunner.CheckResult{URL: u, Supported: true}, nil
 }
-func (f *fakeRunner) ListStudios(context.Context, fssrunner.StudiosQuery) (fssrunner.StudiosResult, error) {
+func (f *fakeRunner) ListStudios(_ context.Context, q fssrunner.StudiosQuery) (fssrunner.StudiosResult, error) {
+	f.listed = append(f.listed, q)
 	return fssrunner.StudiosResult{Count: 1}, nil
+}
+func (f *fakeRunner) ConfigGet(context.Context) (fssrunner.ConfigGetResult, error) {
+	if f.cfg != nil || f.cfgErr != nil {
+		var r fssrunner.ConfigGetResult
+		if f.cfg != nil {
+			r = *f.cfg
+		}
+		return r, f.cfgErr
+	}
+	return fssrunner.ConfigGetResult{Path: "/c", Exists: true, Database: "/d/fss.db", DatabaseExists: true}, nil
+}
+func (f *fakeRunner) Capabilities(context.Context) (fssrunner.Capabilities, error) {
+	return fssrunner.Capabilities{ConfigEdit: !f.oldFss, TargetsFrom: !f.oldFss}, nil
 }
 func (f *fakeRunner) Scenes(context.Context, fssrunner.ScenesQuery) (fssrunner.ScenesResult, error) {
 	return fssrunner.ScenesResult{Total: 3}, nil

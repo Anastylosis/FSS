@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Shell, Spinner, ToastHost, registerShortcuts, type NavItem } from './lib';
-  import { chooseFile, setFssPath, startup, toBridgeError, type Status } from './lib/api';
+  import { chooseFile, errorText, openExternal, setFssPath, startup, toBridgeError, type Status } from './lib/api';
+  import { checkForUpdatesOnStartup, dismissUpdates, type UpdateBanner as UpdateBannerData } from './lib/api/settings';
+  import { demoName, loadDemo, type DemoEntry } from './demo/registry';
+  import UpdateBanner from './UpdateBanner.svelte';
   import FssSetup from './FssSetup.svelte';
   import { router, navIdOf } from './lib/router.svelte';
   import ScrapeHost from './scrape/ScrapeHost.svelte';
@@ -21,15 +24,16 @@
   // Dev-only switch: ?gallery. Dead-code-eliminated from production builds.
   const showGallery = import.meta.env.DEV && new URLSearchParams(location.search).has('gallery');
   const galleryModule = showGallery ? import('./lib/Gallery.svelte') : undefined;
-  // Dev-only switch: ?demo=scrape feeds the scrape store a scripted run. Same elimination.
-  const showDemo = import.meta.env.DEV && new URLSearchParams(location.search).get('demo') === 'scrape';
-  const demoModule = showDemo ? import('./demo/DemoBar.svelte') : undefined;
+  // Dev-only switch: ?demo=<name> (see demo/registry.ts). Same elimination.
+  const showDemo = !!demoName;
+  let demo = $state<DemoEntry | null>(null);
 
   let fssStatus = $state<Status | null>(null);
   let busy = $state(false);
   let notice = $state('');
+  let updateBanner = $state<UpdateBannerData | null>(null);
 
-  const ready = $derived(fssStatus?.state === 'ready' || showDemo);
+  const ready = $derived(fssStatus?.state === 'ready' || !!demo);
   // Nothing to navigate to until fss works; the sidebar keeps its width either way.
   const shownNav = $derived(ready || showGallery ? nav : []);
 
@@ -38,7 +42,7 @@
     return {
       state: 'fss_failed', found: false, fssPath: '', source: '', configuredPath: '',
       fss: null, formatSupported: false, minFormatVersion: 0, maxFormatVersion: 0,
-      error: toBridgeError(e)
+      error: toBridgeError(e), needsNewerFss: false, capabilities: { configEdit: false, targetsFrom: false }
     };
   }
 
@@ -66,7 +70,7 @@
         notice = 'That file did not work as fss. Please choose the program named fss (fss.exe on Windows).';
       }
     } catch (e) {
-      notice = toBridgeError(e).message;
+      notice = errorText(toBridgeError(e));
     } finally {
       busy = false;
     }
@@ -78,9 +82,47 @@
     await load();
   }
 
+  // D9: once, after the window is up; never blocks and never complains.
+  let checkedUpdates = false;
+  $effect(() => {
+    if (fssStatus?.state !== 'ready' || checkedUpdates) return;
+    checkedUpdates = true;
+    void checkForUpdatesOnStartup().then((b) => (updateBanner = b));
+  });
+
+  async function dismissBanner() {
+    const b = updateBanner;
+    updateBanner = null;
+    if (!b || demo) return;
+    try {
+      await dismissUpdates(b.app?.latest ?? '', b.fss?.latest ?? '');
+    } catch {
+      // Not saved: the banner comes back next start, which is harmless.
+    }
+  }
+
+  function goToUpdates() {
+    router.go({ name: 'settings' });
+    scrollWhenShown('updates');
+  }
+
+  function scrollWhenShown(id: string, until = Date.now() + 3000) {
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    else if (Date.now() < until) requestAnimationFrame(() => scrollWhenShown(id, until));
+  }
+
   onMount(() => {
     const off = registerShortcuts();
-    if (!showGallery && !showDemo) void load();
+    if (showGallery) return off;
+    if (showDemo) {
+      void loadDemo().then((d) => {
+        demo = d;
+        // A hash in the URL (a Scenes page, say) wins over the demo's start screen.
+        if (d?.route && !location.hash) router.go(d.route);
+        updateBanner = d?.updateBanner ?? null;
+      });
+    } else void load();
     return off;
   });
 </script>
@@ -90,9 +132,14 @@
     {#await galleryModule then m}
       <m.default />
     {/await}
-  {:else if !fssStatus && !showDemo}
+  {:else if !fssStatus && !demo}
     <div class="center"><Spinner size={28} label="Checking for fss" /></div>
   {:else if ready}
+    {#if updateBanner}
+      <div class="update">
+        <UpdateBanner banner={updateBanner} onnotes={(u) => void openExternal(u)} onupdates={goToUpdates} ondismiss={dismissBanner} />
+      </div>
+    {/if}
     {#if route.name === 'library'}<Library />{/if}
     {#if route.name === 'add'}<AddStudio />{/if}
     {#if route.name === 'scenes'}<Scenes studio={route.studio} />{/if}
@@ -103,7 +150,7 @@
   {#snippet status()}
     {#if galleryModule}
       <span>Design gallery</span>
-    {:else if !fssStatus && !showDemo}
+    {:else if !fssStatus && !demo}
       <Spinner size={14} /><span>Checking fss…</span>
     {:else if ready}
       <ScrapeIndicator />
@@ -114,10 +161,11 @@
   {/snippet}
 </Shell>
 <ScrapeHost />
-{#if demoModule}{#await demoModule then m}<m.default />{/await}{/if}
+{#if demo?.Overlay}<demo.Overlay />{/if}
 <ToastHost />
 
 <style>
   .center { min-height: 60vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); text-align: center; }
   .ver { margin-left: auto; }
+  .update { max-width: 72rem; margin: 0 auto var(--space-4); }
 </style>

@@ -20,6 +20,8 @@ type Runner interface {
 	Creators(ctx context.Context, dir string) (fssrunner.CreatorsResult, error)
 	ConfigPath(ctx context.Context) (fssrunner.ConfigPathResult, error)
 	Doctor(ctx context.Context) (fssrunner.DoctorResult, error)
+	ConfigGet(ctx context.Context) (fssrunner.ConfigGetResult, error)
+	Capabilities(ctx context.Context) (fssrunner.Capabilities, error)
 	StartScrape(ctx context.Context, o fssrunner.ScrapeOptions) (ScrapeRun, error)
 }
 

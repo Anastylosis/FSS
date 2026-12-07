@@ -69,19 +69,23 @@ export interface UpdateBanner {
 
 /**
  * The startup check (D9). Call it once after the window is up. It respects the
- * "check on startup" setting inside the backend, fails silently, and returns what a
- * banner needs, or null when there is nothing to show.
+ * "check on startup" setting inside the backend, fails silently, leaves out versions
+ * whose banner was dismissed, and returns what a banner needs, or null when there is
+ * nothing to show.
  */
 export async function checkForUpdatesOnStartup(): Promise<UpdateBanner | null> {
   try {
-    const r = await bridge.Service.CheckForUpdatesOnStartup();
+    const [r, s] = await Promise.all([bridge.Service.CheckForUpdatesOnStartup(), bridge.Service.GetSettings()]);
     if (!r.checked) return null;
     const banner: UpdateBanner = {
-      app: r.app.available ? { latest: r.app.latest, notesUrl: r.app.notesUrl } : null,
-      fss: r.fss.available ? { current: r.fss.current, latest: r.fss.latest, notesUrl: r.fss.notesUrl } : null
+      app: r.app.available && r.app.latest !== s.dismissedApp ? { latest: r.app.latest, notesUrl: r.app.notesUrl } : null,
+      fss: r.fss.available && r.fss.latest !== s.dismissedFss ? { current: r.fss.current, latest: r.fss.latest, notesUrl: r.fss.notesUrl } : null
     };
     return banner.app || banner.fss ? banner : null;
   } catch {
     return null;
   }
 }
+
+/** Keeps the banner away until a release newer than these. */
+export const dismissUpdates = (app: string, fss: string) => call(bridge.Service.DismissUpdates(app, fss));

@@ -1,4 +1,4 @@
-// Dev-only fake backend for ?demo=settings. Loaded through a DEV-gated dynamic import,
+// Dev-only fake backend for ?demo=settings. Loaded through the DEV-only demo registry,
 // so none of it reaches the production bundle (marker: FSS_SETTINGS_DEMO_MARKER_5e27).
 import type { BridgeError, Status } from '../../lib/api';
 import type { FssUpdateResult, LibrarySettings, Settings, SettingsDriver, UpdateCheck } from '../../lib/api/settings';
@@ -17,7 +17,8 @@ function status(version: string): Status {
     state: 'ready', found: true, fssPath: '/home/ana/.local/bin/fss', source: 'setting',
     configuredPath: '/home/ana/.local/bin/fss',
     fss: { version, commit: 'a1b2c3d', date: '2026-11-20', channel: 'release', os: 'linux', arch: 'amd64', formatVersion: 1 },
-    formatSupported: true, minFormatVersion: 1, maxFormatVersion: 1, error: null
+    formatSupported: true, minFormatVersion: 1, maxFormatVersion: 1, error: null,
+    needsNewerFss: false, capabilities: { configEdit: true, targetsFrom: true }
   };
 }
 
@@ -31,7 +32,7 @@ const present: LibrarySettings = {
 
 export function demoConfig(flags: Set<string>): { driver: SettingsDriver; auto: string[] } {
   let current = 'v1.31.0';
-  let settings: Settings = { version: 1, fssPath: '', checkForUpdates: true };
+  let settings: Settings = { version: 1, fssPath: '', checkForUpdates: true, dismissedApp: '', dismissedFss: '' };
   let hasFile = !flags.has('noconfig');
   const fssLatest = flags.has('uptodate') ? current : 'v1.32.0';
 

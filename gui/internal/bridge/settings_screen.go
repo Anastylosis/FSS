@@ -151,10 +151,6 @@ func (s *Service) CreateConfigFile(ctx context.Context) (ConfigCreated, error) {
 	return ConfigCreated{Path: after.Path, Output: strings.TrimSpace(res.Output)}, nil
 }
 
-// opener starts the system's handler for a path; a package var so tests never
-// launch anything.
-var opener = systemOpen
-
 // OpenConfigFile opens fss's settings file in the system's default editor.
 // It takes no path: only the file `fss config path` reports can be opened.
 func (s *Service) OpenConfigFile(ctx context.Context) error {
@@ -162,7 +158,7 @@ func (s *Service) OpenConfigFile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return openerError(opener(cp.Path, false))
+	return openerError(s.openFile(cp.Path))
 }
 
 // RevealConfigFile shows the settings file in the system's file manager.
@@ -171,7 +167,7 @@ func (s *Service) RevealConfigFile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return openerError(opener(cp.Path, true))
+	return openerError(s.revealFile(cp.Path))
 }
 
 type configLocation struct{ Path string }
@@ -194,8 +190,10 @@ func openerError(err error) error {
 	return &BridgeError{Kind: KindProcess, Message: "Could not open the file. Open it yourself from the folder shown.", Detail: err.Error()}
 }
 
-// systemOpen hands path to the OS. With reveal it shows the file in the file
-// manager instead of opening it.
+// systemOpen hands path to the OS without waiting. With reveal it shows the
+// file in the file manager instead of opening it. Reveal does not use Wails'
+// Env.OpenFileManager: that runs the file manager on the UI thread and, on
+// Linux, kills one that has not detached within 10 seconds.
 func systemOpen(path string, reveal bool) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {

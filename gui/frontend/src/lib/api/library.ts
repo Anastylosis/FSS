@@ -1,6 +1,7 @@
 // Data access for the Library and Scenes screens, behind a seam the dev demo can swap.
 import * as real from '../api';
-import { toBridgeError } from '../api';
+import { isNotSetUp } from '../api';
+import { isDemo, loadDemo } from '../../demo/registry';
 import type { ScenesQuery, ScenesResult, StudiosQuery, StudiosResult, BridgeError } from '../api';
 
 export interface LibrarySource {
@@ -16,39 +17,27 @@ export const librarySource: LibrarySource = {
   scenes: (q) => current.scenes(q)
 };
 
-export type DemoModule = typeof import('../../screens/library/demo');
+export type DemoModule = typeof import('../../screens/library/library.demo');
+
+/** Swaps the data source; the dev demo uses it. */
+export function useLibrarySource(s: LibrarySource | null) {
+  current = s ?? realSource;
+}
 
 let demo: Promise<DemoModule | null> | undefined;
 
-/** Resolves once the right source is installed; null outside the dev demo. */
+/** Resolves once the right source is installed; the module only in the library demo. */
 export function ensureSource(): Promise<DemoModule | null> {
-  demo ??= (async () => {
-    if (import.meta.env.DEV && new URLSearchParams(location.search).getAll('demo').includes('library')) {
-      const m = await import('../../screens/library/demo');
-      current = m.demoSource;
-      return m;
-    }
-    return null;
-  })();
+  demo ??= isDemo('library') ? loadDemo().then((m) => m as unknown as DemoModule) : Promise.resolve(null);
   return demo;
 }
 
-/** The database is empty or was never created: not a failure, just a library with nothing in it. */
+/** No database is configured yet: the library is "not set up", which is not a failure. */
 export function isEmptyStore(e: BridgeError): boolean {
-  if (e.kind !== 'command') return false;
-  const m = e.message.toLowerCase();
-  return m.includes('no studios tracked') || m.includes('--db is required') || m.includes('no database');
+  return isNotSetUp(e);
 }
 
 /** A studio with no stored scenes makes `scenes` fail with a lookup error; it means "nothing yet". */
 export function isNoScenes(e: BridgeError): boolean {
   return e.kind === 'command' && e.message.toLowerCase().includes('no scenes matched');
-}
-
-/** Like toBridgeError, but keeps an error the api layer has already normalised. */
-export function asBridgeError(e: unknown): BridgeError {
-  if (e && typeof e === 'object' && typeof (e as BridgeError).kind === 'string' && typeof (e as BridgeError).message === 'string') {
-    return e as BridgeError;
-  }
-  return toBridgeError(e);
 }

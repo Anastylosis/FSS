@@ -41,6 +41,12 @@ Lint with the repository config: `golangci-lint run --config ../.golangci.yml`.
 
 ## Notes
 
+- Dev demos: `npm run dev` (or `wails3 dev`) and open `?demo=<name>`, where a file
+  `src/**/<name>.demo.ts` registers the demo (`scrape`, `library`, `add`, `settings`,
+  `firstrun`). Each demo replaces the backend with fakes; `&banner=app|fss|both` adds the
+  startup update banner. Production builds contain none of them: check `dist/` for the
+  `FSS_*MARKER*` strings.
+
 - Build metadata lives in `build/config.yml`; `wails3 task common:update:build-assets`
   regenerates the platform files from it and restores a default copyright line, so
   re-blank `LegalCopyright` / `NSHumanReadableCopyright` afterwards.

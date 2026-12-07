@@ -235,3 +235,47 @@ func TestDoctorKeepsResultWhenChecksFail(t *testing.T) {
 		t.Error("an empty result with an error must stay an error")
 	}
 }
+
+// The library is only asked for when a database is configured and exists.
+func TestLibraryReadsAreGated(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cfg     fssrunner.ConfigGetResult
+		code    string
+		listed  int
+		wantErr bool
+	}{
+		{"no database configured", fssrunner.ConfigGetResult{Exists: true}, CodeNotSetUp, 0, true},
+		{"configured, not created", fssrunner.ConfigGetResult{Exists: true, Database: "/d/fss.db"}, "", 0, false},
+		{"configured and there", fssrunner.ConfigGetResult{Exists: true, Database: "/d/fss.db", DatabaseExists: true}, "", 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := tc.cfg
+			r := &fakeRunner{hs: good(), cfg: &cfg}
+			h := newHarness(t, r)
+			res, err := h.svc.ListStudios(context.Background(), fssrunner.StudiosQuery{Limit: 25})
+			if be := MapError(err); (be != nil) != tc.wantErr || (be != nil && be.Code != tc.code) {
+				t.Fatalf("err = %v", err)
+			}
+			if len(r.listed) != tc.listed {
+				t.Fatalf("list-studios ran %d times", len(r.listed))
+			}
+			if !tc.wantErr && tc.listed == 0 && (res.Total == nil || *res.Total != 0 || res.Studios == nil) {
+				t.Fatalf("empty page = %+v", res)
+			}
+		})
+	}
+	r := &fakeRunner{hs: good(), cfgErr: &fssrunner.CommandError{Code: fssrunner.CodeConfig, Message: "parsing config"}}
+	h := newHarness(t, r)
+	if _, err := h.svc.ListStudios(context.Background(), fssrunner.StudiosQuery{}); MapError(err).Code != fssrunner.CodeConfig || len(r.listed) != 0 {
+		t.Fatalf("unreadable config: %v", err)
+	}
+}
+
+func TestStartupNeedsConfigCommands(t *testing.T) {
+	h := newHarness(t, &fakeRunner{hs: good(), oldFss: true})
+	st := h.svc.Startup(context.Background())
+	if st.State != StateTooOld || !st.NeedsNewerFss || st.Fss == nil {
+		t.Fatalf("%+v", st)
+	}
+}

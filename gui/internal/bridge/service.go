@@ -29,6 +29,7 @@ const (
 	StateTooNew      = "fss_too_new"
 	StateFailed      = "fss_failed"
 	handshakeTimeout = 5 * time.Second
+	capsTimeout      = 10 * time.Second
 	callTimeout      = 2 * time.Minute
 )
 
@@ -58,6 +59,10 @@ type Status struct {
 	MinFormatVersion int          `json:"minFormatVersion"`
 	MaxFormatVersion int          `json:"maxFormatVersion"`
 	Error            *BridgeError `json:"error"`
+	// NeedsNewerFss: the formatVersion fits, but this fss predates commands
+	// the app needs (Capabilities says which).
+	NeedsNewerFss bool                   `json:"needsNewerFss"`
+	Capabilities  fssrunner.Capabilities `json:"capabilities"`
 }
 
 // ScrapeOptions are the inputs the screens control.
@@ -98,6 +103,10 @@ type Config struct {
 	EmitEvent    func(ScrapeEvent)
 	EmitFinished func(ScrapeFinished)
 	Logf         func(format string, args ...any)
+	// OpenFile opens a file with its default application; RevealFile shows it
+	// in the file manager. main wires OpenFile to Wails; tests inject both.
+	OpenFile   func(path string) error
+	RevealFile func(path string) error
 }
 
 // Service is bound to the frontend; every exported method is callable there.
@@ -108,6 +117,8 @@ type Service struct {
 	emitEvent    func(ScrapeEvent)
 	emitFinished func(ScrapeFinished)
 	logf         func(string, ...any)
+	openFile     func(string) error
+	revealFile   func(string) error
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -117,12 +128,20 @@ type Service struct {
 	runner     Runner
 	runnerPath string
 	run        ScrapeRun
+	updating   bool
 }
 
 func New(c Config) *Service {
 	s := &Service{
 		store: settingsStore{path: c.SettingsPath}, newRunner: c.NewRunner, locate: c.Locate,
 		emitEvent: c.EmitEvent, emitFinished: c.EmitFinished, logf: c.Logf,
+		openFile: c.OpenFile, revealFile: c.RevealFile,
+	}
+	if s.openFile == nil {
+		s.openFile = func(p string) error { return systemOpen(p, false) }
+	}
+	if s.revealFile == nil {
+		s.revealFile = func(p string) error { return systemOpen(p, true) }
 	}
 	if s.logf == nil {
 		s.logf = log.Printf
@@ -200,7 +219,22 @@ func (s *Service) probe(ctx context.Context, explicit string) Status {
 		OS: hs.OS, Arch: hs.Arch, FormatVersion: hs.FormatVersion,
 	}
 	st.FormatSupported = hs.Supported(MinFormatVersion, MaxFormatVersion)
+	if st.FormatSupported {
+		// Its own budget: two more process starts on a cold machine.
+		cctx, ccancel := context.WithTimeout(ctx, capsTimeout)
+		defer ccancel()
+		caps, err := s.runnerFor(path).Capabilities(cctx)
+		if err != nil {
+			st.Error = MapError(err)
+			return st
+		}
+		st.Capabilities = caps
+		// formatVersion is still 1, but the library needs `config get`.
+		st.NeedsNewerFss = !caps.ConfigEdit
+	}
 	switch {
+	case st.FormatSupported && st.NeedsNewerFss:
+		st.State = StateTooOld
 	case st.FormatSupported:
 		st.State = StateReady
 	case hs.FormatVersion < MinFormatVersion:
@@ -299,12 +333,56 @@ func call[T any](ctx context.Context, s *Service, f func(context.Context, Runner
 	return v, errOrNil(err)
 }
 
-func (s *Service) ListStudios(ctx context.Context, query fssrunner.StudiosQuery) (fssrunner.StudiosResult, error) {
-	return call(ctx, s, func(c context.Context, r Runner) (fssrunner.StudiosResult, error) { return r.ListStudios(c, query) })
+var errNotSetUp = &BridgeError{Kind: KindCommand, Code: CodeNotSetUp, Message: "The library is not set up yet."}
+
+// configuredDB reports whether the database fss is configured with exists. No
+// database configured is errNotSetUp. A read only asks for the database once
+// both hold, so looking at the library never creates one.
+func configuredDB(ctx context.Context, r Runner) (bool, error) {
+	cg, err := r.ConfigGet(ctx)
+	if err != nil {
+		return false, err
+	}
+	if cg.Database == "" {
+		return false, errNotSetUp
+	}
+	return cg.DatabaseExists, nil
 }
 
+// ListStudios lists the configured library. With no database configured it
+// fails with CodeNotSetUp; with one not created yet it is an empty page.
+func (s *Service) ListStudios(ctx context.Context, query fssrunner.StudiosQuery) (fssrunner.StudiosResult, error) {
+	return call(ctx, s, func(c context.Context, r Runner) (fssrunner.StudiosResult, error) {
+		if query.DB == "" {
+			exists, err := configuredDB(c, r)
+			if err != nil || !exists {
+				return emptyStudios(query), err
+			}
+		}
+		return r.ListStudios(c, query)
+	})
+}
+
+func emptyStudios(q fssrunner.StudiosQuery) fssrunner.StudiosResult {
+	zero, more, limit := 0, false, q.Limit
+	if limit == 0 {
+		limit = 50
+	}
+	offset := q.Offset
+	return fssrunner.StudiosResult{Total: &zero, Offset: &offset, Limit: &limit, HasMore: &more, Studios: []fssrunner.Studio{}}
+}
+
+// Scenes reads the configured database the same way ListStudios does.
 func (s *Service) Scenes(ctx context.Context, query fssrunner.ScenesQuery) (fssrunner.ScenesResult, error) {
-	return call(ctx, s, func(c context.Context, r Runner) (fssrunner.ScenesResult, error) { return r.Scenes(c, query) })
+	return call(ctx, s, func(c context.Context, r Runner) (fssrunner.ScenesResult, error) {
+		if query.Source.UseDB && query.Source.DB == "" {
+			exists, err := configuredDB(c, r)
+			if err != nil || !exists {
+				return fssrunner.ScenesResult{Source: fssrunner.ScenesSource{Kind: "db"}, Offset: query.Offset, Limit: query.Limit, Scenes: []fssrunner.Scene{}}, err
+			}
+		}
+		return r.Scenes(c, query)
+	})
 }
 
 func (s *Service) Check(ctx context.Context, url string) (fssrunner.CheckResult, error) {
@@ -346,6 +424,9 @@ func (s *Service) StartScrape(options ScrapeOptions) (string, error) {
 	defer s.mu.Unlock()
 	if s.run != nil {
 		return "", errOrNil(fssrunner.ErrBusy)
+	}
+	if s.updating {
+		return "", busyError("fss is being updated. Start the update of your studios when it has finished.")
 	}
 	run, err := r.StartScrape(s.ctx, fssrunner.ScrapeOptions{
 		Targets: options.Targets, Flags: options.Flags,

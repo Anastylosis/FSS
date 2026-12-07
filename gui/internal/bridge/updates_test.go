@@ -135,10 +135,9 @@ func TestUpdateFssRefusesWhileScraping(t *testing.T) {
 }
 
 func TestUpdateFssOnlyOneAtATime(t *testing.T) {
-	updating.Store(true)
-	defer updating.Store(false)
 	u := &updRunner{fakeRunner: &fakeRunner{hs: good()}}
 	h := newUpdHarness(t, u)
+	h.svc.updating = true
 	_, err := h.svc.UpdateFss(context.Background())
 	if be := MapError(err); be == nil || be.Kind != KindBusy {
 		t.Fatalf("err = %v", err)
@@ -152,7 +151,7 @@ func TestUpdateFssRunError(t *testing.T) {
 	if be := MapError(err); be == nil || be.Kind != KindProcess {
 		t.Fatalf("err = %v", err)
 	}
-	if updating.Load() {
+	if h.svc.updating {
 		t.Fatal("update flag left set")
 	}
 }
@@ -364,5 +363,56 @@ func TestCappedBuffer(t *testing.T) {
 	_, _ = b.Write([]byte("defgh"))
 	if n != 3 || b.String() != "abcde" {
 		t.Fatalf("got %q", b.String())
+	}
+}
+
+// The update replaces the binary a scrape would run, so no scrape may start
+// while it runs.
+func TestStartScrapeRefusedWhileUpdating(t *testing.T) {
+	fr := &fakeRunner{hs: good()}
+	fr.scrape = func() (ScrapeRun, error) { return newFakeRun(), nil }
+	release := make(chan struct{})
+	entered := make(chan struct{})
+	u := &updRunner{fakeRunner: fr, text: TextResult{Output: outCurrent}}
+	u.after = func() {
+		close(entered)
+		<-release
+	}
+	h := newUpdHarness(t, u)
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.svc.UpdateFss(context.Background())
+		done <- err
+	}()
+	<-entered
+	_, err := h.svc.StartScrape(ScrapeOptions{Targets: []string{"https://x.example"}})
+	if be := MapError(err); be == nil || be.Kind != KindBusy {
+		t.Fatalf("scrape during an update: %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	run := newFakeRun()
+	fr.scrape = func() (ScrapeRun, error) { return run, nil }
+	if _, err := h.svc.StartScrape(ScrapeOptions{Targets: []string{"https://x.example"}}); err != nil {
+		t.Fatalf("scrape after the update: %v", err)
+	}
+	close(run.events)
+	close(run.done)
+	<-h.finished
+}
+
+func TestDismissUpdatesPersists(t *testing.T) {
+	h := newHarness(t, &fakeRunner{hs: good()})
+	if _, err := h.svc.DismissUpdates("v0.4.0", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.DismissUpdates("", "v1.32.0"); err != nil {
+		t.Fatal(err)
+	}
+	again := New(Config{SettingsPath: h.settings, Logf: func(string, ...any) {}})
+	if st := again.GetSettings(); st.DismissedApp != "v0.4.0" || st.DismissedFss != "v1.32.0" || !st.CheckForUpdates {
+		t.Fatalf("%+v", st)
 	}
 }

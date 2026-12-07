@@ -26,6 +26,9 @@ type Runner struct {
 	Env         []string // appended to the GUI's own environment
 	Dir         string
 	StderrLimit int // bytes of stderr kept per call; 0 means DefaultStderrLimit
+	// CommandLineLimit is where a scrape switches to --targets-from; 0 means
+	// DefaultCommandLineLimit.
+	CommandLineLimit int
 
 	mu     sync.Mutex
 	active *Scrape

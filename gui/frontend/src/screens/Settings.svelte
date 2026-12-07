@@ -10,12 +10,14 @@
   import FssSection from './settings/FssSection.svelte';
   import LibrarySection from './settings/LibrarySection.svelte';
   import UpdatesSection from './settings/UpdatesSection.svelte';
+  import { isDemo, loadDemo } from '../demo/registry';
+  type SettingsDemoModule = typeof import('./settings/settings.demo');
 
   // Dev-only: ?demo=settings&sstate=available,package,noconfig fakes every state. Dead code in production.
   const params = new URLSearchParams(location.search);
-  const showDemo = import.meta.env.DEV && (params.get('demo') === 'settings' || params.has('settingsdemo'));
+  const showDemo = isDemo('settings');
   const flags = new Set((params.get('sstate') ?? '').split(',').filter(Boolean));
-  const demoModule = showDemo ? import('./settings/demo') : undefined;
+  const demoModule = showDemo ? (loadDemo() as Promise<SettingsDemoModule | null>) : undefined;
 
   let driver = $state<SettingsDriver>(realDriver);
   let auto = $state<string[]>([]);
@@ -42,7 +44,7 @@
     if (demoModule) {
       if (params.has('static')) document.head.append(Object.assign(document.createElement('style'), { textContent: '*{transition:none!important;animation:none!important}' }));
       const m = await demoModule;
-      ({ driver, auto } = m.demoConfig(flags));
+      if (m) ({ driver, auto } = m.demoConfig(flags));
     }
     try {
       [status, settings, appVersion] = await Promise.all([driver.startup(), driver.getSettings(), driver.appVersion()]);

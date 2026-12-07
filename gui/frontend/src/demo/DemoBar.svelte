@@ -1,11 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Button, theme } from '../lib';
+  import { Button } from '../lib';
   import { scrape } from '../lib/scrape.svelte';
-  import { DemoDriver, modeFor, targetsFor, type Scenario } from './driver';
-
-  const driver = new DemoDriver();
-  scrape.useDriver(driver);
+  import { modeFor, targetsFor, type Scenario } from './driver';
+  import { driver } from './base';
 
   const params = new URLSearchParams(location.search);
   const buttons: { s: Scenario; label: string }[] = [
@@ -29,9 +27,7 @@
   }
 
   onMount(() => {
-    const t = params.get('theme');
-    if (t === 'dark' || t === 'light') theme.set(t);
-    const s = params.get('state') as Scenario | null;
+    const s = params.get('run') as Scenario | null;
     if (s) void play(s);
   });
 </script>

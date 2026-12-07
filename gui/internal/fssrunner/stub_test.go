@@ -50,6 +50,21 @@ func stubMain(args []string) int {
 		if a == "--" && i+1 < len(args) {
 			target = args[i+1]
 		}
+		if f, ok := strings.CutPrefix(a, "--targets-from="); ok {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				return 96
+			}
+			if fi, err := os.Stat(f); err == nil {
+				fmt.Fprintf(os.Stderr, "TARGETSFILE=%s MODE=%o\n", f, fi.Mode().Perm())
+			}
+			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+			fmt.Fprintf(os.Stderr, "COUNT=%d\n", len(lines))
+			target = lines[0]
+		}
+	}
+	if len(args) == 2 && args[1] == "--help" {
+		return stubHelp(args[0])
 	}
 	switch args[0] {
 	case "version":
@@ -66,6 +81,25 @@ func stubMain(args []string) int {
 		return stubScrape(target, args)
 	}
 	return 99
+}
+
+// stubHelp mimics fss's help; FSSRUNNER_STUB_OLD=1 plays an fss without the
+// newer commands and flags.
+func stubHelp(cmd string) int {
+	old := os.Getenv("FSSRUNNER_STUB_OLD") == "1"
+	switch cmd {
+	case "config":
+		fmt.Println("Manage FSS configuration\n\nAvailable Commands:\n  init        Create a default config file\n  path        Print the config file path")
+		if !old {
+			fmt.Println("  get         Print settings\n  set         Change one setting")
+		}
+	case "scrape":
+		fmt.Println("Flags:\n      --stale string   only scrape studios not scraped within this window")
+		if !old {
+			fmt.Println("      --targets-from string   also scrape the studio URLs listed in this file")
+		}
+	}
+	return 0
 }
 
 func stubGolden(name string) int {

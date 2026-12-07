@@ -1,4 +1,4 @@
-// Dev-only fake backend for ?demo=scrape&demo=library, loaded through a DEV-gated dynamic import
+// Dev-only fake backend for ?demo=library, loaded through the DEV-only demo registry
 // so none of it reaches the production bundle (marker: FSS_DEMO_LIBRARY_4b7e).
 import type { BridgeError, Scene, ScenesQuery, ScenesResult, Studio, StudiosQuery, StudiosResult } from '../../lib/api';
 import type { LibrarySource } from '../../lib/api/library';
@@ -68,7 +68,7 @@ function fail(e: Partial<BridgeError>): never {
 
 function modeError() {
   if (demoState.mode === 'nodb') {
-    fail({ kind: 'command', code: 'invalid_args', message: '--db is required (pass --db for the default location, or --db /path/to/file.db)' });
+    fail({ kind: 'command', code: 'not_set_up', message: 'The library is not set up yet.' });
   }
   if (demoState.mode === 'error') {
     fail({ kind: 'process', code: '', message: 'fss did not return a usable answer: exit status 2', detail: 'panic: sample failure for the demo\n\tgoroutine 1 [running]:\n\tmain.main()' });

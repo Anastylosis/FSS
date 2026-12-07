@@ -16,6 +16,10 @@ type Settings struct {
 	Version         int    `json:"version"`
 	FssPath         string `json:"fssPath"`
 	CheckForUpdates bool   `json:"checkForUpdates"`
+	// DismissedApp and DismissedFss are the newest versions whose startup
+	// banner was closed; a newer release shows it again.
+	DismissedApp string `json:"dismissedApp"`
+	DismissedFss string `json:"dismissedFss"`
 }
 
 func defaultSettings() Settings {

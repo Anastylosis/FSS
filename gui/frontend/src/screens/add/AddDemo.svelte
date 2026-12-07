@@ -1,12 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Button, Switch } from '../../lib';
-  import { useChecker } from './checker';
-  import { EXAMPLES, demoChecker, demoState } from './demo.svelte';
+  import { EXAMPLES, demoState } from './demo.svelte';
 
   let { onpick }: { onpick: (url: string) => void } = $props();
-
-  useChecker(demoChecker);
 
   onMount(() => {
     const p = new URLSearchParams(location.search);

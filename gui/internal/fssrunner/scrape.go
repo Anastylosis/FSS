@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,6 +15,60 @@ import (
 
 // DefaultGrace is how long Stop waits after closing stdin before killing.
 const DefaultGrace = 15 * time.Second
+
+// DefaultCommandLineLimit keeps a scrape's command line well under Windows'
+// 32,767-character limit; longer target lists go through --targets-from.
+const DefaultCommandLineLimit = 24_000
+
+// ErrCommandLineTooLong means the targets do not fit on a command line and
+// this fss is too old to read them from a file.
+var ErrCommandLineTooLong = errors.New("fssrunner: too many targets for one command line, and this fss cannot read them from a file")
+
+// withTargets puts the targets after "--", or in a private temp file passed
+// as --targets-from when the command line would be too long.
+func (r *Runner) withTargets(ctx context.Context, args, targets []string) ([]string, string, error) {
+	if len(targets) == 0 {
+		return args, "", nil
+	}
+	inline := append(append(append([]string(nil), args...), "--"), targets...)
+	limit := r.CommandLineLimit
+	if limit <= 0 {
+		limit = DefaultCommandLineLimit
+	}
+	if commandLineLength(r.Path, inline) <= limit {
+		return inline, "", nil
+	}
+	caps, err := r.Capabilities(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	if !caps.TargetsFrom {
+		return nil, "", ErrCommandLineTooLong
+	}
+	f, err := os.CreateTemp("", "fss-targets-*.txt")
+	if err != nil {
+		return nil, "", err
+	}
+	name := f.Name()
+	_, werr := f.WriteString(strings.Join(targets, "\n") + "\n")
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		_ = os.Remove(name)
+		return nil, "", werr
+	}
+	return append(append([]string(nil), args...), "--targets-from="+name), name, nil
+}
+
+// commandLineLength over-counts: every argument as if quoted.
+func commandLineLength(path string, args []string) int {
+	n := len(path) + 3
+	for _, a := range args {
+		n += len(a) + 3
+	}
+	return n
+}
 
 type ScrapeOptions struct {
 	Targets []string
@@ -41,13 +96,14 @@ type ScrapeResult struct {
 // then call Wait; or never read Events and just call Wait, which discards
 // what was not received.
 type Scrape struct {
-	r      *Runner
-	cmd    *exec.Cmd
-	args   []string
-	stdin  io.WriteCloser
-	stdout *os.File
-	stderr *tailBuffer
-	grace  time.Duration
+	targetsFile string
+	r           *Runner
+	cmd         *exec.Cmd
+	args        []string
+	stdin       io.WriteCloser
+	stdout      *os.File
+	stderr      *tailBuffer
+	grace       time.Duration
 
 	q      *eventQueue
 	events chan Event
@@ -87,9 +143,6 @@ func (r *Runner) StartScrape(ctx context.Context, o ScrapeOptions) (*Scrape, err
 		args = append(args, "--cancel-on-stdin-eof")
 	}
 	args = append(args, o.Flags...)
-	if len(o.Targets) > 0 {
-		args = append(append(args, "--"), o.Targets...)
-	}
 	grace := o.Grace
 	if grace <= 0 {
 		grace = DefaultGrace
@@ -100,9 +153,19 @@ func (r *Runner) StartScrape(ctx context.Context, o ScrapeOptions) (*Scrape, err
 	if r.active != nil {
 		return nil, ErrBusy
 	}
+	args, targetsFile, err := r.withTargets(ctx, args, o.Targets)
+	if err != nil {
+		return nil, err
+	}
+	removeTargets := func() {
+		if targetsFile != "" {
+			_ = os.Remove(targetsFile)
+		}
+	}
 	cmd, stderr := r.command(args)
 	pr, pw, err := os.Pipe()
 	if err != nil {
+		removeTargets()
 		return nil, err
 	}
 	cmd.Stdout = pw
@@ -110,17 +173,20 @@ func (r *Runner) StartScrape(ctx context.Context, o ScrapeOptions) (*Scrape, err
 	if err != nil {
 		_ = pr.Close()
 		_ = pw.Close()
+		removeTargets()
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
 		_ = pr.Close()
 		_ = pw.Close()
+		removeTargets()
 		return nil, &ProcessError{Args: args, ExitCode: -1, Err: err}
 	}
 	_ = pw.Close()
 
 	s := &Scrape{
-		r: r, cmd: cmd, args: args, stdin: stdin, stdout: pr, stderr: stderr, grace: grace,
+		targetsFile: targetsFile,
+		r:           r, cmd: cmd, args: args, stdin: stdin, stdout: pr, stderr: stderr, grace: grace,
 		q:          newEventQueue(),
 		events:     make(chan Event, 16),
 		stopReq:    make(chan struct{}),
@@ -224,6 +290,9 @@ func (s *Scrape) wait() {
 	<-s.watchDone
 	s.closeStdin()
 
+	if s.targetsFile != "" {
+		_ = os.Remove(s.targetsFile)
+	}
 	s.res, s.resErr = s.result(waitErr)
 	s.r.mu.Lock()
 	if s.r.active == s {

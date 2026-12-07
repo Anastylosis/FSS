@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/Anastylosis/FSS/gui/internal/fssrunner"
@@ -84,6 +83,25 @@ func (s *Service) CheckForUpdatesOnStartup(ctx context.Context) (UpdateCheck, er
 		return UpdateCheck{}, nil
 	}
 	return s.checkUpdates(ctx), nil
+}
+
+// DismissUpdates remembers the versions the startup banner was closed for, in
+// the app's own settings file, so the banner stays away until a newer one.
+func (s *Service) DismissUpdates(app, fss string) (Settings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.settings
+	if app != "" {
+		next.DismissedApp = app
+	}
+	if fss != "" {
+		next.DismissedFss = fss
+	}
+	if err := s.store.save(next); err != nil {
+		return s.settings, &BridgeError{Kind: KindSettings, Message: "Could not save the setting.", Detail: err.Error()}
+	}
+	s.settings = next
+	return next, nil
 }
 
 func (s *Service) checkUpdates(ctx context.Context) UpdateCheck {
@@ -320,8 +338,6 @@ func (c *cappedBuffer) String() string {
 	return c.buf.String()
 }
 
-var updating atomic.Bool
-
 func busyError(msg string) error {
 	return &BridgeError{Kind: KindBusy, Code: "busy", Message: msg}
 }
@@ -330,17 +346,24 @@ func busyError(msg string) error {
 // it never runs a package manager or sudo: when something else owns fss, the
 // result carries the command for the user to run.
 func (s *Service) UpdateFss(ctx context.Context) (FssUpdateResult, error) {
+	// One critical section with StartScrape's check, so neither can slip in.
 	s.mu.Lock()
-	scraping := s.run != nil
-	explicit := s.settings.FssPath
-	s.mu.Unlock()
-	if scraping {
+	switch {
+	case s.run != nil:
+		s.mu.Unlock()
 		return FssUpdateResult{}, busyError("A scrape is running. Wait for it to finish, or stop it, then update fss.")
-	}
-	if !updating.CompareAndSwap(false, true) {
+	case s.updating:
+		s.mu.Unlock()
 		return FssUpdateResult{}, busyError("An update is already running.")
 	}
-	defer updating.Store(false)
+	s.updating = true
+	explicit := s.settings.FssPath
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.updating = false
+		s.mu.Unlock()
+	}()
 
 	r, err := s.current()
 	if err != nil {

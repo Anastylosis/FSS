@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { Button, Dialog, EmptyState, Icon, Pagination, SearchInput, Select, StatusPill, Table, TextInput, toasts, type Column, type Sort } from '../lib';
-  import { type BridgeError, type Studio } from '../lib/api';
-  import { asBridgeError, ensureSource, isEmptyStore, librarySource, type DemoModule } from '../lib/api/library';
+  import { errorText, toBridgeError, type BridgeError, type Studio } from '../lib/api';
+  import { ensureSource, isEmptyStore, librarySource, type DemoModule } from '../lib/api/library';
   import { router } from '../lib/router.svelte';
   import { scrape } from '../lib/scrape.svelte';
   import ErrorBanner from './library/ErrorBanner.svelte';
@@ -67,7 +67,7 @@
       loaded = true;
     } catch (e) {
       if (!current()) return;
-      const err = asBridgeError(e);
+      const err = toBridgeError(e);
       rows = [];
       total = 0;
       if (isEmptyStore(err)) {
@@ -122,7 +122,7 @@
       await scrape.start({ targets, mode: 'incremental', label });
       selected = [];
     } catch (e) {
-      toasts.push(asBridgeError(e).message, { kind: 'error' });
+      toasts.push(errorText(toBridgeError(e)), { kind: 'error' });
     }
   }
 
@@ -163,7 +163,7 @@
       dueError = null;
     } catch (e) {
       if (!current()) return;
-      dueError = asBridgeError(e);
+      dueError = toBridgeError(e);
     }
     counting = false;
   }

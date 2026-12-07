@@ -2,6 +2,7 @@
 import { Browser, Clipboard, Dialogs, Events } from '@wailsio/runtime';
 import * as bridge from '../../bindings/github.com/Anastylosis/FSS/gui/internal/bridge';
 import * as eventNames from '../../bindings/events';
+import { toBridgeError as toShape } from './errors';
 import type * as fss from '../../bindings/github.com/Anastylosis/FSS/gui/internal/fssrunner/models';
 
 export type {
@@ -23,15 +24,10 @@ export const RELEASES_URL = 'https://github.com/Anastylosis/FSS/releases';
 export type ErrorKind =
   | 'command' | 'process' | 'not_found' | 'busy' | 'timeout' | 'canceled' | 'settings' | 'internal';
 
-/** Normalises any rejection to the bridge's error shape. */
-export function toBridgeError(e: unknown): bridge.BridgeError {
-  const cause = (e as { cause?: unknown } | null)?.cause;
-  if (cause && typeof cause === 'object' && 'kind' in cause && 'message' in cause) {
-    return cause as bridge.BridgeError;
-  }
-  const message = e instanceof Error ? e.message : typeof e === 'string' ? e : 'Something went wrong.';
-  return { kind: 'internal', code: '', message, detail: '' };
-}
+export { errorDetail, errorText, isNotSetUp } from './errors';
+
+/** Normalises any rejection to the bridge's error shape; idempotent on one already normalised. */
+export const toBridgeError = (e: unknown): bridge.BridgeError => toShape(e);
 
 export function isErrorKind(e: unknown, kind: ErrorKind): boolean {
   return toBridgeError(e).kind === kind;

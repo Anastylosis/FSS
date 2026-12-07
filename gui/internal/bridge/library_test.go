@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -99,33 +98,9 @@ func TestRealLibraryQueries(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	// Before any config exists: what does the library screen get?
-	before, err := s.ListStudios(ctx, fssrunner.StudiosQuery{Limit: 10})
-	t.Logf("no config: result=%+v err=%v", before, err)
-	if err == nil && (before.Total == nil || *before.Total != 0) {
-		t.Errorf("fresh library should be empty: %+v", before)
-	}
-	_, statErr := os.Stat(filepath.Join(dirs["XDG_DATA_HOME"], "fss", "fss.db"))
-	t.Logf("a read created the default database: %v", statErr == nil)
-
-	_, err = s.Scenes(ctx, fssrunner.ScenesQuery{Source: fssrunner.SceneSource{UseDB: true, FromStudio: []string{"https://a.example/x"}}})
-	var be *BridgeError
-	if !errors.As(err, &be) {
-		t.Fatalf("scenes on an empty database: err = %v", err)
-	}
-	t.Logf("scenes on an empty database: kind=%s code=%s message=%q", be.Kind, be.Code, be.Message)
-	if be.Kind != KindCommand || !strings.Contains(strings.ToLower(be.Message), "no studios tracked") {
-		t.Errorf("the screens match on this wording: %+v", be)
-	}
-
 	dbPath := filepath.Join(tmp, "library.db")
-	cfgDir := filepath.Join(dirs["XDG_CONFIG_HOME"], "fss")
-	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte("db: "+filepath.ToSlash(dbPath)+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	readsCreateNothing(t, s, tmp, filepath.Join(dirs["XDG_CONFIG_HOME"], "fss"), dbPath)
+
 	in := filepath.Join(tmp, "in")
 	if err := os.Mkdir(in, 0o755); err != nil {
 		t.Fatal(err)
@@ -192,5 +167,74 @@ func TestRealLibraryQueries(t *testing.T) {
 	none, err := s.Scenes(ctx, fssrunner.ScenesQuery{Source: fssrunner.SceneSource{UseDB: true, FromStudio: []string{"https://nothing.example/"}}})
 	if err != nil || none.Total != 0 || len(none.Scenes) != 0 {
 		t.Errorf("unknown studio should be an empty page: %+v %v", none, err)
+	}
+}
+
+// readsCreateNothing: reads never create a database, neither before a config
+// exists nor when the configured one has not been created yet. It leaves a
+// config naming dbPath behind.
+func readsCreateNothing(t *testing.T, s *Service, tmp, cfgDir, dbPath string) {
+	t.Helper()
+	ctx := context.Background()
+	before := treeOf(t, tmp)
+	_, err := s.ListStudios(ctx, fssrunner.StudiosQuery{Limit: 10})
+	if be := MapError(err); be == nil || be.Code != CodeNotSetUp {
+		t.Fatalf("no config: want not_set_up, got %v", err)
+	}
+	_, err = s.Scenes(ctx, fssrunner.ScenesQuery{Source: fssrunner.SceneSource{UseDB: true, FromStudio: []string{"https://a.example/x"}}})
+	if be := MapError(err); be == nil || be.Code != CodeNotSetUp {
+		t.Fatalf("scenes, no config: want not_set_up, got %v", err)
+	}
+	sameTree(t, before, treeOf(t, tmp))
+
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte("db: "+filepath.ToSlash(dbPath)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before = treeOf(t, tmp)
+	empty, err := s.ListStudios(ctx, fssrunner.StudiosQuery{Limit: 10})
+	if err != nil || empty.Total == nil || *empty.Total != 0 || empty.Studios == nil {
+		t.Fatalf("configured, not created yet: %+v %v", empty, err)
+	}
+	noScenes, err := s.Scenes(ctx, fssrunner.ScenesQuery{Source: fssrunner.SceneSource{UseDB: true, FromStudio: []string{"https://a.example/x"}}})
+	if err != nil || noScenes.Total != 0 {
+		t.Fatalf("scenes, configured, not created yet: %+v %v", noScenes, err)
+	}
+	sameTree(t, before, treeOf(t, tmp))
+	if _, err := os.Stat(dbPath); !os.IsNotExist(err) {
+		t.Fatal("a read created the configured database")
+	}
+}
+
+// treeOf lists every path under root, so a test can prove a call wrote nothing.
+func treeOf(t *testing.T, root string) map[string]bool {
+	t.Helper()
+	out := map[string]bool{}
+	err := filepath.WalkDir(root, func(p string, _ os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		out[p] = true
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func sameTree(t *testing.T, before, after map[string]bool) {
+	t.Helper()
+	for p := range after {
+		if !before[p] {
+			t.Errorf("created %s", p)
+		}
+	}
+	for p := range before {
+		if !after[p] {
+			t.Errorf("removed %s", p)
+		}
 	}
 }

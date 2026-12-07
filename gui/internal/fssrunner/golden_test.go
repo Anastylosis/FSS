@@ -69,6 +69,19 @@ var goldenDecoders = map[string]func(t *testing.T, b []byte){
 			t.Errorf("%+v", r)
 		}
 	},
+	"config_get.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[ConfigGetResult](t, b).Result
+		db := r.Values["db"]
+		if !r.Exists || !db.Set || db.Value != "default" || r.Database == "" || r.DatabaseExists || r.Values["delay"].Value != float64(500) {
+			t.Errorf("%+v", r)
+		}
+	},
+	"config_get_none.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[ConfigGetResult](t, b).Result
+		if r.Exists || r.Values["db"].Set || r.Database != "" || r.DefaultDatabase == "" || len(r.Values) != 4 {
+			t.Errorf("%+v", r)
+		}
+	},
 	"creators.json.golden": func(t *testing.T, b []byte) {
 		r := decodeStrict[CreatorsResult](t, b).Result
 		if r.Count != 1 || len(r.Creators[0].Stores) != 2 {
