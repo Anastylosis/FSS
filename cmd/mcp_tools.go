@@ -174,7 +174,7 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 			return nil, listStudiosResult{}, mcpToolError(err)
 		}
 		db := "default"
-		res, err := listStudiosCore(ctx, c, &db)
+		res, err := listStudiosCore(ctx, c, listStudiosOpts{db: &db})
 		if err != nil {
 			return nil, listStudiosResult{}, mcpToolError(err)
 		}

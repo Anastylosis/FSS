@@ -159,4 +159,17 @@ type Store interface {
 	// keeps them in a table made on first use, the flat store in RunAckName.
 	AckRuns(key StudioKey, ack RunAck) error
 	RunAcks() ([]RunAck, error)
+
+	// ListStudiosPage filters, orders and pages studios in the database and
+	// reports how many matched before paging. Empty for the flat store.
+	ListStudiosPage(q StudioQuery) ([]models.Studio, int, error)
+}
+
+// StudioQuery selects one page of studios. Limit 0 means no limit.
+type StudioQuery struct {
+	Filter string // case-insensitive substring of name or URL
+	Sort   string // "added" (default), "name" or "scraped"
+	Asc    bool
+	Limit  int
+	Offset int
 }

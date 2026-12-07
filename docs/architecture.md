@@ -117,6 +117,7 @@ type Store interface {
     Runs() ([]RunRecord, error)
     AckRuns(key StudioKey, ack RunAck) error
     RunAcks() ([]RunAck, error)
+    ListStudiosPage(q StudioQuery) ([]models.Studio, int, error)
 }
 ```
 

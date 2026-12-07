@@ -118,17 +118,17 @@ func TestListScrapersCoreMatch(t *testing.T) {
 
 func TestListStudiosCore(t *testing.T) {
 	c := &config.Config{}
-	_, err := listStudiosCore(context.Background(), c, nil)
+	_, err := listStudiosCore(context.Background(), c, listStudiosOpts{db: nil})
 	if err == nil || exitCodeOfCode(err) != codeInvalidArgs {
 		t.Errorf("missing --db: %v", err)
 	}
 	empty := ""
-	if _, err := listStudiosCore(context.Background(), c, &empty); err == nil {
+	if _, err := listStudiosCore(context.Background(), c, listStudiosOpts{db: &empty}); err == nil {
 		t.Error("empty --db must error")
 	}
 
 	db := t.TempDir() + "/s.db"
-	res, err := listStudiosCore(context.Background(), c, &db)
+	res, err := listStudiosCore(context.Background(), c, listStudiosOpts{db: &db})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestPkgACoresWriteNothingToStdout(t *testing.T) {
 		checkCore("https://example.invalid/")
 		_, _ = detectCore(context.Background(), srv.URL)
 		listScrapersCore(listScrapersOpts{match: "a"})
-		_, _ = listStudiosCore(context.Background(), c, &db)
+		_, _ = listStudiosCore(context.Background(), c, listStudiosOpts{db: &db})
 		doctorCore(dead, c, doctorOpts{w: io.Discard})
 		versionCore(context.Background())
 		_, _, _ = compareCore(context.Background(), c, compareOpts{src: sourceOpts{dir: dir, creatorsDir: cdir}, top: 3, csv: t.TempDir() + "/x.csv"})

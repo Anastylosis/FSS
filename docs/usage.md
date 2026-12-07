@@ -127,6 +127,18 @@ Prints all registered scrapers and the URL patterns each one handles.
 
 Lists all studios in the SQLite database with their site and last-scraped timestamp. Needs a database: pass `--db`, or set `db:` in the config file and omit the flag. `--format json` prints the list as JSON ([json-output.md](json-output.md#list-studios)).
 
+Without the flags below it prints every studio, oldest first. Giving any of them switches to paged mode, done in the SQLite query, which is what a database of tens of thousands of studios needs. The flags mirror [`fss scenes`](#fss-scenes), so sorting is descending unless `--asc` is given.
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--filter` | string | _(none)_ | Only studios whose name or URL contains this text. Case-insensitive for ASCII; `%` and `_` match themselves |
+| `--sort` | string | `added` | `added`, `name` or `scraped`. Studios with no name, or never scraped, come last in either direction; ties break on URL |
+| `--asc` | bool | false | Sort ascending |
+| `--limit` | int | 50 | Page size (max 500) |
+| `--offset` | int | 0 | Studios to skip |
+
+Text output in paged mode ends with an `N of TOTAL` line.
+
 ### `fss creators`
 
 Lists the creators defined in `creators.d`, with each store's last scrape date when a database is configured. See [creators.md](creators.md).
