@@ -87,6 +87,9 @@ func defaults() *Config {
 	}
 }
 
+// Defaults is the configuration used when no file sets a value.
+func Defaults() *Config { return defaults() }
+
 // DefaultPath returns the canonical config file path for the current platform.
 // The file may not exist yet — this is where it should be created.
 func DefaultPath() string {
@@ -176,14 +179,17 @@ const maxConfigBytes = 1 << 20 // 1 MB
 // Load reads the config file from the XDG config directory.
 // If no file exists, defaults are returned without error.
 func Load() (*Config, error) {
-	cfg := defaults()
-
 	path, err := xdg.SearchConfigFile("fss/config.yaml")
 	if err != nil {
 		// No config file found — use defaults.
-		return cfg, nil
+		return defaults(), nil
 	}
 
+	return LoadFile(path)
+}
+
+// LoadFile reads one config file the way Load does.
+func LoadFile(path string) (*Config, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("opening config %s: %w", path, err)
@@ -196,20 +202,41 @@ func Load() (*Config, error) {
 		}
 	}
 
-	raw, err := io.ReadAll(io.LimitReader(f, maxConfigBytes+1))
+	raw, err := ReadLimited(f, path)
+	if err != nil {
+		return nil, err
+	}
+	return decode(raw, path, true)
+}
+
+// ReadLimited reads a config file's bytes, refusing one over the size limit.
+func ReadLimited(r io.Reader, path string) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, maxConfigBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("reading config %s: %w", path, err)
 	}
 	if len(raw) > maxConfigBytes {
 		return nil, fmt.Errorf("config %s exceeds %d bytes", path, maxConfigBytes)
 	}
+	return raw, nil
+}
 
+// Parse decodes and validates config bytes without warning about unknown
+// keys; path only labels errors.
+func Parse(raw []byte, path string) (*Config, error) {
+	return decode(raw, path, false)
+}
+
+func decode(raw []byte, path string, warn bool) (*Config, error) {
+	cfg := defaults()
 	raw = sanitizeWindowsPaths(raw)
 
 	if err := yaml.Unmarshal(raw, cfg); err != nil {
 		return nil, fmt.Errorf("parsing config %s: %w", path, err)
 	}
-	warnUnknownConfigKeys(raw, path)
+	if warn {
+		warnUnknownConfigKeys(raw, path)
+	}
 
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("config %s: %w", path, err)

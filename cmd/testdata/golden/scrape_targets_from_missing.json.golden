@@ -1,0 +1,1 @@
+{"formatVersion":1,"command":"scrape","type":"summary","ok":false,"result":{"targets":0,"saved":0,"failed":0,"refused":0,"skipped":0,"interrupted":false},"error":{"code":"invalid_args","message":"reading --targets-from: <DIRA>/nope.txt does not exist"}}

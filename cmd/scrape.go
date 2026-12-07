@@ -64,6 +64,7 @@ func init() {
 	scrapeCmd.Flags().Bool("all-creators", false, "scrape every storefront of every creator in creators.d")
 	scrapeCmd.Flags().String("stale", "", "only scrape studios not scraped within this window, e.g. 12h, 7d, 2w (needs --db)")
 	scrapeCmd.Flags().String("creators-dir", "", "directory of creator YAML files (default: config creators_dir, else ~/.config/fss/creators.d)")
+	scrapeCmd.Flags().String("targets-from", "", "also scrape the studio URLs listed in this file, one per line (blank lines and lines starting with # are ignored)")
 	addFormatFlag(scrapeCmd)
 	scrapeCmd.Flags().Lookup("format").Usage = "report format: text, or json for JSON Lines on stdout, one line per target plus a summary (unrelated to -o/--output, which picks the export files; see docs/json-output.md)"
 }
@@ -73,7 +74,7 @@ func init() {
 type scrapeOpts struct {
 	urls, creators                         []string
 	allCreators                            bool
-	creatorsDir                            string
+	creatorsDir, targetsFrom               string
 	full, refresh, force, noPreserve       bool
 	workers                                int
 	output, outDir, name, stale            string
@@ -94,6 +95,7 @@ func scrapeOptsFrom(cmd *cobra.Command, args []string) scrapeOpts {
 	o.creators, _ = f.GetStringArray("creator")
 	o.allCreators, _ = f.GetBool("all-creators")
 	o.creatorsDir, _ = f.GetString("creators-dir")
+	o.targetsFrom, _ = f.GetString("targets-from")
 	o.full, _ = f.GetBool("full")
 	o.refresh, _ = f.GetBool("refresh")
 	o.force, _ = f.GetBool("force")
@@ -158,7 +160,15 @@ func scrapeCore(ctx context.Context, c *config.Config, o scrapeOpts) (scrapeSumm
 func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrapeReporter) error {
 	// URLs are normalised once, inside resolveTargetsFor: the result is what
 	// gets matched, fetched, and used as the store key.
-	targets, err := resolveTargetsFor(c, o.urls, o.creators, o.allCreators, o.creatorsDir)
+	urls := o.urls
+	if o.targetsFrom != "" {
+		listed, err := readTargetsFile(o.targetsFrom)
+		if err != nil {
+			return withCode(codeInvalidArgs, err)
+		}
+		urls = append(append([]string(nil), urls...), listed...)
+	}
+	targets, err := resolveTargetsFor(c, urls, o.creators, o.allCreators, o.creatorsDir)
 	if err != nil {
 		return err
 	}

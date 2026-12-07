@@ -1,8 +1,11 @@
 package cmd
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strconv"
 	"strings"
@@ -254,4 +257,37 @@ func resolveTargetLanguage(t scrapeTarget, siteID string, ss siteSettings) strin
 		return l
 	}
 	return ss.defaultLanguage
+}
+
+// maxTargetsFile bounds --targets-from; a URL list this size is ~100k studios.
+const maxTargetsFile = 16 << 20
+
+// readTargetsFile reads --targets-from: one URL per line. Only a line that
+// starts with # is a comment, since a URL may contain one.
+func readTargetsFile(path string) ([]string, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("reading --targets-from: %s does not exist", path)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading --targets-from: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, maxTargetsFile+1))
+	if err != nil {
+		return nil, fmt.Errorf("reading --targets-from %s: %w", path, err)
+	}
+	if len(b) > maxTargetsFile {
+		return nil, fmt.Errorf("--targets-from %s is larger than %d bytes", path, maxTargetsFile)
+	}
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return out, nil
 }
