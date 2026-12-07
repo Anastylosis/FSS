@@ -88,11 +88,18 @@ func loadFSSScenes(cmd *cobra.Command) ([]models.Scene, sceneSource, error) {
 	return loadScenes(cfg, sourceOptsFrom(cmd))
 }
 
+func noStudiosTracked(path string) error {
+	return fmt.Errorf("no studios tracked in %s — scrape with --db, or load existing JSON with `fss import --db`", path)
+}
+
 // loadScenesFromDB reads every tracked studio out of the SQLite store. It also
 // returns each studio URL's display name, which --from-studio can match on.
 func loadScenesFromDB(path string) ([]models.Scene, map[string]string, error) {
 	if path == "" {
 		return nil, nil, fmt.Errorf("--db is required (pass --db for the default location, or --db=/path/to/file.db)")
+	}
+	if dbMissing(path) {
+		return nil, nil, noStudiosTracked(path)
 	}
 	db, err := store.NewSQLite(path)
 	if err != nil {
@@ -105,8 +112,7 @@ func loadScenesFromDB(path string) ([]models.Scene, map[string]string, error) {
 		return nil, nil, err
 	}
 	if len(studios) == 0 {
-		return nil, nil, fmt.Errorf(
-			"no studios tracked in %s — scrape with --db, or load existing JSON with `fss import --db`", path)
+		return nil, nil, noStudiosTracked(path)
 	}
 
 	names := make(map[string]string, len(studios))

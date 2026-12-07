@@ -2,7 +2,10 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -122,7 +125,7 @@ func loadStudioPage(c *config.Config, o listStudiosOpts, res *listStudiosResult)
 	}
 	res.Offset, res.Limit = &o.offset, &o.limit
 	db, err := openStudioDB(c, o.db)
-	if err != nil {
+	if err != nil || db == nil {
 		return nil, 0, err
 	}
 	defer func() { _ = db.Close() }()
@@ -162,10 +165,15 @@ func runListStudios(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
+// openStudioDB returns nil, nil when the database does not exist yet: a
+// reader reports it as empty rather than create it.
 func openStudioDB(c *config.Config, dbFlag *string) (*store.SQLite, error) {
 	path := dbPathFor(c, dbFlag)
 	if path == "" {
 		return nil, withCode(codeInvalidArgs, fmt.Errorf("--db is required (pass --db for the default location, or --db /path/to/file.db)"))
+	}
+	if dbMissing(path) {
+		return nil, nil
 	}
 	db, err := store.NewSQLite(path)
 	if err != nil {
@@ -176,9 +184,14 @@ func openStudioDB(c *config.Config, dbFlag *string) (*store.SQLite, error) {
 
 func loadStudioList(c *config.Config, dbFlag *string) ([]models.Studio, error) {
 	db, err := openStudioDB(c, dbFlag)
-	if err != nil {
+	if err != nil || db == nil {
 		return nil, err
 	}
 	defer func() { _ = db.Close() }()
 	return db.ListStudios()
+}
+
+func dbMissing(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, fs.ErrNotExist)
 }

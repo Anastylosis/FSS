@@ -115,7 +115,7 @@ fss export --db --out-dir ./data <studio-url>  # just one
 fss list-studios --db
 ```
 
-For a large database, page it in SQL instead: `fss list-studios --db --sort name --asc --limit 50 --offset 100 --filter milk`.
+For a large database, page it in SQL instead: `fss list-studios --db --sort name --asc --limit 50 --offset 100 --filter milk`. A database that does not exist yet lists as empty and is not created by `list-studios`, `scenes --db` or `creators`; only `scrape` and `import` create one.
 On a synthetic 135,000-studio database a page takes about 30 ms sorted by name and 70-90 ms by added or last-scraped, so no index backs these sorts; reaching 100,000 rows deep by name costs about 300 ms.
 
 **3. Export CSV and open it in a spreadsheet.** `-o csv` gives one row per

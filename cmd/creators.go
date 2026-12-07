@@ -197,7 +197,7 @@ func studioLastScraped(c *config.Config) map[string]time.Time {
 	out := map[string]time.Time{}
 	raw, _ := c.DBSetting()
 	path := config.ResolveDBPath(raw)
-	if path == "" {
+	if path == "" || dbMissing(path) {
 		return out
 	}
 	db, err := store.NewSQLite(path)
