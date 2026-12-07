@@ -1,0 +1,4 @@
+db: default
+delay: 500
+output: json
+out_dir: .

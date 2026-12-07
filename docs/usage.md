@@ -49,6 +49,7 @@ For choosing a store, inspecting a database, and moving between the two, see [st
 | `--all-creators` | bool | false | Scrape every storefront of every defined creator |
 | `--stale` | string | _(none)_ | Only scrape studios not scraped within this window, e.g. `12h`, `7d`, `2w`. Needs `--db` |
 | `--creators-dir` | string | _(from config)_ | Directory of creator YAML files |
+| `--targets-from` | string | _(none)_ | Also scrape the studio URLs listed in this file, one per line. Blank lines and lines starting with `#` are ignored (a `#` inside a URL is kept). Combines with URLs on the command line and with `--creator`; the list is normalised and de-duplicated exactly like command-line URLs. A file that cannot be read is an `invalid_args` error. For lists too long for a command line (Windows stops at about 32,000 characters) |
 | `--format` | string | `text` | `json` prints one JSON line per target plus a summary on stdout and all prose on stderr; unrelated to `-o/--output`, which picks the export files. See [json-output.md](json-output.md#scrape) |
 
 `--full` and `--refresh` are mutually exclusive.
@@ -138,6 +139,8 @@ Without the flags below it prints every studio, oldest first. Giving any of them
 | `--offset` | int | 0 | Studios to skip |
 
 Text output in paged mode ends with an `N of TOTAL` line.
+
+A database that does not exist yet is listed as empty and is **not** created; the same holds for `fss scenes --db` and the other `--db` readers, which report "no studios tracked" as before. Only `scrape` and `import` create the database.
 
 ### `fss creators`
 
@@ -450,7 +453,29 @@ With `--format json` the codes are the same, the JSON `ok` field is true exactly
 
 ### `fss config init`
 
-Creates a default config file at the XDG config path (e.g. `~/.config/fss/config.yaml`). Fails if the file already exists.
+Creates a default config file at the XDG config path (e.g. `~/.config/fss/config.yaml`). Fails if the file already exists. The file is written to a temporary name and renamed into place, so an interrupted run leaves no partial file.
+
+`--db` turns the database on in the new file: `--db` alone writes `db: 'default'` (the standard location, e.g. `~/.local/share/fss/fss.db`), `--db=/path/to/fss.db` writes that path. Nothing else in the file differs from the plain default. `--format json` prints the path, whether it was created and the `db:` value written ([json-output.md](json-output.md#config-init)).
+
+### `fss config set <key> [value]`
+
+Changes one top-level setting in the config file in use, leaving every other byte as it was: comments, order, unknown keys, quoting, line endings and a byte-order mark. Only `db`, `delay` and `output` can be set.
+
+```bash
+fss config set db default       # database on, standard location
+fss config set db ""            # database off on purpose: flat JSON files only
+fss config set db --unset       # remove the key, so fss decides
+fss config set delay 750
+fss config set output json,csv
+```
+
+`db ""` and `--unset` are different on purpose: an explicit empty value is a choice of the flat store, an absent key is no choice at all (see [Enabling](#enabling)). Strings are written single-quoted, which keeps Windows paths intact.
+
+The key's own line is rewritten; a missing key is appended at the end. The command refuses, exits 1 and leaves the file untouched when the key appears more than once, when its value uses an anchor, alias, tag, block (`|`, `>`), flow (`[...]`) or multi-line form, when the file uses a merge key (`<<`) or holds more than one document, when there is no config file yet (run `fss config init`), or when the file cannot be read. Before replacing the file the result is loaded with the same reader every command uses and checked: the key must read as asked and no other setting may change; otherwise nothing is written. The new file goes to a temporary name in the same directory and is renamed over the old one, keeping its permissions; a symlinked config is edited at its target. `--format json` prints `{path, key, value, previous}` ([json-output.md](json-output.md#config-set)).
+
+### `fss config get [key]`
+
+Prints `db`, `delay`, `output` and `out_dir` as fss reads them, marking those the file does not set as `(default)`; with a key it prints just that value. `--format json` adds whether each key is set, the database `fss scrape` would write to and whether it exists ([json-output.md](json-output.md#config-get)). An unreadable config is a `config` error.
 
 ### `fss config path`
 
@@ -988,6 +1013,8 @@ Or in `config.yaml`:
 db: "default"           # uses ~/.local/share/fss/fss.db
 db: "/custom/path.db"   # uses a custom path
 ```
+
+`fss config set db default` makes that change for you without touching the rest of the file, and `fss config init --db` creates a new config with it already set.
 
 The data directory is created automatically if it doesn't exist. When `--db` is set, SQLite is the source of truth. JSON/CSV files are exported from it if `--output` requests them.
 

@@ -47,7 +47,7 @@ var rootCmd = &cobra.Command{
 // subcommand called "init" or "path" elsewhere still gets a config.
 func skipsConfig(cmd *cobra.Command) bool {
 	switch cmd.CommandPath() {
-	case "fss version", "fss list-scrapers", "fss config init", "fss config path":
+	case "fss version", "fss list-scrapers", "fss config init", "fss config path", "fss config set", "fss config get":
 		return true
 	}
 	return strings.HasPrefix(cmd.CommandPath(), "fss completion")

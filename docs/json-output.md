@@ -11,7 +11,7 @@ to `scrape --output json`, which picks the format of the files a scrape writes.
 
 | Command | Shape |
 |---|---|
-| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `creators`, `config path` | one envelope |
+| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `creators`, `config path`, `config init`, `config get`, `config set` | one envelope |
 | `scrape` | JSON Lines: one envelope per finished target, then a summary |
 
 For the files a scrape writes, see [schema/studio-file.schema.json](schema/studio-file.schema.json)
@@ -160,6 +160,43 @@ scraped that store. An unreadable or invalid directory is a `config` error.
 `searched` lists every location in lookup order. `path` is the file in use, or
 where `fss config init` would create it when `exists` is false. It never loads the config,
 so it works when the file is broken.
+
+## config init
+
+```json
+{"path":"/home/you/.config/fss/config.yaml","created":true,"db":"default"}
+```
+
+`db` is the `db:` value written: `""` without `--db`. An existing file is a
+`config` error with `reason` `exists`.
+
+## config set
+
+```json
+{"path":"/home/you/.config/fss/config.yaml","key":"delay","value":750,"previous":500}
+```
+
+`value` and `previous` are the key as fss reads it after and before the
+change: a number for `delay`, a string otherwise, and `null` when the file does
+not contain the key (after `--unset`, or before it was first added). A refusal
+is an error with a `reason`: `unknown_key` and `invalid_value` (code
+`invalid_args`); `duplicate_key`, `unsupported_form`, `unreadable` and `missing`
+(code `config`). The file is unchanged whenever `ok` is false.
+
+## config get
+
+```json
+{"path":"/home/you/.config/fss/config.yaml","exists":true,
+ "values":{"db":{"set":true,"value":"default"},"delay":{"set":false,"value":500},
+           "out_dir":{"set":true,"value":"."},"output":{"set":true,"value":"json"}},
+ "database":"/home/you/.local/share/fss/fss.db","databaseExists":false,
+ "defaultDatabase":"/home/you/.local/share/fss/fss.db"}
+```
+
+Each value is the effective one, defaults included; `set` says whether the file
+names it. `database` is where `fss scrape` writes, `""` for the flat store.
+An unreadable config is a `config` error whose `result` still carries `path`
+and `exists`.
 
 ## scenes
 

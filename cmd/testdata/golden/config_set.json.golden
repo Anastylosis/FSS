@@ -1,0 +1,1 @@
+{"formatVersion":1,"command":"config set","ok":true,"result":{"path":"<DIRA>/fss/config.yaml","key":"delay","value":750,"previous":500},"error":null}

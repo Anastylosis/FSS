@@ -64,28 +64,65 @@ func init() {
 	configCmd.AddCommand(configInitCmd)
 	configCmd.AddCommand(configPathCmd)
 	addFormatFlag(configPathCmd)
+	configInitCmd.Flags().String("db", "", "turn the SQLite database on in the new file (no value = the default location, or pass a path)")
+	configInitCmd.Flags().Lookup("db").NoOptDefVal = "default"
+	addFormatFlag(configInitCmd)
 }
 
 //go:embed config_default.yaml
 var defaultConfig string
 
+type configInitResult struct {
+	Path    string `json:"path"`
+	Created bool   `json:"created"`
+	DB      string `json:"db"`
+}
+
 func runConfigInit(cmd *cobra.Command, _ []string) error {
-	path := config.DefaultPath()
-	w := cmd.OutOrStdout()
-
-	if _, err := os.Stat(path); err == nil {
-		return fmt.Errorf("config already exists at %s", path)
+	body := defaultConfig
+	res := configInitResult{Path: config.DefaultPath()}
+	var err error
+	if cmd.Flags().Changed("db") {
+		res.DB, _ = cmd.Flags().GetString("db")
+		body, err = withDBSet(body, res.DB)
 	}
+	if err == nil {
+		err = createConfigFile(res.Path, []byte(body))
+	}
+	res.Created = err == nil
+	if jsonMode(cmd) {
+		return emitJSON(cmd, res, err)
+	}
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Created %s\n", res.Path)
+	return nil
+}
 
+func withDBSet(body, db string) (string, error) {
+	out, err := config.SetKey([]byte(body), "db", db, false)
+	if err != nil {
+		return "", editError(err)
+	}
+	if _, err := config.VerifyEdit([]byte(body), out, "the new config", "db", db, false); err != nil {
+		return "", editError(err)
+	}
+	return string(out), nil
+}
+
+// createConfigFile writes a new file without ever replacing one: an
+// interrupted write leaves no partial config behind.
+func createConfigFile(path string, body []byte) error {
+	if _, err := os.Lstat(path); err == nil {
+		return withReason(codeConfig, "exists", fmt.Errorf("config already exists at %s", path))
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("creating config directory: %w", err)
 	}
-
-	if err := os.WriteFile(path, []byte(defaultConfig), 0o600); err != nil {
+	if err := writeFileAtomic(path, body, 0o600); err != nil {
 		return fmt.Errorf("writing config: %w", err)
 	}
-
-	_, _ = fmt.Fprintf(w, "Created %s\n", path)
 	return nil
 }
