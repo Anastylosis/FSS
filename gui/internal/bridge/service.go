@@ -129,6 +129,7 @@ type Service struct {
 	runnerPath string
 	run        ScrapeRun
 	updating   bool
+	importing  bool
 }
 
 func New(c Config) *Service {
@@ -427,6 +428,9 @@ func (s *Service) StartScrape(options ScrapeOptions) (string, error) {
 	}
 	if s.updating {
 		return "", busyError("fss is being updated. Start the update of your studios when it has finished.")
+	}
+	if s.importing {
+		return "", busyError("Your studio files are being imported. Start the update when that has finished.")
 	}
 	run, err := r.StartScrape(s.ctx, fssrunner.ScrapeOptions{
 		Targets: options.Targets, Flags: options.Flags,

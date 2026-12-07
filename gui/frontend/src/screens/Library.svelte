@@ -5,6 +5,7 @@
   import { ensureSource, isEmptyStore, librarySource, type DemoModule } from '../lib/api/library';
   import { router } from '../lib/router.svelte';
   import { scrape } from '../lib/scrape.svelte';
+  import { setup } from '../lib/setup.svelte';
   import ErrorBanner from './library/ErrorBanner.svelte';
   import { exactTime, relativeTime, studioTitle } from './library/format';
   import { latestOnly } from './library/latest';
@@ -308,8 +309,8 @@
         {#snippet empty()}
           {#if notSetUp}
             <EmptyState icon="library" title="Your library is not set up yet">
-              Studios you add are kept in a library on this computer, and none has been created yet. Add a studio to begin.
-              {#snippet action()}<Button variant="primary" onclick={() => router.go({ name: 'add' })}>Add studio</Button>{/snippet}
+              This app lists and searches your studios from a database, and your fss settings do not use one yet.
+              {#snippet action()}<Button variant="primary" onclick={() => setup.open('choose')}>Set up the database…</Button>{/snippet}
             </EmptyState>
           {:else if error}
             <EmptyState icon="warning" title="No studios to show" />
@@ -320,7 +321,12 @@
           {:else}
             <EmptyState icon="library" title="Your library is empty">
               Add a studio and its scenes will be listed here.
-              {#snippet action()}<Button variant="primary" onclick={() => router.go({ name: 'add' })}>Add studio</Button>{/snippet}
+              {#snippet action()}
+                <div class="empty-actions">
+                  <Button variant="primary" onclick={() => router.go({ name: 'add' })}>Add studio</Button>
+                  <Button variant="quiet" onclick={() => setup.open('import')}>Import studio files…</Button>
+                </div>
+              {/snippet}
             </EmptyState>
           {/if}
         {/snippet}
@@ -383,4 +389,5 @@
   .stale :global(input) { max-width: 8rem; }
   .result { min-height: 2.75rem; font-weight: 550; }
   .result.warn { color: var(--danger); }
+  .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
 </style>

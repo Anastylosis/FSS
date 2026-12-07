@@ -4,6 +4,7 @@
   import { copyText, errorDetail, errorText, toBridgeError, type BridgeError } from '../lib/api';
   import { router } from '../lib/router.svelte';
   import { scrape } from '../lib/scrape.svelte';
+  import { setup } from '../lib/setup.svelte';
   import { checker } from './add/checker';
   import { isDemo, loadDemo } from '../demo/registry';
   type AddDemoModule = typeof import('./add/add.demo');
@@ -122,6 +123,13 @@
     <h1>Add studio</h1>
     <p>Paste the address of a studio or creator page. We check it as you type.</p>
   </header>
+
+  {#if setup.notSetUp}
+    <Banner kind="info" title="Your library is not set up yet">
+      A studio added now is saved as a file only, and the Library cannot list it until the database is on.
+      {#snippet action()}<Button size="sm" onclick={() => setup.open('choose')}>Set up the database…</Button>{/snippet}
+    </Banner>
+  {/if}
 
   <TextInput
     label="Studio address"

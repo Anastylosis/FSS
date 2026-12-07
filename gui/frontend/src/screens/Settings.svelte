@@ -4,6 +4,7 @@
   import { toBridgeError, type BridgeError, type Settings as GuiSettings, type Status } from '../lib/api';
   import { realDriver, type LibrarySettings, type SettingsDriver } from '../lib/api/settings';
   import { scrape } from '../lib/scrape.svelte';
+  import { setup } from '../lib/setup.svelte';
   import AboutSection from './settings/AboutSection.svelte';
   import AppearanceSection from './settings/AppearanceSection.svelte';
   import ErrorNote from './settings/ErrorNote.svelte';
@@ -81,7 +82,7 @@
         onstatus={(s) => (status = s)}
       />
     <AppearanceSection />
-    <LibrarySection {driver} {lib} loadError={libError} onchanged={loadLibrary} />
+    <LibrarySection {driver} {lib} loadError={libError} onchanged={loadLibrary} onlib={(l) => { lib = l; setup.state = l; }} />
     <!-- Danger zone ("Clear entire library") goes here once fss has a command for it. -->
     <section id="danger-zone" hidden aria-hidden="true"></section>
     <AboutSection {driver} {appVersion} fssVersion={status.fss?.version ?? ''} />

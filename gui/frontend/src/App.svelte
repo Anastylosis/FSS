@@ -2,10 +2,12 @@
   import { onMount } from 'svelte';
   import { Shell, Spinner, ToastHost, registerShortcuts, type NavItem } from './lib';
   import { chooseFile, errorText, openExternal, setFssPath, startup, toBridgeError, type Status } from './lib/api';
-  import { checkForUpdatesOnStartup, dismissUpdates, type UpdateBanner as UpdateBannerData } from './lib/api/settings';
+  import { checkForUpdatesOnStartup, dismissUpdates, realDriver, type UpdateBanner as UpdateBannerData } from './lib/api/settings';
   import { demoName, loadDemo, type DemoEntry } from './demo/registry';
   import UpdateBanner from './UpdateBanner.svelte';
   import FssSetup from './FssSetup.svelte';
+  import FirstRun from './FirstRun.svelte';
+  import { setup } from './lib/setup.svelte';
   import { router, navIdOf } from './lib/router.svelte';
   import ScrapeHost from './scrape/ScrapeHost.svelte';
   import ScrapeIndicator from './scrape/ScrapeIndicator.svelte';
@@ -34,8 +36,9 @@
   let updateBanner = $state<UpdateBannerData | null>(null);
 
   const ready = $derived(fssStatus?.state === 'ready' || !!demo);
-  // Nothing to navigate to until fss works; the sidebar keeps its width either way.
-  const shownNav = $derived(ready || showGallery ? nav : []);
+  const gate = $derived(ready ? setup.gate : null);
+  // Nothing to navigate to until fss works and first run is through; the sidebar keeps its width.
+  const shownNav = $derived((ready && !gate) || showGallery ? nav : []);
 
   // A failed call is shown as the "did not start properly" screen, never a stuck spinner.
   function failed(e: unknown): Status {
@@ -76,11 +79,36 @@
     }
   }
 
+  // Step 1 of first run: an fss that is too old can update itself from here.
+  let updating = $state(false);
+  async function updateFss() {
+    notice = '';
+    updating = true;
+    try {
+      const r = await realDriver.updateFss();
+      if (r.outcome === 'replaced' || r.status.state === 'ready') fssStatus = r.status;
+      else if (r.outcome === 'package') notice = `This copy of fss is managed by another program. Update it there, for example with: ${r.command}`;
+      else notice = 'fss is already the newest release, and it is still too old for this app. Please choose a newer fss.';
+    } catch (e) {
+      notice = errorText(toBridgeError(e));
+    } finally {
+      updating = false;
+    }
+  }
+
   async function retry() {
     notice = '';
     fssStatus = null;
     await load();
   }
+
+  // First run is decided from fss's config each start (G16).
+  let setupLoaded = false;
+  $effect(() => {
+    if (!ready || setupLoaded) return;
+    setupLoaded = true;
+    void setup.load();
+  });
 
   // D9: once, after the window is up; never blocks and never complains.
   let checkedUpdates = false;
@@ -135,17 +163,23 @@
   {:else if !fssStatus && !demo}
     <div class="center"><Spinner size={28} label="Checking for fss" /></div>
   {:else if ready}
-    {#if updateBanner}
+    {#if updateBanner && !gate}
       <div class="update">
         <UpdateBanner banner={updateBanner} onnotes={(u) => void openExternal(u)} onupdates={goToUpdates} ondismiss={dismissBanner} />
       </div>
     {/if}
-    {#if route.name === 'library'}<Library />{/if}
-    {#if route.name === 'add'}<AddStudio />{/if}
-    {#if route.name === 'scenes'}<Scenes studio={route.studio} />{/if}
-    {#if route.name === 'settings'}<Settings />{/if}
+    {#if !setup.state && !setup.error}
+      <div class="center"><Spinner size={28} label="Opening your library" /></div>
+    {:else if gate}
+      {#key gate}<FirstRun />{/key}
+    {:else}
+      {#if route.name === 'library'}<Library />{/if}
+      {#if route.name === 'add'}<AddStudio />{/if}
+      {#if route.name === 'scenes'}<Scenes studio={route.studio} />{/if}
+      {#if route.name === 'settings'}<Settings />{/if}
+    {/if}
   {:else if fssStatus}
-    <FssSetup status={fssStatus} {busy} {notice} onchoose={choose} onretry={retry} />
+    <FssSetup status={fssStatus} {busy} {notice} {updating} onchoose={choose} onretry={retry} onupdate={updateFss} />
   {/if}
   {#snippet status()}
     {#if galleryModule}

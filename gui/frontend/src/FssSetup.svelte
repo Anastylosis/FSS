@@ -8,8 +8,10 @@
     notice: string;
     onchoose: () => void;
     onretry: () => void;
+    onupdate: () => void;
+    updating: boolean;
   }
-  let { status, busy, notice, onchoose, onretry }: Props = $props();
+  let { status, busy, notice, onchoose, onretry, onupdate, updating }: Props = $props();
 
   const fss = $derived(status.fss);
   const levels = $derived(
@@ -45,17 +47,21 @@
     </EmptyState>
   {:else if status.state === 'fss_too_old'}
     <EmptyState title="This version of FSS needs a newer fss" icon="download">
-      The fss on this computer is too old to work with this app.
-      <span class="versions">
-        Your fss: {fss?.version ? fss.version : 'an older version'}{fss ? ` (compatibility ${fss.formatVersion === 0 ? 'unknown' : 'level ' + fss.formatVersion})` : ''}.
-        This app works with {levels}.
-      </span>
+      {#if status.needsNewerFss}
+        The fss on this computer{fss?.version ? ` (${fss.version})` : ''} works, but it is missing what this app uses to set up and read your library.
+      {:else}
+        The fss on this computer is too old to work with this app.
+        <span class="versions">
+          Your fss: {fss?.version ? fss.version : 'an older version'}{fss ? ` (compatibility ${fss.formatVersion === 0 ? 'unknown' : 'level ' + fss.formatVersion})` : ''}.
+          This app works with {levels}.
+        </span>
+      {/if}
       {#snippet action()}
         <div class="actions">
-          <Button variant="primary" disabled aria-describedby="update-hint">Update fss</Button>
-          <Button variant="secondary" loading={busy} onclick={onchoose}>Choose a different fss…</Button>
+          <Button variant="primary" loading={updating} disabled={busy} onclick={onupdate}>Update fss</Button>
+          <Button variant="secondary" loading={busy} disabled={updating} onclick={onchoose}>Choose a different fss…</Button>
         </div>
-        <p id="update-hint" class="hint">Updating fss from here will arrive together with the Settings screen.</p>
+        {#if updating}<p class="hint">Updating fss. This can take a minute.</p>{/if}
       {/snippet}
     </EmptyState>
   {:else if status.state === 'fss_too_new'}

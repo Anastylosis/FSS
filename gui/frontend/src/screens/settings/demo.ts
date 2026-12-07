@@ -23,16 +23,21 @@ function status(version: string): Status {
 }
 
 const present: LibrarySettings = {
-  path: '/home/ana/.config/fss/config.yaml', exists: true, unreadable: false,
+  path: '/home/ana/.config/fss/config.yaml', exists: true, unreadable: false, error: null,
   delay: { state: 'set', value: 750 },
   output: { state: 'set', values: ['json', 'csv'] },
   database: { state: 'default', path: '' },
-  outDir: { state: 'set', value: '/home/ana/Documents/fss-library' }
+  outDir: { state: 'set', value: '/home/ana/Documents/fss-library' },
+  databaseFile: '/home/ana/.local/share/fss/fss.db', databaseExists: true,
+  defaultDatabase: '/home/ana/.local/share/fss/fss.db', step: 'ready', notNow: false
 };
 
 export function demoConfig(flags: Set<string>): { driver: SettingsDriver; auto: string[] } {
   let current = 'v1.31.0';
-  let settings: Settings = { version: 1, fssPath: '', checkForUpdates: true, dismissedApp: '', dismissedFss: '' };
+  let settings: Settings = { version: 1, fssPath: '', checkForUpdates: true, dismissedApp: '', dismissedFss: '', databaseNotNow: false };
+  let lib: LibrarySettings = flags.has('dboff')
+    ? { ...present, database: { state: 'off', path: '' }, databaseFile: '', databaseExists: false, step: 'choose', output: { state: 'set', values: ['json'] } }
+    : present;
   let hasFile = !flags.has('noconfig');
   const fssLatest = flags.has('uptodate') ? current : 'v1.32.0';
 
@@ -86,17 +91,35 @@ export function demoConfig(flags: Set<string>): { driver: SettingsDriver; auto: 
     appVersion: async () => '0.3.0',
     librarySettings: async () => {
       if (flags.has('unreadable')) {
-        const u = { state: 'unreadable' };
-        return { path: present.path, exists: true, unreadable: true, delay: { ...u, value: 0 }, output: { ...u, values: [] }, database: { ...u, path: '' }, outDir: { ...u, value: '' } };
+        const u = 'unreadable';
+        return {
+          ...present, unreadable: true, step: 'unreadable', databaseFile: '', databaseExists: false,
+          error: { kind: 'command', code: 'config', message: 'parsing config: yaml: line 3: mapping values are not allowed in this context', detail: '' },
+          delay: { state: u, value: 0 }, output: { state: u, values: [] }, database: { state: u, path: '' }, outDir: { state: u, value: '' }
+        };
       }
       if (!hasFile) {
         return {
-          path: present.path, exists: false, unreadable: false,
-          delay: { state: 'absent', value: 0 }, output: { state: 'absent', values: [] },
-          database: { state: 'absent', path: '' }, outDir: { state: 'absent', value: '' }
+          ...present, exists: false, step: 'new', databaseFile: '', databaseExists: false,
+          delay: { state: 'absent', value: 500 }, output: { state: 'absent', values: ['json'] },
+          database: { state: 'absent', path: '' }, outDir: { state: 'absent', value: '.' }
         };
       }
-      return present;
+      return lib;
+    },
+    setDelay: async (ms) => {
+      await wait(300);
+      if (flags.has('setfails')) throw Object.assign(new Error('x'), { cause: { kind: 'command', code: 'not_changed', message: 'The setting was not changed.', detail: 'command / config\ndelay appears 2 times in the settings file; fix that by hand first' } });
+      return (lib = { ...lib, delay: { state: 'set', value: ms } });
+    },
+    setOutput: async (formats) => {
+      await wait(300);
+      return (lib = { ...lib, output: { state: 'set', values: formats } });
+    },
+    setDatabaseOff: async () => {
+      await wait(300);
+      if (flags.has('setfails')) throw Object.assign(new Error('x'), { cause: { kind: 'command', code: 'not_changed', message: 'The setting was not changed.', detail: 'command / config\ndb appears 2 times in the settings file; fix that by hand first\nduplicate_key' } });
+      return (lib = { ...lib, database: { state: 'off', path: '' }, databaseFile: '', step: 'choose', notNow: true });
     },
     createConfigFile: async () => {
       await wait();

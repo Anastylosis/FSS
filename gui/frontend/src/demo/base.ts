@@ -1,11 +1,21 @@
-// Fakes every demo starts from (loaded only by the DEV-only registry): scripted scrapes and an
-// optional startup update banner (&banner=app|fss|both).
+// Fakes every demo starts from (loaded only by the DEV-only registry): scripted scrapes, a
+// library that is already set up, and an optional startup update banner (&banner=app|fss|both).
 import { scrape } from '../lib/scrape.svelte';
 import { theme } from '../lib/theme.svelte';
+import { setup } from '../lib/setup.svelte';
+import type { LibrarySettings } from '../lib/api/setup';
 import type { UpdateBanner } from '../lib/api/settings';
 import { DemoDriver } from './driver';
 
 export const driver = new DemoDriver();
+
+export const readyLibrary: LibrarySettings = {
+  path: '/home/ana/.config/fss/config.yaml', exists: true, unreadable: false, error: null,
+  delay: { state: 'set', value: 500 }, output: { state: 'set', values: ['json'] },
+  database: { state: 'default', path: '' }, outDir: { state: 'set', value: '/home/ana/Documents/fss' },
+  databaseFile: '/home/ana/.local/share/fss/fss.db', databaseExists: true,
+  defaultDatabase: '/home/ana/.local/share/fss/fss.db', step: 'ready', notNow: false
+};
 
 const params = new URLSearchParams(location.search);
 
@@ -33,6 +43,15 @@ function captureHelpers() {
 export function install() {
   captureHelpers();
   scrape.useDriver(driver);
+  setup.useDriver({
+    libraryState: async () => readyLibrary,
+    setUpLibrary: async () => readyLibrary,
+    useDatabase: async () => readyLibrary,
+    setNotNow: async () => {},
+    importPreview: async () => ({ dryRun: true, studios: 0, scenes: 0, files: 0, skipped: [], noFiles: true, output: '' }),
+    importLibrary: async () => ({ dryRun: false, studios: 0, scenes: 0, files: 0, skipped: [], noFiles: true, output: '' }),
+    openConfigFile: async () => {}
+  });
 }
 
 export function bannerFor(): UpdateBanner | null {

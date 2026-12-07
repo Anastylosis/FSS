@@ -20,6 +20,8 @@ type Settings struct {
 	// banner was closed; a newer release shows it again.
 	DismissedApp string `json:"dismissedApp"`
 	DismissedFss string `json:"dismissedFss"`
+	// DatabaseNotNow is the "Not now" answer to turning the database on.
+	DatabaseNotNow bool `json:"databaseNotNow"`
 }
 
 func defaultSettings() Settings {

@@ -28,6 +28,10 @@ export interface SettingsDriver {
   createConfigFile(): Promise<bridge.ConfigCreated>;
   openConfigFile(): Promise<void>;
   revealConfigFile(): Promise<void>;
+  /** Each writes one key with `fss config set` and returns the file as fss reads it back. */
+  setDelay(ms: number): Promise<bridge.LibrarySettings>;
+  setOutput(formats: string[]): Promise<bridge.LibrarySettings>;
+  setDatabaseOff(): Promise<bridge.LibrarySettings>;
   /** The only network request the screen makes, and only on a click. */
   checkForUpdates(): Promise<bridge.UpdateCheck>;
   updateFss(): Promise<bridge.FssUpdateResult>;
@@ -54,6 +58,9 @@ export const realDriver: SettingsDriver = {
   createConfigFile: () => call(bridge.Service.CreateConfigFile()),
   openConfigFile: () => call(bridge.Service.OpenConfigFile()),
   revealConfigFile: () => call(bridge.Service.RevealConfigFile()),
+  setDelay: (ms) => call(bridge.Service.SetDelay(ms)),
+  setOutput: (formats) => call(bridge.Service.SetOutput(formats)),
+  setDatabaseOff: () => call(bridge.Service.SetDatabaseOff()),
   checkForUpdates: () => call(bridge.Service.CheckForUpdates()),
   updateFss: () => call(bridge.Service.UpdateFss()),
   openExternal: async (url) => {
