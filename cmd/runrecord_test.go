@@ -304,3 +304,42 @@ func TestDoctorFlagsMissingRunTable(t *testing.T) {
 		}
 	}
 }
+
+// lockProbe reports whether the studio lock was free when a run was recorded.
+type lockProbe struct {
+	store.Store
+	free bool
+}
+
+func (p *lockProbe) RecordRun(key store.StudioKey, r store.RunRecord) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if l, err := p.LockContext(ctx, key); err == nil {
+		p.free = true
+		_ = l.Close()
+	}
+	return p.Store.RecordRun(key, r)
+}
+
+// fss forget deletes a studio under its lock; a run recorded after the lock
+// was released would land on a studio that is already gone.
+func TestScrapeRecordsTheRunBeforeReleasingTheStudioLock(t *testing.T) {
+	// SQLite's lock is not re-entrant, so a free lock is observable.
+	db, err := store.NewSQLite(filepath.Join(t.TempDir(), "fss.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	url, _ := guardStudio(t, "g23lock", db, 3, retitle)
+	probe := &lockProbe{Store: db}
+	r := scrapeRun{outDir: t.TempDir(), formats: []string{"json"}, workers: 1, preserve: true}
+	if err := r.all(context.Background(), probe, []scrapeTarget{{url: url}}, newScrapeReporter(scrapeOpts{})); err != nil {
+		t.Fatal(err)
+	}
+	if probe.free {
+		t.Error("the run was recorded after the studio lock was released")
+	}
+	if runs, _ := db.Runs(); len(runs) != 1 {
+		t.Errorf("runs = %d, want 1", len(runs))
+	}
+}

@@ -1,8 +1,10 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -178,41 +180,84 @@ func collectJSONFiles(args []string) ([]string, error) {
 // db may be nil on a dry run when the database does not exist yet; the file is
 // then reported as-is, since there is nothing stored to merge against.
 func importFile(db *store.SQLite, path string, replace, dryRun bool) (int, string, error) {
-	data, err := os.ReadFile(path)
+	sf, err := readStudioFile(path)
 	if err != nil {
 		return 0, "", err
 	}
+	if len(sf.Scenes) == 0 {
+		return 0, "", nil
+	}
+	var st store.Store
+	if db != nil {
+		st = db
+	}
+	n, err := importStudioFile(context.Background(), st, sf, path, replace, dryRun, os.Stdout)
+	return n, sf.StudioURL, err
+}
+
+// readStudioFile reads and validates one studio JSON file.
+func readStudioFile(path string) (models.StudioFile, error) {
 	var sf models.StudioFile
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return sf, err
+	}
 	if err := json.Unmarshal(data, &sf); err != nil {
-		return 0, "", fmt.Errorf("parsing: %w", err)
+		return sf, fmt.Errorf("parsing: %w", err)
 	}
 	if sf.SchemaVersion > models.StoreSchemaVersion {
-		return 0, "", fmt.Errorf("store schema v%d is newer than this build's v%d — upgrade fss",
+		return sf, fmt.Errorf("store schema v%d is newer than this build's v%d — upgrade fss",
 			sf.SchemaVersion, models.StoreSchemaVersion)
 	}
 	// The studio URL comes from the file, never the filename: Slugify is lossy
 	// and its hash suffix is not reversible.
 	if sf.StudioURL == "" {
-		return 0, "", fmt.Errorf("no studioUrl in file — cannot tell which studio these scenes belong to")
+		return sf, fmt.Errorf("no studioUrl in file — cannot tell which studio these scenes belong to")
 	}
+	return sf, nil
+}
+
+// importStudioFile merges one studio file into db (either store); fss forget
+// --restore goes through it too. It returns how many scenes the studio ends
+// up with and prints one line per studio to w.
+func importStudioFile(ctx context.Context, db store.Store, sf models.StudioFile, path string, replace, dryRun bool, w io.Writer) (int, error) {
 	if len(sf.Scenes) == 0 {
-		return 0, "", nil
+		return 0, nil
+	}
+	// db is nil only on a dry run against a database that does not exist yet:
+	// there is nothing to lock and nothing stored to merge against.
+	if db != nil {
+		unlock, err := db.LockContext(ctx, store.KeyFor(sf.StudioURL))
+		if err != nil {
+			return 0, fmt.Errorf("locking studio: %w", err)
+		}
+		defer func() { _ = unlock.Close() }()
+	}
+	return importLocked(db, sf, path, replace, dryRun, w)
+}
+
+// importDest is what an import writes through: a store, or a restore's
+// transaction.
+type importDest interface {
+	Load(key store.StudioKey) ([]models.Scene, error)
+	Save(key store.StudioKey, scenes []models.Scene) error
+	UpsertStudio(key store.StudioKey, studio models.Studio) error
+}
+
+// importLocked is importStudioFile for a caller that already holds the
+// studio's lock, which is not re-entrant.
+func importLocked(db importDest, sf models.StudioFile, path string, replace, dryRun bool, w io.Writer) (int, error) {
+	if len(sf.Scenes) == 0 {
+		return 0, nil
 	}
 	key := store.KeyFor(sf.StudioURL)
 
-	// db is nil only on a dry run against a database that does not exist yet:
-	// there is nothing to lock and nothing stored to merge against.
 	var existing []models.Scene
 	if db != nil {
-		unlock, err := db.Lock(key)
-		if err != nil {
-			return 0, "", fmt.Errorf("locking studio: %w", err)
-		}
-		defer func() { _ = unlock.Close() }()
-
+		var err error
 		existing, err = db.Load(key)
 		if err != nil {
-			return 0, "", fmt.Errorf("loading stored scenes: %w", err)
+			return 0, fmt.Errorf("loading stored scenes: %w", err)
 		}
 	}
 	existingByKey := make(map[sceneKey]models.Scene, len(existing))
@@ -246,18 +291,18 @@ func importFile(db *store.SQLite, path string, replace, dryRun bool) (int, strin
 		path, sf.StudioURL, len(sf.Scenes), len(existing), len(incoming))
 
 	if dryRun {
-		fmt.Printf("  %-50s  →  %s (%d scene(s))\n", truncate(filepath.Base(path), 50), sf.StudioURL, len(incoming))
-		return len(incoming), sf.StudioURL, nil
+		_, _ = fmt.Fprintf(w, "  %-50s  →  %s (%d scene(s))\n", truncate(filepath.Base(path), 50), sf.StudioURL, len(incoming))
+		return len(incoming), nil
 	}
 
 	if err := db.Save(key, incoming); err != nil {
-		return 0, "", fmt.Errorf("saving: %w", err)
+		return 0, fmt.Errorf("saving: %w", err)
 	}
 	if err := db.UpsertStudio(key, studioFromFile(sf, incoming)); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: %s: could not update studio record: %v\n", path, err)
 	}
-	fmt.Printf("  %-50s  →  %s (%d scene(s))\n", truncate(filepath.Base(path), 50), sf.StudioURL, len(incoming))
-	return len(incoming), sf.StudioURL, nil
+	_, _ = fmt.Fprintf(w, "  %-50s  →  %s (%d scene(s))\n", truncate(filepath.Base(path), 50), sf.StudioURL, len(incoming))
+	return len(incoming), nil
 }
 
 // studioFromFile derives the studios-table row the JSON does not carry: site ID

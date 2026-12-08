@@ -254,14 +254,6 @@ type rowQuerier interface {
 }
 
 func (s *SQLite) Load(key StudioKey) ([]models.Scene, error) {
-	studioURL := key.url
-	// Every column below carrying a DEFAULT is still nullable — a DEFAULT only
-	// applies when the column is omitted on insert, not when NULL is written
-	// explicitly. A single NULL would otherwise fail the row scan and take the
-	// whole studio's Load down with it, so they are coalesced here rather than
-	// scanned into a sql.Null* per field. `date` is the one column with no
-	// default at all, and is the likeliest to be NULL in a hand-edited or
-	// externally-written database.
 	ctx := context.Background()
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
@@ -274,7 +266,17 @@ func (s *SQLite) Load(key StudioKey) ([]models.Scene, error) {
 		return nil, err
 	}
 	defer func() { _, _ = conn.ExecContext(ctx, "ROLLBACK") }()
+	return s.loadFrom(ctx, conn, key.url)
+}
 
+func (s *SQLite) loadFrom(ctx context.Context, conn rowQuerier, studioURL string) ([]models.Scene, error) {
+	// Every column below carrying a DEFAULT is still nullable — a DEFAULT only
+	// applies when the column is omitted on insert, not when NULL is written
+	// explicitly. A single NULL would otherwise fail the row scan and take the
+	// whole studio's Load down with it, so they are coalesced here rather than
+	// scanned into a sql.Null* per field. `date` is the one column with no
+	// default at all, and is the likeliest to be NULL in a hand-edited or
+	// externally-written database.
 	rows, err := conn.QueryContext(ctx, `
 		SELECT id, site_id, studio_url,
 		       COALESCE(title, ''), COALESCE(url, ''),
@@ -346,18 +348,23 @@ func (s *SQLite) Load(key StudioKey) ([]models.Scene, error) {
 // expects everything not present to disappear. Incremental and
 // `--refresh` modes pass the merged set so nothing is dropped.
 func (s *SQLite) Save(key StudioKey, scenes []models.Scene) error {
-	studioURL := key.url
 	if err := validateScenes(scenes); err != nil {
 		return err
 	}
-	scenes = withCanonicalStudioURL(scenes, studioURL)
-
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := saveTx(tx, key.url, scenes); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
+// saveTx is Save's work on a transaction the caller commits.
+func saveTx(tx *sql.Tx, studioURL string, scenes []models.Scene) error {
+	scenes = withCanonicalStudioURL(scenes, studioURL)
 	keep := make(map[sceneKey]struct{}, len(scenes))
 	for _, sc := range scenes {
 		keep[sceneKey{id: sc.ID, siteID: sc.SiteID}] = struct{}{}
@@ -446,7 +453,7 @@ func (s *SQLite) Save(key StudioKey, scenes []models.Scene) error {
 	// Prepared statements are bound to the transaction, so release them before
 	// committing rather than on the deferred path.
 	sess.close()
-	return tx.Commit()
+	return nil
 }
 
 // sceneKey is the composite primary key on the `scenes` table.
@@ -490,10 +497,21 @@ func (s *SQLite) MarkDeleted(key StudioKey, siteID string, ids []string) error {
 }
 
 func (s *SQLite) UpsertStudio(key StudioKey, studio models.Studio) error {
+	return upsertStudio(s.db, key, studio)
+}
+
+// execQuerier is a *sql.DB or a *sql.Tx.
+type execQuerier interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+func upsertStudio(q execQuerier, key StudioKey, studio models.Studio) error {
 	// The key wins over studio.URL, or a studio row could land under a
 	// spelling its scenes are not stored under and be orphaned.
 	studio.URL = key.url
-	_, err := s.db.Exec(`
+	_, err := q.Exec(`
 		INSERT INTO studios (url, site_id, name, added_at, last_scraped_at)
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(url) DO UPDATE SET
@@ -505,7 +523,10 @@ func (s *SQLite) UpsertStudio(key StudioKey, studio models.Studio) error {
 		studio.URL, studio.SiteID, studio.Name,
 		timeStr(studio.AddedAt), timePtrStr(studio.LastScrapedAt),
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	return clearForgotten(q, key)
 }
 
 func (s *SQLite) ListStudios() ([]models.Studio, error) {

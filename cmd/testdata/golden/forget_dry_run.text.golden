@@ -1,0 +1,13 @@
+Store: SQLite database <DIRA>/fss.db
+
+--- DRY RUN (pass --apply to forget these studios) ---
+
+  Zzforget Studio
+    https://target.example.com/zzforget
+    2 scene(s) (1 soft-deleted), 2 price snapshot(s), 1 run record(s)
+  https://absent.example.com: not in the library
+
+Would forget 1 studio(s): 2 scene(s), 2 price snapshot(s), 1 run record(s).
+1 not in the library.
+Exported files are left alone (pass --files to remove them too).
+exit: 0

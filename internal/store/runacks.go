@@ -49,6 +49,29 @@ func (f *Flat) AckRuns(key StudioKey, ack RunAck) error {
 	return writeRunAcks(path, acks)
 }
 
+// dropRunAck removes the acknowledgement for key. A missing file is left
+// missing, with no lock sidecar made for it.
+func (f *Flat) dropRunAck(key StudioKey) error {
+	path := f.runAckPath()
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	lock, err := lockFile(path + ".lock")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	acks, err := readRunAcks(path)
+	if err != nil {
+		return err
+	}
+	if _, ok := acks[key.url]; !ok {
+		return nil
+	}
+	delete(acks, key.url)
+	return writeRunAcks(path, acks)
+}
+
 // RunAcks returns every stored acknowledgement, ordered by studio.
 func (f *Flat) RunAcks() ([]RunAck, error) {
 	m, err := readRunAcks(f.runAckPath())
@@ -89,21 +112,31 @@ func readRunAcks(path string) (map[string]RunAck, error) {
 }
 
 func writeRunAcks(path string, m map[string]RunAck) error {
+	data, err := encodeRunAcks(m)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, data)
+}
+
+func encodeRunAcks(m map[string]RunAck) ([]byte, error) {
 	var buf bytes.Buffer
 	for _, a := range sortedAcks(m) {
 		b, err := json.Marshal(a)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		buf.Write(b)
 		buf.WriteByte('\n')
 	}
-	return writeFileAtomic(path, buf.Bytes())
+	return buf.Bytes(), nil
 }
 
 // run_acks is created on first use rather than by a numbered migration: a
 // migration would make older builds refuse the database, and they have no use
 // for the table. It is deliberately not in expectedTables.
+const runAcksName = "run_acks"
+
 const runAcksTable = `CREATE TABLE IF NOT EXISTS run_acks (
     studio_url TEXT PRIMARY KEY,
     through    TEXT NOT NULL,
@@ -113,14 +146,18 @@ const runAcksTable = `CREATE TABLE IF NOT EXISTS run_acks (
 
 // AckRuns stores the acknowledgement for key, replacing any earlier one.
 func (s *SQLite) AckRuns(key StudioKey, ack RunAck) error {
+	return ackRuns(s.db, key, ack)
+}
+
+func ackRuns(q execQuerier, key StudioKey, ack RunAck) error {
 	flags, err := json.Marshal(ack.Flags)
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(runAcksTable); err != nil {
+	if _, err := q.Exec(runAcksTable); err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO run_acks (studio_url, through, acked_at, flags) VALUES (?,?,?,?)
+	_, err = q.Exec(`INSERT INTO run_acks (studio_url, through, acked_at, flags) VALUES (?,?,?,?)
 		ON CONFLICT(studio_url) DO UPDATE SET through = excluded.through, acked_at = excluded.acked_at, flags = excluded.flags`,
 		key.url, timeStr(ack.Through), timeStr(ack.At), string(flags))
 	return err

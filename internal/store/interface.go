@@ -160,6 +160,13 @@ type Store interface {
 	AckRuns(key StudioKey, ack RunAck) error
 	RunAcks() ([]RunAck, error)
 
+	// Forget deletes everything stored for the studio: scenes and their
+	// relations, price history, the studio row and its run history (SQLite,
+	// one transaction), or every studio file naming it and its run-log lines
+	// (flat), and the studio's run acknowledgement in both. The caller holds
+	// the studio lock. See fss forget.
+	Forget(key StudioKey) error
+
 	// ListStudiosPage filters, orders and pages studios in the database and
 	// reports how many matched before paging. Empty for the flat store.
 	ListStudiosPage(q StudioQuery) ([]models.Studio, int, error)

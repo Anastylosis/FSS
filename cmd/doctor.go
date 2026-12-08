@@ -40,6 +40,9 @@ type doctorCheck struct {
 	// Acknowledged lists history flags covered by `fss doctor --ack`; they
 	// are in Detail too and do not fail the check.
 	Acknowledged []string `json:"acknowledged,omitempty"`
+	// Notes are findings that do not fail the check: studios fss forget
+	// removed whose JSON file is still in out_dir.
+	Notes []string `json:"notes,omitempty"`
 }
 
 type doctorOpts struct {
@@ -174,6 +177,7 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 			return "SQLite", true
 		}
 	})
+	var storeNotes []string
 	check("store contents", func() (string, bool) {
 		db, _, err := openConfiguredDB(c)
 		if err != nil || db == nil {
@@ -187,7 +191,7 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 		if c != nil && c.OutDir != "" {
 			dir = c.OutDir
 		}
-		flat, broken, err := flatInventory(dir)
+		flat, broken, names, err := scanFlat(dir)
 		if err != nil {
 			return err.Error(), false
 		}
@@ -197,20 +201,27 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 		}
 
 		d := diffStores(flat, inDB)
+		if forgotten, err := db.Forgotten(); err == nil {
+			d.noteForgotten(forgotten, names, dir)
+		}
+		for _, f := range d.Forgotten {
+			storeNotes = append(storeNotes, f.note(dir))
+		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "%d studio(s) in JSON, %d in the database", len(flat), len(inDB))
 		if len(broken) > 0 {
 			fmt.Fprintf(&b, "\n    unreadable JSON (%d): %s", len(broken), strings.Join(broken, ", "))
 		}
-		if d.inSync() && len(d.OnlyInDB) == 0 {
+		if d.inSync() && len(d.OnlyInDB) == 0 && len(d.Forgotten) == 0 {
 			b.WriteString(" — in sync")
 			return b.String(), len(broken) == 0
 		}
-		d.summarize(&b, 10)
+		d.summarize(&b, 10, dir)
 		// Only-in-JSON is the one that costs data visibility after the switch,
 		// so it is the only state that fails the check.
 		return b.String(), len(d.OnlyInFlat) == 0 && len(broken) == 0
 	})
+	checks[len(checks)-1].Notes = storeNotes
 	check("junction foreign keys", func() (string, bool) {
 		db, _, err := openConfiguredDB(c)
 		if err != nil || db == nil {

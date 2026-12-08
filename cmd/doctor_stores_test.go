@@ -155,7 +155,7 @@ func TestSummarizeNamesStudiosAndTruncates(t *testing.T) {
 	d := diffStores(flat, studioInventory{})
 
 	var b strings.Builder
-	d.summarize(&b, 2)
+	d.summarize(&b, 2, "out")
 	out := b.String()
 	if !strings.Contains(out, "only in JSON (3)") {
 		t.Errorf("missing count header:\n%s", out)

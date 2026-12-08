@@ -1,0 +1,2 @@
+{"formatVersion":1,"command":"forget","ok":false,"result":{"mode":"forget","applied":false,"store":{"kind":"sqlite","path":"<DIRA>/fss.db"},"studios":[{"input":"https://absent.example.com","url":"https://absent.example.com","status":"not_found","scenes":0,"softDeleted":0,"priceSnapshots":0,"runs":0}],"totals":{"studios":0,"scenes":0,"priceSnapshots":0,"runs":0,"exports":0,"notFound":1},"swept":[]},"error":{"code":"invalid_args","message":"none of the studios named is in the library at <DIRA>/fss.db; nothing to forget"}}
+exit: 1

@@ -1,0 +1,9 @@
+{
+  "section": "Database",
+  "name": "store contents",
+  "ok": true,
+  "detail": "2 studio(s) in JSON, 1 in the database\n    forgotten, file left in <DIRA> (1):\n      https://target.example.com/zzforget: forgotten on 2026-01-02; its file target-example-com-zzforget-be5359ae.json is still in <DIRA>; delete it by hand, or run `fss import` to bring the studio back",
+  "notes": [
+    "https://target.example.com/zzforget: forgotten on 2026-01-02; its file target-example-com-zzforget-be5359ae.json is still in <DIRA>; delete it by hand, or run `fss import` to bring the studio back"
+  ]
+}

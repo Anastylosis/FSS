@@ -109,7 +109,14 @@ func SearchPaths() []string {
 // DefaultDBPath returns the canonical SQLite database path for the current
 // platform, under the XDG data directory (e.g. ~/.local/share/fss/fss.db).
 func DefaultDBPath() string {
-	return filepath.Join(xdg.DataHome, "fss", "fss.db")
+	return filepath.Join(DataDir(), "fss.db")
+}
+
+// DataDir is where fss keeps its own data on this platform: the XDG data
+// directory (~/.local/share/fss, ~/Library/Application Support/fss,
+// %LOCALAPPDATA%\fss). It holds the default database and fss forget's trash.
+func DataDir() string {
+	return filepath.Join(xdg.DataHome, "fss")
 }
 
 // CreatorsPath returns the configured creators directory, or "" to let the

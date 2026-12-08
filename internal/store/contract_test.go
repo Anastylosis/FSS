@@ -739,3 +739,37 @@ func TestContract_SameSceneKeyInTwoStudios(t *testing.T) {
 		})
 	}
 }
+
+func TestContract_Forget(t *testing.T) {
+	for _, sf := range storeFactories(t) {
+		t.Run(sf.name, func(t *testing.T) {
+			s := sf.new(t)
+			now := time.Now().UTC().Truncate(time.Second)
+			gone, kept := KeyFor("http://gone.example.com/"), KeyFor("https://kept.example.com")
+			for _, k := range []StudioKey{gone, kept} {
+				if err := s.Save(k, contractScenes(now)); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.RecordRun(k, RunRecord{Mode: "full", StartedAt: now, Status: "ok"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.Forget(gone); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.Load(gone); err != nil || len(got) != 0 {
+				t.Errorf("Load after Forget = %d scenes, %v", len(got), err)
+			}
+			if got, err := s.Load(kept); err != nil || len(got) != len(contractScenes(now)) {
+				t.Errorf("the other studio lost scenes: %d, %v", len(got), err)
+			}
+			runs, err := s.Runs()
+			if err != nil || len(runs) != 1 || runs[0].StudioURL != kept.String() {
+				t.Errorf("runs after Forget = %+v, %v", runs, err)
+			}
+			if err := s.Forget(gone); err != nil {
+				t.Errorf("forgetting an absent studio: %v", err)
+			}
+		})
+	}
+}

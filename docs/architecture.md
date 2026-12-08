@@ -118,8 +118,11 @@ type Store interface {
     AckRuns(key StudioKey, ack RunAck) error
     RunAcks() ([]RunAck, error)
     ListStudiosPage(q StudioQuery) ([]models.Studio, int, error)
+    Forget(key StudioKey) error
 }
 ```
+
+`Forget` removes everything a studio has in the store, its `fss doctor --ack` acknowledgement included (a missing `run_acks` table or acknowledgement file is not created for it). The flat store removes the files before the run history. Outside the interface, `SQLite.ForgetRecorded` is `Forget` that writes the studio's `forgotten_studios` row in the same transaction, and `SQLite.Restore` runs one studio's restore in a single transaction (`RestoreTx` offers `Load`, `Save`, `UpsertStudio`, a runs merge and an acknowledgement, each on that transaction, through the same code the public methods use). See `docs/storage.md` § Removing studios and § Restore.
 
 **Studios are addressed by `StudioKey`, not by URL string.** A key is the
 canonical form of the studio URL (`output.CanonicalStudioURL`: https, lowercase
