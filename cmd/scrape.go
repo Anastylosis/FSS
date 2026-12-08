@@ -67,6 +67,8 @@ func init() {
 	scrapeCmd.Flags().String("targets-from", "", "also scrape the studio URLs listed in this file, one per line (blank lines and lines starting with # are ignored)")
 	addFormatFlag(scrapeCmd)
 	scrapeCmd.Flags().Bool("progress", false, "with --format json, also stream start, total, progress and warning lines (see docs/json-output.md)")
+	scrapeCmd.Flags().Bool("cancel-on-stdin-eof", false, "stop the run as Ctrl-C does when stdin closes or reads a line \"stop\"; never prompts")
+	_ = scrapeCmd.Flags().MarkHidden("cancel-on-stdin-eof")
 	scrapeCmd.Flags().Lookup("format").Usage = "report format: text, or json for JSON Lines on stdout, one line per target plus a summary (unrelated to -o/--output, which picks the export files; see docs/json-output.md)"
 }
 
@@ -90,6 +92,9 @@ type scrapeOpts struct {
 	now                                    func() time.Time // progress rate limiter's clock; nil is time.Now
 	stderr                                 io.Writer
 	emit                                   func(typ string, ok bool, result any, je *jsonError)
+	// cancelIn, when set, is watched for EOF or a "stop" line, which cancel
+	// the run; it also means nothing prompts, since this is stdin's one reader.
+	cancelIn io.Reader
 }
 
 func scrapeOptsFrom(cmd *cobra.Command, args []string) scrapeOpts {
@@ -129,6 +134,9 @@ func scrapeOptsFrom(cmd *cobra.Command, args []string) scrapeOpts {
 		o.studio = &s
 	}
 	o.progress, _ = f.GetBool("progress")
+	if on, _ := f.GetBool("cancel-on-stdin-eof"); on {
+		o.cancelIn = os.Stdin
+	}
 	return o
 }
 
@@ -160,10 +168,20 @@ func runScrape(cmd *cobra.Command, args []string) error {
 var progressClock = time.Now
 
 // scrapeCore runs a scrape for any caller. It never writes os.Stdout when
-// o.machine is set and never reads stdin.
+// o.machine is set, and reads stdin only as the o.cancelIn its caller hands it.
 func scrapeCore(ctx context.Context, c *config.Config, o scrapeOpts) (scrapeSummaryResult, error) {
 	rep := newScrapeReporter(o)
+	if o.cancelIn != nil {
+		var cancel context.CancelCauseFunc
+		ctx, cancel = context.WithCancelCause(ctx)
+		defer cancel(nil)
+		go watchCancelInput(o.cancelIn, cancel)
+		ctx = context.WithValue(ctx, noPromptKey{}, true)
+	}
 	err := scrapeFlow(ctx, c, o, rep)
+	if cause := context.Cause(ctx); isStdinStop(cause) && exitCodeOf(err) == ExitInterrupted {
+		_, _ = fmt.Fprintf(rep.stderr, "run stopped: %v\n", cause)
+	}
 	if err != nil && rep.json && !rep.finished {
 		err = rep.fail(err)
 	}
@@ -1045,6 +1063,10 @@ func proceedAfterGuards(ctx context.Context, cov coverage, guards []string, stud
 	if force {
 		_, _ = fmt.Fprintln(errOf(ctx), "       --force given, proceeding")
 		return true
+	}
+	if ctx.Value(noPromptKey{}) != nil {
+		_, _ = fmt.Fprintln(errOf(ctx), "       stdin is reserved for --cancel-on-stdin-eof — skipping the save (pass --force to allow it unattended)")
+		return false
 	}
 	if jsonRun(ctx) || !stdinIsTerminal() {
 		_, _ = fmt.Fprintln(errOf(ctx), "       not a terminal — skipping the save (pass --force to allow it unattended)")

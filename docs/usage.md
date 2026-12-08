@@ -55,6 +55,8 @@ For choosing a store, inspecting a database, and moving between the two, see [st
 
 `--full` and `--refresh` are mutually exclusive.
 
+**Stopping a run from a parent process: `--cancel-on-stdin-eof`.** Hidden from `--help`, because it is for programs that run fss, not for people at a terminal. With it, fss reads its stdin while it scrapes; end of input, a line consisting of `stop`, or a stdin that cannot be read stops the run exactly as Ctrl-C does: the running target saves what it collected, later targets are skipped, and the exit code is 3. Any other line is ignored. It exists because a parent on Windows cannot send a child Ctrl-C; closing the child's stdin works everywhere. It is independent of `--format`, and it is never on without the flag: cron, systemd and `< /dev/null` all give an immediate end of input, so tying it to anything else would cancel those runs at once. With the flag nothing prompts, since stdin is taken: a save guard that would have asked is declined, as when stdin is not a terminal, unless `--force` is given. A run that finishes normally exits without waiting for stdin to close.
+
 The studio URL argument is optional when `--creator` or `--all-creators` selects
 one; passing none of the three is an error. URLs reachable more than one way are
 scraped once.
@@ -446,7 +448,7 @@ fss completion fish | source            # fish
 | 0 | Success. A traversal that merely came back incomplete (some pages failed but scenes were saved) still exits 0. |
 | 1 | Failure: an error, any `scrape` target failing, `stash import --apply` with failed scenes, `fss import` with unreadable or unsaveable files, or a `fss doctor` check failing. |
 | 2 | A save was refused or declined and nothing was written: the 0-scene guard, or a coverage-collapse, field-churn or all-new prompt answered no or skipped because stdin is not a terminal (`--force` overrides all of them). |
-| 3 | Interrupted by SIGINT/SIGTERM. Partial results may have been saved; later targets did not run. |
+| 3 | Interrupted by SIGINT/SIGTERM, or through stdin under `scrape --cancel-on-stdin-eof`. Partial results may have been saved; later targets did not run. |
 
 With several `scrape` targets the most severe code wins (3, then 1, then 2). Errors print once, without the flag list.
 

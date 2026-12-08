@@ -145,6 +145,7 @@
   "sort key: added, name or scraped": "«sort key: added, name or scraped»",
   "sort key: date, added, scraped, removed or title": "«sort key: date, added, scraped, removed or title»",
   "specific JSON files to load": "«specific JSON files to load»",
+  "stop the run as Ctrl-C does when stdin closes or reads a line \"stop\"; never prompts": "«stop the run as Ctrl-C does when stdin closes or reads a line \"stop\"; never prompts»",
   "studios to skip": "«studios to skip»",
   "tag for stashbox overrides (default from config)": "«tag for stashbox overrides (default from config)»",
   "turn the SQLite database on in the new file (no value = the default location, or pass a path)": "«turn the SQLite database on in the new file (no value = the default location, or pass a path)»",
