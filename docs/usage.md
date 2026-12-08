@@ -458,7 +458,7 @@ With `--format json` the codes are the same, the JSON `ok` field is true exactly
 
 Creates a default config file at the XDG config path (e.g. `~/.config/fss/config.yaml`). Fails if the file already exists. The file is written to a temporary name and renamed into place, so an interrupted run leaves no partial file.
 
-`--db` turns the database on in the new file: `--db` alone writes `db: 'default'` (the standard location, e.g. `~/.local/share/fss/fss.db`), `--db=/path/to/fss.db` writes that path. Nothing else in the file differs from the plain default. `--format json` prints the path, whether it was created and the `db:` value written ([json-output.md](json-output.md#config-init)).
+`--db` turns the database on in the new file: `--db` alone writes `db: 'default'` (the standard location, e.g. `~/.local/share/fss/fss.db`), `--db=/path/to/fss.db` writes that path. It also writes `out_dir:` as the absolute path of an `export` folder in the data directory that holds the default database (e.g. `~/.local/share/fss/export`, `%LOCALAPPDATA%\fss\export` on Windows), so studio files do not depend on the folder fss is started from. Nothing else in the file differs from the plain default, and an `out_dir` already in the file is never changed. The folder is created when fss first writes there. `--format json` prints the path, whether it was created, the `db:` value and the `out_dir:` value written ([json-output.md](json-output.md#config-init)).
 
 ### `fss config set <key> [value]`
 

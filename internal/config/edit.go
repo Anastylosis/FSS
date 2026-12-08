@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -43,6 +45,19 @@ const bom = "\xef\xbb\xbf"
 // cannot rewrite on one line: duplicates, anchors, tags, block or flow values,
 // multi-line scalars, merge keys, several documents.
 func SetKey(raw []byte, key, value string, unset bool) ([]byte, error) {
+	if !slices.Contains(EditableKeys, key) {
+		return nil, refuse(EditUnknownKey, "%q cannot be set this way (allowed: %s)", key, strings.Join(EditableKeys, ", "))
+	}
+	return setKey(raw, key, value, unset)
+}
+
+// SetOutDir adds out_dir to a new config. It is not an editable key: `config
+// set` leaves it to the file.
+func SetOutDir(raw []byte, dir string) ([]byte, error) {
+	return setKey(raw, "out_dir", dir, false)
+}
+
+func setKey(raw []byte, key, value string, unset bool) ([]byte, error) {
 	token, err := valueToken(key, value, unset)
 	if err != nil {
 		return nil, err
@@ -91,7 +106,7 @@ func SetKey(raw []byte, key, value string, unset bool) ([]byte, error) {
 // since only drive-letter paths survive double quotes.
 func valueToken(key, value string, unset bool) (string, error) {
 	switch key {
-	case "db", "output":
+	case "db", "output", "out_dir":
 	case "delay":
 		if unset {
 			return "", nil
@@ -315,6 +330,8 @@ func VerifyEdit(before, after []byte, path, key, value string, unset bool) (*Con
 			want, _ = strconv.Atoi(value)
 		}
 		ok = c.Delay == want
+	case "out_dir":
+		ok = !unset && filepath.ToSlash(c.OutDir) == filepath.ToSlash(value)
 	case "output":
 		want := defaults().Output
 		if !unset {
