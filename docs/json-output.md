@@ -12,7 +12,7 @@ to `scrape --output json`, which picks the format of the files a scrape writes.
 | Command | Shape |
 |---|---|
 | `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `creators`, `config path`, `config init`, `config get`, `config set` | one envelope |
-| `scrape` | JSON Lines: one envelope per finished target, then a summary |
+| `scrape` | JSON Lines: one envelope per finished target, then a summary; `--progress` adds live lines |
 
 For the files a scrape writes, see [schema/studio-file.schema.json](schema/studio-file.schema.json)
 and [metadata.md](metadata.md).
@@ -477,6 +477,54 @@ Target result fields:
 When several guards fire, the reason is the first in `guardWarnings`. See [usage.md](usage.md#field-churn-and-all-new-scrapes) for what each compares.
 
 Targets dropped by `--stale` are not reported as lines.
+
+### Live progress: `--progress`
+
+`fss scrape --format json --progress` adds four line types to the same stream, for a caller that draws a progress bar. They are opt-in because a reader written for the stream above was promised target lines and a summary only; without `--progress` the stream is unchanged, byte for byte.
+
+**Telling lines apart.** Every scrape line, old and new, carries `type`, and that is the one field to branch on: `start`, `total`, `progress`, `warning`, `target` or `summary`. Ignore a `type` you do not know. The new lines use the same envelope; their `ok` is always `true` and `error` always `null`, so `ok` means "exit 0" only on the summary line.
+
+`start`: a target begins. `index` is 1-based, `count` is the number of targets in the run. `siteId` is absent when no scraper matched (that target then fails), `creator` as on the target line.
+
+```json
+{"formatVersion":1,"command":"scrape","type":"start","ok":true,"result":{"url":"https://example.com/studio/42","siteId":"example","mode":"full","index":1,"count":3},"error":null}
+```
+
+`total`: the scraper reported how many scenes it expects. Written again only if the number changes; many scrapers never report one.
+
+```json
+{"formatVersion":1,"command":"scrape","type":"total","ok":true,"result":{"url":"https://example.com/studio/42","total":412},"error":null}
+```
+
+`progress`: scenes collected so far for the current target, at most about one line a second. `total` repeats the last reported total when there is one. The last progress line of a target has `final: true` and is written even when nothing was collected, so a bar can always be completed.
+
+```json
+{"formatVersion":1,"command":"scrape","type":"progress","ok":true,"result":{"url":"https://example.com/studio/42","scenes":180,"total":412},"error":null}
+```
+
+`warning`: what text mode prints as `warning:`, `note:`, `[warn]` or `[notice]`, folded onto one line. `level` is `warn` or `notice`. `code` says what it is about and is the field to branch on; `message` is for people. `url` is the target it belongs to, absent for a warning about the run as a whole.
+
+```json
+{"formatVersion":1,"command":"scrape","type":"warning","ok":true,"result":{"url":"https://example.com/studio/42","level":"warn","code":"fetch_error","message":"parse: https://example.com/v/7: video block missing"},"error":null}
+```
+
+| `code` | `level` | Meaning |
+| --- | --- | --- |
+| `fetch_error` | warn | A page failed during the traversal; one line per failure |
+| `incomplete_traversal` | warn | Fetch errors cost scenes, so `--full`/`--refresh` will not drop or soft-delete |
+| `zero_scenes`, `coverage_collapse`, `all_new`, `field_churn` | warn | A save guard fired; same names as `refusalReason` |
+| `multi_site` | notice | Stored scenes span several sites, so the incremental early stop is off |
+| `url_fallthrough` | warn | The URL has a path the scraper does not recognise; it scraped the whole catalogue |
+| `pacing` | notice | `--delay` spaces the whole run, not each worker (once per process) |
+| `export_refused`, `studio_record`, `run_history`, `name_ignored` | warn | A side effect of the save did not happen; the scrape itself still counts |
+
+New codes can appear. A scraper's own warning that its configured delay is below the site's recommended minimum, the warning for a creator whose stores are all disabled, and the warning for an unknown scraper ID in config are printed before or outside a run's reporting and reach stderr only.
+
+**Ordering.** For each target: `start` first, then its `total`, `progress` and `warning` lines in the order they happened, then exactly one `progress` with `final: true`, then the `target` line straight after it. Targets do not overlap. Targets skipped after an interrupt get a `target` line but no `start` and no `progress`. The `summary` is always the last line. A run that fails before its first target writes only the summary.
+
+**Dropping.** fss never waits on a slow reader for a `progress` line: the stream has a short bounded queue, and a non-final `progress` line that finds it full is dropped (the next one carries the up-to-date count). Every other line, the final `progress` included, waits for room, so `start`, `total`, `warning`, `target` and `summary` lines are never dropped; a reader that stops reading stalls the scrape the way a full pipe always has. Read stdout continuously.
+
+**stderr is unchanged.** Every warning is still written to stderr as well, in the same words as without `--progress`. stderr is a log for people; take warnings from the stream, where each appears once, and do not parse stderr.
 
 ## Golden files are not wire format
 

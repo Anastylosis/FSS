@@ -74,6 +74,6 @@ func (r scrapeRun) record(ctx context.Context, st store.Store, tgt scrapeTarget,
 	}
 	rec := runRecordOf(ctx, r, oc, err, started, elapsed)
 	if wErr := st.RecordRun(store.KeyFor(tgt.url), rec); wErr != nil {
-		_, _ = fmt.Fprintf(errOf(ctx), "warning: could not record the run in the scrape history: %v\n", wErr)
+		scrapeWarn(ctx, errOf(ctx), levelWarn, "run_history", fmt.Sprintf("warning: could not record the run in the scrape history: %v\n", wErr))
 	}
 }
