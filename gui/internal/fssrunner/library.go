@@ -17,6 +17,7 @@ type ConfigInitResult struct {
 	Path    string `json:"path"`
 	Created bool   `json:"created"`
 	DB      string `json:"db"`
+	OutDir  string `json:"outDir"`
 }
 
 // ConfigInit creates fss's config file with the database on: db "" means

@@ -45,8 +45,9 @@ func TestGoldenConfigInitSetGet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := strings.Replace(defaultConfig, "\ndb: \"\"\n", "\ndb: 'default'\n", 1); string(b) != want {
-		t.Fatalf("init --db changed more than the db line:\n%s", b)
+	want := strings.Replace(defaultConfig, "\ndb: \"\"\n", "\ndb: 'default'\n", 1)
+	if !strings.HasPrefix(string(b), want) || !strings.HasSuffix(string(b), "/fss/export'\n") {
+		t.Fatalf("init --db changed more than the db line and out_dir:\n%s", b)
 	}
 	run("config_get.json.golden", "config", "get", "--format", "json")
 	run("config_get.text.golden", "config", "get")
@@ -238,5 +239,42 @@ func TestConfigGetAndSetWithAWindowsPath(t *testing.T) {
 	out, err = runGolden(t, "config", "set", "delay", "750", "--format", "json")
 	if err != nil || !strings.Contains(out, `"value":750,"previous":500`) {
 		t.Fatalf("set: %v\n%s", err, out)
+	}
+}
+
+func TestConfigInitDBOutDir(t *testing.T) {
+	_, dirs := isolateConfig(t)
+	want := filepath.Join(dirs[2], "fss", "export")
+	if got, err := runGolden(t, "config", "init", "--db"); err != nil || !strings.Contains(got, "Studio files go to "+want+"\n") {
+		t.Fatalf("text = %q, %v", got, err)
+	}
+	if got, _ := runGolden(t, "config", "get", "out_dir"); strings.TrimSpace(got) != want {
+		t.Fatalf("out_dir = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(filepath.Dir(want)); err == nil {
+		t.Fatal("config init created the data directory")
+	}
+}
+
+func TestConfigInitWithoutDBLeavesOutDirDefault(t *testing.T) {
+	isolateConfig(t)
+	if _, err := runGolden(t, "config", "init"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := runGolden(t, "config", "get", "out_dir"); strings.TrimSpace(got) != "." {
+		t.Fatalf("out_dir = %q", got)
+	}
+}
+
+func TestWithOutDirSetKeepsExistingValue(t *testing.T) {
+	for _, body := range []string{"out_dir: .\n", "out_dir: \".\"\n", "out_dir: /mine\n"} {
+		got, err := withOutDirSet(body, "/new")
+		if err != nil || got != body {
+			t.Errorf("%q became %q, %v", body, got, err)
+		}
+	}
+	got, err := withOutDirSet("delay: 5\n", "/new")
+	if err != nil || got != "delay: 5\nout_dir: '/new'\n" {
+		t.Errorf("got %q, %v", got, err)
 	}
 }

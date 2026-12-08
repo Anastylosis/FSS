@@ -1,4 +1,4 @@
 db: default
 delay: 500
 output: json
-out_dir: .
+out_dir: <DIRC>/fss/export

@@ -164,11 +164,12 @@ so it works when the file is broken.
 ## config init
 
 ```json
-{"path":"/home/you/.config/fss/config.yaml","created":true,"db":"default"}
+{"path":"/home/you/.config/fss/config.yaml","created":true,"db":"default","outDir":"/home/you/.local/share/fss/export"}
 ```
 
-`db` is the `db:` value written: `""` without `--db`. An existing file is a
-`config` error with `reason` `exists`.
+`db` is the `db:` value written: `""` without `--db`. `outDir` is the
+`out_dir:` value written: `""` without `--db`, where the default (the current
+directory) applies. An existing file is a `config` error with `reason` `exists`.
 
 ## config set
 

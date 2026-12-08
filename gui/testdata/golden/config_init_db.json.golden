@@ -1,1 +1,1 @@
-{"formatVersion":1,"command":"config init","ok":true,"result":{"path":"<DIRA>/fss/config.yaml","created":true,"db":"default"},"error":null}
+{"formatVersion":1,"command":"config init","ok":true,"result":{"path":"<DIRA>/fss/config.yaml","created":true,"db":"default","outDir":"<DIRC>/fss/export"},"error":null}

@@ -15,9 +15,10 @@ workers: 0
 # Output format(s). Comma-separate for multiple: "json", "csv", or "json,csv".
 output: json
 
-# Directory where output files are written.
+# Directory where output files are written (default: the current directory).
 # Each studio gets its own file: <slugified-studio-url>.json (and/or .csv).
-out_dir: "."
+# `fss config init --db` sets it to the "export" folder beside the database.
+# out_dir: "."
 
 # SQLite database for persistent storage.
 # ""        — disabled, use flat JSON files only (default)

@@ -76,6 +76,8 @@ type configInitResult struct {
 	Path    string `json:"path"`
 	Created bool   `json:"created"`
 	DB      string `json:"db"`
+	// OutDir is the out_dir written: "" when none was.
+	OutDir string `json:"outDir"`
 }
 
 func runConfigInit(cmd *cobra.Command, _ []string) error {
@@ -85,6 +87,10 @@ func runConfigInit(cmd *cobra.Command, _ []string) error {
 	if cmd.Flags().Changed("db") {
 		res.DB, _ = cmd.Flags().GetString("db")
 		body, err = withDBSet(body, res.DB)
+		if err == nil {
+			res.OutDir = filepath.Join(filepath.Dir(config.DefaultDBPath()), "export")
+			body, err = withOutDirSet(body, res.OutDir)
+		}
 	}
 	if err == nil {
 		err = createConfigFile(res.Path, []byte(body))
@@ -97,6 +103,9 @@ func runConfigInit(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Created %s\n", res.Path)
+	if res.OutDir != "" {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Studio files go to %s\n", res.OutDir)
+	}
 	return nil
 }
 
@@ -106,6 +115,22 @@ func withDBSet(body, db string) (string, error) {
 		return "", editError(err)
 	}
 	if _, err := config.VerifyEdit([]byte(body), out, "the new config", "db", db, false); err != nil {
+		return "", editError(err)
+	}
+	return string(out), nil
+}
+
+// withOutDirSet adds out_dir unless the config already has one, even ".".
+// The folder is not created: fss makes it when it first writes there.
+func withOutDirSet(body, dir string) (string, error) {
+	if config.TopKeys([]byte(body))["out_dir"] {
+		return body, nil
+	}
+	out, err := config.SetOutDir([]byte(body), dir)
+	if err != nil {
+		return "", editError(err)
+	}
+	if _, err := config.VerifyEdit([]byte(body), out, "the new config", "out_dir", dir, false); err != nil {
 		return "", editError(err)
 	}
 	return string(out), nil

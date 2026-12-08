@@ -223,7 +223,7 @@
       <dl>
         <dt>Settings file</dt><dd><code>{s.path}</code></dd>
         <dt>Database</dt><dd><code>{s.databaseFile || s.defaultDatabase}</code></dd>
-        <dt>Studio files</dt><dd><code>{s.outDir.value || '.'}</code>{#if !s.outDir.value || s.outDir.value === '.'} (relative to the folder the app was started from){/if}</dd>
+        <dt>Studio files</dt><dd>{#if phase === 'new'}in an <code>export</code> folder next to the database{:else}<code>{s.outDir.value || '.'}</code>{#if !s.outDir.value || s.outDir.value === '.'} (relative to the folder the app was started from){/if}{/if}</dd>
         <dt>Same as</dt>
         <dd><code>{phase === 'new' ? 'fss config init --db' : phase === 'choose' ? 'fss config set db default' : `fss import ${s.outDir.value || '.'}`}</code></dd>
       </dl>
