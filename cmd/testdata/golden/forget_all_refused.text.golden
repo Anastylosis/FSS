@@ -1,0 +1,9 @@
+Store: SQLite database <DIRA>/fss.db
+
+Every studio in the store: 2
+
+Would forget 2 studio(s): 3 scene(s), 3 price snapshot(s), 2 run record(s).
+The database (<SIZE>) is copied into the trash first; <SIZE> free there.
+Exported files are left alone (pass --files to remove them too).
+error: --all --apply needs you to type DELETE, and stdin is not a terminal (pass --yes to confirm unattended)
+exit: 2

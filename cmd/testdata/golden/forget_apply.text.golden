@@ -1,0 +1,11 @@
+Store: SQLite database <DIRA>/fss.db
+
+  Zzforget Studio
+    https://target.example.com/zzforget
+    2 scene(s) (1 soft-deleted), 2 price snapshot(s), 1 run record(s)
+
+Forgot 1 studio(s): 2 scene(s), 2 price snapshot(s), 1 run record(s).
+Trash: <DIRB>/20260102T030405Z
+Undo: fss forget --restore 20260102T030405Z --apply
+Unused names pruned: 1 performers, 1 tags, 1 categories
+exit: 0

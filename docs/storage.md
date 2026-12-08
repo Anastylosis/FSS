@@ -335,7 +335,27 @@ exists — and names any studio that lives only as JSON. Scene counts compare li
       run `fss import` to bring these into the database)
 ```
 
-Only *missing from the database* fails the check. A studio present in the
+Only *missing from the database* fails the check, except for a studio
+`fss forget` removed whose JSON files in out_dir are exactly the ones the forget
+left there (a forget without `--files` keeps exports): those are listed as a
+note instead ("forgotten on <date>; its file <name> is still in <out_dir>", or
+"its files <a>, <b> are still in …; delete them by hand"), and the check
+passes. The forget records, for each such file, its name and the SHA-256 of its
+content; doctor notes a studio only when every file naming it in out_dir is one
+of those names with the same hash. A file written or rewritten since (a scrape
+with `--db=` into out_dir, say) or a second file naming the studio keeps it
+failing as missing from the database. With `--files` no file is recorded. The database records forgotten
+studios in a `forgotten_studios` table created on first use, like `run_acks`
+and for the same reason (no migration, so older builds still open the
+database). `fss forget` writes the row in the same transaction as the delete,
+with the name of its trash folder and the files it leaves, so the row exists exactly when the delete
+happened and the note outlives the trash, which is swept after 30 days.
+`UpsertStudio` deletes the row, so a scrape, an import or a restore of the
+studio ends the note; a restore that fails writes nothing, so the row stays as
+it was. A table of the earlier, unreleased shape is read as empty and replaced
+by the next forget. A
+forgotten studio's row is the one place `TestForgetSQLiteLeavesNothingBehind`
+finds the studio's URL, and the test exempts that table by name. A studio present in the
 database but not on disk is normal after exporting or tidying JSON away, and a
 scene-count mismatch is reported so it can be re-imported. An unreadable studio
 file is reported separately — `fss import` cannot fix a corrupt file, so
@@ -411,3 +431,138 @@ which JSON does not carry, from the scenes themselves.
 
 Nothing in the database schema needed to change to support this: it is a strict
 superset of the JSON layout.
+
+---
+
+## Removing studios: `fss forget`
+
+`fss forget` removes studios from whichever store is active, and is a dry run
+until `--apply` (full reference in [usage.md](usage.md#fss-forget-studio-url-)).
+The undo does not copy the database. Before the first delete, every studio being
+removed is written as an ordinary studio JSON file, the format `fss export`
+writes, into `forgotten/<timestamp>/` under fss's data directory (the directory
+of the default database), and synced to disk, along with each directory that
+had to be created for the trash folder. `fss forget --restore --apply` puts
+those studios back into the same store, but only the ones that are absent from
+it now (see below). Copying the whole database
+before each forget was the first design and was dropped: on a marketplace-sized
+database it is slow, doubles disk use, and a second forget would overwrite the
+undo for the first. Only `--all` copies the database, with `VACUUM INTO` (cancellable, and a
+partial copy is removed), and after the deletes it runs `VACUUM` so the file
+shrinks; that last step is best effort and only warns when it fails.
+
+What a forget deletes, per store:
+
+| Store | Removed | Kept |
+|---|---|---|
+| SQLite | `scenes`, `scene_performers`, `scene_tags`, `scene_categories`, `scene_external_ids`, `price_history` and `scrape_runs` rows for the studio, its `run_acks` row if that table exists, and its `studios` row, in one transaction; then names no studio uses any more (`PruneVocabulary`) | the database file, other studios, shared names |
+| Flat | every `*.json` whose `studioUrl` is the studio (all spellings), its `fss-runs.jsonl` lines and its `fss-run-acks.jsonl` line (a missing file is not created) | the `.lock` sidecar, CSVs (unless `--files`), files that name no studio |
+
+No foreign key reaches the `studios` row, and `price_history` and `scrape_runs`
+have none at all, so each table is deleted explicitly; the junction tables would
+also follow `scenes` through their cascade foreign keys (migration 10), and are
+deleted by `studio_url` as well so that a database whose keys were lost keeps no
+orphans. `TestForgetSQLiteLeavesNothingBehind` checks every table the database
+has, so a table added later is covered without editing the test.
+
+The lock sidecar is never deleted. Removing a file another process holds a
+`flock` on would let a third process lock a new file of the same name while the
+first still believes it holds the lock, and on Windows a held sidecar cannot be
+deleted at all. It is an empty file.
+
+A studio is removed under its studio lock, after comparing it with what went
+into the trash; a scrape that saved in between is re-trashed first. So an
+interrupted run, or a crash, leaves each studio either fully present or removed
+with its trash: one SQLite transaction per studio, and on the flat store one
+file removal (variant files first, the canonical file last, so an older variant
+is never left for `Load` to promote). The flat store removes the files before
+the run history, so a kill between them leaves a studio that restore still sees
+as present and whose runs are still there to merge; the other order lost the
+runs of a studio restore then skipped.
+
+### Restore
+
+Restore is not an import merge. Merging a trashed studio over one that was
+scraped since would roll it back (old titles, old soft-delete state, hard-deleted
+scenes returning), so a studio is restored only when the store holds nothing of
+it: no `studios` row and no scenes (SQLite), no file under its names and none
+naming it (flat). Anything else is `skipped` with a reason and the command for
+merging by hand. Run history does not count as "present"; it is merged by
+`StartedAt`, so a run recorded after the delete does not block the restore and
+nothing is added twice.
+
+A studio that had scenes but no `studios` row comes back with a `studios` row,
+because restore goes through the import path, which writes one.
+
+A restore writes the studio only after proving it absent, under its lock.
+
+On SQLite each studio is restored in one transaction, taken under the studio
+lock: the absence check (no `studios` row, no scenes), the `studios` row, the
+scenes through the import path with all their relations and price history, the
+runs merge, the acknowledgement and the deletion of the studio's
+`forgotten_studios` row, committed once. Everything is read from the trash
+first (the JSON files, or for an `--all` trash the database copy), so a file
+that cannot be read fails the studio before anything is written. A failure or a
+kill at any point leaves the database as it was before the restore began, so
+there is nothing to undo and nothing to redo, and the next restore finds the
+studio absent. The transaction is `SQLite.Restore`, which runs the same save,
+studio-row, runs and acknowledgement code the public methods run, on the
+caller's transaction.
+
+On the flat store a restore first appends `restoring <time> <url>` to
+`restoring.log` in the trash folder (synced), and `restored <url>` when the
+studio is done. It writes only the names that hold no file. If a write fails,
+the files this restore created are removed again, each only while it is still
+the trashed copy, and the line is cleared when nothing of the studio is left.
+If the process is killed instead, the line stays, and the next restore finishes
+that studio, but only when every file under the studio's names is byte for byte
+its trashed copy and no other file names the studio. That check, not the line,
+is what makes it safe: finishing writes no file that is already there, merges
+runs by start time and puts the acknowledgement back only if there is none, so
+a line left over from an older restore cannot overwrite anything. A line that
+cannot be cleared after a successful restore is reported as a `warning`. The
+directory listing the presence check uses is re-read under the studio lock, so
+a file written while the restore waited for the lock counts.
+
+On the flat store the trashed files are written back byte for byte under their
+original names (canonical file first, atomic write, fsync, mtime kept), so a
+stale variant cannot overwrite the canonical file and `scrapedAt` is not
+re-stamped. A studio file with zero scenes comes back too.
+
+The manifest carries what restore needs to be safe. `removed.log` in the trash
+folder gets one line per studio, durably, just before its delete begins (a
+manifest rewrite per studio would be quadratic for `--all`), and a `done <url>`
+line once the delete has finished; the final manifest marks entries `removed`,
+and restore skips any that are not marked, so a forget that was killed part-way
+is never restored over studios it did not reach. A studio with a start line and
+no `done` line is uncertain, since the kill may have come before the delete: a
+later forget could since have removed it with newer data, and restoring the older
+trash would bring back stale scenes. On SQLite the `forgotten_studios` row
+settles it: it is written in the delete's transaction and names the trash
+folder, `UpsertStudio` deletes it and a later forget replaces it, so a row
+naming this trash, with the studio absent, proves this forget deleted it and
+nothing stored it since. Restore then restores it, checking the row again
+inside its transaction. Without such a row, and always on the flat store,
+restore skips it with the manual-merge command. On
+`--all`, a studio that changed after the database copy is trashed again as JSON
+and marked `retrashed`; restore then uses that JSON alone and never the older
+copy. Restore refuses a manifest with a newer `version` than it reads and any
+path in it that leaves the trash folder. A studio's run history is read under
+its lock in the delete step, and the SQLite fingerprint includes the run count
+and newest run id, so a run recorded during a forget is in the trash.
+`fss scrape` records its run before it releases the studio lock for the same
+reason.
+
+A studio's `fss doctor --ack` acknowledgement (`run_acks`, `fss-run-acks.jsonl`)
+is deleted with the studio and kept in the manifest (`ack`), including for
+`--all`, where it is read from the database copy. A change to it between the
+trash write and the delete re-trashes the studio like any other change. Restore
+puts it back unless one exists by then.
+
+After `--all`, `VACUUM` is followed by `PRAGMA wal_checkpoint(TRUNCATE)` with a
+250 ms busy timeout on its own connection. The pragma returns a `(busy, log,
+checkpointed)` row rather than an error when a reader holds an old snapshot; a
+busy row, or a file that is not smaller than before, is reported as a warning
+(`reclaimError`) and never as reclaimed space. The database copy in the trash is
+opened with the normal opener, which migrates it; a read-only open would break
+when a newer fss restores an older trash, so it was left as it is.

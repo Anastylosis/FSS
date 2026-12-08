@@ -11,7 +11,7 @@ to `scrape --output json`, which picks the format of the files a scrape writes.
 
 | Command | Shape |
 |---|---|
-| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `creators`, `config path`, `config init`, `config get`, `config set` | one envelope |
+| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `creators`, `config path`, `config init`, `config get`, `config set`, `forget` | one envelope |
 | `scrape` | JSON Lines: one envelope per finished target, then a summary; `--progress` adds live lines |
 
 For the files a scrape writes, see [schema/studio-file.schema.json](schema/studio-file.schema.json)
@@ -51,7 +51,7 @@ Branch on `code`. The `message` is for people and its wording can change.
 | `unsupported_url` | No scraper handles the URL | `fss check` / `fss detect` |
 | `transport` | A page never arrived (network failure or any HTTP error status, 404 included). See `httpStatus` | Retry later, raise `--delay` |
 | `parse` | A page arrived but could not be read; the site probably changed | Report it, retrying will not help |
-| `refused` | fss declined to save. `reason` is `zero_scenes`, `coverage_collapse`, `all_new` or `field_churn` | Inspect, then `--force` if the site really changed |
+| `refused` | fss declined to save. `reason` is `zero_scenes`, `coverage_collapse`, `all_new` or `field_churn`; for `forget`, `not_confirmed`, `insufficient_space` or `other_store` | Inspect, then `--force` if the site really changed (`forget`: see [forget](#forget)) |
 | `interrupted` | SIGINT/SIGTERM, or stdin under `scrape --cancel-on-stdin-eof`. On a target that was running, whatever it had collected was saved. On a `skipped` scrape target that never started, nothing was saved | Re-run; see the no-resume caveat in usage.md |
 | `stash_unreachable` | Stash did not answer | Check `stash_url` / API key |
 | `error` | Anything else | Read `message` |
@@ -257,6 +257,12 @@ none of them. A failing one lists the studios it flags in `detail`, one per
 line. See [usage.md](usage.md#fss-doctor). `--prune` still deletes, and the
 `vocabulary` check's `detail` says what was removed.
 
+A studio that `fss forget` removed whose JSON files in `out_dir` are the ones
+the forget left there, unchanged, does not fail `store contents`; the check's
+`notes` array (absent when empty) holds one line per such studio, also written
+in `detail`. A file of that studio the forget did not leave, or one changed
+since, fails the check as before.
+
 A flag covered by `fss doctor --ack` stays in `detail` as `acknowledged: …`
 and is also listed in the check's `acknowledged` array, which is absent
 otherwise; it does not fail the check.
@@ -358,6 +364,92 @@ Failures: an unreachable Stash is `error.code: "stash_unreachable"`; a bad
 `--fields` value or a `--performer`/`--studio` Stash does not have is
 `invalid_args`. When `--apply` finishes with failed scenes, or is interrupted,
 the exit code is non-zero, `ok` is `false`, and `result` is still filled in.
+
+## forget
+
+`fss forget --format json` prints one envelope and never prompts: `--all
+--apply` needs `--yes` or is refused (`reason: not_confirmed`). The result is
+filled in on failure too, so a caller can show which studios were not found or
+not removed. `mode` is `forget` or `restore`.
+
+```json
+{
+  "mode": "forget",
+  "applied": true,
+  "store": {"kind": "sqlite", "path": "/home/me/.local/share/fss/fss.db"},
+  "studios": [
+    {"input": "https://…/studio/1", "url": "https://…/studio/1", "name": "…", "status": "removed",
+     "scenes": 2, "softDeleted": 1, "priceSnapshots": 2, "runs": 1,
+     "trashFiles": ["/home/me/.local/share/fss/forgotten/20261206T101500Z/studios/….json"]},
+    {"input": "https://…/other", "url": "https://…/other", "status": "not_found",
+     "scenes": 0, "softDeleted": 0, "priceSnapshots": 0, "runs": 0}
+  ],
+  "totals": {"studios": 1, "scenes": 2, "priceSnapshots": 2, "runs": 1, "exports": 0, "notFound": 1},
+  "trash": "/home/me/.local/share/fss/forgotten/20261206T101500Z",
+  "swept": [],
+  "vocabularyPruned": {"performers": 1, "tags": 1}
+}
+```
+
+- `status` is `would_remove` (dry run), `removed`, `not_found`,
+  `not_removed` (the run was interrupted or failed before reaching it; it is
+  fully present), or `partly_removed` (the delete began and then failed, e.g.
+  an export could not be removed; `error` says why and its trash is kept).
+  Totals count `would_remove`, `removed` and `partly_removed` studios.
+- `files` lists a flat store's studio files; `exports` the files `--files`
+  removes (also listed in a dry run). `input` is absent for `--all`.
+- `trash` is set only when something was removed. `swept` names trash folders
+  older than 30 days that this run deleted.
+- `database` appears with `--all` on a database: `{path, bytes, freeBytes,
+  copy, reclaimed, bytesAfter, reclaimError}`; `freeBytes` is `null` where it
+  cannot be read, and `copy` is the database copy once taken. After a clean
+  `--all` the database is vacuumed: `reclaimed` is then `true` and `bytesAfter`
+  its new size; if that failed, `reclaimError` says why and the forget still
+  succeeded (`ok: true`). A checkpoint that could not finish because another
+  program was reading the database, or a file that did not get smaller, is also
+  a `reclaimError`, never `reclaimed`. All three are absent otherwise.
+- `skippedFiles` (`--all` on the JSON store) names `.json` files left alone
+  because they are not studio files or name no studio.
+- A studio that another forget removed before this one reached it is
+  `not_found`; if every studio named turns out that way the command is
+  `invalid_args` (exit 1), as when none was there to begin with.
+- None of the studios named in the library is `invalid_args` (exit 1); naming
+  some that are and some that are not succeeds. `refused` reasons are
+  `not_confirmed`, `insufficient_space` and `other_store`; `interrupted` means
+  Ctrl-C, after which every studio is either `removed` or `not_removed`.
+
+With `--restore` the studio list moves under `restore`:
+
+```json
+{
+  "mode": "restore",
+  "applied": true,
+  "store": {"kind": "sqlite", "path": "…/fss.db"},
+  "restore": {
+    "root": "/home/me/.local/share/fss/forgotten",
+    "available": [{"name": "20261206T101500Z", "path": "…", "createdAt": "2026-12-06T10:15:00Z",
+                   "store": {"kind": "sqlite", "path": "…/fss.db"}, "all": false,
+                   "studios": 1, "scenes": 2, "complete": true}],
+    "chosen": "20261206T101500Z",
+    "studios": [{"url": "https://…/studio/1", "name": "…", "status": "restored", "scenes": 2, "runs": 1},
+                {"url": "https://…/studio/2", "status": "skipped", "scenes": 0, "runs": 0,
+                 "reason": "already in the store; restore only brings back studios that are absent. …"}]
+  }
+}
+```
+
+`available` is newest first; `complete: false` marks a folder whose write was
+cut short, for which nothing was removed. Without `--apply` the statuses are
+`would_restore` (`runs` is the run count the trash holds, as in the apply run, for an `--all` trash too); with nothing in the trash, the dry run succeeds with an empty
+`available` and no `chosen`. A studio that fails is `failed` with an `error`,
+and `scenes` and `runs` 0: nothing of it was restored. A restored studio may
+carry a `warning` (a JSON-store restore whose note in `restoring.log` could not
+be cleared); it does not change `ok`.
+A studio already in the store, one a killed forget never removed, or one whose
+delete began and is not known to have finished (on a database, unless the
+database's record shows this trash's forget deleted it) is `skipped` with a `reason` (dry run and apply alike); skipping is not a failure,
+so a restore that skips everything still exits 0. A manifest from a newer fss,
+or naming paths outside the trash folder, is `invalid_args`.
 
 ## compare
 

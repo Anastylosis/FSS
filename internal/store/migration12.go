@@ -63,6 +63,16 @@ func (s *SQLite) RecordRun(key StudioKey, r RunRecord) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := insertRun(tx, r); err != nil {
+		return err
+	}
+	if err := trimRuns(tx, r.StudioURL); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertRun(tx *sql.Tx, r RunRecord) error {
 	var cov sql.NullFloat64
 	if r.Coverage != nil {
 		cov = sql.NullFloat64{Float64: *r.Coverage, Valid: true}
@@ -77,17 +87,34 @@ func (s *SQLite) RecordRun(key StudioKey, r RunRecord) error {
 	); err != nil {
 		return fmt.Errorf("recording run: %w", err)
 	}
+	return nil
+}
+
+func trimRuns(tx *sql.Tx, studioURL string) error {
 	if _, err := tx.Exec(`DELETE FROM scrape_runs WHERE studio_url = ? AND id NOT IN (
 		SELECT id FROM scrape_runs WHERE studio_url = ? ORDER BY id DESC LIMIT ?)`,
-		r.StudioURL, r.StudioURL, RunsKeptPerStudio); err != nil {
+		studioURL, studioURL, RunsKeptPerStudio); err != nil {
 		return fmt.Errorf("trimming run history: %w", err)
 	}
-	return tx.Commit()
+	return nil
 }
 
 // Runs returns the run history, oldest first.
 func (s *SQLite) Runs() ([]RunRecord, error) {
-	rows, err := s.db.Query(`SELECT ` + runColumns + ` FROM scrape_runs ORDER BY id`)
+	return s.queryRuns(``)
+}
+
+// StudioRuns returns one studio's run history, oldest first.
+func (s *SQLite) StudioRuns(key StudioKey) ([]RunRecord, error) {
+	return s.queryRuns(`WHERE studio_url = ?`, key.url)
+}
+
+func (s *SQLite) queryRuns(where string, args ...any) ([]RunRecord, error) {
+	return queryRuns(s.db, where, args...)
+}
+
+func queryRuns(q execQuerier, where string, args ...any) ([]RunRecord, error) {
+	rows, err := q.Query(`SELECT `+runColumns+` FROM scrape_runs `+where+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -117,6 +144,42 @@ func (s *SQLite) Runs() ([]RunRecord, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// MergeRuns adds the runs the studio does not already have, matched by
+// StartedAt, and leaves its history ordered by StartedAt. It returns how many
+// were added.
+func (s *SQLite) MergeRuns(key StudioKey, add []RunRecord) (int, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	added, err := mergeRunsTx(tx, key, add)
+	if err != nil || added == 0 {
+		return 0, err
+	}
+	return added, tx.Commit()
+}
+
+func mergeRunsTx(tx *sql.Tx, key StudioKey, add []RunRecord) (int, error) {
+	have, err := queryRuns(tx, `WHERE studio_url = ?`, key.url)
+	if err != nil {
+		return 0, err
+	}
+	merged, added := mergeRunLists(have, add, key.url)
+	if added == 0 {
+		return 0, nil
+	}
+	if _, err := tx.Exec(`DELETE FROM scrape_runs WHERE studio_url = ?`, key.url); err != nil {
+		return 0, err
+	}
+	for _, r := range merged {
+		if err := insertRun(tx, r); err != nil {
+			return 0, err
+		}
+	}
+	return added, nil
 }
 
 // expectedTables is what a fully migrated database holds.

@@ -36,12 +36,19 @@ type studioInventory map[string]int
 // counting it as "absent" would send the operator to `fss import`, which would
 // not fix it.
 func flatInventory(dir string) (studioInventory, []string, error) {
+	inv, broken, _, err := scanFlat(dir)
+	return inv, broken, err
+}
+
+// scanFlat is flatInventory plus the file names each studio's inventory came from.
+func scanFlat(dir string) (studioInventory, []string, map[string][]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	inv := studioInventory{}
+	names := map[string][]string{}
 	var broken []string
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
@@ -75,10 +82,12 @@ func flatInventory(dir string) (studioInventory, []string, error) {
 				live++
 			}
 		}
-		inv[output.CanonicalStudioURL(probe.StudioURL)] += live
+		url := output.CanonicalStudioURL(probe.StudioURL)
+		inv[url] += live
+		names[url] = append(names[url], e.Name())
 	}
 	sort.Strings(broken)
-	return inv, broken, nil
+	return inv, broken, names, nil
 }
 
 // dbInventory reads live scene counts per studio from the database.
@@ -99,7 +108,62 @@ type storeDiff struct {
 	OnlyInFlat []string // studios that `fss import` would bring across
 	OnlyInDB   []string // studios whose JSON is gone; usually fine, sometimes not
 	Differing  []string // in both, but the scene counts do not match
-	flat, db   studioInventory
+	// Forgotten: studios fss forget removed from the database whose JSON file
+	// is still in out_dir. Not a failure: the file is only left over.
+	Forgotten []forgottenFile
+	flat, db  studioInventory
+}
+
+type forgottenFile struct {
+	URL   string
+	At    time.Time
+	Files []string
+}
+
+func (f forgottenFile) note(dir string) string {
+	files := "its file " + f.Files[0] + " is still in " + dir + "; delete it by hand"
+	if len(f.Files) > 1 {
+		files = "its files " + strings.Join(f.Files, ", ") + " are still in " + dir + "; delete them by hand"
+	}
+	return fmt.Sprintf("%s: forgotten on %s; %s, or run `fss import` to bring the studio back",
+		f.URL, f.At.UTC().Format("2006-01-02"), files)
+}
+
+// noteForgotten moves out of the failing list the only-in-JSON studios that
+// fss forget removed from the database and whose every file in dir is one the
+// forget recorded leaving, unchanged since. A file written or rewritten after
+// the forget keeps its studio failing.
+func (d *storeDiff) noteForgotten(forgotten map[string]store.ForgottenRecord, files map[string][]string, dir string) {
+	var left []string
+	for _, u := range d.OnlyInFlat {
+		rec, ok := forgotten[u]
+		if !ok || !leftByForget(rec, files[u], dir) {
+			left = append(left, u)
+			continue
+		}
+		d.Forgotten = append(d.Forgotten, forgottenFile{URL: u, At: rec.At, Files: files[u]})
+	}
+	d.OnlyInFlat = left
+}
+
+func leftByForget(rec store.ForgottenRecord, names []string, dir string) bool {
+	if len(names) == 0 {
+		return false
+	}
+	recorded := map[string]string{}
+	for _, f := range rec.Files {
+		recorded[f.Name] = f.SHA256
+	}
+	for _, name := range names {
+		want, ok := recorded[name]
+		if !ok {
+			return false
+		}
+		if sum, err := fileSHA256(filepath.Join(dir, name)); err != nil || sum != want {
+			return false
+		}
+	}
+	return true
 }
 
 func diffStores(flat, db studioInventory) storeDiff {
@@ -133,7 +197,7 @@ func (d storeDiff) inSync() bool {
 // something to act on, an indented list. Studios are named rather than counted:
 // "14 studios are missing" tells an operator they have a problem, not which
 // one, and the URL is what `fss import` is pointed at.
-func (d storeDiff) summarize(w *strings.Builder, maxList int) {
+func (d storeDiff) summarize(w *strings.Builder, maxList int, dir string) {
 	list := func(label string, urls []string, remedy string) {
 		if len(urls) == 0 {
 			return
@@ -154,6 +218,16 @@ func (d storeDiff) summarize(w *strings.Builder, maxList int) {
 		}
 	}
 
+	if len(d.Forgotten) > 0 {
+		fmt.Fprintf(w, "\n    forgotten, file left in %s (%d):", dir, len(d.Forgotten))
+		for i, f := range d.Forgotten {
+			if i == maxList {
+				fmt.Fprintf(w, "\n      … and %d more", len(d.Forgotten)-i)
+				break
+			}
+			fmt.Fprintf(w, "\n      %s", f.note(dir))
+		}
+	}
 	list("only in JSON", d.OnlyInFlat, "run `fss import` to bring these into the database")
 	list("scene counts differ", d.Differing, "re-run `fss import` for these, or `fss import --dry-run` to see what would change")
 	// Not a problem by itself: exporting or deleting a JSON file after

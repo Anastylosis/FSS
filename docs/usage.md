@@ -252,6 +252,52 @@ fss export --db --out-dir ./out -o json,csv
 
 A JSON → database → JSON round trip is lossless except for sub-second timestamp precision, which SQLite has never stored (times are written as RFC 3339 to the second).
 
+### `fss forget [studio-url ...]`
+
+Removes studios from the store `fss scrape` writes to: the database when `db:` is configured or `--db` is passed, otherwise the JSON files in `out_dir`. **Nothing is removed without `--apply`**: the default is a dry run listing each studio with its scene, price-snapshot and run-record counts.
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--apply` | bool | false | Actually remove. Without it nothing is written, not even the trash folder |
+| `--creator` | string | | Forget every store of this creator, enabled or not (repeatable; combines with URLs) |
+| `--all` | bool | false | Forget every studio in the store. Cannot be combined with URLs or `--creator` |
+| `--yes` | bool | false | With `--all --apply`: confirm without typing `DELETE`. Required with `--format json` or when stdin is not a terminal |
+| `--files` | bool | false | Also remove the studios' exported JSON/CSV files from `out_dir` (moved into the trash) |
+| `--restore` | bool | false | Restore from the trash: the newest folder, or the one named as the argument. Dry run unless `--apply` |
+| `--db` | string | _(from config)_ | Database to forget from (`--db=""` for the JSON files). Write `--db=/path/x.db`: with a space, the path becomes a studio argument and `forget` refuses it |
+| `--out-dir` | string | _(from config)_ | The flat store's directory, and where `--files` looks for exports |
+| `--creators-dir` | string | _(from config)_ | Creator YAML directory for `--creator` |
+| `--format` | string | `text` | `json` for a machine-readable result (see [json-output.md](json-output.md#forget)) |
+
+```bash
+fss forget https://www.clips4sale.com/studio/12345          # dry run
+fss forget https://www.clips4sale.com/studio/12345 --apply  # remove it
+fss forget --restore                                        # list the trash, show what would come back
+fss forget --restore --apply                                # bring back the newest
+fss forget --restore 20261206T101500Z --apply               # bring back a specific one
+fss forget --all --apply                                    # everything; asks you to type DELETE
+```
+
+**The undo.** Before deleting anything, `--apply` writes every studio it is about to remove into a trash folder, `forgotten/<timestamp>/` in fss's data directory (`~/.local/share/fss` on Linux, `~/Library/Application Support/fss` on macOS, `%LOCALAPPDATA%\fss` on Windows — the directory that also holds the default database). That applies to the JSON store as well. Each studio is an ordinary studio JSON file under `studios/`, the same format `fss export` writes, with its scenes (soft-deleted ones included, with their `deletedAt`), price history and `firstSeenAt`; `manifest.json` records the studio row, run history and which store it came from. The trash is written and synced to disk completely before the first delete; if that fails, nothing is deleted. `fss forget --restore --apply` brings back **only studios that are absent from the store now**: a studio that has been scraped (or restored) since is reported as `skipped`, with the reason, and left exactly as it is, because merging the old copy over it would roll back its titles, soft-delete state and `scrapedAt`. To merge a skipped studio by hand on SQLite, `fss import --db=… <trash folder>/studios/<studio>.json` (the skip message gives the command); for a trash made by `--all`, which holds a database copy instead of studio files, the message gives `fss export --db=<copy> --out-dir fss-merge <studio>` followed by `fss import --db=… fss-merge`; on the JSON store, copy the files from the trash's `studios/` over yours. A restored SQLite studio goes in the way `fss import` does, with its name, `added_at` and `last_scraped_at` put back. A restored JSON-store studio is exact: its files go back byte for byte under their original names and modification times, variant spellings included. Run history is merged by start time, so runs the studio gained since are kept and the trashed ones are added around them. A studio's `fss doctor --ack` acknowledgement is removed with it, kept in the trash and put back unless you acknowledged it again since. A restore that fails or is interrupted does not leave the studio half in. On a database each studio is restored in one transaction, so a failure or a kill leaves nothing of it and the next restore starts clean. On the JSON store a failure removes the files it wrote, and after a kill the next restore sees the note in the trash folder and finishes that studio, but only when every file of the studio is still byte for byte the trashed copy and no other file names it; otherwise it is skipped as already in the store. The trash folder is kept after a restore, and restoring again skips whatever is back by then. A trash from a forget that was killed part-way restores only the studios it had finished removing. One whose delete began but is not known to have finished is restored on a database when the database's record of forgotten studios shows that this trash's forget deleted it and nothing stored it since; otherwise, and always on the JSON store, it is skipped with the command for merging it by hand, since it may have been scraped or forgotten again since. It restores only into the store it came from and refuses otherwise. **Trash older than 30 days is deleted at the start of the next `fss forget --apply`**, which says so; there is no other way the trash is cleaned up, and no undo after that.
+
+What goes:
+
+- **Database:** in one transaction per studio, its scenes, their performer/tag/category and external-ID rows, its price history, its `studios` row, its `scrape_runs` history and its `fss doctor --ack` acknowledgement. Names no other studio uses are then pruned, as `fss doctor --prune` would (the counts are reported).
+- **JSON files:** every studio file naming the studio, including older variant spellings of its URL, and its lines in `fss-runs.jsonl` and its acknowledgement. The `<studio>.lock` sidecar is kept on purpose: another fss may be holding it.
+- **Exported files** (`--files` only): JSON files in `out_dir` naming the studio and their CSVs, or for the JSON store the studio's CSVs. They are your outputs, so without `--files` they are never touched; the dry run lists them. They are moved into the trash's `files/` folder and are not put back by `--restore` (run `fss export` again).
+
+Run history is deleted with the studio rather than kept (and is in the trash, so a restore brings it back): kept runs would name a studio that no longer exists, and `fss doctor` would go on reporting its failure streaks.
+
+A URL goes through the same canonical key as `fss scrape` (scheme, case and trailing slash do not matter, and a site's vanity alias resolves to the URL it is stored under). A URL that is not in the library is reported as such; the command fails (exit 1) only when **none** of the studios named is there, the same rule `fss export` follows for an absent studio. Forgetting a studio twice is a clean "not in the library".
+
+Each studio is removed under its studio lock, so a `forget` during a scrape of the same studio waits for the scrape to finish. If the studio changed between the trash write and the delete (new scenes, or a new run), it is written to the trash again before it goes. A studio another forget removed in the meantime is reported as `not_found`. Interrupting a run (Ctrl-C) leaves every studio either fully present or removed with its trash; the studios not yet reached are kept and listed as `not_removed`. If a delete begins and then fails (an exported file open in another program on Windows, say), the studio is reported as `partly_removed` with the error, and its trash is kept.
+
+`--all` on a database also keeps a full copy of it in the trash (and refuses first if the disk is too full for that, after sweeping trash older than 30 days) and, once every studio is gone, vacuums the database so the file shrinks; the text output says "Space reclaimed" with the new size. A vacuum that fails or is interrupted is only a warning, since the forget itself has finished; so is a database file that could not be shrunk because another program was reading it, or that did not get smaller, and the output then says so instead of claiming space was reclaimed. With `--files`, the exports are copied into the trash before the first delete on this path too.
+
+With a database configured, `fss doctor` lists the exported JSON files a forget leaves behind (no `--files`) as a note under its `store contents` check, which still passes: "forgotten on 2026-12-06; its file … is still in …; delete it by hand, or run `fss import` to bring the studio back". The note comes from a record the database keeps of forgotten studios, not from the trash, so it stays after the trash is swept. The record names each file the forget left and a hash of its content, so the note covers only those files as they were then: a file rewritten since (by `fss scrape --db=` into the same folder, say) or another file naming the studio fails the check as missing from the database, as it would without the forget. Scraping, importing or restoring the studio clears it, and doctor then compares as usual. A forget run without `--files` cannot remove that file afterwards, since the studio is no longer in the library to forget; delete it yourself or pass `--files` the first time.
+
+**`--all`** removes every studio, and on a database also copies the whole database into the trash first (`fss.db`, taken with SQLite's own `VACUUM INTO`, which is safe on a database in use). The dry run shows its size and the free space where the trash goes; `--apply` refuses (exit 2) when the free space is clearly too small. The database file itself is kept, emptied, not deleted: its disk space is not returned until SQLite reuses it or you run `VACUUM`. On the JSON store every studio file is moved into the trash, and `.json` files that are not studio files are left alone and named. In text mode `--all --apply` asks you to type `DELETE`; with stdin not a terminal, or with `--format json`, it refuses (exit 2) unless `--yes` is passed.
+
 ### Scene sources (`fss stash import`, `fss identify`, `fss compare`, `fss creators suggest`)
 
 These commands read previously-scraped scenes. They share one set of flags for choosing where those scenes come from:
@@ -447,7 +493,7 @@ fss completion fish | source            # fish
 |------|---------|
 | 0 | Success. A traversal that merely came back incomplete (some pages failed but scenes were saved) still exits 0. |
 | 1 | Failure: an error, any `scrape` target failing, `stash import --apply` with failed scenes, `fss import` with unreadable or unsaveable files, or a `fss doctor` check failing. |
-| 2 | A save was refused or declined and nothing was written: the 0-scene guard, or a coverage-collapse, field-churn or all-new prompt answered no or skipped because stdin is not a terminal (`--force` overrides all of them). |
+| 2 | A save was refused or declined and nothing was written: the 0-scene guard, or a coverage-collapse, field-churn or all-new prompt answered no or skipped because stdin is not a terminal (`--force` overrides all of them). Also `fss forget --all --apply` not confirmed, too little free space for its database copy, and `fss forget --restore` into a store the trash did not come from. |
 | 3 | Interrupted by SIGINT/SIGTERM, or through stdin under `scrape --cancel-on-stdin-eof`. Partial results may have been saved; later targets did not run. |
 
 With several `scrape` targets the most severe code wins (3, then 1, then 2). Errors print once, without the flag list.

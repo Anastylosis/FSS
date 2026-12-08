@@ -35,6 +35,9 @@ type Flat struct {
 
 	// runsCompacted is set once this Flat has trimmed the run log.
 	runsCompacted bool
+
+	// index is the last directory scan, for fss forget. See StudioFiles.
+	index *FlatIndex
 }
 
 func NewFlat(dir string, formats []string) *Flat {

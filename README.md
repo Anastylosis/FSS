@@ -46,6 +46,8 @@ fss scrape <url>                       # later runs: only new scenes
 fss scrape --refresh <url>             # re-fetch everything, mark removed scenes
 fss scrape --output json,csv <url>     # also write a CSV
 fss scrape --db <url>                  # store in SQLite instead of JSON
+fss forget <url>                       # what removing a studio would delete; add --apply
+fss forget --restore --apply           # undo the last forget
 ```
 
 Output lands in the current directory, one file per studio. A config file can

@@ -1,0 +1,7 @@
+Trash in <DIRB>:
+  20260102T030405Z  1 studio(s), 2 scene(s), from the sqlite store at <DIRA>/fss.db
+
+  Zzforget Studio  https://target.example.com/zzforget  2 scene(s), 1 run record(s)
+
+Restored 1 studio(s) from 20260102T030405Z into the sqlite store at <DIRA>/fss.db. The trash folder is kept; restoring again skips whatever is back in the store by then.
+exit: 0

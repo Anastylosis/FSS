@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 )
@@ -225,6 +226,114 @@ func keepNewestPerStudio(runs []RunRecord, n int) []RunRecord {
 		}
 	}
 	return out
+}
+
+// mergeRunLists unions have and add by StartedAt, ordered by it (a tie keeps
+// the stored run first), capped at the newest RunsKeptPerStudio. added counts
+// the runs of add that survive.
+func mergeRunLists(have, add []RunRecord, studioURL string) (merged []RunRecord, added int) {
+	type tagged struct {
+		r   RunRecord
+		new bool
+	}
+	seen := map[int64]bool{}
+	var all []tagged
+	for _, r := range have {
+		seen[r.StartedAt.UnixNano()] = true
+		all = append(all, tagged{r, false})
+	}
+	for _, r := range add {
+		if seen[r.StartedAt.UnixNano()] {
+			continue
+		}
+		r.StudioURL = studioURL
+		all = append(all, tagged{r, true})
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].r.StartedAt.Before(all[j].r.StartedAt) })
+	if len(all) > RunsKeptPerStudio {
+		all = all[len(all)-RunsKeptPerStudio:]
+	}
+	for _, t := range all {
+		merged = append(merged, t.r)
+		if t.new {
+			added++
+		}
+	}
+	return merged, added
+}
+
+// MergeRuns is SQLite.MergeRuns for the run log.
+func (f *Flat) MergeRuns(key StudioKey, add []RunRecord) (int, error) {
+	path := f.runLogPath()
+	if err := os.MkdirAll(f.dir, 0o755); err != nil {
+		return 0, fmt.Errorf("creating output dir: %w", err)
+	}
+	runLogMu.Lock()
+	defer runLogMu.Unlock()
+	lock, err := lockFile(path + ".lock")
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = lock.Close() }()
+
+	all, _, err := readRunLog(path)
+	if err != nil {
+		return 0, err
+	}
+	var have []RunRecord
+	for _, r := range all {
+		if r.StudioURL == key.url {
+			have = append(have, r)
+		}
+	}
+	merged, added := mergeRunLists(have, add, key.url)
+	if added == 0 {
+		return 0, nil
+	}
+	// The studio's runs take its slots in the log; any extra go at the end.
+	var buf bytes.Buffer
+	next := 0
+	put := func(r RunRecord) error {
+		b, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		buf.Write(b)
+		buf.WriteByte('\n')
+		return nil
+	}
+	for _, r := range all {
+		if r.StudioURL != key.url {
+			if err := put(r); err != nil {
+				return 0, err
+			}
+			continue
+		}
+		if next < len(merged) {
+			if err := put(merged[next]); err != nil {
+				return 0, err
+			}
+			next++
+		}
+	}
+	for ; next < len(merged); next++ {
+		if err := put(merged[next]); err != nil {
+			return 0, err
+		}
+	}
+	return added, writeFileAtomic(path, buf.Bytes())
+}
+
+// StudioRuns returns one studio's runs, oldest first.
+func (f *Flat) StudioRuns(key StudioKey) ([]RunRecord, error) {
+	all, err := f.Runs()
+	var out []RunRecord
+	for _, r := range all {
+		if r.StudioURL == key.url {
+			out = append(out, r)
+		}
+	}
+	return out, err
 }
 
 func writeFileAtomic(path string, data []byte) error {

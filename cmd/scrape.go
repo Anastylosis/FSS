@@ -387,7 +387,7 @@ func (r scrapeRun) all(ctx context.Context, st store.Store, targets []scrapeTarg
 		}
 		start := time.Now()
 		var oc targetOutcome
-		err := r.one(ctx, st, tgt, &oc)
+		err := r.one(ctx, st, tgt, &oc, func(err error) { r.record(ctx, st, tgt, &oc, err, start, time.Since(start)) })
 		if err != nil {
 			if !isReported(err) {
 				_, _ = fmt.Fprintf(errOf(ctx), "error scraping %s: %v\n", tgt.url, err)
@@ -399,7 +399,6 @@ func (r scrapeRun) all(ctx context.Context, st store.Store, targets []scrapeTarg
 			}
 		}
 		elapsed := time.Since(start)
-		r.record(ctx, st, tgt, &oc, err, start, elapsed)
 		rep.ev.done()
 		rep.target(ctx, r, tgt, &oc, err, elapsed)
 		if ctx.Err() != nil {
@@ -440,10 +439,13 @@ type scrapeRun struct {
 }
 
 func scrapeOne(ctx context.Context, st store.Store, tgt scrapeTarget, name, dbPath, outDir string, formats []string, full, refresh, force, preserve bool, workers int, sites siteSettings, ov sceneOverrides) error {
-	return scrapeRun{name, dbPath, outDir, formats, full, refresh, force, preserve, workers, sites, ov}.one(ctx, st, tgt, &targetOutcome{})
+	return scrapeRun{name, dbPath, outDir, formats, full, refresh, force, preserve, workers, sites, ov}.one(ctx, st, tgt, &targetOutcome{}, nil)
 }
 
-func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc *targetOutcome) error {
+// one scrapes a target under its studio lock. done, when set, runs with the
+// result before the lock is released, so a run is recorded while fss forget
+// still cannot delete the studio.
+func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc *targetOutcome, done func(error)) (err error) {
 	out := outOf(ctx)
 	name, dbPath, outDir, formats := r.name, r.dbPath, r.outDir, r.formats
 	full, refresh, force, preserve := r.full, r.refresh, r.force, r.preserve
@@ -481,6 +483,11 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		return fmt.Errorf("locking studio: %w", err)
 	}
 	defer func() { _ = unlock.Close() }()
+	defer func() {
+		if done != nil {
+			done(err)
+		}
+	}()
 
 	delay := resolveTargetDelay(tgt, sc.ID(), sites)
 	scraper.Debugf(1, "scraper: %s, delay: %v, workers: %d (0 = scraper default)", sc.ID(), delay, workers)

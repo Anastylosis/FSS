@@ -1,0 +1,9 @@
+Store: SQLite database <DIRA>/fss.db
+
+--- DRY RUN (pass --apply to forget these studios) ---
+
+  https://absent.example.com: not in the library
+
+1 not in the library.
+error: none of the studios named is in the library at <DIRA>/fss.db; nothing to forget
+exit: 1
