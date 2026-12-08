@@ -90,7 +90,7 @@ func TestRealFSSCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !caps.Progress || !caps.StdinCancel || !caps.ConfigEdit || !caps.TargetsFrom {
+	if !caps.Progress || !caps.StdinCancel || !caps.ConfigEdit || !caps.TargetsFrom || !caps.Forget {
 		t.Fatalf("%+v", caps)
 	}
 }

@@ -1,6 +1,7 @@
 package fssrunner
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -66,6 +67,9 @@ func stubMain(args []string) int {
 	if len(args) == 2 && args[1] == "--help" {
 		return stubHelp(args[0])
 	}
+	if len(args) == 1 && args[0] == "--help" {
+		return stubHelp("")
+	}
 	switch args[0] {
 	case "version":
 		return stubGolden("version-offline.json.golden")
@@ -79,6 +83,8 @@ func stubMain(args []string) int {
 		return stubCheck(target, args)
 	case "scrape":
 		return stubScrape(target, args)
+	case "forget":
+		return stubForget(target, args)
 	}
 	return 99
 }
@@ -88,6 +94,11 @@ func stubMain(args []string) int {
 func stubHelp(cmd string) int {
 	old := os.Getenv("FSSRUNNER_STUB_OLD") == "1"
 	switch cmd {
+	case "":
+		fmt.Println("Available Commands:\n  check         Check whether a URL is supported\n  config        Manage FSS configuration")
+		if !old {
+			fmt.Println("  forget        Remove studios from the store, keeping a copy you can restore")
+		}
 	case "config":
 		fmt.Println("Manage FSS configuration\n\nAvailable Commands:\n  init        Create a default config file\n  path        Print the config file path")
 		if !old {
@@ -111,6 +122,46 @@ func stubGolden(name string) int {
 	}
 	_, _ = os.Stdout.Write(b)
 	return 0
+}
+
+// stubGoldenExit prints a golden's envelope and exits with the code its
+// trailing "exit: N" line records.
+func stubGoldenExit(name string) int {
+	b, err := os.ReadFile(filepath.Join("..", "..", "testdata", "golden", name))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 98
+	}
+	body, code := splitExit(b)
+	_, _ = os.Stdout.Write(bytes.ReplaceAll(body, []byte(`"<TS>"`), []byte(`"2026-01-02T03:04:05Z"`)))
+	return code
+}
+
+func stubForget(target string, args []string) int {
+	has := func(flag string) bool {
+		for _, a := range args {
+			if a == flag {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case target == "stub://args":
+		fmt.Printf(`{"formatVersion":1,"command":"forget","ok":true,"result":{"mode":"forget","applied":false,"store":{"kind":"sqlite","path":"x"},"studios":[{"url":%q,"status":"would_remove","scenes":0,"softDeleted":0,"priceSnapshots":0,"runs":0}],"totals":{"studios":1,"scenes":0,"priceSnapshots":0,"runs":0,"exports":0,"notFound":0},"swept":[]},"error":null}`+"\n", strings.Join(args, " "))
+		return 0
+	case has("--restore") && target == "skipped":
+		return stubGoldenExit("forget_restore_skipped.json.golden")
+	case has("--restore"):
+		return stubGoldenExit("forget_restore.json.golden")
+	case has("--all"):
+		return stubGoldenExit("forget_all_refused.json.golden")
+	case has("--apply"):
+		return stubGoldenExit("forget_apply.json.golden")
+	case target == "https://absent.example.com":
+		return stubGoldenExit("forget_not_found.json.golden")
+	}
+	return stubGoldenExit("forget_dry_run.json.golden")
 }
 
 func stubCheck(target string, args []string) int {

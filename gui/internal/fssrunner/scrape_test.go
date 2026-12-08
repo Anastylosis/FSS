@@ -343,7 +343,7 @@ func TestScrapeTooLongForAnOldFss(t *testing.T) {
 
 func TestCapabilities(t *testing.T) {
 	caps, err := stubRunner(t).Capabilities(context.Background())
-	if err != nil || !caps.ConfigEdit || !caps.TargetsFrom || !caps.Progress || !caps.StdinCancel {
+	if err != nil || !caps.ConfigEdit || !caps.TargetsFrom || !caps.Progress || !caps.StdinCancel || !caps.Forget {
 		t.Fatalf("%+v %v", caps, err)
 	}
 }

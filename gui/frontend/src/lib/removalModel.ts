@@ -1,0 +1,254 @@
+// Removing studios and undoing it: the pure part, with no runtime imports so `npm test`
+// loads it in Node. Decisions use fss's status, error code and reason only, never its prose.
+
+export interface ErrorShape { kind: string; code: string; message: string; detail: string }
+
+export interface FStudio {
+  url: string; name?: string; input?: string; status: string; scenes: number;
+  exports?: string[] | null; error?: string;
+}
+export interface FDatabase {
+  bytes: number; freeBytes: number | null; copy?: string; reclaimed?: boolean; bytesAfter?: number; reclaimError?: string;
+}
+export interface FRestored { url: string; name?: string; status: string; scenes: number; reason?: string; error?: string; warning?: string }
+export interface FTrash { name: string; createdAt: string; all: boolean; studios: number; scenes: number; complete: boolean }
+export interface FResult {
+  mode: string;
+  applied: boolean;
+  store?: { kind: string; path: string };
+  all?: boolean;
+  studios: FStudio[] | null;
+  totals: { studios: number; scenes: number; exports: number; notFound: number };
+  trash?: string;
+  database?: FDatabase | null;
+  restore?: { available: FTrash[] | null; chosen?: string; studios: FRestored[] | null } | null;
+}
+/** The bridge's RemoveOutcome. */
+export interface Outcome { result: FResult; trashName: string; code: string; reason: string; error: ErrorShape | null }
+
+export type Tone = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
+export interface Row { url: string; name: string; scenes: number; label: string; tone: Tone; note: string }
+export interface Message { title: string; text: string }
+
+export const DELETE_WORD = 'DELETE';
+export const TRASH_DAYS = 30;
+
+export const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+export const studios = (n: number) => plural(n, 'studio', 'studios');
+export const scenes = (n: number) => plural(n, 'scene', 'scenes');
+
+export function formatBytes(n: number): string {
+  if (n < 1000) return `${n} bytes`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1000;
+  let i = 0;
+  while (v >= 1000 && i < units.length - 1) {
+    v /= 1000;
+    i++;
+  }
+  return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+
+/** Why removing is not possible right now, in plain words; '' when it is. */
+export function removeLock(s: { supported: boolean; scrapeActive: boolean; removalBusy: boolean }): string {
+  if (!s.supported) return 'This version of fss cannot remove studios. Update fss in Settings to use this.';
+  if (s.scrapeActive) return 'An update is running. You can remove studios when it has finished.';
+  if (s.removalBusy) return 'Studios are being removed or brought back. Wait for that to finish.';
+  return '';
+}
+
+/** Why a scrape cannot start while a removal or undo runs. */
+export const SCRAPE_BLOCKED = 'Studios are being removed or brought back. Updates can start when that has finished.';
+
+export const deleteTyped = (typed: string) => typed.trim() === DELETE_WORD;
+
+const label = (s: { name?: string; url: string }) => s.name?.trim() || s.url;
+
+export interface Confirmation {
+  all: boolean;
+  /** What fss would remove, as its dry run reported it. */
+  rows: Row[];
+  /** The studios the apply call names: exactly those the dry run would remove. */
+  targets: string[];
+  studios: number;
+  scenes: number;
+  exports: number;
+  notFound: number;
+  /** The copy --all keeps of the database. */
+  copyBytes: number | null;
+  freeBytes: number | null;
+  /** Nothing the dry run listed is in the library: there is nothing to confirm. */
+  nothing: boolean;
+}
+
+export function confirmationOf(o: Outcome, all: boolean): Confirmation {
+  const list = o.result.studios ?? [];
+  const rows: Row[] = list.map((s) => s.status === 'not_found'
+    ? { url: s.url, name: label({ name: s.name, url: s.input || s.url }), scenes: 0, label: 'Not in your library', tone: 'neutral', note: '' }
+    : { url: s.url, name: label(s), scenes: s.scenes, label: scenes(s.scenes), tone: 'neutral', note: '' });
+  const targets = list.filter((s) => s.status === 'would_remove').map((s) => s.url);
+  const db = o.result.database;
+  return {
+    all, rows, targets,
+    studios: targets.length,
+    scenes: o.result.totals?.scenes ?? 0,
+    exports: o.result.totals?.exports ?? 0,
+    notFound: list.filter((s) => s.status === 'not_found').length,
+    copyBytes: db ? db.bytes : null,
+    freeBytes: db ? db.freeBytes : null,
+    nothing: targets.length === 0
+  };
+}
+
+/** The headline of the confirmation dialog. */
+export function confirmText(c: Confirmation): string {
+  if (c.nothing) return c.all ? 'Your library is already empty. There is nothing to remove.' : 'None of these studios are in your library any more. There is nothing to remove.';
+  const what = `${studios(c.studios)} and ${scenes(c.scenes)}`;
+  return c.all ? `This removes every studio in your library: ${what}.` : `This removes ${what} from your library.`;
+}
+
+/** The remove button is enabled only for a fresh dry run with something in it, and for the whole
+ *  library only once DELETE is typed. */
+export function canConfirm(s: { confirmation: Confirmation | null; typed: string; busy: boolean }): boolean {
+  const c = s.confirmation;
+  if (!c || c.nothing || s.busy) return false;
+  return !c.all || deleteTyped(s.typed);
+}
+
+export interface RemovalResult {
+  rows: Row[];
+  removed: number;
+  notFound: number;
+  failed: number;
+  /** Removed although not in what was confirmed (the library changed in between). */
+  extra: number;
+  trashName: string;
+  headline: string;
+  tone: Tone;
+  notes: string[];
+}
+
+/** Per-studio outcome of an apply, against what the user confirmed. */
+export function removalResultOf(confirmed: string[], o: Outcome, all: boolean): RemovalResult {
+  const list = o.result.studios ?? [];
+  const seen = new Set(list.map((s) => s.url));
+  const rows: Row[] = list.map((s) => {
+    const base = { url: s.url, name: label({ name: s.name, url: s.input || s.url }), scenes: s.scenes };
+    switch (s.status) {
+      case 'removed': return { ...base, label: 'Removed', tone: 'success', note: '' };
+      case 'not_found': return { ...base, label: 'Not in your library', tone: 'neutral', note: '' };
+      case 'partly_removed': return { ...base, label: 'Not fully removed', tone: 'danger', note: s.error ?? '' };
+      default: return { ...base, label: 'Not removed', tone: 'warning', note: 'Still in your library.' };
+    }
+  });
+  if (all) {
+    for (const url of confirmed) {
+      if (!seen.has(url)) rows.push({ url, name: url, scenes: 0, label: 'Not in your library', tone: 'neutral', note: '' });
+    }
+  }
+  const confirmedSet = new Set(confirmed);
+  const removed = list.filter((s) => s.status === 'removed').length;
+  const notFound = rows.filter((r) => r.label === 'Not in your library').length;
+  const failed = list.filter((s) => s.status !== 'removed' && s.status !== 'not_found').length;
+  const extra = list.filter((s) => s.status === 'removed' && !confirmedSet.has(s.url)).length;
+
+  let headline = removed ? `Removed ${studios(removed)} from your library.` : 'Nothing was removed.';
+  if (all && removed && !failed) headline = 'Your library was cleared.';
+  const notes: string[] = [];
+  if (notFound) notes.push(`${plural(notFound, 'studio was', 'studios were')} no longer in your library.`);
+  if (failed) notes.push(`${plural(failed, 'studio', 'studios')} could not be removed.`);
+  if (extra) notes.push(`${plural(extra, 'studio', 'studios')} added after you confirmed ${extra === 1 ? 'was' : 'were'} removed too.`);
+  const db = o.result.database;
+  if (db?.reclaimError) notes.push('The library file could not be made smaller. Everything else worked.');
+  return {
+    rows, removed, notFound, failed, extra, trashName: o.trashName, headline, notes,
+    tone: failed || o.error ? 'warning' : removed ? 'success' : 'neutral'
+  };
+}
+
+export interface UndoResult { rows: Row[]; restored: number; skipped: number; failed: number; headline: string; notes: string[]; tone: Tone }
+
+export function undoResultOf(o: Outcome): UndoResult {
+  const list = o.result.restore?.studios ?? [];
+  const rows: Row[] = list.map((s) => {
+    const base = { url: s.url, name: label(s), scenes: s.scenes };
+    switch (s.status) {
+      case 'restored': return { ...base, label: 'Back in your library', tone: 'success', note: s.warning ?? '' };
+      // fss's own words: there is no reason code to translate.
+      case 'skipped': return { ...base, label: 'Skipped', tone: 'neutral', note: s.reason ?? '' };
+      case 'failed': return { ...base, label: 'Could not be brought back', tone: 'danger', note: s.error ?? '' };
+      default: return { ...base, label: 'Not brought back', tone: 'warning', note: '' };
+    }
+  });
+  const restored = list.filter((s) => s.status === 'restored').length;
+  const skipped = list.filter((s) => s.status === 'skipped').length;
+  const failed = list.length - restored - skipped;
+  const headline = restored ? `Brought back ${studios(restored)}.` : 'Nothing was brought back.';
+  const notes: string[] = [];
+  if (skipped) notes.push(`${plural(skipped, 'studio was', 'studios were')} skipped. The reason is shown next to ${skipped === 1 ? 'it' : 'each one'}.`);
+  if (failed) notes.push(`${plural(failed, 'studio', 'studios')} could not be brought back.`);
+  return { rows, restored, skipped, failed, headline, notes, tone: failed || o.error ? 'warning' : restored ? 'success' : 'neutral' };
+}
+
+export type Step = 'preview' | 'remove' | 'undo';
+
+/** What happened and what the user can do, for a failure fss reported or one with no answer at all.
+ *  null when the outcome itself says everything (some studios not found, say). */
+export function failureOf(step: Step, o: Outcome | null, err: ErrorShape | null, trashName = ''): Message | null {
+  const code = o?.code ?? '';
+  const reason = o?.reason ?? '';
+  const trash = !!o?.trashName;
+  if (o && !o.error) return null;
+  if (!o && err) {
+    if (err.kind === 'busy' || err.code === 'too_many_studios' || err.code === 'not_set_up') return { title: 'Not now', text: err.message };
+    if (step === 'preview') return { title: 'Could not check your library', text: 'fss did not answer as expected. Nothing was changed. Please try again.' };
+    if (step === 'undo') return { title: 'Bringing studios back did not finish', text: 'Check your library, then try Undo again. Studios that are back already are skipped.' };
+    return {
+      title: 'The removal did not finish',
+      text: 'The app could not tell how far it got. Check your library. Anything that was removed can be brought back from Settings, under Danger zone.'
+    };
+  }
+  if (!o) return null;
+  if (code === 'refused') {
+    switch (reason) {
+      case 'insufficient_space': {
+        const db = o.result.database;
+        const need = db ? ` It needs about ${formatBytes(db.bytes)}${db.freeBytes != null ? `, and ${formatBytes(db.freeBytes)} is free` : ''}.` : '';
+        return { title: 'Not enough disk space', text: `There is not enough free disk space for the backup copy of your library, so nothing was removed.${need} Free up some space and try again.` };
+      }
+      case 'not_confirmed':
+        return { title: 'Nothing was removed', text: 'fss asked for a confirmation it did not get. Please try again.' };
+      case 'other_store':
+        return { title: 'This removal belongs to another library', text: 'It was made while fss used a different library, so it cannot be brought back here. Nothing was changed.' };
+    }
+    return { title: 'Nothing was changed', text: 'fss stopped before changing anything.' };
+  }
+  if (code === 'interrupted') {
+    return step === 'undo'
+      ? { title: 'Bringing studios back was stopped', text: 'Studios already back stay in your library. Try Undo again for the rest.' }
+      : { title: 'The removal was stopped', text: 'Each studio is either removed or still in your library. Removed studios can be brought back with Undo.' };
+  }
+  if (code === 'invalid_args') {
+    if (step === 'undo') {
+      const gone = !(o.result.restore?.available ?? []).some((t) => t.name === trashName);
+      return gone
+        ? { title: 'This can no longer be undone', text: `The backup of these studios is gone. fss deletes backups after ${TRASH_DAYS} days.` }
+        : { title: 'This could not be undone', text: 'fss could not use the backup of these studios. Nothing was changed.' };
+    }
+    // None of the studios named is there, or the library is empty: the confirmation says so.
+    if ((o.result.studios ?? []).length && (o.result.totals?.studios ?? 0) === 0) return null;
+    if (o.result.all && o.result.store?.kind && !(o.result.studios ?? []).length) return null;
+  }
+  if (step === 'remove' && trash) return { title: 'Something went wrong', text: 'Not every studio could be removed. Those that were can be brought back with Undo.' };
+  if (step === 'undo') return { title: 'Something went wrong', text: 'Not every studio could be brought back. Studios that are back stay in your library.' };
+  return { title: 'Something went wrong', text: step === 'preview' ? 'fss could not check your library. Nothing was changed.' : 'Nothing was removed.' };
+}
+
+/** The Danger zone's line about the newest backup. */
+export function lastRemovalText(t: FTrash, restorable: number, when: string): string {
+  const what = t.all ? `the whole library (${studios(t.studios)}, ${scenes(t.scenes)})` : `${studios(t.studios)} (${scenes(t.scenes)})`;
+  const base = `Removed ${when}: ${what}.`;
+  if (restorable === 0) return `${base} Everything in it is back in your library.`;
+  if (restorable < t.studios) return `${base} ${studios(restorable)} can be brought back.`;
+  return base;
+}

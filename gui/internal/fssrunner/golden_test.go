@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -22,7 +23,26 @@ func readContract(t *testing.T, path string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
+	b, _ = splitExit(b)
 	return bytes.ReplaceAll(b, []byte(`"<TS>"`), []byte(`"2026-01-02T03:04:05Z"`))
+}
+
+// splitExit drops the "exit: N" line some goldens end with and returns N.
+func splitExit(b []byte) ([]byte, int) {
+	trimmed := bytes.TrimRight(b, "\r\n")
+	i := bytes.LastIndexByte(trimmed, '\n')
+	if i < 0 {
+		return b, 0
+	}
+	n, ok := bytes.CutPrefix(trimmed[i+1:], []byte("exit: "))
+	if !ok {
+		return b, 0
+	}
+	code, err := strconv.Atoi(string(n))
+	if err != nil {
+		return b, 0
+	}
+	return b[:i+1], code
 }
 
 // decodeStrict fails on fields the types do not know, so a field fss adds
@@ -194,6 +214,56 @@ var goldenDecoders = map[string]func(t *testing.T, b []byte){
 		}
 		if p := ParseLine([]byte(lines[8])).Progress; p.Scenes != 0 || p.Total != 0 || !p.Final {
 			t.Errorf("empty final %+v", p)
+		}
+	},
+	"forget_dry_run.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[ForgetResult](t, b).Result
+		if r.Mode != "forget" || r.Applied || len(r.Studios) != 2 || r.Trash != "" || r.TrashName() != "" {
+			t.Fatalf("%+v", r)
+		}
+		if s := r.Studios[0]; s.Status != ForgetWouldRemove || s.Scenes != 2 || s.Name != "Zzforget Studio" || r.Studios[1].Status != ForgetNotFound {
+			t.Errorf("%+v", r.Studios)
+		}
+		if r.Totals.Studios != 1 || r.Totals.Scenes != 2 || r.Totals.NotFound != 1 {
+			t.Errorf("%+v", r.Totals)
+		}
+	},
+	"forget_apply.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[ForgetResult](t, b).Result
+		if !r.Applied || r.Studios[0].Status != ForgetRemoved || len(r.Studios[0].TrashFiles) != 1 || r.TrashName() != "20260102T030405Z" || r.Pruned["tags"] != 1 {
+			t.Errorf("%+v", r)
+		}
+	},
+	"forget_not_found.json.golden": func(t *testing.T, b []byte) {
+		env := decodeStrict[ForgetResult](t, b)
+		if env.OK || env.Error.Code != CodeInvalidArgs || env.Result.Totals.NotFound != 1 || env.Result.Totals.Studios != 0 {
+			t.Errorf("%+v", env)
+		}
+	},
+	"forget_all_refused.json.golden": func(t *testing.T, b []byte) {
+		env := decodeStrict[ForgetResult](t, b)
+		r := env.Result
+		if env.OK || env.Error.Code != CodeRefused || env.Error.Reason != ReasonNotConfirmed || !r.All || len(r.Studios) != 2 || r.Studios[0].Input != "" {
+			t.Fatalf("%+v", env)
+		}
+		if r.Database == nil || r.Database.FreeBytes == nil || r.Database.Copy != "" || r.Trash != "" {
+			t.Errorf("%+v", r.Database)
+		}
+	},
+	"forget_restore.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[ForgetResult](t, b).Result
+		rs := r.Restore
+		if r.Mode != "restore" || !r.Applied || rs == nil || rs.Chosen != "20260102T030405Z" || len(rs.Available) != 1 || !rs.Available[0].Complete || rs.Available[0].CreatedAt.IsZero() {
+			t.Fatalf("%+v", r)
+		}
+		if s := rs.Studios[0]; s.Status != ForgetRestored || s.Scenes != 2 || s.Runs != 1 {
+			t.Errorf("%+v", s)
+		}
+	},
+	"forget_restore_skipped.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[ForgetResult](t, b).Result
+		if s := r.Restore.Studios[0]; s.Status != ForgetSkipped || s.Reason == "" || s.Scenes != 0 {
+			t.Errorf("%+v", s)
 		}
 	},
 	"scrape.json.golden": func(t *testing.T, b []byte) {

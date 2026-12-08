@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { Button, Dialog, EmptyState, Icon, Pagination, SearchInput, Select, StatusPill, Table, TextInput, toasts, type Column, type Sort } from '../lib';
+  import { Banner, Button, Dialog, EmptyState, Icon, Pagination, SearchInput, Select, StatusPill, Table, TextInput, toasts, type Column, type Sort } from '../lib';
   import { errorText, toBridgeError, type BridgeError, type Studio } from '../lib/api';
   import { ensureSource, isEmptyStore, librarySource, type DemoModule } from '../lib/api/library';
   import { router } from '../lib/router.svelte';
   import { scrape } from '../lib/scrape.svelte';
+  import { removal } from '../lib/removal.svelte';
+  import { TRASH_DAYS } from '../lib/removalModel';
   import { setup } from '../lib/setup.svelte';
   import ErrorBanner from './library/ErrorBanner.svelte';
   import { exactTime, relativeTime, studioTitle } from './library/format';
@@ -12,7 +14,6 @@
   import { findDue } from './library/stale';
 
   const DAY = 86_400_000;
-  const BUSY_HINT = 'Another update is running. You can start this one when it finishes.';
   const PAGE_SIZES = [25, 50, 100];
 
   type SortKey = 'added' | 'name' | 'scraped';
@@ -134,6 +135,17 @@
     return s.lastScrapedAt ? [] : [{ tone: 'neutral', label: 'Not updated yet' }];
   }
 
+  // After a remove or undo the list changed; the selection may name studios that are gone.
+  let lastRevision = removal.revision;
+  $effect(() => {
+    const r = removal.revision;
+    if (r !== lastRevision) untrack(() => {
+      selected = [];
+      void load();
+    });
+    lastRevision = r;
+  });
+
   // Refresh when a run ends, not when the screen opens onto an already finished one.
   let lastPhase = scrape.phase;
   $effect(() => {
@@ -232,7 +244,7 @@
       {/if}
     </div>
     <div class="head-actions">
-      <span title={scrape.canStart ? '' : BUSY_HINT}>
+      <span title={scrape.canStart ? '' : scrape.busyHint}>
         <Button onclick={() => (staleOpen = true)} disabled={!scrape.canStart || notSetUp || (loaded && total === 0 && !query.trim())}>
           {#snippet icon()}<Icon name="refresh" size={18} />{/snippet}
           Update older studios…
@@ -240,7 +252,21 @@
       </span>
     </div>
   </header>
-  {#if !scrape.canStart}<p class="hint">An update is running. New updates can start when it finishes.</p>{/if}
+  {#if !scrape.canStart}<p class="hint">{scrape.blockedBy || 'An update is running. New updates can start when it finishes.'}</p>{/if}
+
+  {#if removal.notice}
+    <Banner kind="info" title={removal.notice.headline} ondismiss={() => removal.dismissNotice()}>
+      Changed your mind? Undo brings them back. For the next {TRASH_DAYS} days you can also undo this in Settings, under Danger zone.
+      {#snippet action()}
+        <span title={removal.lockReason}>
+          <Button size="sm" disabled={!!removal.lockReason} onclick={() => removal.notice && void removal.undo(removal.notice.trashName)}>
+            {#snippet icon()}<Icon name="undo" size={16} />{/snippet}
+            Undo
+          </Button>
+        </span>
+      {/snippet}
+    </Banner>
+  {/if}
 
   {#if error}
     <ErrorBanner {error} what="The library" onretry={() => void load()} />
@@ -259,13 +285,20 @@
       {#if selected.length}
         <div class="picked" role="group" aria-label="Selected studios">
           <span class="num">{selected.length} selected</span>
-          <span title={scrape.canStart ? '' : BUSY_HINT}>
+          <span title={scrape.canStart ? '' : scrape.busyHint}>
             <Button size="sm" disabled={!scrape.canStart} onclick={() => update(selectedTargets, `${selected.length} ${selected.length === 1 ? 'studio' : 'studios'}`)}>Update selected</Button>
+          </span>
+          <span title={removal.lockReason}>
+            <Button size="sm" disabled={!!removal.lockReason} onclick={() => removal.openSelected(selectedTargets)}>
+              {#snippet icon()}<Icon name="trash" size={16} />{/snippet}
+              Remove from library…
+            </Button>
           </span>
           <Button size="sm" variant="quiet" onclick={() => (selected = [])}>Clear</Button>
         </div>
       {/if}
     </div>
+    {#if selected.length && removal.lockReason}<p class="hint">{removal.lockReason}</p>{/if}
   {/if}
 
   {#if !error || loaded}
@@ -302,7 +335,7 @@
           {/if}
         {/snippet}
         {#snippet actions(s)}
-          <span title={scrape.canStart ? '' : BUSY_HINT}>
+          <span title={scrape.canStart ? '' : scrape.busyHint}>
             <Button size="sm" variant="quiet" aria-label={`Update ${studioTitle(s)}`} disabled={!scrape.canStart} onclick={() => update([target(s)], studioTitle(s))}>Update</Button>
           </span>
         {/snippet}

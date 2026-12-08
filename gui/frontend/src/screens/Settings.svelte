@@ -4,9 +4,11 @@
   import { toBridgeError, type BridgeError, type Settings as GuiSettings, type Status } from '../lib/api';
   import { realDriver, type LibrarySettings, type SettingsDriver } from '../lib/api/settings';
   import { scrape } from '../lib/scrape.svelte';
+  import { removal } from '../lib/removal.svelte';
   import { setup } from '../lib/setup.svelte';
   import AboutSection from './settings/AboutSection.svelte';
   import AppearanceSection from './settings/AppearanceSection.svelte';
+  import DangerZone from './settings/DangerZone.svelte';
   import ErrorNote from './settings/ErrorNote.svelte';
   import FssSection from './settings/FssSection.svelte';
   import LibrarySection from './settings/LibrarySection.svelte';
@@ -30,7 +32,13 @@
   let libError = $state<BridgeError | null>(null);
   let loadError = $state<BridgeError | null>(null);
 
-  const scraping = $derived(scrape.active);
+  // A remove or undo writes the library too: fss is not swapped or updated under it.
+  const scraping = $derived(scrape.active || removal.busy);
+
+  // An fss chosen or updated here may add or drop `forget`.
+  $effect(() => {
+    if (status) removal.setCapabilities(status.capabilities);
+  });
 
   async function loadLibrary() {
     libError = null;
@@ -83,8 +91,7 @@
       />
     <AppearanceSection />
     <LibrarySection {driver} {lib} loadError={libError} onchanged={loadLibrary} onlib={(l) => { lib = l; setup.state = l; }} />
-    <!-- Danger zone ("Clear entire library") goes here once fss has a command for it. -->
-    <section id="danger-zone" hidden aria-hidden="true"></section>
+    <DangerZone hasLibrary={lib?.step === 'ready' && lib.databaseExists} />
     <AboutSection {driver} {appVersion} fssVersion={status.fss?.version ?? ''} />
   {/if}
 </div>

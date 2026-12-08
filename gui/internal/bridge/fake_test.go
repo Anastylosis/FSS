@@ -24,6 +24,12 @@ type fakeRunner struct {
 	noProgress bool
 	listed     []fssrunner.StudiosQuery
 	started    []fssrunner.ScrapeOptions
+	// forget and restore answer `fss forget`; nil is an empty success.
+	forget   func(ctx context.Context, o fssrunner.ForgetOptions) (fssrunner.ForgetResult, error)
+	restore  func(name string, apply bool) (fssrunner.ForgetResult, error)
+	fmu      sync.Mutex
+	forgets  []fssrunner.ForgetOptions
+	restores []string
 }
 
 func (f *fakeRunner) Handshake(ctx context.Context) (fssrunner.Handshake, error) {
@@ -56,7 +62,7 @@ func (f *fakeRunner) ConfigGet(context.Context) (fssrunner.ConfigGetResult, erro
 	return fssrunner.ConfigGetResult{Path: "/c", Exists: true, Database: "/d/fss.db", DatabaseExists: true}, nil
 }
 func (f *fakeRunner) Capabilities(context.Context) (fssrunner.Capabilities, error) {
-	return fssrunner.Capabilities{ConfigEdit: !f.oldFss, TargetsFrom: !f.oldFss, Progress: !f.noProgress, StdinCancel: !f.noProgress}, nil
+	return fssrunner.Capabilities{ConfigEdit: !f.oldFss, TargetsFrom: !f.oldFss, Progress: !f.noProgress, StdinCancel: !f.noProgress, Forget: !f.oldFss}, nil
 }
 func (f *fakeRunner) Scenes(context.Context, fssrunner.ScenesQuery) (fssrunner.ScenesResult, error) {
 	return fssrunner.ScenesResult{Total: 3}, nil
@@ -69,6 +75,24 @@ func (f *fakeRunner) ConfigPath(context.Context) (fssrunner.ConfigPathResult, er
 }
 func (f *fakeRunner) Doctor(context.Context) (fssrunner.DoctorResult, error) {
 	return f.doctor, f.docErr
+}
+func (f *fakeRunner) Forget(ctx context.Context, o fssrunner.ForgetOptions) (fssrunner.ForgetResult, error) {
+	f.fmu.Lock()
+	f.forgets = append(f.forgets, o)
+	f.fmu.Unlock()
+	if f.forget == nil {
+		return fssrunner.ForgetResult{Mode: "forget", Applied: o.Apply}, nil
+	}
+	return f.forget(ctx, o)
+}
+func (f *fakeRunner) Restore(_ context.Context, _, name string, apply bool) (fssrunner.ForgetResult, error) {
+	f.fmu.Lock()
+	f.restores = append(f.restores, name)
+	f.fmu.Unlock()
+	if f.restore == nil {
+		return fssrunner.ForgetResult{Mode: "restore", Applied: apply, Restore: &fssrunner.RestoreInfo{}}, nil
+	}
+	return f.restore(name, apply)
 }
 func (f *fakeRunner) StartScrape(_ context.Context, o fssrunner.ScrapeOptions) (ScrapeRun, error) {
 	f.started = append(f.started, o)

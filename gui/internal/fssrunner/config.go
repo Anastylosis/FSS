@@ -43,12 +43,16 @@ type Capabilities struct {
 	// StdinCancel is scrape --cancel-on-stdin-eof. The flag is hidden from
 	// help and ships with --progress, so --progress stands in for it.
 	StdinCancel bool `json:"stdinCancel"`
+	// Forget is `fss forget`, with --restore. Optional: without it the app
+	// only hides removing studios.
+	Forget bool `json:"forget"`
 }
 
 var (
 	reConfigGet   = regexp.MustCompile(`(?m)^\s+get\s`)
 	reTargetsFrom = regexp.MustCompile(`--targets-from\b`)
 	reProgress    = regexp.MustCompile(`(?m)^\s+(?:-\w, )?--progress(?:\[=|\s|$)`)
+	reForget      = regexp.MustCompile(`(?m)^\s+forget\s`)
 )
 
 type capsEntry struct {
@@ -84,7 +88,12 @@ func (r *Runner) Capabilities(ctx context.Context) (Capabilities, error) {
 	if err != nil {
 		return Capabilities{}, err
 	}
+	root, err := r.help(ctx, "--help")
+	if err != nil {
+		return Capabilities{}, err
+	}
 	caps := capsFromHelp(cfg, scrape)
+	caps.Forget = reForget.Match(root)
 	capsMu.Lock()
 	capsCache[r.Path] = capsEntry{size: fi.Size(), mtime: fi.ModTime(), caps: caps}
 	capsMu.Unlock()

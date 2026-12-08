@@ -369,7 +369,7 @@ func (s *Service) runImport(ctx context.Context, dryRun bool) (fssrunner.ImportS
 		dir = "."
 	}
 	s.mu.Lock()
-	if s.run != nil || s.updating || s.importing {
+	if s.run != nil || s.updating || s.importing || s.forgetting {
 		s.mu.Unlock()
 		return fssrunner.ImportSummary{}, busyError("fss is busy with something else. Try again when it has finished.")
 	}

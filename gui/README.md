@@ -16,6 +16,9 @@ Never import `github.com/Anastylosis/FSS/...` packages here, and never add a
 older ones get a "needs a newer fss" screen. A development build without a release
 version (`dev`) is accepted when it has the commands the app uses.
 
+Removing studios (`fss forget`) is optional: with an fss that lacks it, the remove and
+clear controls stay disabled and say why.
+
 ## Prerequisites
 
 - Go 1.26+, Node.js 20+ with npm
@@ -49,7 +52,8 @@ Lint with the repository config: `golangci-lint run --config ../.golangci.yml`.
 
 - Dev demos: `npm run dev` (or `wails3 dev`) and open `?demo=<name>`, where a file
   `src/**/<name>.demo.ts` registers the demo (`scrape`, `library`, `add`, `settings`,
-  `firstrun`). Each demo replaces the backend with fakes; `&banner=app|fss|both` adds the
+  `firstrun`, `remove`). Every demo fakes `fss forget`; `&rm=<scenario>` picks its outcome
+  (see `src/demo/removal.ts`), and the Danger zone is in `?demo=settings&sscroll=danger-zone`. Each demo replaces the backend with fakes; `&banner=app|fss|both` adds the
   startup update banner. Production builds contain none of them: check `dist/` for the
   `FSS_*MARKER*` strings.
 

@@ -18,7 +18,7 @@ function status(version: string): Status {
     configuredPath: '/home/ana/.local/bin/fss',
     fss: { version, commit: 'a1b2c3d', date: '2026-11-20', channel: 'release', os: 'linux', arch: 'amd64', formatVersion: 1 },
     formatSupported: true, minFormatVersion: 1, maxFormatVersion: 1, minFssVersion: '1.37.0', error: null,
-    needsNewerFss: false, capabilities: { configEdit: true, targetsFrom: true, progress: true, stdinCancel: true }
+    needsNewerFss: false, capabilities: { configEdit: true, targetsFrom: true, progress: true, stdinCancel: true, forget: true }
   };
 }
 

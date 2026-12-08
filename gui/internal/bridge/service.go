@@ -133,6 +133,7 @@ type Service struct {
 	run        ScrapeRun
 	updating   bool
 	importing  bool
+	forgetting bool
 }
 
 func New(c Config) *Service {
@@ -224,7 +225,7 @@ func (s *Service) probe(ctx context.Context, explicit string) Status {
 	}
 	st.FormatSupported = hs.Supported(MinFormatVersion, MaxFormatVersion)
 	if st.FormatSupported {
-		// Its own budget: two more process starts on a cold machine.
+		// Its own budget: three more process starts on a cold machine.
 		cctx, ccancel := context.WithTimeout(ctx, capsTimeout)
 		defer ccancel()
 		caps, err := s.runnerFor(path).Capabilities(cctx)
@@ -285,10 +286,13 @@ func (s *Service) Startup(ctx context.Context) Status {
 // automatic lookup. A failed choice leaves the saved one untouched.
 func (s *Service) SetFssPath(ctx context.Context, path string) (Status, error) {
 	s.mu.Lock()
-	busy := s.run != nil
+	busy, forgetting := s.run != nil, s.forgetting
 	s.mu.Unlock()
 	if busy {
 		return Status{}, errOrNil(fssrunner.ErrBusy)
+	}
+	if forgetting {
+		return Status{}, busyError("Studios are being removed or brought back. Change the program when that has finished.")
 	}
 	path = strings.TrimSpace(path)
 	st := s.probe(ctx, path)
@@ -444,6 +448,9 @@ func (s *Service) StartScrape(options ScrapeOptions) (string, error) {
 	}
 	if s.importing {
 		return "", busyError("Your studio files are being imported. Start the update when that has finished.")
+	}
+	if s.forgetting {
+		return "", busyError("Studios are being removed or brought back. Start the update when that has finished.")
 	}
 	run, err := r.StartScrape(s.ctx, fssrunner.ScrapeOptions{
 		Targets: options.Targets, Flags: options.Flags,

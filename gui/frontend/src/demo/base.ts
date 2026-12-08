@@ -6,6 +6,8 @@ import { setup } from '../lib/setup.svelte';
 import type { LibrarySettings } from '../lib/api/setup';
 import type { UpdateBanner } from '../lib/api/settings';
 import { DemoDriver } from './driver';
+import { removal } from '../lib/removal.svelte';
+import { fakeRemoval, supported as removalSupported } from './removal';
 
 export const driver = new DemoDriver();
 
@@ -43,6 +45,7 @@ function captureHelpers() {
 export function install() {
   captureHelpers();
   scrape.useDriver(driver);
+  removal.useDriver(fakeRemoval, removalSupported);
   setup.useDriver({
     libraryState: async () => readyLibrary,
     setUpLibrary: async () => readyLibrary,

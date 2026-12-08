@@ -5,6 +5,7 @@
   import { ensureSource, isEmptyStore, isNoScenes, librarySource, type DemoModule } from '../lib/api/library';
   import { router } from '../lib/router.svelte';
   import { scrape } from '../lib/scrape.svelte';
+  import { removal } from '../lib/removal.svelte';
   import ErrorBanner from './library/ErrorBanner.svelte';
   import { duration, hostOf, money, sceneDate, studioTitle } from './library/format';
   import { latestOnly } from './library/latest';
@@ -13,7 +14,6 @@
   /** The studio's URL, as stored by fss. */
   let { studio }: { studio: string } = $props();
 
-  const BUSY_HINT = 'Another update is running. You can start this one when it finishes.';
   const PAGE_SIZES = [25, 50, 100];
   const columns: Column[] = [
     { key: 'title', label: 'Title', sortable: true },
@@ -148,6 +148,14 @@
     lastPhase = p;
   });
 
+  // A remove or undo may have taken this studio away or brought it back.
+  let lastRevision = removal.revision;
+  $effect(() => {
+    const r = removal.revision;
+    if (r !== lastRevision) untrack(() => { void load(); void loadInfo(); });
+    lastRevision = r;
+  });
+
   // A different studio from the sidebar or a link starts from scratch.
   let seen = '';
   $effect(() => {
@@ -210,7 +218,7 @@
       {/if}
     </div>
     <div class="head-actions">
-      <span title={scrape.canStart ? '' : BUSY_HINT}>
+      <span title={scrape.canStart ? '' : scrape.busyHint}>
         <Button disabled={!scrape.canStart} onclick={update}>
           {#snippet icon()}<Icon name="refresh" size={18} />{/snippet}
           Update this studio
@@ -218,7 +226,7 @@
       </span>
     </div>
   </header>
-  {#if !scrape.canStart}<p class="hint">An update is running. New updates can start when it finishes.</p>{/if}
+  {#if !scrape.canStart}<p class="hint">{scrape.blockedBy || 'An update is running. New updates can start when it finishes.'}</p>{/if}
 
   {#if error}
     <ErrorBanner {error} what="The scenes" onretry={() => void load()} />

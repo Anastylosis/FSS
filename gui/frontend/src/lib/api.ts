@@ -8,6 +8,9 @@ import type * as fss from '../../bindings/github.com/Anastylosis/FSS/gui/interna
 export type {
   BridgeError,
   FssInfo,
+  LastRemoval,
+  RemoveOutcome,
+  RemoveRequest,
   ScrapeEvent,
   ScrapeFinished,
   ScrapeOptions,
@@ -51,6 +54,11 @@ export const check = (url: string) => call(bridge.Service.Check(url));
 export const creators = () => call(bridge.Service.Creators());
 export const configPath = () => call(bridge.Service.ConfigPath());
 export const doctor = () => call(bridge.Service.Doctor());
+/** `fss forget`: the dry run, the apply, the undo by trash folder name, and the newest backup. */
+export const removePreview = (r: bridge.RemoveRequest) => call(bridge.Service.RemovePreview(r));
+export const removeStudios = (r: bridge.RemoveRequest) => call(bridge.Service.Remove(r));
+export const undoRemove = (trashName: string) => call(bridge.Service.UndoRemove(trashName));
+export const lastRemoval = () => call(bridge.Service.LastRemoval());
 /** Asks GitHub for the latest release: only on a user action or the startup update check. */
 export const version = () => call(bridge.Service.Version());
 

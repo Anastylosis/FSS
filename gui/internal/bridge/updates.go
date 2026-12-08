@@ -358,6 +358,9 @@ func (s *Service) UpdateFss(ctx context.Context) (FssUpdateResult, error) {
 	case s.importing:
 		s.mu.Unlock()
 		return FssUpdateResult{}, busyError("Your studio files are being imported. Update fss when that has finished.")
+	case s.forgetting:
+		s.mu.Unlock()
+		return FssUpdateResult{}, busyError("Studios are being removed or brought back. Update fss when that has finished.")
 	}
 	s.updating = true
 	explicit := s.settings.FssPath

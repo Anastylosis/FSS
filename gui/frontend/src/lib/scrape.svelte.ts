@@ -30,7 +30,7 @@ const realDriver: ScrapeDriver = { start: (o) => startScrape(o), stop: () => sto
 const MAX_LOG = 500;
 const MAX_STDERR_LINES = 200;
 
-const busyError = (): BridgeError => ({ kind: 'busy', code: 'busy', message: 'Another update is already running.', detail: '' });
+const busyError = (message = 'Another update is already running.'): BridgeError => ({ kind: 'busy', code: 'busy', message, detail: '' });
 
 class ScrapeStore {
   phase = $state<Phase>('idle');
@@ -46,6 +46,8 @@ class ScrapeStore {
   batchResolved = $state(0);
   /** This fss ends a stopped run by itself and saves what the current studio found. */
   stopSaves = $state(false);
+  /** Set while something else that writes the library runs; says why no run can start. */
+  blockedBy = $state('');
 
   #driver: ScrapeDriver = realDriver;
   #stdinCancel = false;
@@ -58,7 +60,9 @@ class ScrapeStore {
 
   get active() { return this.phase === 'starting' || this.phase === 'running' || this.phase === 'stopping'; }
   get stopping() { return this.phase === 'stopping'; }
-  get canStart() { return !this.active; }
+  get canStart() { return !this.active && !this.blockedBy; }
+  /** Why canStart is false, in plain words. */
+  get busyHint() { return this.blockedBy || 'Another update is running. You can start this one when it finishes.'; }
   get targets() { return this.run?.targets ?? []; }
   get current() { return this.run ? currentTarget(this.run) : undefined; }
   get counts() { return countsOf(this.run); }
@@ -87,7 +91,7 @@ class ScrapeStore {
   useDriver(d: ScrapeDriver | null) { this.#driver = d ?? realDriver; }
 
   async start(req: StartRequest): Promise<void> {
-    if (!this.canStart) throw busyError();
+    if (!this.canStart) throw busyError(this.blockedBy || undefined);
     const inputs = req.targets.map((t) => (typeof t === 'string' ? { url: t } : t));
     if (inputs.length === 0) return;
     // Taken before the first await, so a double click cannot start two runs.
