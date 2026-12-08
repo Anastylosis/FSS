@@ -21,6 +21,11 @@ const (
 	MaxFormatVersion = 1
 )
 
+// MinFssVersion is the oldest fss release this app supports. An unstamped
+// development build ("dev") has no comparable version and is judged by
+// Capabilities alone.
+const MinFssVersion = "1.37.0"
+
 // Startup states.
 const (
 	StateReady       = "ready"
@@ -58,9 +63,10 @@ type Status struct {
 	FormatSupported  bool         `json:"formatSupported"`
 	MinFormatVersion int          `json:"minFormatVersion"`
 	MaxFormatVersion int          `json:"maxFormatVersion"`
+	MinFssVersion    string       `json:"minFssVersion"`
 	Error            *BridgeError `json:"error"`
-	// NeedsNewerFss: the formatVersion fits, but this fss predates commands
-	// the app needs (Capabilities says which).
+	// NeedsNewerFss: the formatVersion fits, but this fss is older than
+	// MinFssVersion or predates commands the app needs (Capabilities says which).
 	NeedsNewerFss bool                   `json:"needsNewerFss"`
 	Capabilities  fssrunner.Capabilities `json:"capabilities"`
 }
@@ -194,7 +200,7 @@ func (s *Service) current() (Runner, error) {
 // probe locates fss at explicit (or by default when empty) and runs the
 // offline handshake. It never writes settings.
 func (s *Service) probe(ctx context.Context, explicit string) Status {
-	st := Status{State: StateFailed, ConfiguredPath: explicit, MinFormatVersion: MinFormatVersion, MaxFormatVersion: MaxFormatVersion}
+	st := Status{State: StateFailed, ConfiguredPath: explicit, MinFormatVersion: MinFormatVersion, MaxFormatVersion: MaxFormatVersion, MinFssVersion: MinFssVersion}
 	path, source, err := s.locate(explicit)
 	if err != nil {
 		st.State, st.Error = StateNotFound, MapError(err)
@@ -228,7 +234,7 @@ func (s *Service) probe(ctx context.Context, explicit string) Status {
 		}
 		st.Capabilities = caps
 		// formatVersion is still 1, but the library needs `config get`.
-		st.NeedsNewerFss = !caps.ConfigEdit
+		st.NeedsNewerFss = !caps.ConfigEdit || fssBelowMinimum(hs.Version)
 	}
 	switch {
 	case st.FormatSupported && st.NeedsNewerFss:
@@ -241,6 +247,12 @@ func (s *Service) probe(ctx context.Context, explicit string) Status {
 		st.State = StateTooNew
 	}
 	return st
+}
+
+func fssBelowMinimum(v string) bool {
+	have, ok := parseSemver(v)
+	need, _ := parseSemver(MinFssVersion)
+	return ok && need.greater(have)
 }
 
 func (st Status) logLine() string {

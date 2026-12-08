@@ -47,7 +47,7 @@
   function failed(e: unknown): Status {
     return {
       state: 'fss_failed', found: false, fssPath: '', source: '', configuredPath: '',
-      fss: null, formatSupported: false, minFormatVersion: 0, maxFormatVersion: 0,
+      fss: null, formatSupported: false, minFormatVersion: 0, maxFormatVersion: 0, minFssVersion: '',
       error: toBridgeError(e), needsNewerFss: false, capabilities: { configEdit: false, targetsFrom: false, progress: false, stdinCancel: false }
     };
   }

@@ -10,6 +10,12 @@ Never import `github.com/Anastylosis/FSS/...` packages here, and never add a
 `replace`, a `require` or a `go.work` pointing at the parent module. The GUI runs
 `fss ...` and reads its JSON output; `fss` keeps all the safety logic.
 
+## Requirement: fss 1.37.0 or newer
+
+`MinFssVersion` in `internal/bridge/service.go` is the oldest fss the app accepts;
+older ones get a "needs a newer fss" screen. A development build without a release
+version (`dev`) is accepted when it has the commands the app uses.
+
 ## Prerequisites
 
 - Go 1.26+, Node.js 20+ with npm

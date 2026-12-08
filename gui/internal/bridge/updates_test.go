@@ -49,10 +49,10 @@ func newUpdHarness(t *testing.T, u *updRunner) *harness {
 }
 
 const (
-	outReplaced = "fss v1.31.0 (abc1234, 2026-09-11, release)\nUpdate available: v1.31.0 → v1.32.0\nhttps://github.com/Anastylosis/FSS/releases/latest\n\nUpdating /home/me/bin/fss (release)\n  downloading fss-v1.32.0-linux-amd64.tar.gz\n  verified SHA-256 ed9be2ded6420d35\n  installed v1.32.0\n"
-	outCurrent  = "fss v1.32.0 (abc1234, 2026-09-11, release)\nYou are running the latest version.\n"
-	outBrew     = "fss v1.31.0 (abc1234, 2026-09-11)\nUpdate available: v1.31.0 → v1.32.0\nhttps://github.com/Anastylosis/FSS/releases/latest\nError: this copy is installed by homebrew (/opt/homebrew/Cellar/fss/1.31.0/bin/fss) — update it with:\n\n  brew upgrade fss\n"
-	outDeb      = "fss v1.31.0 (abc1234, 2026-09-11, deb)\nUpdate available: v1.31.0 → v1.32.0\n\nThis copy is installed by deb (/usr/bin/fss); fetching the package for v1.32.0\n  saved /home/me/.cache/fss/updates/fss_1.32.0_amd64.deb\n\nInstall it with:\n\n  sudo apt install /home/me/.cache/fss/updates/fss_1.32.0_amd64.deb\n"
+	outReplaced = "fss v1.37.0 (abc1234, 2026-09-11, release)\nUpdate available: v1.37.0 → v1.38.0\nhttps://github.com/Anastylosis/FSS/releases/latest\n\nUpdating /home/me/bin/fss (release)\n  downloading fss-v1.38.0-linux-amd64.tar.gz\n  verified SHA-256 ed9be2ded6420d35\n  installed v1.38.0\n"
+	outCurrent  = "fss v1.38.0 (abc1234, 2026-09-11, release)\nYou are running the latest version.\n"
+	outBrew     = "fss v1.37.0 (abc1234, 2026-09-11)\nUpdate available: v1.37.0 → v1.38.0\nhttps://github.com/Anastylosis/FSS/releases/latest\nError: this copy is installed by homebrew (/opt/homebrew/Cellar/fss/1.37.0/bin/fss) — update it with:\n\n  brew upgrade fss\n"
+	outDeb      = "fss v1.37.0 (abc1234, 2026-09-11, deb)\nUpdate available: v1.37.0 → v1.38.0\n\nThis copy is installed by deb (/usr/bin/fss); fetching the package for v1.38.0\n  saved /home/me/.cache/fss/updates/fss_1.38.0_amd64.deb\n\nInstall it with:\n\n  sudo apt install /home/me/.cache/fss/updates/fss_1.38.0_amd64.deb\n"
 )
 
 func TestUpdateFssOutcomes(t *testing.T) {
@@ -66,20 +66,20 @@ func TestUpdateFssOutcomes(t *testing.T) {
 		wantMethod string
 		wantErr    string
 	}{
-		{"replaced", outReplaced, 0, "v1.32.0", UpdateReplaced, "", "", ""},
-		{"replaced on CRLF output", strings.ReplaceAll(outReplaced, "\n", "\r\n"), 0, "v1.32.0", UpdateReplaced, "", "", ""},
-		{"already current", outCurrent, 0, "v1.31.0", UpdateCurrent, "", "", ""},
-		{"homebrew", outBrew, 1, "v1.31.0", UpdatePackage, "brew upgrade fss", "homebrew", ""},
-		{"deb package fetched", outDeb, 0, "v1.31.0", UpdatePackage, "sudo apt install /home/me/.cache/fss/updates/fss_1.32.0_amd64.deb", "deb", ""},
+		{"replaced", outReplaced, 0, "v1.38.0", UpdateReplaced, "", "", ""},
+		{"replaced on CRLF output", strings.ReplaceAll(outReplaced, "\n", "\r\n"), 0, "v1.38.0", UpdateReplaced, "", "", ""},
+		{"already current", outCurrent, 0, "v1.37.0", UpdateCurrent, "", "", ""},
+		{"homebrew", outBrew, 1, "v1.37.0", UpdatePackage, "brew upgrade fss", "homebrew", ""},
+		{"deb package fetched", outDeb, 0, "v1.37.0", UpdatePackage, "sudo apt install /home/me/.cache/fss/updates/fss_1.38.0_amd64.deb", "deb", ""},
 		{"dev build", "fss dev (none, unknown)\nError: this is a development build, not a release — install a release\n", 1, "dev", "", "", "", "development build"},
 		{"newer build", "You are running a newer build (v2) than the latest release (v1).\nError: this build (v2) is newer than the latest release (v1) — pass --allow-downgrade\n", 1, "v2", "", "", "", "newer than the latest release"},
-		{"offline", "Error: checking for updates: dial tcp: no route\n", 1, "v1.31.0", "", "", "", "Could not reach GitHub"},
-		{"not writable", "Error: cannot write to /usr/local/bin: permission denied\n", 1, "v1.31.0", "", "", "", "cannot write to"},
-		{"silent exit 0", "", 0, "v1.31.0", "", "", "", "did not say"},
+		{"offline", "Error: checking for updates: dial tcp: no route\n", 1, "v1.37.0", "", "", "", "Could not reach GitHub"},
+		{"not writable", "Error: cannot write to /usr/local/bin: permission denied\n", 1, "v1.37.0", "", "", "", "cannot write to"},
+		{"silent exit 0", "", 0, "v1.37.0", "", "", "", "did not say"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			fr := &fakeRunner{hs: hsAt("v1.31.0")}
+			fr := &fakeRunner{hs: hsAt("v1.37.0")}
 			u := &updRunner{fakeRunner: fr, text: TextResult{Output: tc.out, ExitCode: tc.code}}
 			u.after = func() { fr.hs = hsAt(tc.versionNow) }
 			h := newUpdHarness(t, u)
@@ -100,7 +100,7 @@ func TestUpdateFssOutcomes(t *testing.T) {
 			if res.Outcome != tc.wantOut || res.Command != tc.wantCmd || res.Method != tc.wantMethod {
 				t.Fatalf("res = %+v", res)
 			}
-			if res.Before != "v1.31.0" || res.After != tc.versionNow {
+			if res.Before != "v1.37.0" || res.After != tc.versionNow {
 				t.Errorf("versions = %s -> %s", res.Before, res.After)
 			}
 			if res.Status.State != StateReady || res.Output == "" {
@@ -266,10 +266,10 @@ func withGUIServer(t *testing.T, body string, status int) {
 }
 
 func TestCheckForUpdates(t *testing.T) {
-	latest := "v1.32.0"
-	body := `[{"tag_name":"v1.32.0"},{"tag_name":"gui/v0.3.0"},{"tag_name":"gui/v0.2.0"}]`
+	latest := "v1.38.0"
+	body := `[{"tag_name":"v1.38.0"},{"tag_name":"gui/v0.3.0"},{"tag_name":"gui/v0.2.0"}]`
 	mk := func(t *testing.T) (*harness, *updRunner) {
-		u := &updRunner{fakeRunner: &fakeRunner{hs: good()}, ver: fssrunner.VersionResult{Version: "v1.31.0", Latest: &latest, UpdateAvailable: true}}
+		u := &updRunner{fakeRunner: &fakeRunner{hs: good()}, ver: fssrunner.VersionResult{Version: "v1.37.0", Latest: &latest, UpdateAvailable: true}}
 		return newUpdHarness(t, u), u
 	}
 	t.Run("both available", func(t *testing.T) {
@@ -280,7 +280,7 @@ func TestCheckForUpdates(t *testing.T) {
 		if err != nil || !got.Checked {
 			t.Fatalf("got %+v, %v", got, err)
 		}
-		if !got.Fss.Available || got.Fss.Latest != "v1.32.0" || got.Fss.NotesURL != "https://github.com/Anastylosis/FSS/releases/tag/v1.32.0" || got.Fss.Error != "" {
+		if !got.Fss.Available || got.Fss.Latest != "v1.38.0" || got.Fss.NotesURL != "https://github.com/Anastylosis/FSS/releases/tag/v1.38.0" || got.Fss.Error != "" {
 			t.Errorf("fss = %+v", got.Fss)
 		}
 		if !got.App.Available || got.App.Latest != "v0.3.0" || got.App.NotesURL != "https://github.com/Anastylosis/FSS/releases/tag/gui/v0.3.0" {
@@ -291,7 +291,7 @@ func TestCheckForUpdates(t *testing.T) {
 		withGUIServer(t, body, 200)
 		version = "0.3.0"
 		h, u := mk(t)
-		u.ver = fssrunner.VersionResult{Version: "v1.32.0", Latest: &latest}
+		u.ver = fssrunner.VersionResult{Version: "v1.38.0", Latest: &latest}
 		got, _ := h.svc.CheckForUpdates(context.Background())
 		if got.Fss.Available || got.App.Available || got.Fss.Error != "" || got.App.Error != "" {
 			t.Fatalf("got %+v", got)
@@ -310,7 +310,7 @@ func TestCheckForUpdates(t *testing.T) {
 		withGUIServer(t, "no", 500)
 		version = "0.2.0"
 		h, u := mk(t)
-		u.ver = fssrunner.VersionResult{Version: "v1.31.0", UpdateCheckError: "dial tcp: offline"}
+		u.ver = fssrunner.VersionResult{Version: "v1.37.0", UpdateCheckError: "dial tcp: offline"}
 		got, err := h.svc.CheckForUpdates(context.Background())
 		if err != nil || got.Fss.Error == "" || got.App.Error == "" || got.Fss.Available || got.App.Available {
 			t.Fatalf("got %+v, %v", got, err)
@@ -408,11 +408,11 @@ func TestDismissUpdatesPersists(t *testing.T) {
 	if _, err := h.svc.DismissUpdates("v0.4.0", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.svc.DismissUpdates("", "v1.32.0"); err != nil {
+	if _, err := h.svc.DismissUpdates("", "v1.38.0"); err != nil {
 		t.Fatal(err)
 	}
 	again := New(Config{SettingsPath: h.settings, Logf: func(string, ...any) {}})
-	if st := again.GetSettings(); st.DismissedApp != "v0.4.0" || st.DismissedFss != "v1.32.0" || !st.CheckForUpdates {
+	if st := again.GetSettings(); st.DismissedApp != "v0.4.0" || st.DismissedFss != "v1.38.0" || !st.CheckForUpdates {
 		t.Fatalf("%+v", st)
 	}
 }

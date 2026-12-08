@@ -51,7 +51,7 @@ func TestStartupStates(t *testing.T) {
 				t.Error("error missing")
 			}
 			if tc.want == StateReady {
-				if !st.Found || st.FssPath != "/usr/bin/fss" || st.Source != SourcePath || st.Fss.Version != "v1.2.3" || st.Fss.OS != "linux" {
+				if !st.Found || st.FssPath != "/usr/bin/fss" || st.Source != SourcePath || st.Fss.Version != "v1.37.0" || st.Fss.OS != "linux" {
 					t.Errorf("status = %+v", st)
 				}
 			}
@@ -277,5 +277,32 @@ func TestStartupNeedsConfigCommands(t *testing.T) {
 	st := h.svc.Startup(context.Background())
 	if st.State != StateTooOld || !st.NeedsNewerFss || st.Fss == nil {
 		t.Fatalf("%+v", st)
+	}
+}
+
+func TestStartupFssVersionMinimum(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		want    string
+	}{
+		{"v1.36.0", StateTooOld},
+		{"1.36.9", StateTooOld},
+		{"v1.37.0", StateReady},
+		{"v1.38.2", StateReady},
+		{"v2.0.0", StateReady},
+		{"dev", StateReady},
+		{"", StateReady},
+	} {
+		hs := good()
+		hs.Version = tc.version
+		st := newHarness(t, &fakeRunner{hs: hs}).svc.Startup(context.Background())
+		if st.State != tc.want || st.NeedsNewerFss != (tc.want == StateTooOld) || st.MinFssVersion != "1.37.0" {
+			t.Errorf("%q: state %s, needsNewer %v, min %q", tc.version, st.State, st.NeedsNewerFss, st.MinFssVersion)
+		}
+	}
+	hs := good()
+	hs.Version = "dev"
+	if st := newHarness(t, &fakeRunner{hs: hs, oldFss: true}).svc.Startup(context.Background()); st.State != StateTooOld {
+		t.Errorf("dev build without the commands: state %s", st.State)
 	}
 }

@@ -94,7 +94,7 @@ func (r *fakeRun) Wait() (fssrunner.ScrapeResult, error) {
 func (r *fakeRun) Stop() { r.stops++ }
 
 func good() fssrunner.Handshake {
-	return fssrunner.Handshake{FormatVersion: 1, BuildInfo: fssrunner.BuildInfo{Version: "v1.2.3", OS: "linux", Arch: "amd64"}}
+	return fssrunner.Handshake{FormatVersion: 1, BuildInfo: fssrunner.BuildInfo{Version: "v1.37.0", OS: "linux", Arch: "amd64"}}
 }
 
 // harness builds a service whose locator and runner are fakes.

@@ -14,11 +14,7 @@
   let { status, busy, notice, onchoose, onretry, onupdate, updating }: Props = $props();
 
   const fss = $derived(status.fss);
-  const levels = $derived(
-    status.minFormatVersion === status.maxFormatVersion
-      ? `level ${status.maxFormatVersion}`
-      : `levels ${status.minFormatVersion} to ${status.maxFormatVersion}`
-  );
+  const have = $derived(fss?.version ? fss.version.replace(/^v/, '') : 'an older version');
 
   function errorText(e: BridgeError | null): string {
     if (!e) return 'No further details are available.';
@@ -46,16 +42,8 @@
       {/snippet}
     </EmptyState>
   {:else if status.state === 'fss_too_old'}
-    <EmptyState title="This version of FSS needs a newer fss" icon="download">
-      {#if status.needsNewerFss}
-        The fss on this computer{fss?.version ? ` (${fss.version})` : ''} works, but it is missing what this app uses to set up and read your library.
-      {:else}
-        The fss on this computer is too old to work with this app.
-        <span class="versions">
-          Your fss: {fss?.version ? fss.version : 'an older version'}{fss ? ` (compatibility ${fss.formatVersion === 0 ? 'unknown' : 'level ' + fss.formatVersion})` : ''}.
-          This app works with {levels}.
-        </span>
-      {/if}
+    <EmptyState title="FSS needs a newer fss" icon="download">
+      This app needs fss {status.minFssVersion} or newer. You have {have}.
       {#snippet action()}
         <div class="actions">
           <Button variant="primary" loading={updating} disabled={busy} onclick={onupdate}>Update fss</Button>
@@ -95,7 +83,7 @@
 <style>
   .setup { display: flex; flex-direction: column; gap: var(--space-4); max-width: 34rem; margin-inline: auto; padding-top: var(--space-6); }
   .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); }
-  .path, .versions { display: block; margin-top: var(--space-3); font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .path { display: block; margin-top: var(--space-3); font-size: var(--text-sm); overflow-wrap: anywhere; }
   .hint { margin-top: var(--space-3); font-size: var(--text-sm); color: var(--text-2); }
   .details { margin-top: var(--space-4); width: min(28rem, 100%); text-align: start; }
 </style>
