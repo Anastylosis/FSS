@@ -92,6 +92,11 @@ Section
     
     !insertmacro wails.files
 
+    # fss.exe sits next to the app, where the GUI looks for it. Release builds define it.
+    !ifdef ARG_FSS_BINARY
+        File "${ARG_FSS_BINARY}"
+    !endif
+
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
