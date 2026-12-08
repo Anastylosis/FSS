@@ -1,3 +1,3 @@
 2 studio(s) in JSON, 1 in the database
     forgotten, file left in <DIRA> (1):
-      https://target.example.com/zzforget: forgotten on 2026-01-02; its file target-example-com-zzforget-be5359ae.json is still in <DIRA>; delete it by hand, or run `fss import` to bring the studio back
+      https://target.example.com/zzforget: forgotten on 2026-01-02; its file target-example-com-zzforget-be5359ae.json was left in <DIRA> when the studio was removed and may hold scenes that are not in the removal backup; run `fss import` on it to bring the studio back, or delete it if you no longer need it

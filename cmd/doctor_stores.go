@@ -121,12 +121,12 @@ type forgottenFile struct {
 }
 
 func (f forgottenFile) note(dir string) string {
-	files := "its file " + f.Files[0] + " is still in " + dir + "; delete it by hand"
+	what, were, it := "its file "+f.Files[0], "was", "it"
 	if len(f.Files) > 1 {
-		files = "its files " + strings.Join(f.Files, ", ") + " are still in " + dir + "; delete them by hand"
+		what, were, it = "its files "+strings.Join(f.Files, ", "), "were", "them"
 	}
-	return fmt.Sprintf("%s: forgotten on %s; %s, or run `fss import` to bring the studio back",
-		f.URL, f.At.UTC().Format("2006-01-02"), files)
+	return fmt.Sprintf("%s: forgotten on %s; %s %s left in %s when the studio was removed and may hold scenes that are not in the removal backup; run `fss import` on %s to bring the studio back, or delete %s if you no longer need %s",
+		f.URL, f.At.UTC().Format("2006-01-02"), what, were, dir, it, it, it)
 }
 
 // noteForgotten moves out of the failing list the only-in-JSON studios that
