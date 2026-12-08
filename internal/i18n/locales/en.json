@@ -151,6 +151,7 @@
   "version for %s": "version for %s",
   "version for this command": "version for this command",
   "with --canary, stop after this many scenes": "with --canary, stop after this many scenes",
+  "with --format json, also stream start, total, progress and warning lines (see docs/json-output.md)": "with --format json, also stream start, total, progress and warning lines (see docs/json-output.md)",
   "with --update, install the latest release even if this build is newer": "with --update, install the latest release even if this build is newer",
   "with --write, overwrite creator files that already exist": "with --write, overwrite creator files that already exist",
   "write the proposals into the creators directory instead of printing them": "write the proposals into the creators directory instead of printing them"

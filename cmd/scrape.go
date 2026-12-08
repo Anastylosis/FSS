@@ -66,6 +66,7 @@ func init() {
 	scrapeCmd.Flags().String("creators-dir", "", "directory of creator YAML files (default: config creators_dir, else ~/.config/fss/creators.d)")
 	scrapeCmd.Flags().String("targets-from", "", "also scrape the studio URLs listed in this file, one per line (blank lines and lines starting with # are ignored)")
 	addFormatFlag(scrapeCmd)
+	scrapeCmd.Flags().Bool("progress", false, "with --format json, also stream start, total, progress and warning lines (see docs/json-output.md)")
 	scrapeCmd.Flags().Lookup("format").Usage = "report format: text, or json for JSON Lines on stdout, one line per target plus a summary (unrelated to -o/--output, which picks the export files; see docs/json-output.md)"
 }
 
@@ -85,6 +86,8 @@ type scrapeOpts struct {
 	performers                             *[]string
 	studio                                 *string
 	machine                                bool
+	progress                               bool
+	now                                    func() time.Time // progress rate limiter's clock; nil is time.Now
 	stderr                                 io.Writer
 	emit                                   func(typ string, ok bool, result any, je *jsonError)
 }
@@ -125,6 +128,7 @@ func scrapeOptsFrom(cmd *cobra.Command, args []string) scrapeOpts {
 		s, _ := f.GetString("studio")
 		o.studio = &s
 	}
+	o.progress, _ = f.GetBool("progress")
 	return o
 }
 
@@ -141,10 +145,19 @@ func runScrape(cmd *cobra.Command, args []string) error {
 	if jsonMode(cmd) {
 		o.machine = true
 		o.emit = jsonLineEmitter(cmd.OutOrStdout())
+		if o.progress {
+			ls := newLineStream(cmd.OutOrStdout())
+			defer ls.close()
+			o.emit = ls.emit
+			o.now = progressClock
+		}
 	}
 	_, err := scrapeCore(ctx, cfg, o)
 	return err
 }
+
+// progressClock is indirected so goldens can freeze the rate limiter.
+var progressClock = time.Now
 
 // scrapeCore runs a scrape for any caller. It never writes os.Stdout when
 // o.machine is set and never reads stdin.
@@ -158,6 +171,9 @@ func scrapeCore(ctx context.Context, c *config.Config, o scrapeOpts) (scrapeSumm
 }
 
 func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrapeReporter) error {
+	if o.progress && !o.machine {
+		return withCode(codeInvalidArgs, fmt.Errorf("--progress requires --format json"))
+	}
 	// URLs are normalised once, inside resolveTargetsFor: the result is what
 	// gets matched, fetched, and used as the store key.
 	urls := o.urls
@@ -205,7 +221,7 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 		return withCode(codeInvalidArgs, fmt.Errorf("--name cannot be used when scraping multiple URLs"))
 	}
 	if name != "" && dbPath == "" {
-		_, _ = fmt.Fprintln(rep.stderr, "warning: --name has no effect without --db (studio names are only stored in SQLite)")
+		rep.warn("name_ignored", "warning: --name has no effect without --db (studio names are only stored in SQLite)\n")
 	}
 
 	delayMS := c.Delay
@@ -344,6 +360,13 @@ func (r scrapeRun) all(ctx context.Context, st store.Store, targets []scrapeTarg
 		if i > 0 {
 			_, _ = fmt.Fprintln(out)
 		}
+		if rep.ev != nil {
+			var siteID string
+			if sc, err := scraper.ForURL(tgt.url); err == nil {
+				siteID = sc.ID()
+			}
+			rep.ev.start(scrapeStartResult{URL: tgt.url, SiteID: siteID, Creator: tgt.creator, Mode: r.mode(), Index: i + 1, Count: len(targets)})
+		}
 		start := time.Now()
 		var oc targetOutcome
 		err := r.one(ctx, st, tgt, &oc)
@@ -359,6 +382,7 @@ func (r scrapeRun) all(ctx context.Context, st store.Store, targets []scrapeTarg
 		}
 		elapsed := time.Since(start)
 		r.record(ctx, st, tgt, &oc, err, start, elapsed)
+		rep.ev.done()
 		rep.target(ctx, r, tgt, &oc, err, elapsed)
 		if ctx.Err() != nil {
 			rep.skipped(r, targets[i+1:])
@@ -426,6 +450,11 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	// the scraper does not handle, or one it handles but never advertised.
 	if scraper.URLLooksUnhandled(sc, studioURL) {
 		scraper.WarnURLFallthrough(sc.ID(), studioURL)
+		if scraper.URLHasNonRootPath(studioURL) {
+			// Printed by the scraper package; only the event is added here.
+			scrapeWarn(ctx, nil, levelWarn, "url_fallthrough", fmt.Sprintf(
+				"%s: URL %q has a non-root path but was not recognised as a filtered view; falling through to a full-catalogue scrape", sc.ID(), studioURL))
+		}
 	}
 
 	key := store.KeyFor(studioURL)
@@ -437,7 +466,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 
 	delay := resolveTargetDelay(tgt, sc.ID(), sites)
 	scraper.Debugf(1, "scraper: %s, delay: %v, workers: %d (0 = scraper default)", sc.ID(), delay, workers)
-	noticePacingIsRunWide(out, delay, workers)
+	noticePacingIsRunWide(ctx, out, delay, workers)
 
 	lang, err := scraper.ResolveLanguage(sc, resolveTargetLanguage(tgt, sc.ID(), sites))
 	if err != nil {
@@ -492,9 +521,9 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 			at = cov.stored
 		}
 		if at > 0 {
-			_, _ = fmt.Fprintf(errOf(ctx),
+			scrapeWarn(ctx, errOf(ctx), levelWarn, refusalZeroScenes, fmt.Sprintf(
 				"warning: scrape returned 0 scenes but %d are already stored for %s — refusing destructive save (use --force to override)\n",
-				at, studioURL)
+				at, studioURL))
 			oc.refusal = refusalZeroScenes
 			return &exitError{code: ExitRefused, err: fmt.Errorf("refused destructive save: 0 scenes scraped, %d stored", at), reported: true}
 		}
@@ -534,7 +563,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	if dbPath != "" {
 		_, eErr := exportStudio(ctx, st, store.NewFlat(outDir, nil), studioURL, outDir, formats, nil, false, !sameDir(outDir, filepath.Dir(dbPath)))
 		if errors.Is(eErr, errExportRefused) {
-			_, _ = fmt.Fprintf(errOf(ctx), "warning: %v\n", eErr)
+			scrapeWarn(ctx, errOf(ctx), levelWarn, "export_refused", fmt.Sprintf("warning: %v\n", eErr))
 			oc.written = []string{dbPath}
 		} else if eErr != nil {
 			return eErr
@@ -553,7 +582,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		AddedAt:       now,
 		LastScrapedAt: stamp,
 	}); uErr != nil {
-		_, _ = fmt.Fprintf(errOf(ctx), "warning: could not update studio record: %v\n", uErr)
+		scrapeWarn(ctx, errOf(ctx), levelWarn, "studio_record", fmt.Sprintf("warning: could not update studio record: %v\n", uErr))
 	}
 
 	elapsed := time.Since(start).Round(time.Second)
@@ -600,7 +629,7 @@ func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, s
 		// KnownIDs is keyed on the bare ID, so on a studio holding several
 		// SiteIDs a new scene could be taken for a stored one from another site.
 		if len(sites) > 1 {
-			_, _ = fmt.Fprintf(errOf(ctx), "  note: stored scenes span %d sites; walking the whole listing instead of stopping at stored IDs\n", len(sites))
+			scrapeWarn(ctx, errOf(ctx), levelNotice, "multi_site", fmt.Sprintf("  note: stored scenes span %d sites; walking the whole listing instead of stopping at stored IDs\n", len(sites)))
 		} else {
 			opts.KnownIDs = knownIDs
 		}
@@ -620,13 +649,13 @@ func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, s
 	switch policy {
 	case absentDrop:
 		if tr.incomplete {
-			_, _ = fmt.Fprintf(errOf(ctx), "warning: traversal incomplete — preserving %d existing scene(s) and skipping destructive --full delete\n", out.carried)
+			scrapeWarn(ctx, errOf(ctx), levelWarn, "incomplete_traversal", fmt.Sprintf("warning: traversal incomplete — preserving %d existing scene(s) and skipping destructive --full delete\n", out.carried))
 		}
 	case absentKeep:
 		_, _ = fmt.Fprintf(w, "  %d new, %d existing → %d total\n", out.newCount, len(existing), len(out.scenes))
 	case absentSoftDelete:
 		if tr.incomplete {
-			_, _ = fmt.Fprintln(errOf(ctx), "warning: traversal incomplete — skipping --refresh soft-delete of unreached scenes")
+			scrapeWarn(ctx, errOf(ctx), levelWarn, "incomplete_traversal", "warning: traversal incomplete — skipping --refresh soft-delete of unreached scenes\n")
 		}
 		if out.newlyDeleted > 0 {
 			_, _ = fmt.Fprintf(w, "  %d scenes no longer found, marked deleted\n", out.newlyDeleted)
@@ -655,6 +684,7 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 	w := outOf(ctx)
 	live := !jsonRun(ctx)
 	warnPre := warnPrefix(ctx)
+	ev := eventsOf(ctx)
 	// Resolved once rather than per scene: whether a storefront belongs to a
 	// creator is a property of the run, not of the results.
 	canon := ov.canon.For(studioURL)
@@ -672,6 +702,7 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 		switch result.Kind {
 		case scraper.KindTotal:
 			total = result.Total
+			ev.setTotal(total)
 			continue
 		case scraper.KindStoppedEarly:
 			stoppedEarly = true
@@ -683,13 +714,14 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 			if kind.MissingData() {
 				missing++
 			}
-			_, _ = fmt.Fprintf(errOf(ctx), "%swarning: %v\n", warnPre, result.Err)
+			scrapeWarn(ctx, errOf(ctx), levelWarn, "fetch_error", fmt.Sprintf("%swarning: %v\n", warnPre, result.Err))
 			continue
 		case scraper.KindScene:
 		}
 		sc := result.Scene
 		sc.Performers = canon.Apply(sc.Studio, sc.Performers)
 		scenes = append(scenes, ov.apply(sc))
+		ev.scene(len(scenes))
 		elapsed := time.Since(start).Round(time.Second)
 		switch {
 		case !live:
@@ -963,12 +995,13 @@ func proceedAfterCollapse(ctx context.Context, cov coverage, studioURL, siteID s
 // more guards fired. Incremental only reports; --full/--refresh hand the
 // stored scenes to an authoritative Save and ask once for all of them.
 func proceedAfterGuards(ctx context.Context, cov coverage, guards []string, studioURL, siteID string, destructive, force bool) bool {
-	w := errOf(ctx)
 	allNew := false
 	for _, g := range guards {
 		allNew = allNew || g == refusalAllNew
 	}
 	for _, g := range guards {
+		var b strings.Builder
+		w := &b
 		switch g {
 		case refusalCoverageCollapse:
 			_, _ = fmt.Fprintf(w,
@@ -1003,6 +1036,7 @@ func proceedAfterGuards(ctx context.Context, cov coverage, guards []string, stud
 				_, _ = fmt.Fprintf(w, "       incremental saves the new values over the stored ones; check %s if this is unexpected\n", studioURL)
 			}
 		}
+		scrapeWarn(ctx, errOf(ctx), levelWarn, g, b.String())
 	}
 	if !destructive || !guardsBlock(guards, cov) {
 		return true

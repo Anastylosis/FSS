@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -36,12 +35,13 @@ type runIO struct {
 	out  io.Writer
 	err  io.Writer
 	json bool
+	ev   *runEvents
 }
 
 type runIOKey struct{}
 
-func withRunIO(ctx context.Context, out, errw io.Writer, json bool) context.Context {
-	return context.WithValue(ctx, runIOKey{}, runIO{out: out, err: errw, json: json})
+func withRunIO(ctx context.Context, out, errw io.Writer, json bool, ev *runEvents) context.Context {
+	return context.WithValue(ctx, runIOKey{}, runIO{out: out, err: errw, json: json, ev: ev})
 }
 
 // errOf is where warnings go: os.Stderr unless a run bound its own writer.
@@ -189,6 +189,7 @@ type scrapeReporter struct {
 	stderr   io.Writer
 	finished bool
 	sum      scrapeSummaryResult
+	ev       *runEvents // nil unless --progress
 }
 
 func newScrapeReporter(o scrapeOpts) *scrapeReporter {
@@ -196,7 +197,11 @@ func newScrapeReporter(o scrapeOpts) *scrapeReporter {
 	if w == nil {
 		w = os.Stderr
 	}
-	return &scrapeReporter{json: o.machine, emit: o.emit, stderr: w}
+	rep := &scrapeReporter{json: o.machine, emit: o.emit, stderr: w}
+	if o.machine && o.progress && o.emit != nil {
+		rep.ev = newRunEvents(o.emit, o.now)
+	}
+	return rep
 }
 
 func (p *scrapeReporter) human() io.Writer {
@@ -210,7 +215,13 @@ func (p *scrapeReporter) bind(ctx context.Context) context.Context {
 	if !p.json {
 		return ctx
 	}
-	return withRunIO(ctx, p.stderr, p.stderr, true)
+	return withRunIO(ctx, p.stderr, p.stderr, true, p.ev)
+}
+
+// warn is scrapeWarn for warnings raised before the run's context is bound.
+func (p *scrapeReporter) warn(code, text string) {
+	_, _ = io.WriteString(p.stderr, text)
+	p.ev.warning(levelWarn, code, warnMessage(text))
 }
 
 func (p *scrapeReporter) line(typ string, ok bool, result any, je *jsonError) {
@@ -222,10 +233,11 @@ func (p *scrapeReporter) line(typ string, ok bool, result any, je *jsonError) {
 // jsonLineEmitter is the CLI's emit: one JSON envelope per line on w.
 func jsonLineEmitter(w io.Writer) func(string, bool, any, *jsonError) {
 	return func(typ string, ok bool, result any, je *jsonError) {
-		env := jsonEnvelope{FormatVersion: jsonFormatVersion, Command: "scrape", Type: typ, OK: ok, Result: result, Error: je}
-		enc := json.NewEncoder(w)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(env); err != nil {
+		b, err := encodeScrapeLine(typ, ok, result, je)
+		if err == nil {
+			_, err = w.Write(b)
+		}
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "writing JSON: %v\n", err)
 			return
 		}
