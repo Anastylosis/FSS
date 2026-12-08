@@ -619,6 +619,8 @@ New codes can appear. A scraper's own warning that its configured delay is below
 
 **Dropping.** fss never waits on a slow reader for a `progress` line: the stream has a short bounded queue, and a non-final `progress` line that finds it full is dropped (the next one carries the up-to-date count). Every other line, the final `progress` included, waits for room, so `start`, `total`, `warning`, `target` and `summary` lines are never dropped; a reader that stops reading stalls the scrape the way a full pipe always has. Read stdout continuously.
 
+**A reader that goes away.** With `--progress` fss ignores SIGPIPE (on Unix) instead of dying of it. If a write to stdout fails, for instance because the reader exited, the run is stopped the way SIGINT stops it: the running target is saved as far as it got, its run is recorded, no further lines are written, and the exit code is 3. Without `--progress` stdout is first written after the save, as before.
+
 **stderr is unchanged.** Every warning is still written to stderr as well, in the same words as without `--progress`. stderr is a log for people; take warnings from the stream, where each appears once, and do not parse stderr.
 
 ## Golden files are not wire format

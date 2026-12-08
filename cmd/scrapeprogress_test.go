@@ -244,7 +244,7 @@ func (g *gateWriter) Write(p []byte) (int, error) {
 
 func TestLineStream_slowConsumerDropsOnlyProgress(t *testing.T) {
 	gw := &gateWriter{release: make(chan struct{})}
-	ls := newLineStream(gw)
+	ls := newLineStream(gw, nil)
 
 	// With the writer stuck, droppable lines must never block the scrape.
 	filled := make(chan struct{})

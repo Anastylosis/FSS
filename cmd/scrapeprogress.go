@@ -179,7 +179,9 @@ type lineStream struct {
 
 const lineStreamDepth = 64
 
-func newLineStream(w io.Writer) *lineStream {
+// onFail is called once, from the writer goroutine, when a write fails; the
+// scrape passes its cancel so a closed reader ends the run like an interrupt.
+func newLineStream(w io.Writer, onFail func()) *lineStream {
 	s := &lineStream{ch: make(chan []byte, lineStreamDepth), done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
@@ -192,6 +194,9 @@ func newLineStream(w io.Writer) *lineStream {
 			if _, err := w.Write(b); err != nil {
 				failed = true
 				fmt.Fprintf(os.Stderr, "writing JSON: %v\n", err)
+				if onFail != nil {
+					onFail()
+				}
 				continue
 			}
 			if f, ok := w.(interface{ Flush() error }); ok {
