@@ -47,6 +47,7 @@ func ackConfigs(t *testing.T) map[string]*config.Config {
 
 func seedRuns(t *testing.T, c *config.Config, url string, runs []store.RunRecord) {
 	t.Helper()
+	createDB(t, c)
 	st, done, err := runStoreFor(c)
 	if err != nil {
 		t.Fatal(err)
@@ -238,5 +239,17 @@ func TestGoldenDoctorAck(t *testing.T) {
 
 	if out, err := runGolden(t, "doctor", "--ack", ackStudio, "--prune", "--format", "json"); err == nil || !strings.Contains(out, `"code":"invalid_args"`) {
 		t.Errorf("--ack with --prune: %v\n%s", err, out)
+	}
+}
+
+// createDB makes the configured database file exist, as a scrape would.
+func createDB(t *testing.T, c *config.Config) {
+	t.Helper()
+	if p, _ := c.DBSetting(); p != "" {
+		db, err := store.NewSQLite(config.ResolveDBPath(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = db.Close()
 	}
 }

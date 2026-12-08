@@ -136,29 +136,7 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 	})
 
 	section("Database")
-	check("SQLite", func() (string, bool) {
-		dbPath := ""
-		if c != nil {
-			dbPath, _ = c.DBSetting()
-		}
-		if dbPath == "" {
-			return "disabled (flat JSON mode)", true
-		}
-		dbPath = config.ResolveDBPath(dbPath)
-		s, err := store.NewSQLite(dbPath)
-		if err != nil {
-			return dbPath + " — " + err.Error(), false
-		}
-		defer func() { _ = s.Close() }()
-		missing, err := s.MissingTables()
-		if err != nil {
-			return dbPath + " — " + err.Error(), false
-		}
-		if len(missing) > 0 {
-			return dbPath + " — missing table(s): " + strings.Join(missing, ", "), false
-		}
-		return dbPath, true
-	})
+	check("SQLite", func() (string, bool) { return sqliteCheck(c) })
 	check("active store", func() (string, bool) {
 		// What `fss scrape` writes to. Distinct from the "SQLite" check above,
 		// which only says whether a configured database is reachable — a
@@ -357,7 +335,7 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 }
 
 // openConfiguredDB opens the database named in the config, or returns nil when
-// none is configured. The caller must Close a non-nil result.
+// none is configured or the file does not exist (it never creates one). The caller must Close a non-nil result.
 func openConfiguredDB(c *config.Config) (*store.SQLite, string, error) {
 	path := ""
 	if c != nil {
@@ -366,6 +344,9 @@ func openConfiguredDB(c *config.Config) (*store.SQLite, string, error) {
 	path = config.ResolveDBPath(path)
 	if path == "" {
 		return nil, "", nil
+	}
+	if dbMissing(path) {
+		return nil, path, nil
 	}
 	db, err := store.NewSQLite(path)
 	if err != nil {
@@ -386,4 +367,32 @@ func describeCounts(counts map[string]int) string {
 		return "nothing"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// sqliteCheck reports whether the configured database exists and has every table.
+func sqliteCheck(c *config.Config) (string, bool) {
+	dbPath := ""
+	if c != nil {
+		dbPath, _ = c.DBSetting()
+	}
+	if dbPath == "" {
+		return "disabled (flat JSON mode)", true
+	}
+	dbPath = config.ResolveDBPath(dbPath)
+	if dbMissing(dbPath) {
+		return dbPath + " — does not exist yet; `fss scrape` or `fss import` with --db creates it", false
+	}
+	s, err := store.NewSQLite(dbPath)
+	if err != nil {
+		return dbPath + " — " + err.Error(), false
+	}
+	defer func() { _ = s.Close() }()
+	missing, err := s.MissingTables()
+	if err != nil {
+		return dbPath + " — " + err.Error(), false
+	}
+	if len(missing) > 0 {
+		return dbPath + " — missing table(s): " + strings.Join(missing, ", "), false
+	}
+	return dbPath, true
 }
