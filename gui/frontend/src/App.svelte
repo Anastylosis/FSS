@@ -8,6 +8,7 @@
   import FssSetup from './FssSetup.svelte';
   import FirstRun from './FirstRun.svelte';
   import { setup } from './lib/setup.svelte';
+  import { scrape } from './lib/scrape.svelte';
   import { router, navIdOf } from './lib/router.svelte';
   import ScrapeHost from './scrape/ScrapeHost.svelte';
   import ScrapeIndicator from './scrape/ScrapeIndicator.svelte';
@@ -35,6 +36,8 @@
   let notice = $state('');
   let updateBanner = $state<UpdateBannerData | null>(null);
 
+  $effect(() => scrape.setCapabilities(fssStatus?.capabilities));
+
   const ready = $derived(fssStatus?.state === 'ready' || !!demo);
   const gate = $derived(ready ? setup.gate : null);
   // Nothing to navigate to until fss works and first run is through; the sidebar keeps its width.
@@ -45,7 +48,7 @@
     return {
       state: 'fss_failed', found: false, fssPath: '', source: '', configuredPath: '',
       fss: null, formatSupported: false, minFormatVersion: 0, maxFormatVersion: 0,
-      error: toBridgeError(e), needsNewerFss: false, capabilities: { configEdit: false, targetsFrom: false }
+      error: toBridgeError(e), needsNewerFss: false, capabilities: { configEdit: false, targetsFrom: false, progress: false, stdinCancel: false }
     };
   }
 

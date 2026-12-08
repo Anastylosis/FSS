@@ -7,9 +7,7 @@ import (
 
 type EventType string
 
-// target and summary are what fss prints today. start, total, progress and
-// warning are the planned `scrape --progress` lines (GUI_PLAN.md Phase 1.2);
-// their payload field names are provisional until fss ships them.
+// start, total, progress and warning appear only with `scrape --progress`.
 const (
 	EventTarget   EventType = "target"
 	EventSummary  EventType = "summary"
@@ -100,30 +98,37 @@ type Summary struct {
 	Interrupted bool `json:"interrupted"`
 }
 
-// StartInfo is a planned "start" line: a target began.
+// StartInfo is a "start" line: a target began. Index is 1-based.
 type StartInfo struct {
-	URL    string `json:"url"`
-	SiteID string `json:"siteId,omitempty"`
-	Mode   string `json:"mode,omitempty"`
+	URL     string `json:"url"`
+	SiteID  string `json:"siteId,omitempty"`
+	Creator string `json:"creator,omitempty"`
+	Mode    string `json:"mode,omitempty"`
+	Index   int    `json:"index"`
+	Count   int    `json:"count"`
 }
 
-// TotalInfo is a planned "total" line: the site announced its scene count.
+// TotalInfo is a "total" line: the scraper announced how many scenes to expect.
 type TotalInfo struct {
 	URL   string `json:"url,omitempty"`
 	Total int    `json:"total"`
 }
 
-// ProgressInfo is a planned "progress" line: scenes collected so far.
+// ProgressInfo is a "progress" line. Final closes the target and is always
+// sent, even with no scenes; Total is absent when the scraper reports none.
 type ProgressInfo struct {
 	URL    string `json:"url,omitempty"`
 	Scenes int    `json:"scenes"`
+	Total  int    `json:"total,omitempty"`
+	Final  bool   `json:"final,omitempty"`
 }
 
-// WarningInfo is a planned "warning" line: what text mode prints as
-// [warn] or [notice].
+// WarningInfo is a "warning" line: what text mode prints as [warn] or
+// [notice]. URL is absent for a warning about the whole run.
 type WarningInfo struct {
 	URL     string `json:"url,omitempty"`
 	Level   string `json:"level,omitempty"`
+	Code    string `json:"code,omitempty"`
 	Message string `json:"message"`
 }
 

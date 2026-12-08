@@ -2,7 +2,7 @@
   import { Banner, Button, ConfirmDialog, Details, IconButton, ProgressBar, Spinner, StatusPill, toasts } from '../lib';
   import { copyText } from '../lib/api';
   import { scrape } from '../lib/scrape.svelte';
-  import { formatDuration, type ErrorGroup, type TargetRow } from '../lib/scrapeModel';
+  import { collectedText, formatDuration, stoppedText, type ErrorGroup, type TargetRow } from '../lib/scrapeModel';
 
   const run = $derived(scrape.run);
   const n = $derived(scrape.targets.length);
@@ -23,9 +23,7 @@
     if (!result) return null;
     const added = scrape.counts.added;
     const news = added === 1 ? '1 new scene' : `${added} new scenes`;
-    if (result.stopped) {
-      return { kind: 'warning', text: saved === 0 ? 'Stopped. Nothing from this run was saved.' : `Stopped. ${saved} of ${n} studios finished and are saved.` };
-    }
+    if (result.stopped) return { kind: 'warning', text: stoppedText(result) };
     const open = scrape.targets.filter((t) => t.state !== 'done');
     if (saved === 0 && open.length && open.every((t) => t.state === 'refused')) return { kind: 'warning', text: 'Nothing was changed. Your saved data was kept.' };
     if (saved === 0 && scrape.errors.length) return { kind: 'error', text: 'Nothing was updated.' };
@@ -44,9 +42,7 @@
   };
   const pill = (t: TargetRow) => (t.state === 'done' && t.incomplete ? { tone: 'warning' as const, label: 'Saved, some missed' } : pills[t.state]);
 
-  const logText = $derived(
-    [...scrape.log, ...scrape.warnings.map((w) => `warning ${w}`)].join('\n') || 'Nothing yet.'
-  );
+  const logText = $derived(scrape.log.join('\n') || 'Nothing yet.');
   let host = $state<HTMLElement>();
   let logOpen = $state(false);
   // Newest last: keep the log scrolled to the end while it is open.
@@ -79,9 +75,10 @@
       {#if scrape.active}
         <div class="now">
           {#if scrape.phase === 'stopping'}
-            <p class="line"><Spinner size={16} /> This can take a few moments. The studio being updated will not be saved.</p>
+            <p class="line"><Spinner size={16} /> {scrape.stopSaves ? 'Saving what this studio found so far. This can take a few moments.' : 'This can take a few moments. The studio being updated will not be saved.'}</p>
           {:else}
             <p class="line">Now: <strong>{scrape.current?.name ?? '…'}</strong></p>
+            {#if collectedText(scrape.current)}<p class="elapsed num">{collectedText(scrape.current)}</p>{/if}
           {/if}
           <ProgressBar
             label="Update progress"
@@ -150,8 +147,14 @@
   oncancel={() => (scrape.confirmingStop = false)}
   onconfirm={() => void scrape.stop()}
 >
-  <p>The studio being updated right now will lose what this run found so far. Studios that already finished in this run are saved.</p>
-  <p>Stopping can take a few seconds. You can run the update again later.</p>
+  {#if scrape.stopSaves}
+    <p>The studio being updated right now keeps what this run has found so far. Nothing it already had is removed.</p>
+    <p>Studios that already finished are saved. Studios not started yet are skipped.</p>
+    <p>An update does not carry on from where it stopped. The next one starts again from the beginning.</p>
+  {:else}
+    <p>The studio being updated right now will lose what this run found so far. Studios that already finished in this run are saved.</p>
+    <p>Stopping can take a few seconds. You can run the update again later.</p>
+  {/if}
 </ConfirmDialog>
 
 <style>

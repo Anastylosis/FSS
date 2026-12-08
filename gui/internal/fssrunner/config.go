@@ -39,11 +39,16 @@ func (r *Runner) ConfigGet(ctx context.Context) (ConfigGetResult, error) {
 type Capabilities struct {
 	ConfigEdit  bool `json:"configEdit"`  // config get/set, config init --db
 	TargetsFrom bool `json:"targetsFrom"` // scrape --targets-from
+	Progress    bool `json:"progress"`    // scrape --progress
+	// StdinCancel is scrape --cancel-on-stdin-eof. The flag is hidden from
+	// help and ships with --progress, so --progress stands in for it.
+	StdinCancel bool `json:"stdinCancel"`
 }
 
 var (
 	reConfigGet   = regexp.MustCompile(`(?m)^\s+get\s`)
 	reTargetsFrom = regexp.MustCompile(`--targets-from\b`)
+	reProgress    = regexp.MustCompile(`(?m)^\s+(?:-\w, )?--progress(?:\[=|\s|$)`)
 )
 
 type capsEntry struct {
@@ -79,11 +84,19 @@ func (r *Runner) Capabilities(ctx context.Context) (Capabilities, error) {
 	if err != nil {
 		return Capabilities{}, err
 	}
-	caps := Capabilities{ConfigEdit: reConfigGet.Match(cfg), TargetsFrom: reTargetsFrom.Match(scrape)}
+	caps := capsFromHelp(cfg, scrape)
 	capsMu.Lock()
 	capsCache[r.Path] = capsEntry{size: fi.Size(), mtime: fi.ModTime(), caps: caps}
 	capsMu.Unlock()
 	return caps, nil
+}
+
+func capsFromHelp(configHelp, scrapeHelp []byte) Capabilities {
+	progress := reProgress.Match(scrapeHelp)
+	return Capabilities{
+		ConfigEdit: reConfigGet.Match(configHelp), TargetsFrom: reTargetsFrom.Match(scrapeHelp),
+		Progress: progress, StdinCancel: progress,
+	}
 }
 
 func (r *Runner) help(ctx context.Context, args ...string) ([]byte, error) {

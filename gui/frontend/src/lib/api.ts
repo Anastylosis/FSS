@@ -129,9 +129,7 @@ function listen() {
 /** Starts a run; follow it with watchScrape(runId, ...), which also replays what arrived early. */
 export function startScrape(options: Partial<bridge.ScrapeOptions>): Promise<string> {
   listen();
-  const full: bridge.ScrapeOptions = {
-    targets: [], flags: [], progress: false, cancelOnStdinEof: false, ...options
-  };
+  const full: bridge.ScrapeOptions = { targets: [], flags: [], ...options };
   return call(bridge.Service.StartScrape(full));
 }
 

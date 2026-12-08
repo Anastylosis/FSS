@@ -44,8 +44,11 @@ class ScrapeStore {
   decisions = $state<Decision[]>([]);
   batchTotal = $state(0);
   batchResolved = $state(0);
+  /** This fss ends a stopped run by itself and saves what the current studio found. */
+  stopSaves = $state(false);
 
   #driver: ScrapeDriver = realDriver;
+  #stdinCancel = false;
   #startedAt = $state(0);
   #endedAt = $state(0);
   #now = $state(Date.now());
@@ -75,6 +78,11 @@ class ScrapeStore {
   openPanel() { this.panelOpen = true; }
   closePanel() { this.panelOpen = false; }
 
+  /** Called with fss's capabilities whenever the startup status changes. */
+  setCapabilities(caps: { stdinCancel?: boolean } | null | undefined) {
+    this.#stdinCancel = !!caps?.stdinCancel;
+  }
+
   /** Dev demo only. */
   useDriver(d: ScrapeDriver | null) { this.#driver = d ?? realDriver; }
 
@@ -86,6 +94,7 @@ class ScrapeStore {
     this.phase = 'starting';
     this.startError = null;
     const mode = req.mode ?? 'incremental';
+    this.stopSaves = this.#stdinCancel;
     this.#reset(newRun(inputs, mode), req.label ?? '');
     this.panelOpen = true;
     const token = ++this.#token;

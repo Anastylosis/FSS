@@ -83,3 +83,14 @@ func TestRealFSS(t *testing.T) {
 		t.Fatalf("config path %q is outside the temp XDG dir", cp.Path)
 	}
 }
+
+func TestRealFSSCapabilities(t *testing.T) {
+	r := New(buildRealFSS(t))
+	caps, err := r.Capabilities(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !caps.Progress || !caps.StdinCancel || !caps.ConfigEdit || !caps.TargetsFrom {
+		t.Fatalf("%+v", caps)
+	}
+}

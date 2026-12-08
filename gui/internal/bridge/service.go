@@ -69,9 +69,6 @@ type Status struct {
 type ScrapeOptions struct {
 	Targets []string `json:"targets"`
 	Flags   []string `json:"flags"`
-	// Progress and CancelOnStdinEOF are for an fss that has those flags.
-	Progress         bool `json:"progress"`
-	CancelOnStdinEOF bool `json:"cancelOnStdinEof"`
 }
 
 // ScrapeEvent carries one line of a run's stream. Seq counts from 1 within a run.
@@ -421,6 +418,10 @@ func (s *Service) StartScrape(options ScrapeOptions) (string, error) {
 	if err != nil {
 		return "", errOrNil(err)
 	}
+	// Unknown capabilities mean the plain run an old fss can do.
+	cctx, cancel := context.WithTimeout(s.ctx, capsTimeout)
+	caps, _ := r.Capabilities(cctx)
+	cancel()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.run != nil {
@@ -434,7 +435,7 @@ func (s *Service) StartScrape(options ScrapeOptions) (string, error) {
 	}
 	run, err := r.StartScrape(s.ctx, fssrunner.ScrapeOptions{
 		Targets: options.Targets, Flags: options.Flags,
-		Progress: options.Progress, CancelOnStdinEOF: options.CancelOnStdinEOF,
+		Progress: caps.Progress, CancelOnStdinEOF: caps.StdinCancel,
 	})
 	if err != nil {
 		return "", errOrNil(err)

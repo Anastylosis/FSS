@@ -29,6 +29,16 @@ export interface SummaryData {
   targets: number; saved: number; failed: number; refused: number; skipped: number; interrupted: boolean;
 }
 
+/** `start` line (scrape --progress); index is 1-based. */
+export interface StartData {
+  url: string; siteId?: string; creator?: string; mode?: string; index?: number; count?: number;
+}
+
+/** `progress` line; the one with `final` closes the target and may carry no scenes. */
+export interface ProgressData { url?: string; scenes: number; total?: number; final?: boolean }
+
+export interface RunWarning { url?: string; level?: string; code?: string; message: string }
+
 /** The bridge's Event shape (also what `fromLine` produces). */
 export interface ModelEvent {
   type: string;
@@ -36,10 +46,10 @@ export interface ModelEvent {
   error?: LineError | null;
   target?: TargetData | null;
   summary?: SummaryData | null;
-  start?: { url: string } | null;
+  start?: StartData | null;
   total?: { url?: string; total: number } | null;
-  progress?: { url?: string; scenes: number } | null;
-  warning?: { url?: string; level?: string; message: string } | null;
+  progress?: ProgressData | null;
+  warning?: RunWarning | null;
   decodeError?: string;
 }
 
@@ -143,9 +153,11 @@ export interface TargetRow {
   failure?: FailureKind;
   failures: Failures;
   elapsedSeconds: number;
-  /** Scenes announced / collected so far, from planned progress lines. */
+  /** Scenes announced / collected so far, from progress lines. */
   total?: number;
   scenes?: number;
+  /** fss sent the last progress line of this target. */
+  final?: boolean;
   /** fss's own wording; Details and "copy details" only, never the main UI. */
   rawMessage: string;
   code: string;
@@ -156,9 +168,11 @@ export interface TargetRow {
 export interface RunModel {
   mode: ScrapeMode;
   targets: TargetRow[];
-  warnings: string[];
+  warnings: RunWarning[];
   summary: SummaryData | null;
   sawProgress: boolean;
+  /** Targets fss says it will run; fewer than listed when it merges duplicates. */
+  count?: number;
   /** Set when the run as a whole failed (no target line explains it). */
   fatal: { failure: FailureKind; message: string; code: string } | null;
   stopped: boolean;
@@ -240,11 +254,20 @@ export function applyEvent(run: RunModel, ev: ModelEvent): void {
       if (ev.summary) run.summary = ev.summary;
       return;
     case 'start': {
-      const r = ev.start && matchTarget(run, ev.start.url);
-      if (r && r.state === 'queued') {
+      const s = ev.start;
+      if (!s) return;
+      run.sawProgress = true;
+      if (s.count && s.count > 0) run.count = s.count;
+      let r = s.index && s.index > 0 ? run.targets[s.index - 1] : undefined;
+      if (!(r && isOpen(r) && (!s.url || r.key === normalizeUrl(s.url)))) r = matchTarget(run, s.url);
+      if (!r) return;
+      if (r.state === 'queued') {
         for (const o of run.targets) if (o.state === 'running') o.state = 'queued';
         r.state = 'running';
       }
+      if (s.siteId) r.siteId = s.siteId;
+      if (s.mode) r.mode = s.mode;
+      if (s.creator && r.name === studioName(r.url)) r.name = s.creator;
       return;
     }
     case 'total':
@@ -254,12 +277,18 @@ export function applyEvent(run: RunModel, ev: ModelEvent): void {
       const r = matchTarget(run, p.url);
       if (!r) return;
       run.sawProgress = true;
-      if (ev.type === 'total') r.total = (p as { total: number }).total;
-      else r.scenes = (p as { scenes: number }).scenes;
+      if (ev.type === 'total') {
+        r.total = (p as { total: number }).total;
+        return;
+      }
+      const g = p as ProgressData;
+      r.scenes = g.scenes;
+      if (g.total) r.total = g.total;
+      if (g.final) r.final = true;
       return;
     }
     case 'warning':
-      if (ev.warning?.message) run.warnings.push(ev.warning.message);
+      if (ev.warning?.message) run.warnings.push(ev.warning);
       return;
   }
 }
@@ -330,12 +359,34 @@ export function finishedCount(run: RunModel): number {
   return run.targets.filter((r) => !isOpen(r)).length;
 }
 
-/** 0-1 when planned progress lines have been seen, otherwise undefined (indeterminate). */
+/** 0-1 when progress lines have been seen, otherwise undefined (indeterminate). */
 export function fractionOf(run: RunModel): number | undefined {
-  if (!run.sawProgress || run.targets.length === 0) return undefined;
+  const n = run.count ?? run.targets.length;
+  if (!run.sawProgress || n === 0) return undefined;
   const cur = currentTarget(run);
   const within = cur?.total && cur.total > 0 ? Math.min(1, (cur.scenes ?? 0) / cur.total) : 0;
-  return Math.min(1, (finishedCount(run) + within) / run.targets.length);
+  return Math.min(1, (finishedCount(run) + within) / n);
+}
+
+/** What the current studio has collected so far, or '' before fss says anything. */
+export function collectedText(r: TargetRow | undefined): string {
+  if (!r || !r.scenes) return '';
+  const word = (n: number) => (n === 1 ? '1 scene' : `${n} scenes`);
+  return r.total && r.total >= r.scenes ? `${r.scenes} of ${word(r.total)} found` : `${word(r.scenes)} found so far`;
+}
+
+/** An interrupted studio that fss reports it saved scenes for. */
+const keptSome = (r: TargetRow) => r.state === 'interrupted' && r.reported && (r.coverage?.fresh ?? 0) > 0;
+
+/** The banner after a stop. It says what fss reported saved, so it is true for any fss. */
+export function stoppedText(run: RunModel): string {
+  const done = run.targets.filter((t) => t.state === 'done').length;
+  const kept = run.targets.find(keptSome);
+  const parts = ['Stopped.'];
+  if (done > 0) parts.push(`${done} of ${run.targets.length} studios finished and are saved.`);
+  if (kept) parts.push(`${kept.name} kept what was found so far.`);
+  if (done === 0 && !kept) parts.push('Nothing from this run was saved.');
+  return parts.join(' ');
 }
 
 export interface ErrorGroup {
@@ -361,6 +412,8 @@ const TEXT: Record<ErrorGroup['kind'], { title: string; hint: string; copyable?:
   interrupted: { title: 'Stopped before it finished', hint: 'Studios that finished are saved. The one in progress was not.' }
 };
 
+const KEPT_HINT = 'Studios that finished are saved. The one in progress kept what it had found.';
+
 const ORDER: ErrorGroup['kind'][] = ['parse', 'transport', 'unknown', 'unsupported', 'config', 'refused', 'interrupted', 'absent'];
 
 export function groupErrors(run: RunModel | null): ErrorGroup[] {
@@ -370,7 +423,8 @@ export function groupErrors(run: RunModel | null): ErrorGroup[] {
     let g = by.get(kind);
     if (!g) {
       const t = TEXT[kind];
-      g = { kind, title: t.title, hint: t.hint, studios: [], pages: 0, details: '', copyable: !!t.copyable };
+      const hint = kind === 'interrupted' && run.targets.some(keptSome) ? KEPT_HINT : t.hint;
+      g = { kind, title: t.title, hint, studios: [], pages: 0, details: '', copyable: !!t.copyable };
       by.set(kind, g);
     }
     if (r && !g.studios.includes(r.name)) g.studios.push(r.name);
@@ -477,10 +531,12 @@ export function logLine(ev: ModelEvent): string {
         ? `summary targets=${ev.summary.targets} saved=${ev.summary.saved} failed=${ev.summary.failed} refused=${ev.summary.refused} skipped=${ev.summary.skipped} interrupted=${ev.summary.interrupted}` +
           (ev.error ? ` error=${ev.error.code ?? ''} ${ev.error.message ?? ''}`.trimEnd() : '')
         : 'summary (unreadable)';
-    case 'start': return `start ${ev.start?.url ?? ''}`;
+    case 'start':
+      return ['start', ev.start?.url, ev.start?.index && `(${ev.start.index} of ${ev.start.count ?? '?'})`].filter(Boolean).join(' ');
     case 'total': return `total ${ev.total?.total ?? ''} ${ev.total?.url ?? ''}`.trim();
-    case 'progress': return `progress ${ev.progress?.scenes ?? ''} ${ev.progress?.url ?? ''}`.trim();
-    case 'warning': return `warning ${ev.warning?.message ?? ''}`;
+    case 'progress':
+      return `progress ${ev.progress?.scenes ?? ''}${ev.progress?.total ? `/${ev.progress.total}` : ''}${ev.progress?.final ? ' final' : ''} ${ev.progress?.url ?? ''}`.trim();
+    case 'warning': return `warning${ev.warning?.code ? ` [${ev.warning.code}]` : ''} ${ev.warning?.message ?? ''}`;
     default: return `${ev.type}${ev.decodeError ? ` (${ev.decodeError})` : ''}`;
   }
 }

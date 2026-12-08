@@ -81,12 +81,21 @@ func TestRealScrapeUnsupportedURL(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(events) != 2 || events[0].Event.Target == nil || events[1].Event.Summary == nil {
+	// The bridge asked this fss for --progress, so the target is framed by
+	// its start line and a final progress line.
+	if len(events) != 4 || events[0].Event.Start == nil || events[1].Event.Progress == nil ||
+		events[2].Event.Target == nil || events[3].Event.Summary == nil {
 		t.Fatalf("events = %+v", events)
 	}
-	tg := events[0].Event.Target
-	if tg.Status != "failed" || events[0].Event.Error == nil || events[0].Event.Error.Code != "unsupported_url" {
-		t.Fatalf("target = %+v error = %+v", tg, events[0].Event.Error)
+	if st := events[0].Event.Start; st.Index != 1 || st.Count != 1 {
+		t.Fatalf("start = %+v", st)
+	}
+	if p := events[1].Event.Progress; !p.Final || p.Scenes != 0 {
+		t.Fatalf("progress = %+v", p)
+	}
+	tg := events[2].Event.Target
+	if tg.Status != "failed" || events[2].Event.Error == nil || events[2].Event.Error.Code != "unsupported_url" {
+		t.Fatalf("target = %+v error = %+v", tg, events[2].Event.Error)
 	}
 	if fin.Result.ExitCode != 1 || fin.Result.Summary == nil || fin.Result.Summary.Failed != 1 || fin.Error == nil || fin.Error.Code != "unsupported_url" {
 		t.Fatalf("finished = %+v", fin)

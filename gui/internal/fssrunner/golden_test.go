@@ -143,6 +143,59 @@ var goldenDecoders = map[string]func(t *testing.T, b []byte){
 			t.Errorf("%+v", r)
 		}
 	},
+	"scrape_progress.json.golden": func(t *testing.T, b []byte) {
+		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+		if len(lines) != 15 {
+			t.Fatalf("%d lines", len(lines))
+		}
+		counts := map[EventType]int{}
+		for _, l := range lines {
+			ev := ParseLine([]byte(l))
+			if ev.Type == EventUnknown || ev.DecodeError != "" {
+				t.Fatalf("line not understood: %s (%s)", l, ev.DecodeError)
+			}
+			counts[ev.Type]++
+			switch ev.Type {
+			case EventStart:
+				decodeStrict[StartInfo](t, []byte(l))
+			case EventTotal:
+				decodeStrict[TotalInfo](t, []byte(l))
+			case EventProgress:
+				decodeStrict[ProgressInfo](t, []byte(l))
+			case EventWarning:
+				decodeStrict[WarningInfo](t, []byte(l))
+			case EventTarget:
+				decodeStrict[TargetResult](t, []byte(l))
+			case EventSummary:
+				decodeStrict[Summary](t, []byte(l))
+			}
+		}
+		want := map[EventType]int{EventStart: 3, EventTotal: 1, EventProgress: 4, EventWarning: 3, EventTarget: 3, EventSummary: 1}
+		for k, n := range want {
+			if counts[k] != n {
+				t.Errorf("%s lines: %d, want %d", k, counts[k], n)
+			}
+		}
+		st := ParseLine([]byte(lines[0])).Start
+		if *st != (StartInfo{URL: "https://gp-saved.example", SiteID: "gpscript", Mode: "full", Index: 1, Count: 3}) {
+			t.Errorf("start %+v", st)
+		}
+		if tot := ParseLine([]byte(lines[1])).Total; tot.Total != 3 {
+			t.Errorf("total %+v", tot)
+		}
+		if w := ParseLine([]byte(lines[2])).Warning; w.Code != "fetch_error" || w.Level != "warn" || w.URL != "https://gp-saved.example" {
+			t.Errorf("warning %+v", w)
+		}
+		if p := ParseLine([]byte(lines[3])).Progress; p.Scenes != 2 || p.Total != 3 || p.Final {
+			t.Errorf("progress %+v", p)
+		}
+		if p := ParseLine([]byte(lines[5])).Progress; p.Scenes != 3 || p.Total != 3 || !p.Final {
+			t.Errorf("final %+v", p)
+		}
+		if p := ParseLine([]byte(lines[8])).Progress; p.Scenes != 0 || p.Total != 0 || !p.Final {
+			t.Errorf("empty final %+v", p)
+		}
+	},
 	"scrape.json.golden": func(t *testing.T, b []byte) {
 		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 		if len(lines) != 2 {

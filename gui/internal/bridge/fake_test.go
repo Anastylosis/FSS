@@ -20,7 +20,10 @@ type fakeRunner struct {
 	cfg    *fssrunner.ConfigGetResult
 	cfgErr error
 	oldFss bool
-	listed []fssrunner.StudiosQuery
+	// noProgress plays an fss with the other additions but not --progress.
+	noProgress bool
+	listed     []fssrunner.StudiosQuery
+	started    []fssrunner.ScrapeOptions
 }
 
 func (f *fakeRunner) Handshake(ctx context.Context) (fssrunner.Handshake, error) {
@@ -53,7 +56,7 @@ func (f *fakeRunner) ConfigGet(context.Context) (fssrunner.ConfigGetResult, erro
 	return fssrunner.ConfigGetResult{Path: "/c", Exists: true, Database: "/d/fss.db", DatabaseExists: true}, nil
 }
 func (f *fakeRunner) Capabilities(context.Context) (fssrunner.Capabilities, error) {
-	return fssrunner.Capabilities{ConfigEdit: !f.oldFss, TargetsFrom: !f.oldFss}, nil
+	return fssrunner.Capabilities{ConfigEdit: !f.oldFss, TargetsFrom: !f.oldFss, Progress: !f.noProgress, StdinCancel: !f.noProgress}, nil
 }
 func (f *fakeRunner) Scenes(context.Context, fssrunner.ScenesQuery) (fssrunner.ScenesResult, error) {
 	return fssrunner.ScenesResult{Total: 3}, nil
@@ -67,7 +70,8 @@ func (f *fakeRunner) ConfigPath(context.Context) (fssrunner.ConfigPathResult, er
 func (f *fakeRunner) Doctor(context.Context) (fssrunner.DoctorResult, error) {
 	return f.doctor, f.docErr
 }
-func (f *fakeRunner) StartScrape(context.Context, fssrunner.ScrapeOptions) (ScrapeRun, error) {
+func (f *fakeRunner) StartScrape(_ context.Context, o fssrunner.ScrapeOptions) (ScrapeRun, error) {
+	f.started = append(f.started, o)
 	return f.scrape()
 }
 

@@ -97,6 +97,7 @@ func stubHelp(cmd string) int {
 		fmt.Println("Flags:\n      --stale string   only scrape studios not scraped within this window")
 		if !old {
 			fmt.Println("      --targets-from string   also scrape the studio URLs listed in this file")
+			fmt.Println("      --progress[=true|false]   with --format json, also stream start, total, progress and warning lines")
 		}
 	}
 	return 0
@@ -161,10 +162,11 @@ func stubScrape(target string, args []string) int {
 		return 0
 	case "stub://lines":
 		for _, l := range []string{
-			`{"formatVersion":1,"command":"scrape","type":"start","ok":true,"result":{"url":"https://example.com/a","siteId":"ex","mode":"full"},"error":null}`,
+			`{"formatVersion":1,"command":"scrape","type":"start","ok":true,"result":{"url":"https://example.com/a","siteId":"ex","creator":"Jo","mode":"full","index":2,"count":3},"error":null}`,
 			`{"formatVersion":1,"command":"scrape","type":"total","ok":true,"result":{"url":"https://example.com/a","total":40},"error":null}`,
-			`{"formatVersion":1,"command":"scrape","type":"progress","ok":true,"result":{"url":"https://example.com/a","scenes":20},"error":null}`,
-			`{"formatVersion":1,"command":"scrape","type":"warning","ok":true,"result":{"level":"warn","message":"slow down"},"error":null}`,
+			`{"formatVersion":1,"command":"scrape","type":"progress","ok":true,"result":{"url":"https://example.com/a","scenes":20,"total":40},"error":null}`,
+			`{"formatVersion":1,"command":"scrape","type":"progress","ok":true,"result":{"url":"https://example.com/a","scenes":30,"total":40,"final":true},"error":null}`,
+			`{"formatVersion":1,"command":"scrape","type":"warning","ok":true,"result":{"level":"warn","code":"fetch_error","message":"slow down"},"error":null}`,
 			`{"formatVersion":1,"command":"scrape","type":"heartbeat","ok":true,"result":{"n":1},"error":null}`,
 			`not json at all`,
 			``,

@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import {
-  applyEvent, countsOf, decisionsOf, finalize, flagsFor, fractionOf, fromLine, groupErrors,
-  mapTarget, newRun, normalizeUrl, durationWords, formatDuration, studioName
+  applyEvent, collectedText, countsOf, decisionsOf, finalize, flagsFor, fractionOf, fromLine, groupErrors,
+  mapTarget, newRun, normalizeUrl, durationWords, formatDuration, studioName, stoppedText
 } from '../../node_modules/.cache/fss-test/scrapeModel.js';
 
 const golden = readFileSync(new URL('../../../testdata/golden/scrape.json.golden', import.meta.url), 'utf8')
@@ -159,7 +159,7 @@ test('matching: normalised URL, then position; nothing is dropped', () => {
   assert.equal(normalizeUrl('Example.com/Studio/'), 'https://example.com/studio');
 });
 
-test('planned progress lines make the bar determinate', () => {
+test('progress lines make the bar determinate', () => {
   const run = newRun([{ url: 'https://a.example/x' }, { url: 'https://b.example/' }]);
   assert.equal(fractionOf(run), undefined);
   applyEvent(run, fromLine({ type: 'total', result: { url: 'https://a.example/x', total: 200 } }));
@@ -168,7 +168,104 @@ test('planned progress lines make the bar determinate', () => {
   applyEvent(run, T({}));
   assert.equal(fractionOf(run), 0.5);
   applyEvent(run, fromLine({ type: 'warning', result: { message: 'slow site' } }));
-  assert.deepEqual(run.warnings, ['slow site']);
+  assert.deepEqual(run.warnings, [{ message: 'slow site' }]);
+});
+
+const progressGolden = readFileSync(new URL('../../../testdata/golden/scrape_progress.json.golden', import.meta.url), 'utf8')
+  .trim().split('\n').map(fromLine);
+
+test('golden: a --progress run with a saved, a failed and a refused target', () => {
+  const urls = ['https://gp-saved.example', 'https://example.com/x', 'https://gp-refuse.example'];
+  const run = newRun(urls.map((url) => ({ url })), 'full');
+  const seen = [];
+  for (const ev of progressGolden) {
+    applyEvent(run, ev);
+    if (ev.type === 'progress' && ev.progress.final) seen.push(run.targets.map((t) => [t.scenes, t.total, !!t.final]));
+  }
+  finalize(run, { outcome: 'refused', summary: run.summary });
+  assert.deepEqual(run.targets.map((t) => t.state), ['done', 'failed', 'refused']);
+  assert.equal(run.count, 3);
+  assert.equal(run.sawProgress, true);
+  assert.deepEqual(seen[0][0], [3, 3, true]);
+  assert.deepEqual(seen[1][1], [0, undefined, true]);
+  assert.deepEqual(run.warnings.map((w) => w.code), ['fetch_error', 'incomplete_traversal', 'zero_scenes']);
+  assert.equal(run.warnings[0].level, 'warn');
+  assert.equal(run.warnings[0].url, urls[0]);
+  assert.equal(run.targets[0].siteId, 'gpscript');
+  assert.equal(run.targets[0].mode, 'full');
+  assert.equal(fractionOf(run), 1);
+});
+
+test('start line picks the target by index and marks it running', () => {
+  const run = newRun([{ url: 'https://a.example/x' }, { url: 'https://b.example/' }]);
+  applyEvent(run, T({ url: 'https://a.example/x' }));
+  applyEvent(run, fromLine({ type: 'start', result: { url: 'https://b.example/', siteId: 'b', creator: 'Jo', mode: 'full', index: 2, count: 2 } }));
+  assert.equal(run.targets[1].state, 'running');
+  assert.equal(run.targets[1].siteId, 'b');
+  assert.equal(run.targets[1].name, 'Jo');
+  assert.equal(run.count, 2);
+});
+
+test('the bar follows the count fss reports, not the list it was given', () => {
+  const run = newRun([{ url: 'https://a.example/x' }, { url: 'https://a.example/x/' }]);
+  applyEvent(run, fromLine({ type: 'start', result: { url: 'https://a.example/x', mode: 'full', index: 1, count: 1 } }));
+  applyEvent(run, T({}));
+  assert.equal(fractionOf(run), 1);
+});
+
+test('final progress without a total keeps the scene count', () => {
+  const run = newRun([{ url: 'https://a.example/x' }]);
+  applyEvent(run, fromLine({ type: 'progress', result: { url: 'https://a.example/x', scenes: 5, final: true } }));
+  assert.equal(run.targets[0].scenes, 5);
+  assert.equal(run.targets[0].total, undefined);
+  assert.equal(collectedText(run.targets[0]), '5 scenes found so far');
+});
+
+test('collected text', () => {
+  assert.equal(collectedText(undefined), '');
+  assert.equal(collectedText({ scenes: 0 }), '');
+  assert.equal(collectedText({ scenes: 1, total: 1 }), '1 of 1 scene found');
+  assert.equal(collectedText({ scenes: 120, total: 412 }), '120 of 412 scenes found');
+  assert.equal(collectedText({ scenes: 450, total: 412 }), '450 scenes found so far');
+});
+
+const stopped = (interruptedLine) => {
+  const run = newRun([{ url: 'https://a.example/x' }, { url: 'https://b.example/' }, { url: 'https://c.example/' }]);
+  applyEvent(run, T({ url: 'https://a.example/x' }));
+  if (interruptedLine) applyEvent(run, T({ url: 'https://b.example/', status: 'interrupted', complete: false, scenesSaved: 9, coverage: { stored: 4, seen: 4, dropped: 0, fresh: 7 } }, { code: 'interrupted', message: 'interrupted' }));
+  return run;
+};
+
+test('stop after a stdin cancel: the studio in progress kept what it found', () => {
+  const run = stopped(true);
+  applyEvent(run, fromLine({ type: 'target', ok: false, result: { url: 'https://c.example/', status: 'skipped', mode: 'incremental' }, error: null }));
+  finalize(run, { stopped: true, outcome: 'interrupted', summary: { targets: 3, saved: 1, failed: 0, refused: 0, skipped: 1, interrupted: true } });
+  assert.deepEqual(run.targets.map((t) => t.state), ['done', 'interrupted', 'skipped']);
+  assert.equal(stoppedText(run), 'Stopped. 1 of 3 studios finished and are saved. b.example kept what was found so far.');
+  const g = groupErrors(run);
+  assert.deepEqual(g.map((x) => x.kind), ['interrupted']);
+  assert.match(g[0].hint, /kept what it had found/);
+});
+
+test('stop on an fss that was killed: nothing of the studio in progress was saved', () => {
+  const run = stopped(false);
+  finalize(run, { stopped: true, killed: true, outcome: 'killed' });
+  assert.deepEqual(run.targets.map((t) => t.state), ['done', 'interrupted', 'skipped']);
+  assert.equal(stoppedText(run), 'Stopped. 1 of 3 studios finished and are saved.');
+  assert.match(groupErrors(run)[0].hint, /in progress was not/);
+});
+
+test('stop before anything was saved', () => {
+  const run = newRun([{ url: 'https://a.example/x' }]);
+  finalize(run, { stopped: true, killed: true, outcome: 'killed' });
+  assert.equal(stoppedText(run), 'Stopped. Nothing from this run was saved.');
+});
+
+test('stop before the studio collected any scene says nothing was kept', () => {
+  const run = newRun([{ url: 'https://a.example/x' }]);
+  applyEvent(run, T({ status: 'interrupted', scenesSaved: 4, complete: false, coverage: { stored: 4, seen: 0, dropped: 0, fresh: 0 } }, { code: 'interrupted', message: 'interrupted' }));
+  finalize(run, { stopped: true, outcome: 'interrupted' });
+  assert.equal(stoppedText(run), 'Stopped. Nothing from this run was saved.');
 });
 
 test('flags and durations', () => {

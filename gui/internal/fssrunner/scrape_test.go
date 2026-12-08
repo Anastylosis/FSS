@@ -108,7 +108,7 @@ func TestScrapeLineTypes(t *testing.T) {
 	r := stubRunner(t)
 	s := startStub(context.Background(), t, r, "stub://lines", ScrapeOptions{})
 	evs := drain(s)
-	want := []EventType{EventStart, EventTotal, EventProgress, EventWarning, EventUnknown, EventUnknown, EventTarget, EventSummary}
+	want := []EventType{EventStart, EventTotal, EventProgress, EventProgress, EventWarning, EventUnknown, EventUnknown, EventTarget, EventSummary}
 	if len(evs) != len(want) {
 		t.Fatalf("got %d events, want %d", len(evs), len(want))
 	}
@@ -117,13 +117,23 @@ func TestScrapeLineTypes(t *testing.T) {
 			t.Errorf("event %d: type %q, want %q", i, ev.Type, want[i])
 		}
 	}
-	if evs[0].Start.Mode != "full" || evs[1].Total.Total != 40 || evs[2].Progress.Scenes != 20 || evs[3].Warning.Message != "slow down" {
-		t.Errorf("payloads: %+v %+v %+v %+v", evs[0].Start, evs[1].Total, evs[2].Progress, evs[3].Warning)
+	wantStart := StartInfo{URL: "https://example.com/a", SiteID: "ex", Creator: "Jo", Mode: "full", Index: 2, Count: 3}
+	if *evs[0].Start != wantStart || evs[1].Total.Total != 40 {
+		t.Errorf("start/total: %+v %+v", evs[0].Start, evs[1].Total)
 	}
-	if evs[4].LineType != "heartbeat" || evs[4].DecodeError != "" {
-		t.Errorf("unknown type: %+v", evs[4])
+	if p := evs[2].Progress; p.Scenes != 20 || p.Total != 40 || p.Final {
+		t.Errorf("progress: %+v", p)
 	}
-	if evs[5].DecodeError == "" {
+	if p := evs[3].Progress; p.Scenes != 30 || !p.Final {
+		t.Errorf("final progress: %+v", p)
+	}
+	if w := evs[4].Warning; w.Level != "warn" || w.Code != "fetch_error" || w.Message != "slow down" {
+		t.Errorf("warning: %+v", w)
+	}
+	if evs[5].LineType != "heartbeat" || evs[5].DecodeError != "" {
+		t.Errorf("unknown type: %+v", evs[5])
+	}
+	if evs[6].DecodeError == "" {
 		t.Errorf("garbage line has no DecodeError")
 	}
 	if _, err := s.Wait(); err != nil {
@@ -217,14 +227,14 @@ func TestScrapeArgs(t *testing.T) {
 	s, err := r.StartScrape(context.Background(), ScrapeOptions{
 		Targets:  []string{"stub://args", "https://b.example.com"},
 		Flags:    []string{"--full", "--db"},
-		Progress: true,
+		Progress: true, CancelOnStdinEOF: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	evs := drain(s)
 	got := evs[0].Warning.Message
-	want := "scrape --format=json --progress --full --db -- stub://args https://b.example.com"
+	want := "scrape --format=json --progress --cancel-on-stdin-eof --full --db -- stub://args https://b.example.com"
 	if got != want {
 		t.Fatalf("args\n got %q\nwant %q", got, want)
 	}
@@ -333,8 +343,46 @@ func TestScrapeTooLongForAnOldFss(t *testing.T) {
 
 func TestCapabilities(t *testing.T) {
 	caps, err := stubRunner(t).Capabilities(context.Background())
-	if err != nil || !caps.ConfigEdit || !caps.TargetsFrom {
+	if err != nil || !caps.ConfigEdit || !caps.TargetsFrom || !caps.Progress || !caps.StdinCancel {
 		t.Fatalf("%+v %v", caps, err)
+	}
+}
+
+func TestCapabilitiesOldFss(t *testing.T) {
+	r := stubRunner(t)
+	r.Env = append(r.Env, "FSSRUNNER_STUB_OLD=1")
+	link := filepath.Join(t.TempDir(), "fss-old")
+	if err := os.Link(r.Path, link); err != nil {
+		t.Skip("cannot link the test binary:", err)
+	}
+	r.Path = link
+	caps, err := r.Capabilities(context.Background())
+	if err != nil || caps != (Capabilities{}) {
+		t.Fatalf("%+v %v", caps, err)
+	}
+}
+
+func TestCapsFromHelp(t *testing.T) {
+	cfg := []byte("Available Commands:\n  get         Print settings\n")
+	cases := []struct {
+		name, scrape string
+		progress     bool
+	}{
+		{"flag line", "Flags:\n      --progress   with --format json, also stream lines\n", true},
+		{"as printed by fss", "Flags:\n      --progress[=true|false]       with --format json, also stream lines\n", true},
+		{"short form", "Flags:\n  -p, --progress   x\n", true},
+		{"flag at end of help", "Flags:\n      --progress", true},
+		{"only in prose", "Flags:\n      --format string   use --progress for live lines\n", false},
+		{"longer flag name", "Flags:\n      --progress-bar   x\n", false},
+		{"older fss", "Flags:\n      --targets-from string   x\n", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := capsFromHelp(cfg, []byte(c.scrape))
+			if got.Progress != c.progress || got.StdinCancel != c.progress || !got.ConfigEdit {
+				t.Fatalf("%+v", got)
+			}
+		})
 	}
 }
 

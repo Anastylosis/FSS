@@ -112,3 +112,34 @@ func TestRunnerBusyIsSurfaced(t *testing.T) {
 		t.Error("run left set")
 	}
 }
+
+func TestStartScrapePassesFlagsOnlyWhenFssHasThem(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		runner *fakeRunner
+		want   bool
+	}{
+		{"new fss", &fakeRunner{}, true},
+		{"fss without --progress", &fakeRunner{noProgress: true}, false},
+		{"old fss", &fakeRunner{oldFss: true, noProgress: true}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			run := newFakeRun()
+			c.runner.scrape = func() (ScrapeRun, error) { return run, nil }
+			h := newHarness(t, c.runner)
+			if _, err := h.svc.StartScrape(ScrapeOptions{Targets: []string{"https://x"}}); err != nil {
+				t.Fatal(err)
+			}
+			close(run.events)
+			close(run.done)
+			waitFinished(t, h)
+			if len(c.runner.started) != 1 {
+				t.Fatalf("started = %+v", c.runner.started)
+			}
+			o := c.runner.started[0]
+			if o.Progress != c.want || o.CancelOnStdinEOF != c.want {
+				t.Fatalf("options = %+v, want both %v", o, c.want)
+			}
+		})
+	}
+}
