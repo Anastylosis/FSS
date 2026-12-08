@@ -338,9 +338,13 @@ exists — and names any studio that lives only as JSON. Scene counts compare li
 Only *missing from the database* fails the check, except for a studio
 `fss forget` removed whose JSON files in out_dir are exactly the ones the forget
 left there (a forget without `--files` keeps exports): those are listed as a
-note instead ("forgotten on <date>; its file <name> is still in <out_dir>", or
-"its files <a>, <b> are still in …; delete them by hand"), and the check
-passes. The forget records, for each such file, its name and the SHA-256 of its
+note instead ("forgotten on <date>; its file <name> was left in <out_dir> when
+the studio was removed and may hold scenes that are not in the removal backup;
+run `fss import` on it …, or delete it if you no longer need it"; "its files …
+were left … on them … delete them" for several), and the check passes. The note
+proves only that each file is unchanged since the forget; a file from an earlier
+flat-store scrape can hold scenes the database never had, so the note does not
+say the file is safe to delete. The forget records, for each such file, its name and the SHA-256 of its
 content; doctor notes a studio only when every file naming it in out_dir is one
 of those names with the same hash. A file written or rewritten since (a scrape
 with `--db=` into out_dir, say) or a second file naming the studio keeps it

@@ -50,7 +50,7 @@ func TestDoctorNotesAFileForgetLeftBehind(t *testing.T) {
 	if !c.OK {
 		t.Errorf("a forgotten studio's file failed the check: %+v", c)
 	}
-	want := targetURL + ": forgotten on 2026-01-02; its file " + file + " is still in " + out + "; delete it by hand, or run `fss import` to bring the studio back"
+	want := targetURL + ": forgotten on 2026-01-02; its file " + file + " was left in " + out + " when the studio was removed and may hold scenes that are not in the removal backup; run `fss import` on it to bring the studio back, or delete it if you no longer need it"
 	if len(c.Notes) != 1 || c.Notes[0] != want {
 		t.Errorf("notes = %q\nwant     %q", c.Notes, want)
 	}
@@ -229,7 +229,7 @@ func TestDoctorNotesSeveralFilesInOneNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, _ := storeContents(t, db, out)
-	want := targetURL + ": forgotten on 2026-01-02; its files copy.json, " + file + " are still in " + out + "; delete them by hand, or run `fss import` to bring the studio back"
+	want := targetURL + ": forgotten on 2026-01-02; its files copy.json, " + file + " were left in " + out + " when the studio was removed and may hold scenes that are not in the removal backup; run `fss import` on them to bring the studio back, or delete them if you no longer need them"
 	if !c.OK || len(c.Notes) != 1 || c.Notes[0] != want {
 		t.Errorf("notes = %q\nwant     %q", c.Notes, want)
 	}
