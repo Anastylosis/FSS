@@ -52,7 +52,7 @@ Branch on `code`. The `message` is for people and its wording can change.
 | `transport` | A page never arrived (network failure or any HTTP error status, 404 included). See `httpStatus` | Retry later, raise `--delay` |
 | `parse` | A page arrived but could not be read; the site probably changed | Report it, retrying will not help |
 | `refused` | fss declined to save. `reason` is `zero_scenes`, `coverage_collapse`, `all_new` or `field_churn` | Inspect, then `--force` if the site really changed |
-| `interrupted` | SIGINT/SIGTERM. On a target that was running, whatever it had collected was saved. On a `skipped` scrape target that never started, nothing was saved | Re-run; see the no-resume caveat in usage.md |
+| `interrupted` | SIGINT/SIGTERM, or stdin under `scrape --cancel-on-stdin-eof`. On a target that was running, whatever it had collected was saved. On a `skipped` scrape target that never started, nothing was saved | Re-run; see the no-resume caveat in usage.md |
 | `stash_unreachable` | Stash did not answer | Check `stash_url` / API key |
 | `error` | Anything else | Read `message` |
 
@@ -477,6 +477,8 @@ Target result fields:
 When several guards fire, the reason is the first in `guardWarnings`. See [usage.md](usage.md#field-churn-and-all-new-scrapes) for what each compares.
 
 Targets dropped by `--stale` are not reported as lines.
+
+**Stopping a run without a signal.** A program running `fss scrape` can pass `--cancel-on-stdin-eof` and then close fss's stdin, or write the line `stop`, to stop it the way SIGINT does: the running target's line has `status: interrupted` with what it saved, later targets are `skipped`, the summary has `interrupted: true` and error code `interrupted`, and the exit code is 3. stderr says which it was (`run stopped: stdin closed`). This is the only way to stop fss cleanly from a parent on Windows. Keep stdin open for the whole run: an immediate end of input, as from `< /dev/null`, stops the run at once. The flag works with or without `--format json` and `--progress`; see [usage.md](usage.md#fss-scrape-studio-url).
 
 ### Live progress: `--progress`
 

@@ -12,6 +12,12 @@ import (
 // rootCmd load config the way a real run does, and with the operator's own
 // config that meant writing into their real database.
 func TestMain(m *testing.M) {
+	// Re-exec hook for tests that need a real fss process (stdin, exit code);
+	// the parent points XDG at its own temp dir.
+	if os.Getenv("FSS_TEST_RUN_FSS") == "1" {
+		Execute()
+		os.Exit(0)
+	}
 	dir, err := os.MkdirTemp("", "fss-cmd-test-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
