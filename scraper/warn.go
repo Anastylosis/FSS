@@ -2,6 +2,7 @@ package scraper
 
 import (
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path"
@@ -46,6 +47,9 @@ func WarnDelayBelow(siteID string, actual, recommended time.Duration) {
 			"`--site-delay %s=%d` to override.\n",
 		siteID, actual, recommended, siteID, recommended.Milliseconds(), siteID, recommended.Milliseconds())
 }
+
+// warnWriter is where scraper warnings go; tests swap it.
+var warnWriter io.Writer = os.Stderr
 
 // ResetWarnDelayBelow clears the once-per-siteID memoisation. Intended
 // for tests that need to re-trigger the warning across cases.

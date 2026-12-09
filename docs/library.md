@@ -259,7 +259,9 @@ With that in place `Delay` is the run's request spacing regardless of
 `Workers`. A zero delay yields a `Pacer` that never blocks. `Paginate` claims a
 slot for page 1 without waiting, so page 2 waits a full `Delay` after page 1
 starts, as it does without a `Pacer`. It also stops when a page repeats any of
-the last eight pages (a CMS that echoes or cycles), not just the previous one.
+the last eight pages (a CMS that echoes or cycles), not just the previous one,
+and then writes a `[warn]` line to stderr naming the scraper and the page. The
+walk is still reported complete: the warning is the only sign.
 
 ## Reading Results
 
