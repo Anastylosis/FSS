@@ -48,6 +48,8 @@ class ScrapeStore {
   stopSaves = $state(false);
   /** Set while something else that writes the library runs; says why no run can start. */
   blockedBy = $state('');
+  /** Set while exported files have no fixed folder; says why no run can start. */
+  heldBy = $state('');
 
   #driver: ScrapeDriver = realDriver;
   #stdinCancel = false;
@@ -60,9 +62,10 @@ class ScrapeStore {
 
   get active() { return this.phase === 'starting' || this.phase === 'running' || this.phase === 'stopping'; }
   get stopping() { return this.phase === 'stopping'; }
-  get canStart() { return !this.active && !this.blockedBy; }
+  get why() { return this.blockedBy || this.heldBy; }
+  get canStart() { return !this.active && !this.why; }
   /** Why canStart is false, in plain words. */
-  get busyHint() { return this.blockedBy || 'Another update is running. You can start this one when it finishes.'; }
+  get busyHint() { return this.why || 'Another update is running. You can start this one when it finishes.'; }
   get targets() { return this.run?.targets ?? []; }
   get current() { return this.run ? currentTarget(this.run) : undefined; }
   get counts() { return countsOf(this.run); }
@@ -91,7 +94,7 @@ class ScrapeStore {
   useDriver(d: ScrapeDriver | null) { this.#driver = d ?? realDriver; }
 
   async start(req: StartRequest): Promise<void> {
-    if (!this.canStart) throw busyError(this.blockedBy || undefined);
+    if (!this.canStart) throw busyError(this.why || undefined);
     const inputs = req.targets.map((t) => (typeof t === 'string' ? { url: t } : t));
     if (inputs.length === 0) return;
     // Taken before the first await, so a double click cannot start two runs.

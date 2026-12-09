@@ -2,12 +2,16 @@ package bridge
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/gui/internal/fssrunner"
 )
+
+// testOut is an absolute export folder on every OS.
+var testOut = filepath.Join(os.TempDir(), "fss-out")
 
 type fakeRunner struct {
 	hs     fssrunner.Handshake
@@ -59,7 +63,10 @@ func (f *fakeRunner) ConfigGet(context.Context) (fssrunner.ConfigGetResult, erro
 		}
 		return r, f.cfgErr
 	}
-	return fssrunner.ConfigGetResult{Path: "/c", Exists: true, Database: "/d/fss.db", DatabaseExists: true}, nil
+	return fssrunner.ConfigGetResult{
+		Path: "/c", Exists: true, Database: "/d/fss.db", DatabaseExists: true,
+		Values: map[string]fssrunner.ConfigValue{"output": {Value: "json"}, "out_dir": {Set: true, Value: testOut}},
+	}, nil
 }
 func (f *fakeRunner) Capabilities(context.Context) (fssrunner.Capabilities, error) {
 	return fssrunner.Capabilities{ConfigEdit: !f.oldFss, TargetsFrom: !f.oldFss, Progress: !f.noProgress, StdinCancel: !f.noProgress, Forget: !f.oldFss}, nil

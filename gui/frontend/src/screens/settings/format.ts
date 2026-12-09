@@ -44,9 +44,12 @@ export function databaseText(d: LibrarySettings['database']): string {
   }
 }
 
+const isAbs = (p: string) => p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('\\\\');
+
 export function outDirText(t: LibrarySettings['outDir']): string {
   if (t.state === 'unreadable') return 'Could not read';
-  if (t.state === 'absent' || t.value === '.') return 'The folder fss is started in';
+  if (t.state === 'absent' || !t.value) return 'Not chosen yet';
+  if (t.value === '.' || !isAbs(t.value)) return `${t.value} (not a fixed folder yet)`;
   return t.value;
 }
 

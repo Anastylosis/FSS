@@ -56,6 +56,13 @@ func TestRealScrapeUnsupportedURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(work)
+	cfgDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fss")
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte("out_dir: '"+work+"'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 

@@ -257,7 +257,7 @@ The app and the command line share the first four rows. A studio you add in the 
 Notes:
 
 - The exact paths for your computer are in **Settings**, under **Library settings**. If you moved the database or the output folder in your config file, those rows show your choice, not the table.
-- If you already had an fss config before using the app, the exported files go wherever its `out_dir` points. When that is `.`, it is the folder the app was started from, which is rarely what you want. Change it in your config file.
+- If you already had an fss config before using the app, the exported files go wherever its `out_dir` points. A relative `out_dir`, such as `.`, depends on the folder fss is started from, so the app asks you to choose a fixed folder (see [Exported files need a folder](#exported-files-need-a-folder)). The app itself runs fss from your home folder.
 - Each removal makes a folder named after the date and time inside `forgotten`. fss deletes backups older than 30 days the next time something is removed.
 - On macOS, the copy of fss that the app uses is at `~/Library/Application Support/FSS/bin/fss`. On Windows and Linux, the app uses the `fss` next to it.
 
@@ -302,6 +302,12 @@ Click **Stop** and wait. The panel shows **Stopping…** and the app waits up to
 ### The Library is empty
 
 If it says **Your library is not set up yet**, your fss settings do not use a database. Click **Set up the database…**, or open **Settings**, and under **Library settings**, next to **Database**, click **Turn on…**. If you have studio files from the command line, use **Import studio files…** afterwards.
+
+### Exported files need a folder
+
+The app shows **Exported files need a folder** when your fss settings have no `out_dir`, or one that is not a full path, such as `.`. Such a folder depends on where fss is started, which for an app can be anywhere. Until you choose one, the app pauses what depends on it: updates that write files, importing studio files, and the option to delete exported files. Everything else keeps working.
+
+Click **Choose folder…** and pick a folder, or click **Use the suggested folder** for the `export` folder next to your library. The app saves it with `fss config set out_dir` and reads it back. You can change it later in Settings, under **Library settings**, with **Choose folder…**. Studio files that already sit in an older folder stay there. To bring them in, choose that folder, then use **Import studio files…**.
 
 ### Where to report problems
 

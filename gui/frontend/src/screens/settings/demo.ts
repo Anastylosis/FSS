@@ -28,6 +28,7 @@ const present: LibrarySettings = {
   output: { state: 'set', values: ['json', 'csv'] },
   database: { state: 'default', path: '' },
   outDir: { state: 'set', value: '/home/ana/Documents/fss-library' },
+  exportFolder: { ready: true, value: '/home/ana/Documents/fss-library', suggested: '/home/ana/.local/share/fss/export', updatesHeld: false },
   databaseFile: '/home/ana/.local/share/fss/fss.db', databaseExists: true,
   defaultDatabase: '/home/ana/.local/share/fss/fss.db', step: 'ready', notNow: false
 };

@@ -50,7 +50,7 @@ func cfgState(exists bool, db any, database string) *fssrunner.ConfigGetResult {
 	}
 	return &fssrunner.ConfigGetResult{
 		Path: "/c/config.yaml", Exists: exists, Database: database, DefaultDatabase: "/d/fss.db",
-		Values: map[string]fssrunner.ConfigValue{"db": v, "delay": {Value: float64(500)}, "output": {Value: "json"}, "out_dir": {Value: "."}},
+		Values: map[string]fssrunner.ConfigValue{"db": v, "delay": {Value: float64(500)}, "output": {Value: "json"}, "out_dir": {Value: testOut}},
 	}
 }
 

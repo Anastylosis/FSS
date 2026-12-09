@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { Banner, Button, Details, Icon, Spinner } from './lib';
+  import ExportFolderPrompt from './ExportFolderPrompt.svelte';
+  import { FOLDER_TITLE } from './lib/exportFolderModel';
   import { errorDetail, errorText, toBridgeError, type BridgeError } from './lib/api';
   import type { ImportSummary, LibrarySettings } from './lib/api/setup';
   import { router } from './lib/router.svelte';
   import { setup } from './lib/setup.svelte';
 
-  type Phase = 'new' | 'choose' | 'checking' | 'offer' | 'none' | 'importing' | 'imported' | 'unreadable';
+  type Phase = 'new' | 'choose' | 'checking' | 'offer' | 'none' | 'importing' | 'imported' | 'unreadable' | 'folder';
 
   const s = $derived(setup.state);
   let phase = $state<Phase>(initialPhase());
@@ -38,10 +40,7 @@
     x === 1
       ? 'One file was left out because it is not a studio file or could not be read.'
       : `${n(x)} files were left out because they are not studio files or could not be read.`;
-  const folder = (l: LibrarySettings | null) => {
-    const d = l?.outDir.value ?? '';
-    return !d || d === '.' ? 'the folder the app was started from' : d;
-  };
+  const folder = (l: LibrarySettings | null) => l?.outDir.value ?? '';
 
   function go(p: Phase) {
     phase = p;
@@ -84,6 +83,10 @@
     });
 
   async function look() {
+    if (setup.folderPrompt) {
+      go('folder');
+      return;
+    }
     go('checking');
     try {
       const p = await setup.driver.importPreview();
@@ -199,6 +202,11 @@
       <div class="more"><Details summary="Files left out" text={result.skipped.map((f) => `${f.file}\n  ${f.reason}`).join('\n')} /></div>
     {/if}
     <div class="actions"><Button variant="primary" size="lg" onclick={finish}>Open the library</Button></div>
+  {:else if phase === 'folder'}
+    <span class="mark warn"><Icon name="folder" size={26} /></span>
+    <h1 tabindex="-1" bind:this={heading}>{FOLDER_TITLE}</h1>
+    <ExportFolderPrompt layout="page" onsaved={() => void look()} />
+    <div class="actions"><Button variant="quiet" size="lg" onclick={finish}>Skip for now</Button></div>
   {:else if phase === 'unreadable'}
     <span class="mark warn"><Icon name="warning" size={26} /></span>
     <h1 tabindex="-1" bind:this={heading}>fss could not read its settings file</h1>
@@ -217,13 +225,13 @@
     </div>
   {/if}
 
-  {#if s && (phase === 'new' || phase === 'choose' || phase === 'offer')}
+  {#if s && (phase === 'new' || phase === 'choose' || phase === 'offer' || phase === 'folder')}
     <details class="adv">
       <summary>Advanced</summary>
       <dl>
         <dt>Settings file</dt><dd><code>{s.path}</code></dd>
         <dt>Database</dt><dd><code>{s.databaseFile || s.defaultDatabase}</code></dd>
-        <dt>Studio files</dt><dd>{#if phase === 'new'}in an <code>export</code> folder next to the database{:else}<code>{s.outDir.value || '.'}</code>{#if !s.outDir.value || s.outDir.value === '.'} (relative to the folder the app was started from){/if}{/if}</dd>
+        <dt>Studio files</dt><dd>{#if phase === 'new'}in an <code>export</code> folder next to the database{:else}<code>{s.outDir.value || '.'}</code>{#if !s.exportFolder.ready} (not a fixed folder yet){/if}{/if}</dd>
         <dt>Same as</dt>
         <dd><code>{phase === 'new' ? 'fss config init --db' : phase === 'choose' ? 'fss config set db default' : `fss import ${s.outDir.value || '.'}`}</code></dd>
       </dl>

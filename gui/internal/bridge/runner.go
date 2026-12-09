@@ -42,8 +42,24 @@ func (r realRunner) StartScrape(ctx context.Context, o fssrunner.ScrapeOptions) 
 	return s, nil
 }
 
-// NewRealRunner runs the fss at path.
-func NewRealRunner(path string) Runner { return realRunner{fssrunner.New(path)} }
+// NewRealRunner runs the fss at path. It starts in the user's home folder, so
+// no path fss reads relative to its working folder follows the folder the app
+// was launched from: "/" for a macOS app, the shortcut's "Start in" on Windows.
+// Home always exists, unlike fss's own config folder on a first run.
+func NewRealRunner(path string) Runner {
+	r := fssrunner.New(path)
+	r.Dir = fixedWorkDir()
+	return realRunner{r}
+}
+
+func fixedWorkDir() string {
+	if h, err := os.UserHomeDir(); err == nil && filepath.IsAbs(h) {
+		if fi, err := os.Stat(h); err == nil && fi.IsDir() {
+			return h
+		}
+	}
+	return ""
+}
 
 // Lookup steps reported in Status.Source.
 const (

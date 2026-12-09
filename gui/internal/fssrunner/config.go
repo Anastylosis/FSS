@@ -26,6 +26,8 @@ type ConfigGetResult struct {
 	Database        string                 `json:"database"`
 	DatabaseExists  bool                   `json:"databaseExists"`
 	DefaultDatabase string                 `json:"defaultDatabase"`
+	// DefaultOutDir is the export folder `config init --db` would choose.
+	DefaultOutDir string `json:"defaultOutDir"`
 }
 
 // ConfigGet reads the settings fss uses. An unreadable config is a

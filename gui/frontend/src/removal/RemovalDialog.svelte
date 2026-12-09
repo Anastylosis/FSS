@@ -2,6 +2,8 @@
   import { tick } from 'svelte';
   import { Banner, Button, Checkbox, Details, Dialog, Icon, Spinner, StatusPill, TextInput } from '../lib';
   import { removal } from '../lib/removal.svelte';
+  import { setup } from '../lib/setup.svelte';
+  import { FILES_HELD } from '../lib/exportFolderModel';
   import { confirmText, DELETE_WORD, formatBytes, plural, TRASH_DAYS, type Row } from '../lib/removalModel';
 
   const c = $derived(removal.confirmation);
@@ -61,9 +63,9 @@
           <p>You can undo this for {TRASH_DAYS} days.</p>
           <Checkbox
             checked={removal.files}
-            disabled={removal.busy}
+            disabled={removal.busy || setup.folderPrompt}
             onchange={(e) => removal.setFiles(e.currentTarget.checked)}
-            hint="Undo cannot bring exported files back."
+            hint={setup.folderPrompt ? FILES_HELD : 'Undo cannot bring exported files back.'}
           >Also delete exported JSON/CSV files</Checkbox>
           {#if removal.files}
             <p class="muted" aria-live="polite">{removal.rechecking ? 'Counting exported files…' : c.exports ? `${plural(c.exports, 'exported file', 'exported files')} will be deleted.` : 'There are no exported files to delete.'}</p>

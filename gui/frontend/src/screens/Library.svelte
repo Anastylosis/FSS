@@ -252,7 +252,7 @@
       </span>
     </div>
   </header>
-  {#if !scrape.canStart}<p class="hint">{scrape.blockedBy || 'An update is running. New updates can start when it finishes.'}</p>{/if}
+  {#if !scrape.canStart}<p class="hint">{scrape.why || 'An update is running. New updates can start when it finishes.'}</p>{/if}
 
   {#if removal.notice}
     <Banner kind="info" title={removal.notice.headline} ondismiss={() => removal.dismissNotice()}>

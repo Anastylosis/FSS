@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -68,6 +69,45 @@ type DatabaseSetting struct {
 	Path  string `json:"path"`
 }
 
+// ExportFolder is where fss writes studio files. A relative folder follows
+// whatever folder fss is started from, so the app holds back everything that
+// depends on it until the user picks an absolute one.
+type ExportFolder struct {
+	// Ready: out_dir is an absolute path.
+	Ready bool `json:"ready"`
+	// Value is out_dir as fss reads it; "." when the config does not name one.
+	Value string `json:"value"`
+	// Suggested is the export folder next to the library, from fss.
+	Suggested string `json:"suggested"`
+	// UpdatesHeld: an update would write files there, so it cannot start.
+	UpdatesHeld bool `json:"updatesHeld"`
+}
+
+// CodeExportFolderNeeded: the export folder is not an absolute path yet.
+const CodeExportFolderNeeded = "export_folder_needed"
+
+const exportFolderMessage = "Exported files need a folder. Choose one first."
+
+func exportFolderOf(cg fssrunner.ConfigGetResult) ExportFolder {
+	v, _ := cg.Values["out_dir"].Value.(string)
+	out := ExportFolder{Ready: filepath.IsAbs(v), Value: v, Suggested: cg.DefaultOutDir}
+	o, _ := cg.Values["output"].Value.(string)
+	out.UpdatesHeld = !out.Ready && (cg.Database == "" || len(splitFormats(o)) > 0)
+	return out
+}
+
+// needExportFolder fails unless fss's out_dir is an absolute path.
+func needExportFolder(ctx context.Context, r Runner) error {
+	cg, err := r.ConfigGet(ctx)
+	if err != nil {
+		return errOrNil(err)
+	}
+	if !exportFolderOf(cg).Ready {
+		return &BridgeError{Kind: KindCommand, Code: CodeExportFolderNeeded, Message: exportFolderMessage}
+	}
+	return nil
+}
+
 // LibrarySettings is fss's config as fss itself reads it (`fss config get`).
 type LibrarySettings struct {
 	Path       string          `json:"path"`
@@ -78,6 +118,8 @@ type LibrarySettings struct {
 	Output     ListSetting     `json:"output"`
 	Database   DatabaseSetting `json:"database"`
 	OutDir     TextSetting     `json:"outDir"`
+	// ExportFolder is OutDir judged for the app: relative means held back.
+	ExportFolder ExportFolder `json:"exportFolder"`
 	// DatabaseFile is where scrapes are saved, "" without a database;
 	// DefaultDatabase is the standard location.
 	DatabaseFile    string `json:"databaseFile"`
@@ -137,6 +179,7 @@ func (s *Service) librarySettings(cg fssrunner.ConfigGetResult, err error) Libra
 	out.Output = ListSetting{State: state(o), Values: splitFormats(str(o))}
 	od := cg.Values["out_dir"]
 	out.OutDir = TextSetting{State: state(od), Value: str(od)}
+	out.ExportFolder = exportFolderOf(cg)
 
 	db := cg.Values["db"]
 	switch v := str(db); {
@@ -234,6 +277,17 @@ func (s *Service) UseDatabase(ctx context.Context) (LibrarySettings, error) {
 		_, _ = s.saveSetting(func(st *Settings) { st.DatabaseNotNow = false })
 	}
 	return l, err
+}
+
+// SetExportFolder saves the folder studio files are exported to, as an
+// absolute path, with `fss config set out_dir`, and reads it back.
+func (s *Service) SetExportFolder(ctx context.Context, dir string) (LibrarySettings, error) {
+	if dir == "" || !filepath.IsAbs(dir) || strings.ContainsAny(dir, "\r\n\u2028\u2029\u0085") {
+		return LibrarySettings{}, &BridgeError{Kind: KindCommand, Code: "invalid_value", Message: "Choose a folder from the list. The path must be complete."}
+	}
+	return s.setKey(ctx, "out_dir", dir, func(l LibrarySettings) bool {
+		return l.ExportFolder.Ready && filepath.Clean(l.ExportFolder.Value) == filepath.Clean(dir)
+	})
 }
 
 // SetDatabaseOff writes db: "" — the flat store, chosen on purpose. The
@@ -364,10 +418,10 @@ func (s *Service) runImport(ctx context.Context, dryRun bool) (fssrunner.ImportS
 	if cg.Database == "" {
 		return fssrunner.ImportSummary{}, errNotSetUp
 	}
-	dir, _ := cg.Values["out_dir"].Value.(string)
-	if dir == "" {
-		dir = "."
+	if !exportFolderOf(cg).Ready {
+		return fssrunner.ImportSummary{}, &BridgeError{Kind: KindCommand, Code: CodeExportFolderNeeded, Message: exportFolderMessage}
 	}
+	dir, _ := cg.Values["out_dir"].Value.(string)
 	s.mu.Lock()
 	if s.run != nil || s.updating || s.importing || s.forgetting {
 		s.mu.Unlock()

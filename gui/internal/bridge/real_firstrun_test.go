@@ -307,3 +307,23 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(code)
 }
+
+func TestRealSetExportFolder(t *testing.T) {
+	e := newRealEnv(t)
+	ctx := context.Background()
+	e.writeConfig(t, "db: default\nout_dir: .\n")
+	l, err := e.svc.LibrarySettings(ctx)
+	if err != nil || l.ExportFolder.Ready || !l.ExportFolder.UpdatesHeld || !filepath.IsAbs(l.ExportFolder.Suggested) {
+		t.Fatalf("%+v %v", l.ExportFolder, err)
+	}
+	if _, err := e.svc.StartScrape(ScrapeOptions{Targets: []string{"https://example.invalid/x"}}); MapError(err).Code != CodeExportFolderNeeded {
+		t.Fatalf("update not held: %v", err)
+	}
+	l, err = e.svc.SetExportFolder(ctx, l.ExportFolder.Suggested)
+	if err != nil || !l.ExportFolder.Ready || l.ExportFolder.UpdatesHeld {
+		t.Fatalf("%+v %v", l.ExportFolder, err)
+	}
+	if got := e.config(t); !strings.Contains(got, "out_dir: '") || strings.Contains(got, "out_dir: .") {
+		t.Fatalf("config = %q", got)
+	}
+}

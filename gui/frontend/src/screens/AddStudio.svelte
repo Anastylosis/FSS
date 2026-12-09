@@ -176,7 +176,7 @@
       <div class="actions">
         <Button variant="primary" size="lg" disabled={busy} onclick={addNow}>Update now</Button>
         <Button size="lg" onclick={() => router.go({ name: 'scenes', studio: verdict.kind === 'tracked' ? verdict.studio.url : '' })}>Open it</Button>
-        {#if busy}<span class="hint">{scrape.blockedBy || 'An update is in progress. You can start another when it ends.'}</span>{/if}
+        {#if busy}<span class="hint">{scrape.why || 'An update is in progress. You can start another when it ends.'}</span>{/if}
       </div>
     {:else}
       {#if verdict.kind === 'partial'}
@@ -195,7 +195,7 @@
       <p class="body muted">The first update of a large studio can take a long time. It is best left to finish.</p>
       <div class="actions">
         <Button variant="primary" size="lg" disabled={busy} loading={starting} onclick={addNow}>{verdict.kind === 'partial' ? 'Add anyway' : 'Add and update now'}</Button>
-        {#if busy && !starting}<span class="hint">{scrape.blockedBy || 'An update is in progress. You can add this when it ends.'}</span>{/if}
+        {#if busy && !starting}<span class="hint">{scrape.why || 'An update is in progress. You can add this when it ends.'}</span>{/if}
       </div>
     {/if}
   </div>

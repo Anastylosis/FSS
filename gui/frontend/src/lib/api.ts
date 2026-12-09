@@ -73,6 +73,17 @@ export async function chooseFile(title: string): Promise<string | null> {
   return typeof picked === 'string' && picked ? picked : null;
 }
 
+/** Opens the system folder picker; null when the user cancels. */
+export async function chooseFolder(title: string): Promise<string | null> {
+  const picked = await Dialogs.OpenFile({
+    Title: title,
+    CanChooseFiles: false,
+    CanChooseDirectories: true,
+    CanCreateDirectories: true
+  });
+  return typeof picked === 'string' && picked ? picked : null;
+}
+
 export const openExternal = (url: string) => Browser.OpenURL(url);
 
 /** Copies text; true when it worked. */

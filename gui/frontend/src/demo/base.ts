@@ -15,6 +15,7 @@ export const readyLibrary: LibrarySettings = {
   path: '/home/ana/.config/fss/config.yaml', exists: true, unreadable: false, error: null,
   delay: { state: 'set', value: 500 }, output: { state: 'set', values: ['json'] },
   database: { state: 'default', path: '' }, outDir: { state: 'set', value: '/home/ana/Documents/fss' },
+  exportFolder: { ready: true, value: '/home/ana/Documents/fss', suggested: '/home/ana/.local/share/fss/export', updatesHeld: false },
   databaseFile: '/home/ana/.local/share/fss/fss.db', databaseExists: true,
   defaultDatabase: '/home/ana/.local/share/fss/fss.db', step: 'ready', notNow: false
 };
@@ -53,7 +54,9 @@ export function install() {
     setNotNow: async () => {},
     importPreview: async () => ({ dryRun: true, studios: 0, scenes: 0, files: 0, skipped: [], noFiles: true, output: '' }),
     importLibrary: async () => ({ dryRun: false, studios: 0, scenes: 0, files: 0, skipped: [], noFiles: true, output: '' }),
-    openConfigFile: async () => {}
+    openConfigFile: async () => {},
+    setExportFolder: async () => readyLibrary,
+    chooseFolder: async () => null
   });
 }
 

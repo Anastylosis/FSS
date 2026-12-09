@@ -437,7 +437,12 @@ func (s *Service) StartScrape(options ScrapeOptions) (string, error) {
 	// Unknown capabilities mean the plain run an old fss can do.
 	cctx, cancel := context.WithTimeout(s.ctx, capsTimeout)
 	caps, _ := r.Capabilities(cctx)
+	// A config fss cannot read is for the run itself to report.
+	cg, cgErr := r.ConfigGet(cctx)
 	cancel()
+	if cgErr == nil && exportFolderOf(cg).UpdatesHeld {
+		return "", &BridgeError{Kind: KindCommand, Code: CodeExportFolderNeeded, Message: exportFolderMessage}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.run != nil {

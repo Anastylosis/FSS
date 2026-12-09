@@ -119,7 +119,14 @@
         {/if}
       {/snippet}
     </Row>
-    <Row label="Output folder">{outDirText(lib.outDir)}</Row>
+    <Row label="Output folder">
+      {outDirText(lib.outDir)}
+      {#snippet action()}
+        {#if !lib.unreadable && lib.exists}
+          <Button disabled={locked} loading={busy === 'folder'} onclick={() => run('folder', async () => (await setup.chooseExportFolder(), setup.state))}>Choose folder…</Button>
+        {/if}
+      {/snippet}
+    </Row>
 
     <Row label="Settings file">
       <code>{lib.path}</code>

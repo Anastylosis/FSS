@@ -56,7 +56,7 @@ type LastRemoval struct {
 // CodeTooManyStudios: the selection does not fit on one fss command line.
 const CodeTooManyStudios = "too_many_studios"
 
-func (s *Service) forgetter(ctx context.Context) (forgetRunner, error) {
+func (s *Service) forgetter(ctx context.Context, files bool) (forgetRunner, error) {
 	r, err := s.current()
 	if err != nil {
 		return nil, errOrNil(err)
@@ -71,6 +71,11 @@ func (s *Service) forgetter(ctx context.Context) (forgetRunner, error) {
 	// shows the database, so that is what gets removed from.
 	if _, err := configuredDB(cctx, r); err != nil {
 		return nil, errOrNil(err)
+	}
+	if files {
+		if err := needExportFolder(cctx, r); err != nil {
+			return nil, err
+		}
 	}
 	return fr, nil
 }
@@ -95,7 +100,7 @@ func (s *Service) RemovePreview(ctx context.Context, req RemoveRequest) (RemoveO
 	if err := checkRemoveRequest(req); err != nil {
 		return RemoveOutcome{}, err
 	}
-	fr, err := s.forgetter(ctx)
+	fr, err := s.forgetter(ctx, req.Files)
 	if err != nil {
 		return RemoveOutcome{}, err
 	}
@@ -111,7 +116,7 @@ func (s *Service) Remove(ctx context.Context, req RemoveRequest) (RemoveOutcome,
 	if err := checkRemoveRequest(req); err != nil {
 		return RemoveOutcome{}, err
 	}
-	fr, err := s.forgetter(ctx)
+	fr, err := s.forgetter(ctx, req.Files)
 	if err != nil {
 		return RemoveOutcome{}, err
 	}
@@ -129,7 +134,7 @@ func (s *Service) UndoRemove(ctx context.Context, trashName string) (RemoveOutco
 	if trashName == "" || trashName != filepath.Base(trashName) {
 		return RemoveOutcome{}, &BridgeError{Kind: KindInternal, Message: "There is nothing to undo."}
 	}
-	fr, err := s.forgetter(ctx)
+	fr, err := s.forgetter(ctx, false)
 	if err != nil {
 		return RemoveOutcome{}, err
 	}
@@ -145,7 +150,7 @@ func (s *Service) UndoRemove(ctx context.Context, trashName string) (RemoveOutco
 // newest complete one that came from this library. fss keeps a trash folder
 // for 30 days; nothing about it is stored by the app.
 func (s *Service) LastRemoval(ctx context.Context) (LastRemoval, error) {
-	fr, err := s.forgetter(ctx)
+	fr, err := s.forgetter(ctx, false)
 	if err != nil {
 		return LastRemoval{}, err
 	}

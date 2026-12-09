@@ -83,7 +83,16 @@ export function setup_(): void {
       imported = true;
       return summary(false);
     },
-    openConfigFile: async () => {}
+    openConfigFile: async () => {},
+    async chooseFolder() {
+      await pause();
+      return '/home/ana/Documents/fss';
+    },
+    async setExportFolder(dir) {
+      await pause();
+      current = { ...current, outDir: { state: 'set', value: dir }, exportFolder: { ...current.exportFolder, ready: true, value: dir, updatesHeld: false } };
+      return current;
+    }
   });
   useLibrarySource({
     async listStudios(q) {

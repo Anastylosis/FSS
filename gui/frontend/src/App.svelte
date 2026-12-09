@@ -7,6 +7,8 @@
   import UpdateBanner from './UpdateBanner.svelte';
   import FssSetup from './FssSetup.svelte';
   import FirstRun from './FirstRun.svelte';
+  import ExportFolderPrompt from './ExportFolderPrompt.svelte';
+  import { UPDATES_HELD } from './lib/exportFolderModel';
   import { setup } from './lib/setup.svelte';
   import { scrape } from './lib/scrape.svelte';
   import { removal } from './lib/removal.svelte';
@@ -40,6 +42,9 @@
 
   $effect(() => scrape.setCapabilities(fssStatus?.capabilities));
   $effect(() => removal.setCapabilities(fssStatus?.capabilities));
+  $effect(() => {
+    scrape.heldBy = !gate && setup.updatesHeld ? UPDATES_HELD : '';
+  });
 
   const ready = $derived(fssStatus?.state === 'ready' || !!demo);
   const gate = $derived(ready ? setup.gate : null);
@@ -179,6 +184,7 @@
     {:else if gate}
       {#key gate}<FirstRun />{/key}
     {:else}
+      {#if setup.folderPrompt}<div class="update"><ExportFolderPrompt /></div>{/if}
       {#if route.name === 'library'}<Library />{/if}
       {#if route.name === 'add'}<AddStudio />{/if}
       {#if route.name === 'scenes'}<Scenes studio={route.studio} />{/if}
