@@ -95,7 +95,7 @@ func (c FieldCounts) Fields() []struct {
 }
 
 // runLogMu serialises appenders in this process; the sidecar flock covers
-// other processes (a no-op on Windows).
+// other processes (LockFileEx on Windows).
 var runLogMu sync.Mutex
 
 func (f *Flat) runLogPath() string { return filepath.Join(f.dir, RunLogName) }

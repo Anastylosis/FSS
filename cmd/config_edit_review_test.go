@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func configErrorOf(t *testing.T, args ...string) (ok bool, code, reason string, err error) {
@@ -75,5 +78,55 @@ func TestConfigSetErrorCodes(t *testing.T) {
 				t.Errorf("file changed: %q", b)
 			}
 		})
+	}
+}
+
+func TestCreateConfigFileNeverReplaces(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "sub", "config.yaml")
+	if err := createConfigFile(p, []byte("a: 1\n")); err != nil {
+		t.Fatal(err)
+	}
+	err := createConfigFile(p, []byte("b: 2\n"))
+	if err == nil || toJSONError(err).Reason != "exists" {
+		t.Fatalf("second create: %v", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "a: 1\n" {
+		t.Errorf("file replaced: %q", b)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	// A file that appears between the check and the write is not replaced either.
+	if err := os.WriteFile(p, []byte("mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeDurableNew(p, []byte("x"), time.Time{}); err == nil {
+		t.Error("writeDurableNew replaced an existing file")
+	}
+}
+
+func TestListStudiosLimitMessageMatchesBehaviour(t *testing.T) {
+	_, err := loadStudioPageForTest(listStudiosOpts{limit: -1})
+	if err == nil || !strings.Contains(err.Error(), "0 (the default, 50) or between 1 and 500") {
+		t.Errorf("message: %v", err)
+	}
+}
+
+func loadStudioPageForTest(o listStudiosOpts) (int, error) {
+	_, n, err := loadStudioPage(nil, o, &listStudiosResult{})
+	return n, err
+}
+
+// The run record and the target line report the status computed first, even
+// when an interrupt arrives between the two.
+func TestTargetOutcomeStatusIsComputedOnce(t *testing.T) {
+	var oc targetOutcome
+	ctx, cancel := context.WithCancel(context.Background())
+	if got := oc.statusOf(ctx, nil); got != statusSaved {
+		t.Fatalf("first = %q", got)
+	}
+	cancel()
+	if got := oc.statusOf(ctx, nil); got != statusSaved {
+		t.Errorf("after the interrupt = %q, want the status already recorded", got)
 	}
 }

@@ -2,9 +2,12 @@ package cmd
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/adrg/xdg"
 	"github.com/spf13/cobra"
@@ -146,7 +149,10 @@ func createConfigFile(path string, body []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("creating config directory: %w", err)
 	}
-	if err := writeFileAtomic(path, body, 0o600); err != nil {
+	if err := writeDurableNew(path, body, time.Time{}); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return withReason(codeConfig, "exists", fmt.Errorf("config already exists at %s", path))
+		}
 		return fmt.Errorf("writing config: %w", err)
 	}
 	return nil
