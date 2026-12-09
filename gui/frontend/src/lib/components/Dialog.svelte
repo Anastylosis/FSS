@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import IconButton from './IconButton.svelte';
+  import { blocksEscape, closeAction } from '../dialogModel';
 
   interface Props {
     open: boolean;
@@ -36,6 +37,20 @@
   oncancel={(e) => {
     e.preventDefault();
     if (dismissible) onclose();
+  }}
+  onkeydown={(e) => {
+    if (blocksEscape(e.key, dismissible)) e.preventDefault();
+  }}
+  onclose={() => {
+    // The native dialog closes by itself on a second Escape; a dialog that must be
+    // answered comes back at once.
+    if (!el) return;
+    const act = closeAction({ open, dismissible, nativeOpen: el.open });
+    if (act === 'notify') onclose();
+    else if (act === 'reopen') {
+      el.showModal();
+      el.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    }
   }}
   onclick={(e) => {
     if (dismissible && e.target === el) onclose();

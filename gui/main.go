@@ -7,6 +7,7 @@ import (
 	"log"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/Anastylosis/FSS/gui/internal/bridge"
 )
@@ -19,10 +20,12 @@ var assets embed.FS
 func init() {
 	application.RegisterEvent[bridge.ScrapeEvent](bridge.EventScrape)
 	application.RegisterEvent[bridge.ScrapeFinished](bridge.EventScrapeFinished)
+	application.RegisterEvent[bridge.Activity](bridge.EventCloseRequested)
 }
 
 func main() {
 	var app *application.App
+	var win *application.WebviewWindow
 
 	settingsPath, err := bridge.DefaultSettingsPath()
 	if err != nil {
@@ -33,7 +36,16 @@ func main() {
 		EmitEvent:    func(e bridge.ScrapeEvent) { app.Event.Emit(bridge.EventScrape, e) },
 		EmitFinished: func(f bridge.ScrapeFinished) { app.Event.Emit(bridge.EventScrapeFinished, f) },
 		OpenFile:     func(p string) error { return app.Browser.OpenFile(p) },
+		Quit:         func() { win.Close() },
 	})
+	// Closing while something runs waits for the frontend's confirmation.
+	guardQuit := func() bool {
+		a, blocked := svc.QuitBlocked()
+		if blocked {
+			app.Event.Emit(bridge.EventCloseRequested, a)
+		}
+		return !blocked
+	}
 
 	app = application.New(application.Options{
 		Name:        "fss-gui",
@@ -44,16 +56,22 @@ func main() {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
+		ShouldQuit: guardQuit,
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	win = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "FSS",
 		Width:  1000,
 		Height: 618,
 		URL:    "/",
+	})
+	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if !guardQuit() {
+			e.Cancel()
+		}
 	})
 
 	if err := app.Run(); err != nil {

@@ -159,6 +159,14 @@ export function startScrape(options: Partial<bridge.ScrapeOptions>): Promise<str
   return call(bridge.Service.StartScrape(full));
 }
 
+/** The user said yes to closing the window while work runs. */
+export const confirmQuit = () => call(bridge.Service.ConfirmQuit());
+
+/** The window was asked to close while something runs; it stays open until confirmQuit. */
+export function onCloseRequested(f: (a: bridge.Activity) => void): () => void {
+  return Events.On(eventNames.AppCloseRequested, (ev) => f(ev.data));
+}
+
 export const stopScrape = () => call(bridge.Service.StopScrape());
 
 /** Delivers a run's events in order, then its finished event. Returns an unsubscribe function. */

@@ -121,7 +121,7 @@ func (s *Service) Remove(ctx context.Context, req RemoveRequest) (RemoveOutcome,
 		return RemoveOutcome{}, err
 	}
 	var out RemoveOutcome
-	err = s.whileForgetting(ctx, func(c context.Context) error {
+	err = s.whileForgetting(ctx, "remove", func(c context.Context) error {
 		out, err = forgetOutcome(fr.Forget(c, forgetOptions(req, true)))
 		return err
 	})
@@ -139,7 +139,7 @@ func (s *Service) UndoRemove(ctx context.Context, trashName string) (RemoveOutco
 		return RemoveOutcome{}, err
 	}
 	var out RemoveOutcome
-	err = s.whileForgetting(ctx, func(c context.Context) error {
+	err = s.whileForgetting(ctx, "undo", func(c context.Context) error {
 		out, err = forgetOutcome(fr.Restore(c, "", trashName, true))
 		return err
 	})
@@ -197,7 +197,7 @@ func sameStore(a, b fssrunner.ForgetStore) bool {
 // anything else that writes is running. An app quit or the caller going away
 // stops fss; a removal stopped part-way leaves each studio removed with its
 // trash, or still in place.
-func (s *Service) whileForgetting(ctx context.Context, f func(context.Context) error) error {
+func (s *Service) whileForgetting(ctx context.Context, what string, f func(context.Context) error) error {
 	s.mu.Lock()
 	switch {
 	case s.run != nil:
@@ -213,11 +213,11 @@ func (s *Service) whileForgetting(ctx context.Context, f func(context.Context) e
 		s.mu.Unlock()
 		return busyError("Studios are already being removed or brought back. Try again when that has finished.")
 	}
-	s.forgetting = true
+	s.forgetting, s.forgetWhat = true, what
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		s.forgetting = false
+		s.forgetting, s.forgetWhat = false, ""
 		s.mu.Unlock()
 	}()
 	fctx, cancel := context.WithTimeout(s.ctx, forgetTimeout)

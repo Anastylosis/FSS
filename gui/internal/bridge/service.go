@@ -110,6 +110,8 @@ type Config struct {
 	// in the file manager. main wires OpenFile to Wails; tests inject both.
 	OpenFile   func(path string) error
 	RevealFile func(path string) error
+	// Quit closes the window; ConfirmQuit calls it after the user agreed.
+	Quit func()
 }
 
 // Service is bound to the frontend; every exported method is callable there.
@@ -134,13 +136,16 @@ type Service struct {
 	updating   bool
 	importing  bool
 	forgetting bool
+	forgetWhat string // "remove" or "undo" while forgetting
+	quitOK     bool
+	quit       func()
 }
 
 func New(c Config) *Service {
 	s := &Service{
 		store: settingsStore{path: c.SettingsPath}, newRunner: c.NewRunner, locate: c.Locate,
 		emitEvent: c.EmitEvent, emitFinished: c.EmitFinished, logf: c.Logf,
-		openFile: c.OpenFile, revealFile: c.RevealFile,
+		openFile: c.OpenFile, revealFile: c.RevealFile, quit: c.Quit,
 	}
 	if s.openFile == nil {
 		s.openFile = func(p string) error { return systemOpen(p, false) }

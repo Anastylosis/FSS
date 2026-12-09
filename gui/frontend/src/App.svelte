@@ -13,6 +13,8 @@
   import { scrape } from './lib/scrape.svelte';
   import { removal } from './lib/removal.svelte';
   import RemovalDialog from './removal/RemovalDialog.svelte';
+  import QuitDialog from './QuitDialog.svelte';
+  import { quitGuard } from './lib/quit.svelte';
   import { router, navIdOf } from './lib/router.svelte';
   import ScrapeHost from './scrape/ScrapeHost.svelte';
   import ScrapeIndicator from './scrape/ScrapeIndicator.svelte';
@@ -153,6 +155,7 @@
 
   onMount(() => {
     const off = registerShortcuts();
+    if (!showDemo && !showGallery) quitGuard.listen();
     if (showGallery) return off;
     if (showDemo) {
       void loadDemo().then((d) => {
@@ -208,6 +211,7 @@
 </Shell>
 <ScrapeHost />
 <RemovalDialog />
+<QuitDialog />
 {#if demo?.Overlay}<demo.Overlay />{/if}
 <ToastHost />
 
