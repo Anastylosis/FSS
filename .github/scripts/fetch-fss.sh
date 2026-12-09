@@ -2,8 +2,9 @@
 # Usage: fetch-fss.sh FSS_TAG DEST PLATFORM...
 # Downloads fss-<FSS_TAG>-<PLATFORM> from this repository's release, verifies
 # it against that release's SHA256SUMS and extracts the binary, untouched, to
-# DEST/<PLATFORM>/fss (fss.exe for windows-*). Needs GH_TOKEN and
-# GITHUB_REPOSITORY. PLATFORM is <goos>-<goarch>.
+# DEST/<PLATFORM>/fss (fss.exe for windows-*). Each archive must also carry a
+# build-provenance attestation signed by the shared go-release workflow.
+# Needs GH_TOKEN and GITHUB_REPOSITORY. PLATFORM is <goos>-<goarch>.
 set -euo pipefail
 
 if [ "$#" -lt 3 ]; then
@@ -39,6 +40,12 @@ for platform in "$@"; do
   rm -f "$dest/dl/$archive"
   gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dest/dl" --clobber --pattern "$archive"
   "$here/verify-sums.sh" "$dest/dl/SHA256SUMS" "$dest/dl/$archive"
+  # The sums come from the same release, so only the attestation proves origin.
+  if ! gh attestation verify "$dest/dl/$archive" --repo Anastylosis/FSS \
+    --signer-workflow Anastylosis/.github/.github/workflows/go-release.yml; then
+    echo "::error::attestation check failed for $archive"
+    exit 1
+  fi
 
   out="$dest/$platform"
   rm -rf "$out"

@@ -34,6 +34,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    defaults:
+      run:
+        shell: bash
     outputs:
       version: ${{ steps.ver.outputs.version }}
       core: ${{ steps.ver.outputs.core }}
@@ -43,6 +46,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Validate the version
         id: ver
@@ -74,6 +78,24 @@ jobs:
             echo "prerelease=$pre"
           } >> "$GITHUB_OUTPUT"
 
+      # A real release must come from code that is on master.
+      - name: Check the tagged commit is on master
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if ! git rev-parse --verify --quiet refs/remotes/origin/master >/dev/null; then
+            echo "::error::origin/master is not available, cannot check the tagged commit"
+            exit 1
+          fi
+          if git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/master; then
+            echo "ok: $GITHUB_SHA is on master"
+          elif [ "$EVENT" = push ]; then
+            echo "::error::$GITHUB_SHA is not an ancestor of origin/master; tag a commit that is on master"
+            exit 1
+          else
+            echo "::warning::$GITHUB_SHA is not an ancestor of origin/master (a real release would stop here)"
+          fi
+
       # Newest stable fss release by version, not /releases/latest and never a
       # gui/ tag: the plain X.Y.Z pattern excludes both.
       - name: Pick the fss release to bundle
@@ -82,9 +104,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
         run: |
-          tag=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name' \
-            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if ! names=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name'); then
+            echo "::error::could not list the fss releases (gh api failed)"
+            exit 1
+          fi
+          tag=$(printf '%s\n' "$names" | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)
           if [ -z "$tag" ]; then
             echo "::error::no stable fss release (vX.Y.Z) found"
             exit 1
@@ -103,6 +128,11 @@ jobs:
             echo "::warning::newest fss release $tag is older than the GUI's minimum $min (a real release would stop here)"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Bundled fss release: \`$tag\`"
+            echo
+            echo "Every GUI build in this run bundles fss $tag, resolved once here."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   linux:
     name: Linux amd64
@@ -111,6 +141,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      attestations: read
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       FSS_TAG: ${{ needs.prepare.outputs.fss_tag }}
@@ -198,6 +229,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      attestations: read
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       CORE: ${{ needs.prepare.outputs.core }}
@@ -295,8 +327,13 @@ jobs:
           }
           & (Join-Path $dir 'fss.exe') --version
           if ($LASTEXITCODE -ne 0) { throw 'installed fss.exe failed to run' }
+          Set-Content -Path (Join-Path $dir 'keep.txt') -Value 'not the installer''s'
           $u = Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList '/S', "_?=$dir" -Wait -PassThru
           if ($u.ExitCode -ne 0) { throw "uninstaller exited with $($u.ExitCode)" }
+          foreach ($f in 'fss-gui.exe', 'fss.exe') {
+            if (Test-Path (Join-Path $dir $f)) { throw "$f was not removed" }
+          }
+          if (-not (Test-Path (Join-Path $dir 'keep.txt'))) { throw 'the uninstaller removed a file the installer did not write' }
 
       - name: Upload assets
         uses: actions/upload-artifact@v7.0.2
@@ -313,6 +350,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+      attestations: read
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       CORE: ${{ needs.prepare.outputs.core }}
