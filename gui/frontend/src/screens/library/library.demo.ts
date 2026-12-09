@@ -1,4 +1,4 @@
-// ?demo=library: a 1,284-studio fake library (params: lib, slow, q, confirm, open, controls, bar).
+// ?demo=library: a 1,284-studio fake library (params: lib, slow, q, confirm, open, controls, bar, badlink).
 import { useLibrarySource } from '../../lib/api/library';
 import { demoSource } from './demo';
 

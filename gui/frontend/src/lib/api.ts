@@ -3,6 +3,7 @@ import { Browser, Clipboard, Dialogs, Events } from '@wailsio/runtime';
 import * as bridge from '../../bindings/github.com/Anastylosis/FSS/gui/internal/bridge';
 import * as eventNames from '../../bindings/events';
 import { toBridgeError as toShape } from './errors';
+import { webUrl } from './links';
 import type * as fss from '../../bindings/github.com/Anastylosis/FSS/gui/internal/fssrunner/models';
 
 export type {
@@ -84,7 +85,13 @@ export async function chooseFolder(title: string): Promise<string | null> {
   return typeof picked === 'string' && picked ? picked : null;
 }
 
-export const openExternal = (url: string) => Browser.OpenURL(url);
+/** Opens an http or https address in the browser; anything else is refused here, because
+ *  Wails passes most other schemes to the system. */
+export async function openExternal(url: string): Promise<void> {
+  const safe = webUrl(url);
+  if (!safe) throw toBridgeError(new Error('Only web addresses can be opened.'));
+  await Browser.OpenURL(safe);
+}
 
 /** Copies text; true when it worked. */
 export async function copyText(text: string): Promise<boolean> {

@@ -59,7 +59,3 @@ export function hostOf(url: string): string {
 export function studioTitle(s: { name?: string; url: string }): string {
   return s.name?.trim() || hostOf(s.url);
 }
-
-export function isWebUrl(u: string): boolean {
-  return /^https?:\/\//i.test(u);
-}

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { Badge, Button, Dialog, Icon, toasts } from '../../lib';
   import { openExternal, type Scene } from '../../lib/api';
-  import { duration, exactTime, isWebUrl, money, sceneDate } from '../library/format';
+  import { isWebUrl } from '../../lib/links';
+  import { duration, exactTime, money, sceneDate } from '../library/format';
 
   let { scene, open, onclose }: { scene: Scene | null; open: boolean; onclose: () => void } = $props();
 

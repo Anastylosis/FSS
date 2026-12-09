@@ -98,6 +98,9 @@ async function listStudios(q: StudiosQuery): Promise<StudiosResult> {
   return { count: page.length, total: rows.length, offset: q.Offset, limit, hasMore: q.Offset + page.length < rows.length, studios: page };
 }
 
+// &badlink=1: the two newest scenes carry addresses that must not become links.
+const BAD_LINKS = new URLSearchParams(location.search).get('badlink') === '1';
+
 function makeScenes(host: string): Scene[] {
   return Array.from({ length: 342 }, (_, i) => {
     const n = i + 1;
@@ -113,7 +116,7 @@ function makeScenes(host: string): Scene[] {
       siteId: 'kestrel',
       studioUrl: `https://${host}/`,
       title: `Sample scene ${n}`,
-      url: `https://${host}/scene/${n}`,
+      url: BAD_LINKS && n <= 2 ? (n === 1 ? 'javascript:alert(document.cookie)' : 'file:///etc/passwd') : `https://${host}/scene/${n}`,
       date: n % 29 === 0 ? undefined : date.toISOString(),
       description: `A short, invented description for sample scene ${n}. It exists only to show how longer text wraps inside the details window without stretching the layout.`,
       performers: [PERFORMERS[n % PERFORMERS.length], ...(n % 4 === 0 ? [PERFORMERS[(n + 3) % PERFORMERS.length]] : [])],
