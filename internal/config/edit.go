@@ -17,6 +17,9 @@ import (
 // EditableKeys are the top-level keys `fss config set` may change.
 var EditableKeys = []string{"db", "delay", "output"}
 
+// MaxDelayMS is the largest delay `config set` accepts: one hour.
+const MaxDelayMS = 3_600_000
+
 // Reasons an edit is refused; see EditError.
 const (
 	EditUnknownKey   = "unknown_key"
@@ -115,6 +118,9 @@ func valueToken(key, value string, unset bool) (string, error) {
 		if err != nil || n < 0 || strings.TrimSpace(value) != value || strings.HasPrefix(value, "+") {
 			return "", refuse(EditInvalidValue, "delay must be a whole number of milliseconds, 0 or more, not %q", value)
 		}
+		if n > MaxDelayMS {
+			return "", refuse(EditInvalidValue, "delay must be at most %d milliseconds (one hour), not %d", MaxDelayMS, n)
+		}
 		return strconv.Itoa(n), nil
 	default:
 		return "", refuse(EditUnknownKey, "%q cannot be set this way (allowed: %s)", key, strings.Join(EditableKeys, ", "))
@@ -123,8 +129,15 @@ func valueToken(key, value string, unset bool) (string, error) {
 		return "", nil
 	}
 	for _, r := range value {
-		if r < 0x20 || r == 0x7f {
+		if r < 0x20 || r == 0x7f || r == 0x85 || r == 0x2028 || r == 0x2029 {
 			return "", refuse(EditInvalidValue, "%s must not contain control characters or line breaks", key)
+		}
+	}
+	if key == "output" {
+		for _, f := range strings.Split(value, ",") {
+			if f = strings.TrimSpace(f); f != "" && f != "json" && f != "csv" {
+				return "", refuse(EditInvalidValue, "unknown output format %q (valid: json, csv)", f)
+			}
 		}
 	}
 	return "'" + strings.ReplaceAll(value, "'", "''") + "'", nil
@@ -317,7 +330,10 @@ func continues(body string, end int) bool {
 func VerifyEdit(before, after []byte, path, key, value string, unset bool) (*Config, error) {
 	c, err := Parse(after, path)
 	if err != nil {
-		return nil, refuse(EditUnsupported, "the change would leave a settings file fss cannot read (%v), so nothing was written", err)
+		if unset {
+			return nil, refuse(EditInvalidValue, "removing %s would leave a settings file fss cannot read (%v), so nothing was written", key, err)
+		}
+		return nil, refuse(EditInvalidValue, "%s cannot be set to %q: the file would no longer load (%v), so nothing was written", key, value, err)
 	}
 	ok := false
 	switch key {

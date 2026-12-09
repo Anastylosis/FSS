@@ -182,7 +182,11 @@ change: a number for `delay`, a string otherwise, and `null` when the file does
 not contain the key (after `--unset`, or before it was first added). A refusal
 is an error with a `reason`: `unknown_key` and `invalid_value` (code
 `invalid_args`); `duplicate_key`, `unsupported_form`, `unreadable` and `missing`
-(code `config`). The file is unchanged whenever `ok` is false.
+(code `config`). A value that cannot be right is `invalid_value`: an `output`
+other than `json` and `csv`, a `delay` over 3600000 (one hour), a `db` or
+`output` with a control or line-separator character, or one that would leave
+a file fss cannot load. `duplicate_key` covers any key written twice in the
+file, not only the one being set. The file is unchanged whenever `ok` is false.
 
 ## config get
 
@@ -198,6 +202,12 @@ Each value is the effective one, defaults included; `set` says whether the file
 names it. `database` is where `fss scrape` writes, `""` for the flat store.
 An unreadable config is a `config` error whose `result` still carries `path`
 and `exists`.
+
+`fss config get <key>` accepts `db`, `delay`, `output` or `out_dir`; any other
+key is an `invalid_args` error (exit 1), in text and JSON alike. With a valid
+key the JSON result is the same as without one: every value is still listed,
+so a reader written for the full result keeps working. Only the text output
+narrows to the one value.
 
 ## scenes
 

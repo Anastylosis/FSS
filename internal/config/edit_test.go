@@ -120,12 +120,13 @@ func TestSetKeyKeepsAbsentAndEmptyDistinct(t *testing.T) {
 
 func TestVerifyEditCatchesInvalidResult(t *testing.T) {
 	in := []byte("output: json\n")
-	out, err := SetKey(in, "output", "xml", false)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := SetKey(in, "output", "xml", false); !hasReason(err, EditInvalidValue) {
+		t.Fatalf("SetKey output xml: %v", err)
 	}
-	if _, err := VerifyEdit(in, out, "t", "output", "xml", false); err == nil || !strings.Contains(err.Error(), "nothing was written") {
-		t.Fatalf("an invalid output format must be refused: %v", err)
+	out := []byte("output: xml\n")
+	_, err := VerifyEdit(in, out, "t", "output", "xml", false)
+	if !hasReason(err, EditInvalidValue) || !strings.Contains(err.Error(), "nothing was written") {
+		t.Fatalf("an invalid output format must be refused as an invalid value: %v", err)
 	}
 	if _, err := VerifyEdit(in, []byte("output: csv\nx: 2\n"), "t", "output", "csv", false); err == nil {
 		t.Fatal("a change to another key must be refused")
@@ -153,5 +154,27 @@ func TestTopKeys(t *testing.T) {
 	got := TopKeys([]byte("\xef\xbb\xbfout_dir: \"D:\\data\\fss\"\ndb:\ndelay: 5\nstash:\n  url: x\n"))
 	if !got["out_dir"] || got["db"] || !got["delay"] || !got["stash"] || got["url"] {
 		t.Fatalf("%v", got)
+	}
+}
+
+func hasReason(err error, reason string) bool {
+	var ee *EditError
+	return errors.As(err, &ee) && ee.Reason == reason
+}
+
+func TestSetKeyRejectsBadValues(t *testing.T) {
+	for _, tc := range []struct{ key, value string }{
+		{"output", "csv,xml"},
+		{"delay", "3600001"},
+		{"delay", "9223372036854775807"},
+		{"db", "/a\u2028b"},
+		{"db", "/a\u2029b"},
+	} {
+		if _, err := SetKey([]byte("db: x\n"), tc.key, tc.value, false); !hasReason(err, EditInvalidValue) {
+			t.Errorf("%s=%q: %v", tc.key, tc.value, err)
+		}
+	}
+	if _, err := SetKey(nil, "delay", "3600000", false); err != nil {
+		t.Errorf("one hour must be accepted: %v", err)
 	}
 }
