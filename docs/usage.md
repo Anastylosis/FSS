@@ -51,7 +51,7 @@ For choosing a store, inspecting a database, and moving between the two, see [st
 | `--creators-dir` | string | _(from config)_ | Directory of creator YAML files |
 | `--targets-from` | string | _(none)_ | Also scrape the studio URLs listed in this file, one per line. Blank lines and lines starting with `#` are ignored (a `#` inside a URL is kept). Combines with URLs on the command line and with `--creator`; the list is normalised and de-duplicated exactly like command-line URLs. A file that cannot be read is an `invalid_args` error. For lists too long for a command line (Windows stops at about 32,000 characters) |
 | `--format` | string | `text` | `json` prints one JSON line per target plus a summary on stdout and all prose on stderr; unrelated to `-o/--output`, which picks the export files. See [json-output.md](json-output.md#scrape) |
-| `--progress` | bool | false | Only with `--format json`: the same stream also carries `start`, `total`, `progress` (about once a second) and `warning` lines, for a caller drawing live progress. Without `--format json` it is an `invalid_args` error. See [json-output.md](json-output.md#live-progress---progress) |
+| `--progress` | bool | false | Only with `--format json`: the same stream also carries `start`, `total`, `progress` (about once a second) and `warning` lines, for a caller drawing live progress. Without `--format json` it is an `invalid_args` error. If the reader of stdout goes away, the run stops as on SIGINT (partial save, run recorded, exit 3). See [json-output.md](json-output.md#live-progress---progress) |
 
 `--full` and `--refresh` are mutually exclusive.
 

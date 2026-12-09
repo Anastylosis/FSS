@@ -147,6 +147,8 @@ func runScrape(cmd *cobra.Command, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	o := scrapeOptsFrom(cmd, args)
 	o.stderr = cmd.ErrOrStderr()
@@ -154,7 +156,8 @@ func runScrape(cmd *cobra.Command, args []string) error {
 		o.machine = true
 		o.emit = jsonLineEmitter(cmd.OutOrStdout())
 		if o.progress {
-			ls := newLineStream(cmd.OutOrStdout())
+			ignoreSIGPIPE()
+			ls := newLineStream(cmd.OutOrStdout(), cancel)
 			defer ls.close()
 			o.emit = ls.emit
 			o.now = progressClock
