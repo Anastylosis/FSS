@@ -30,7 +30,7 @@ func countFilled(c *store.FieldCounts, s models.Scene) {
 // runRecordOf describes one finished target for the run history.
 func runRecordOf(ctx context.Context, r scrapeRun, oc *targetOutcome, err error, started time.Time, elapsed time.Duration) store.RunRecord {
 	c := oc.cov
-	status := targetStatus(ctx, oc, err)
+	status := oc.statusOf(ctx, err)
 	rec := store.RunRecord{
 		SiteID: oc.siteID, Mode: r.mode(), StartedAt: started.UTC().Truncate(time.Second),
 		DurationSeconds: elapsed.Round(time.Millisecond).Seconds(), Status: status,

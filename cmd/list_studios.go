@@ -112,7 +112,7 @@ func loadStudioPage(c *config.Config, o listStudiosOpts, res *listStudiosResult)
 		o.limit = studiosDefaultLimit
 	}
 	if o.limit < 0 || o.limit > studiosMaxLimit {
-		return nil, 0, withCode(codeInvalidArgs, fmt.Errorf("--limit must be between 1 and %d, not %d", studiosMaxLimit, o.limit))
+		return nil, 0, withCode(codeInvalidArgs, fmt.Errorf("--limit must be 0 (the default, %d) or between 1 and %d, not %d", studiosDefaultLimit, studiosMaxLimit, o.limit))
 	}
 	if o.offset < 0 {
 		return nil, 0, withCode(codeInvalidArgs, fmt.Errorf("--offset must not be negative, not %d", o.offset))

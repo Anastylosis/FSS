@@ -694,6 +694,8 @@ func TestParseRetryAfter(t *testing.T) {
 		"30":                            30 * time.Second,
 		"-5":                            0,
 		"86400":                         maxRetryAfter,
+		"9223372037":                    maxRetryAfter,
+		"9223372036854775807":           maxRetryAfter,
 		"Sun, 29 Nov 2026 12:00:45 GMT": 45 * time.Second,
 		"Sun, 29 Nov 2026 11:00:00 GMT": 0,
 		"soon":                          0,

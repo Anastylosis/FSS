@@ -82,6 +82,16 @@ type targetOutcome struct {
 	written          []string
 	refusal          string
 	guards           []string
+	status           string // set by the first statusOf, so record and target line agree
+}
+
+// statusOf computes the target's status once; the run record and the target
+// line both use it.
+func (oc *targetOutcome) statusOf(ctx context.Context, err error) string {
+	if oc.status == "" {
+		oc.status = targetStatus(ctx, oc, err)
+	}
+	return oc.status
 }
 
 type failureCounts struct {
@@ -251,7 +261,7 @@ func (p *scrapeReporter) target(ctx context.Context, r scrapeRun, tgt scrapeTarg
 	if !p.json {
 		return
 	}
-	status := targetStatus(ctx, oc, err)
+	status := oc.statusOf(ctx, err)
 	if status == statusInterrupted && err == nil {
 		err = &exitError{code: ExitInterrupted, err: errors.New("interrupted")}
 	}
