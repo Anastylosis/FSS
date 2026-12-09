@@ -143,7 +143,7 @@ Without the flags below it prints every studio, oldest first. Giving any of them
 
 Text output in paged mode ends with an `N of TOTAL` line.
 
-A database that does not exist yet is listed as empty and is **not** created; the same holds for `fss scenes --db` and the other `--db` readers, which report "no studios tracked" as before. Only `scrape` and `import` create the database.
+A database that does not exist yet is listed as empty and is **not** created. `fss scenes --db` on one is an error ("no studios tracked in …", `ok: false`, exit 1), as is `fss export` (`invalid_args`); neither creates it. `fss doctor` reports a configured database that does not exist yet as a failed `SQLite` check and creates nothing. `scrape` and `import` create the database, and so may `forget --restore --apply`, which writes to it.
 
 ### `fss creators`
 

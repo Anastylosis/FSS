@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,9 +25,10 @@ func TestReadersDoNotCreateTheDatabase(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(dbPath)) })
 
 	cases := []struct {
-		args    []string
-		want    string
-		wantErr bool
+		args     []string
+		want     string
+		contains string
+		wantErr  bool
 	}{
 		{args: []string{"list-studios", "--db"}, want: "No studios tracked yet. Scrape a studio with --db to add it.\n"},
 		{args: []string{"list-studios"}, want: "No studios tracked yet. Scrape a studio with --db to add it.\n"},
@@ -34,6 +36,9 @@ func TestReadersDoNotCreateTheDatabase(t *testing.T) {
 			want: `{"formatVersion":1,"command":"list-studios","ok":true,"result":{"count":0,"total":0,"offset":0,"limit":50,"hasMore":false,"studios":[]},"error":null}` + "\n"},
 		{args: []string{"scenes", "--db"}, wantErr: true},
 		{args: []string{"creators", "--creators-dir", t.TempDir()}},
+		{args: []string{"export", "--db", "--out-dir", t.TempDir()}, wantErr: true, contains: "does not exist"},
+		{args: []string{"doctor"}, wantErr: true, contains: "does not exist yet"},
+		{args: []string{"doctor", "--format", "json"}, wantErr: true, contains: "does not exist yet"},
 	}
 	for _, tc := range cases {
 		out, err := runGolden(t, tc.args...)
@@ -42,6 +47,9 @@ func TestReadersDoNotCreateTheDatabase(t *testing.T) {
 		}
 		if tc.want != "" && out != tc.want {
 			t.Errorf("%v: got %q, want %q", tc.args, out, tc.want)
+		}
+		if tc.contains != "" && !strings.Contains(out+fmt.Sprint(err), tc.contains) {
+			t.Errorf("%v: output %q, err %v lack %q", tc.args, out, err, tc.contains)
 		}
 		if _, err := os.Stat(filepath.Dir(dbPath)); !os.IsNotExist(err) {
 			t.Fatalf("%v created %s", tc.args, filepath.Dir(dbPath))

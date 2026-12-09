@@ -36,9 +36,12 @@ type runStore interface {
 // runStoreFor opens the active store's run history: the configured database,
 // or out_dir's run log. The returned func closes it.
 func runStoreFor(c *config.Config) (runStore, func(), error) {
-	db, _, err := openConfiguredDB(c)
+	db, path, err := openConfiguredDB(c)
 	if err != nil {
 		return nil, nil, err
+	}
+	if db == nil && path != "" {
+		return nil, nil, fmt.Errorf("the database %s does not exist yet", path)
 	}
 	if db != nil {
 		return db, func() { _ = db.Close() }, nil
