@@ -202,3 +202,53 @@ func TestVacuumRestoresTheBusyTimeout(t *testing.T) {
 		t.Errorf("after a cancelled vacuum: %d", got)
 	}
 }
+
+func TestForgottenNoteIsClearedBySave(t *testing.T) {
+	s, _ := openTestSQLite(t)
+	key := KeyFor("https://a.example.com")
+	rec := ForgottenRecord{At: time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC), Trash: "t", Files: []ForgottenFile{{Name: "a.json", SHA256: "ab"}}}
+	if err := s.ForgetRecorded(key, rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(key, nil); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := s.Forgotten(); len(m) != 1 {
+		t.Fatalf("a save of no scenes cleared the record: %v", m)
+	}
+	sc := models.Scene{ID: "1", SiteID: "a", StudioURL: key.String(), Title: "t", URL: "https://a.example.com/1", ScrapedAt: time.Now().UTC()}
+	if err := s.Save(key, []models.Scene{sc}); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := s.Forgotten(); len(m) != 0 {
+		t.Errorf("scenes were stored but the forgotten record stayed: %v", m)
+	}
+}
+
+func TestSaveWithoutForgottenTable(t *testing.T) {
+	s, _ := openTestSQLite(t)
+	key := KeyFor("https://a.example.com")
+	sc := models.Scene{ID: "1", SiteID: "a", StudioURL: key.String(), Title: "t", URL: "https://a.example.com/1", ScrapedAt: time.Now().UTC()}
+	if err := s.Save(key, []models.Scene{sc}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A failed clear must not leave the studio row written.
+func TestUpsertStudioIsOneTransaction(t *testing.T) {
+	s, _ := openTestSQLite(t)
+	key := KeyFor("https://a.example.com")
+	if err := s.ForgetRecorded(key, ForgottenRecord{At: time.Now(), Trash: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`CREATE TRIGGER no_clear BEFORE DELETE ON forgotten_studios BEGIN SELECT RAISE(ABORT, 'no'); END`); err != nil {
+		t.Fatal(err)
+	}
+	err := s.UpsertStudio(key, models.Studio{SiteID: "a", Name: "A", AddedAt: time.Now()})
+	if err == nil {
+		t.Fatal("the failed clear was not reported")
+	}
+	if studios, _ := s.ListStudios(); len(studios) != 0 {
+		t.Errorf("the studio row was written despite the error: %+v", studios)
+	}
+}

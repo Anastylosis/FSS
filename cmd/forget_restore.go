@@ -521,6 +521,9 @@ func (rs *restorer) restoreFiles(key store.StudioKey, e trashStudio) (restoreOut
 		if rs.undo(created) == nil && !kept {
 			_ = markRestored(rs.dir, e.URL)
 		}
+		if errors.Is(err, errFilePresent) {
+			return restoreOutcome{skip: presentReason + rs.mergeHint(e)}, nil
+		}
 		return restoreOutcome{}, err
 	}
 	rs.restoreAck(key, e)
@@ -537,10 +540,7 @@ func (rs *restorer) restoreAck(key store.StudioKey, e trashStudio) {
 	if e.Ack == nil {
 		return
 	}
-	if acks, err := rs.st.RunAcks(); err != nil || findAck(acks, key) != nil {
-		return
-	}
-	_ = rs.st.AckRuns(key, *e.Ack)
+	_, _ = rs.flat.RestoreRunAck(key, *e.Ack)
 }
 
 // undo removes the files a failed restore created, each only while it is still
@@ -569,6 +569,13 @@ func (rs *restorer) undo(created map[string]string) error {
 	store.SyncDir(rs.man.Store.Path)
 	return firstErr
 }
+
+// beforeRestoreWrite is a test seam between the absence check and the write.
+var beforeRestoreWrite func(dst string)
+
+// errFilePresent: a file of the studio appeared after the absence check, so
+// the studio is in the store and the restore skips it.
+var errFilePresent = errors.New("a file of the studio appeared during the restore")
 
 // putBackFiles writes the trashed files back byte for byte under their
 // original names. A name that holds a file already is not written: the caller
@@ -603,7 +610,13 @@ func (rs *restorer) putBackFiles(e trashStudio) (created map[string]string, kept
 		if fi, err := os.Stat(src); err == nil {
 			mt = fi.ModTime()
 		}
-		if err := writeDurable(dsts[i], data, mt); err != nil {
+		if beforeRestoreWrite != nil {
+			beforeRestoreWrite(dsts[i])
+		}
+		if err := writeDurableNew(dsts[i], data, mt); err != nil {
+			if errors.Is(err, fs.ErrExist) {
+				err = errFilePresent
+			}
 			return created, kept, err
 		}
 		created[dsts[i]] = rel

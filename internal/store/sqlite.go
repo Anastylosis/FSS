@@ -453,6 +453,9 @@ func saveTx(tx *sql.Tx, studioURL string, scenes []models.Scene) error {
 	// Prepared statements are bound to the transaction, so release them before
 	// committing rather than on the deferred path.
 	sess.close()
+	if len(scenes) > 0 {
+		return clearForgottenURL(tx, studioURL)
+	}
 	return nil
 }
 
@@ -497,7 +500,15 @@ func (s *SQLite) MarkDeleted(key StudioKey, siteID string, ids []string) error {
 }
 
 func (s *SQLite) UpsertStudio(key StudioKey, studio models.Studio) error {
-	return upsertStudio(s.db, key, studio)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := upsertStudio(tx, key, studio); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // execQuerier is a *sql.DB or a *sql.Tx.

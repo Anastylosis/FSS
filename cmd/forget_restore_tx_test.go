@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -501,5 +503,67 @@ func TestForgetRestoreDoneLineNeedsNoRecord(t *testing.T) {
 		if d.Status != forgetWouldRestore || res.Restore.Studios[i].Status != forgetRestored {
 			t.Errorf("dry run %+v, apply %+v", d, res.Restore.Studios[i])
 		}
+	}
+}
+
+// A file created after the absence check is the studio being present: the
+// restore must not replace it, and must undo what it had written.
+func TestForgetFlatRestoreNeverReplacesAFileCreatedMeanwhile(t *testing.T) {
+	forgetEnv(t)
+	dir, _ := flatForgotten(t)
+	var raced string
+	beforeRestoreWrite = func(dst string) {
+		if raced == "" {
+			raced = dst
+			_ = os.WriteFile(dst, []byte(`{"mine":true}`), 0o600)
+		}
+	}
+	t.Cleanup(func() { beforeRestoreWrite = nil })
+	res, err := doRestore(t, forgetOpts{db: noDB(), outDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := res.Restore.Studios[0]; r.Status != forgetSkipped {
+		t.Errorf("status %q, want skipped: %+v", r.Status, r)
+	}
+	if raced == "" {
+		t.Fatal("the hook never ran")
+	}
+	if b, _ := os.ReadFile(raced); string(b) != `{"mine":true}` {
+		t.Errorf("the file created meanwhile was replaced: %q", b)
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".fss-tmp-") {
+			t.Errorf("temp file left: %s", e.Name())
+		}
+	}
+}
+
+func TestWriteDurableNewDoesNotReplace(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "a.json")
+	if err := writeDurableNew(p, []byte("one"), time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeDurableNew(p, []byte("two"), time.Time{}); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("err = %v", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "one" {
+		t.Errorf("content %q", b)
+	}
+	// The exclusive-create fallback, used where hard links are unavailable.
+	q := filepath.Join(t.TempDir(), "b.json")
+	if err := os.WriteFile(q, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkNew(filepath.Join(t.TempDir(), "missing"), q, []byte("y")); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("fallback over an existing file: %v", err)
+	}
+	r := filepath.Join(t.TempDir(), "c.json")
+	if err := linkNew(filepath.Join(t.TempDir(), "missing"), r, []byte("copy")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(r); string(b) != "copy" {
+		t.Errorf("fallback content %q", b)
 	}
 }
