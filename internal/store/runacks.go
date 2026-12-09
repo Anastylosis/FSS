@@ -49,6 +49,31 @@ func (f *Flat) AckRuns(key StudioKey, ack RunAck) error {
 	return writeRunAcks(path, acks)
 }
 
+// RestoreRunAck stores ack for key only if none exists, checking and writing
+// under the file's lock so an acknowledgement made meanwhile is never replaced.
+// It reports whether it wrote.
+func (f *Flat) RestoreRunAck(key StudioKey, ack RunAck) (bool, error) {
+	ack.StudioURL = key.url
+	if err := os.MkdirAll(f.dir, 0o755); err != nil {
+		return false, fmt.Errorf("creating output dir: %w", err)
+	}
+	path := f.runAckPath()
+	lock, err := lockFile(path + ".lock")
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = lock.Close() }()
+	acks, err := readRunAcks(path)
+	if err != nil {
+		return false, err
+	}
+	if _, ok := acks[key.url]; ok {
+		return false, nil
+	}
+	acks[key.url] = ack
+	return true, writeRunAcks(path, acks)
+}
+
 // dropRunAck removes the acknowledgement for key. A missing file is left
 // missing, with no lock sidecar made for it.
 func (f *Flat) dropRunAck(key StudioKey) error {

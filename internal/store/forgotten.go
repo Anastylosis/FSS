@@ -141,9 +141,13 @@ func readForgotten(q execQuerier, url string) (map[string]ForgottenRecord, error
 }
 
 func clearForgotten(q execQuerier, key StudioKey) error {
+	return clearForgottenURL(q, key.url)
+}
+
+func clearForgottenURL(q execQuerier, url string) error {
 	if ok, err := tableExists(q, ForgottenTable); err != nil || !ok {
 		return err
 	}
-	_, err := q.Exec(`DELETE FROM forgotten_studios WHERE studio_url = ?`, key.url)
+	_, err := q.Exec(`DELETE FROM forgotten_studios WHERE studio_url = ?`, url)
 	return err
 }

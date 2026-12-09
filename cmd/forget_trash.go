@@ -151,6 +151,16 @@ func sweepTrash(root string, now time.Time) []string {
 // writeDurable replaces path atomically, fsyncs it and keeps mtime when set:
 // fss import orders files by modification time.
 func writeDurable(path string, data []byte, mtime time.Time) error {
+	return writeDurableMode(path, data, mtime, true)
+}
+
+// writeDurableNew is writeDurable that never replaces: a file already at path
+// is left alone and the error satisfies errors.Is(err, fs.ErrExist).
+func writeDurableNew(path string, data []byte, mtime time.Time) error {
+	return writeDurableMode(path, data, mtime, false)
+}
+
+func writeDurableMode(path string, data []byte, mtime time.Time, replace bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -171,7 +181,11 @@ func writeDurable(path string, data []byte, mtime time.Time) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(name, path); err != nil {
+	if replace {
+		if err := os.Rename(name, path); err != nil {
+			return err
+		}
+	} else if err := linkNew(name, path, data); err != nil {
 		return err
 	}
 	if !mtime.IsZero() {
@@ -179,6 +193,31 @@ func writeDurable(path string, data []byte, mtime time.Time) error {
 	}
 	store.SyncDir(filepath.Dir(path))
 	return nil
+}
+
+// linkNew publishes the synced temp file at path without replacing anything:
+// a hard link, or where the filesystem has none (FAT, some network shares) an
+// exclusive create and copy.
+func linkNew(tmp, path string, data []byte) error {
+	err := os.Link(tmp, path)
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	f, cerr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if cerr != nil {
+		return cerr
+	}
+	_, werr := f.Write(data)
+	if werr == nil {
+		werr = f.Sync()
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		_ = os.Remove(path)
+	}
+	return werr
 }
 
 func writeManifest(dir string, m trashManifest) error {

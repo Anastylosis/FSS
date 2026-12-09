@@ -354,8 +354,9 @@ and for the same reason (no migration, so older builds still open the
 database). `fss forget` writes the row in the same transaction as the delete,
 with the name of its trash folder and the files it leaves, so the row exists exactly when the delete
 happened and the note outlives the trash, which is swept after 30 days.
-`UpsertStudio` deletes the row, so a scrape, an import or a restore of the
-studio ends the note; a restore that fails writes nothing, so the row stays as
+`UpsertStudio` deletes the row in the same transaction as the upsert, and
+`Save` deletes it in the save transaction whenever it stores scenes, so a
+scrape, an import or a restore of the studio ends the note; a restore that fails writes nothing, so the row stays as
 it was. A table of the earlier, unreleased shape is read as empty and replaced
 by the next forget. A
 forgotten studio's row is the one place `TestForgetSQLiteLeavesNothingBehind`
@@ -531,7 +532,14 @@ a file written while the restore waited for the lock counts.
 On the flat store the trashed files are written back byte for byte under their
 original names (canonical file first, atomic write, fsync, mtime kept), so a
 stale variant cannot overwrite the canonical file and `scrapedAt` is not
-re-stamped. A studio file with zero scenes comes back too.
+re-stamped. A file is never replaced: it is written to a temporary name and
+hard-linked into place, which fails if the name now exists; a file that appears
+after the absence check therefore counts as the studio being present, the
+restore undoes what it wrote and skips the studio. Where the filesystem has no
+hard links (FAT, some network shares, a non-NTFS Windows volume) the file is
+created exclusively (`O_EXCL`) and copied instead, with the same result. The
+studio's acknowledgement is put back only if none exists, checked and written
+under the acknowledgement file's lock, so one made during the restore stays. A studio file with zero scenes comes back too.
 
 The manifest carries what restore needs to be safe. `removed.log` in the trash
 folder gets one line per studio, durably, just before its delete begins (a
@@ -543,7 +551,7 @@ no `done` line is uncertain, since the kill may have come before the delete: a
 later forget could since have removed it with newer data, and restoring the older
 trash would bring back stale scenes. On SQLite the `forgotten_studios` row
 settles it: it is written in the delete's transaction and names the trash
-folder, `UpsertStudio` deletes it and a later forget replaces it, so a row
+folder, `UpsertStudio` and a `Save` that stores scenes delete it and a later forget replaces it, so a row
 naming this trash, with the studio absent, proves this forget deleted it and
 nothing stored it since. Restore then restores it, checking the row again
 inside its transaction. Without such a row, and always on the flat store,
