@@ -15,7 +15,7 @@ import (
 )
 
 // EditableKeys are the top-level keys `fss config set` may change.
-var EditableKeys = []string{"db", "delay", "output"}
+var EditableKeys = []string{"db", "delay", "out_dir", "output"}
 
 // MaxDelayMS is the largest delay `config set` accepts: one hour.
 const MaxDelayMS = 3_600_000
@@ -54,8 +54,7 @@ func SetKey(raw []byte, key, value string, unset bool) ([]byte, error) {
 	return setKey(raw, key, value, unset)
 }
 
-// SetOutDir adds out_dir to a new config. It is not an editable key: `config
-// set` leaves it to the file.
+// SetOutDir adds out_dir to a new config, under the same rules as `config set`.
 func SetOutDir(raw []byte, dir string) ([]byte, error) {
 	return setKey(raw, "out_dir", dir, false)
 }
@@ -126,7 +125,18 @@ func valueToken(key, value string, unset bool) (string, error) {
 		return "", refuse(EditUnknownKey, "%q cannot be set this way (allowed: %s)", key, strings.Join(EditableKeys, ", "))
 	}
 	if unset {
+		if key == "out_dir" {
+			return "", refuse(EditInvalidValue, "out_dir cannot be removed this way; set it to a folder instead")
+		}
 		return "", nil
+	}
+	if key == "out_dir" {
+		if value == "" {
+			return "", refuse(EditInvalidValue, "out_dir cannot be empty; give an absolute folder path")
+		}
+		if !filepath.IsAbs(value) {
+			return "", refuse(EditInvalidValue, "out_dir must be an absolute path, not %q", value)
+		}
 	}
 	for _, r := range value {
 		if r < 0x20 || r == 0x7f || r == 0x85 || r == 0x2028 || r == 0x2029 {

@@ -278,3 +278,39 @@ func TestWithOutDirSetKeepsExistingValue(t *testing.T) {
 		t.Errorf("got %q, %v", got, err)
 	}
 }
+
+func TestConfigSetOutDir(t *testing.T) {
+	cfgPath, _ := isolateConfig(t)
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte("out_dir: .\ndelay: 5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"export", ".", ""} {
+		out, err := runGolden(t, "config", "set", "out_dir", v, "--format", "json")
+		if err == nil || !strings.Contains(out, `"code":"invalid_args"`) || !strings.Contains(out, `"reason":"invalid_value"`) {
+			t.Errorf("%q not refused as invalid_args: %s", v, out)
+		}
+	}
+	if out, err := runGolden(t, "config", "set", "out_dir", "--unset", "--format", "json"); err == nil || !strings.Contains(out, `"ok":false`) {
+		t.Errorf("--unset not refused: %s", out)
+	}
+	if b, _ := os.ReadFile(cfgPath); string(b) != "out_dir: .\ndelay: 5\n" {
+		t.Fatalf("refusals changed the file: %q", b)
+	}
+	dir := t.TempDir()
+	if _, err := runGolden(t, "config", "set", "out_dir", dir); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.LoadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.OutDir != dir {
+		t.Errorf("out_dir read back as %q, want %q", c.OutDir, dir)
+	}
+	if got, _ := runGolden(t, "config", "get", "out_dir"); got != dir+"\n" {
+		t.Errorf("config get out_dir = %q", got)
+	}
+}

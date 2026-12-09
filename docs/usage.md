@@ -508,23 +508,24 @@ Creates a default config file at the XDG config path (e.g. `~/.config/fss/config
 
 ### `fss config set <key> [value]`
 
-Changes one top-level setting in the config file in use, leaving every other byte as it was: comments, order, unknown keys, quoting, line endings and a byte-order mark. Only `db`, `delay` and `output` can be set.
+Changes one top-level setting in the config file in use, leaving every other byte as it was: comments, order, unknown keys, quoting, line endings and a byte-order mark. Only `db`, `delay`, `out_dir` and `output` can be set.
 
 ```bash
 fss config set db default       # database on, standard location
 fss config set db ""            # database off on purpose: flat JSON files only
 fss config set db --unset       # remove the key, so fss decides
 fss config set delay 750
+fss config set out_dir /home/you/fss-export   # absolute path only
 fss config set output json,csv
 ```
 
 `db ""` and `--unset` are different on purpose: an explicit empty value is a choice of the flat store, an absent key is no choice at all (see [Enabling](#enabling)). Strings are written single-quoted, which keeps Windows paths intact.
 
-The key's own line is rewritten; a missing key is appended at the end. The command refuses, exits 1 and leaves the file untouched when any key appears more than once (`duplicate_key`), when the value is not valid for the key (`output` other than `json`/`csv`, `delay` over 3600000 ms, line-break characters in `db`: `invalid_args`), when its value uses an anchor, alias, tag, block (`|`, `>`), flow (`[...]`) or multi-line form, when the file uses a merge key (`<<`) or holds more than one document, when there is no config file yet (run `fss config init`), or when the file cannot be read. Before replacing the file the result is loaded with the same reader every command uses and checked: the key must read as asked and no other setting may change; otherwise nothing is written. The new file goes to a temporary name in the same directory and is renamed over the old one, keeping its permissions; a symlinked config is edited at its target. `--format json` prints `{path, key, value, previous}` ([json-output.md](json-output.md#config-set)).
+The key's own line is rewritten; a missing key is appended at the end. The command refuses, exits 1 and leaves the file untouched when any key appears more than once (`duplicate_key`), when the value is not valid for the key (`output` other than `json`/`csv`, `delay` over 3600000 ms, line-break characters in `db` or `out_dir`, an `out_dir` that is empty, relative or removed with `--unset`: `invalid_args`), when its value uses an anchor, alias, tag, block (`|`, `>`), flow (`[...]`) or multi-line form, when the file uses a merge key (`<<`) or holds more than one document, when there is no config file yet (run `fss config init`), or when the file cannot be read. Before replacing the file the result is loaded with the same reader every command uses and checked: the key must read as asked and no other setting may change; otherwise nothing is written. The new file goes to a temporary name in the same directory and is renamed over the old one, keeping its permissions; a symlinked config is edited at its target. `--format json` prints `{path, key, value, previous}` ([json-output.md](json-output.md#config-set)).
 
 ### `fss config get [key]`
 
-Prints `db`, `delay`, `output` and `out_dir` as fss reads them, marking those the file does not set as `(default)`; with a key it prints just that value, and a key other than those four is an `invalid_args` error. `--format json` adds whether each key is set, the database `fss scrape` would write to and whether it exists ([json-output.md](json-output.md#config-get)). An unreadable config is a `config` error.
+Prints `db`, `delay`, `output` and `out_dir` as fss reads them, marking those the file does not set as `(default)`; with a key it prints just that value, and a key other than those four is an `invalid_args` error. `--format json` adds whether each key is set, the database `fss scrape` would write to and whether it exists, and the export folder `config init --db` would choose (`defaultOutDir`) ([json-output.md](json-output.md#config-get)). An unreadable config is a `config` error.
 
 ### `fss config path`
 

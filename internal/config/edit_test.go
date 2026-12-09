@@ -64,7 +64,7 @@ func TestSetKeyRefusesWhatItCannotEditSafely(t *testing.T) {
 		{"two documents", "db: x\n---\ndb: y\n", "db", "z", EditUnsupported},
 		{"not a mapping", "- a\n- b\n", "db", "x", EditUnreadable},
 		{"broken yaml", "db: [\n", "db", "x", EditUnreadable},
-		{"unknown key", "a: 1\n", "out_dir", "/x", EditUnknownKey},
+		{"unknown key", "a: 1\n", "stash", "/x", EditUnknownKey},
 		{"bad delay", "a: 1\n", "delay", "-5", EditInvalidValue},
 		{"delay not a number", "a: 1\n", "delay", "fast", EditInvalidValue},
 		{"newline in value", "a: 1\n", "db", "a\nb: 1", EditInvalidValue},
@@ -176,5 +176,27 @@ func TestSetKeyRejectsBadValues(t *testing.T) {
 	}
 	if _, err := SetKey(nil, "delay", "3600000", false); err != nil {
 		t.Errorf("one hour must be accepted: %v", err)
+	}
+}
+
+func TestSetKeyOutDir(t *testing.T) {
+	abs := t.TempDir()
+	got, err := SetKey([]byte("out_dir: .\ndelay: 5\n"), "out_dir", abs, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "out_dir: '" + abs + "'\ndelay: 5\n"; string(got) != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+	if _, err := VerifyEdit([]byte("out_dir: .\ndelay: 5\n"), got, "test", "out_dir", abs, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"", "export", ".", "./export", "../x", "~/x", abs + "\n", abs + "\u2028", abs + "\u2029", abs + "\u0085"} {
+		if _, err := SetKey(nil, "out_dir", v, false); !hasReason(err, EditInvalidValue) {
+			t.Errorf("out_dir=%q: %v", v, err)
+		}
+	}
+	if _, err := SetKey([]byte("out_dir: /x\n"), "out_dir", "", true); !hasReason(err, EditInvalidValue) {
+		t.Errorf("--unset must be refused: %v", err)
 	}
 }

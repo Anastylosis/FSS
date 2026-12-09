@@ -19,7 +19,7 @@ import (
 var configSetCmd = &cobra.Command{
 	Use:   "set <key> [value]",
 	Short: "Change one setting in the config file, keeping everything else as written",
-	Long: `Change one top-level setting in the config file in use: db, delay or output.
+	Long: `Change one top-level setting in the config file in use: db, delay, out_dir or output.
 
 Only that key's line is rewritten (or the key is added at the end); comments,
 order and every other setting stay exactly as they are. A value written in a
@@ -31,6 +31,7 @@ the file.
   fss config set db ""            # database off on purpose: flat files only
   fss config set db --unset       # remove the key: fss decides
   fss config set delay 750
+  fss config set out_dir /home/you/fss-export   # absolute path only
   fss config set output json,csv`,
 	Args: cobra.RangeArgs(1, 2),
 	RunE: runConfigSet,
@@ -187,6 +188,8 @@ type configGetResult struct {
 	Database        string `json:"database"`
 	DatabaseExists  bool   `json:"databaseExists"`
 	DefaultDatabase string `json:"defaultDatabase"`
+	// DefaultOutDir is the export folder `config init --db` would write.
+	DefaultOutDir string `json:"defaultOutDir"`
 }
 
 var configGetKeys = []string{"db", "delay", "output", "out_dir"}
@@ -242,7 +245,7 @@ func configText(v any) string {
 // is an error, with path and exists still filled in.
 func configGetCore() (configGetResult, error) {
 	cp := configPathCore()
-	res := configGetResult{Path: cp.Path, Exists: cp.Exists, DefaultDatabase: config.DefaultDBPath()}
+	res := configGetResult{Path: cp.Path, Exists: cp.Exists, DefaultDatabase: config.DefaultDBPath(), DefaultOutDir: config.DefaultOutDir()}
 	c, raw := config.Defaults(), []byte(nil)
 	if cp.Exists {
 		f, err := os.Open(cp.Path)

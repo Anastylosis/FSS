@@ -112,6 +112,12 @@ func DefaultDBPath() string {
 	return filepath.Join(DataDir(), "fss.db")
 }
 
+// DefaultOutDir is the export folder `config init --db` writes: next to the
+// default database.
+func DefaultOutDir() string {
+	return filepath.Join(filepath.Dir(DefaultDBPath()), "export")
+}
+
 // DataDir is where fss keeps its own data on this platform: the XDG data
 // directory (~/.local/share/fss, ~/Library/Application Support/fss,
 // %LOCALAPPDATA%\fss). It holds the default database and fss forget's trash.
