@@ -3,6 +3,8 @@ package scraper
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -143,9 +145,15 @@ func TestPaginate_repeatPageStops(t *testing.T) {
 		return PageResult{Scenes: []models.Scene{scene("x"), scene("y")}}, nil
 	}
 
+	var warned strings.Builder
+	warnWriter = &warned
+	t.Cleanup(func() { warnWriter = os.Stderr })
 	Paginate(context.Background(), ListOpts{}, "test", out, fetchPage)
 	close(out)
 
+	if got := warned.String(); !strings.HasPrefix(got, "[warn] test: page 2 repeats") || strings.Count(got, "\n") != 1 {
+		t.Errorf("warning = %q", got)
+	}
 	if calls != 2 {
 		t.Errorf("fetched %d pages, want 2 (page 2 echoes page 1 → stop)", calls)
 	}

@@ -115,6 +115,8 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 			key := pageKey(result.Scenes)
 			if key != "" && slices.Contains(recentKeys, key) {
 				Debugf(1, "%s: page %d repeats a recent page's scenes, stopping", siteID, page)
+				_, _ = fmt.Fprintf(warnWriter, "[warn] %s: page %d repeats the scenes of an earlier page, so the walk stopped there; "+
+					"the site may be ignoring the page number, and scenes past this page were not fetched.\n", siteID, page)
 				return
 			}
 			recentKeys = append(recentKeys, key)
