@@ -37,6 +37,13 @@ are on the [releases page](https://github.com/Anastylosis/FSS/releases/latest).
 [docs/install.md](docs/install.md) has step-by-step commands for each.
 `fss version --update` keeps a copy up to date.
 
+## Desktop app
+
+Prefer not to use a terminal? There is a desktop app for Windows, macOS and
+Linux. It includes fss, and you add and update studios by clicking. Download it
+from the [releases page](https://github.com/Anastylosis/FSS/releases) (look for
+"FSS GUI"). [docs/gui.md](docs/gui.md) covers installing it and using it.
+
 ## Quick start
 
 ```bash
