@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -111,13 +112,17 @@ func configSetCore(args []string, unset bool) (configSetResult, error) {
 	if err != nil {
 		return configSetResult{}, withCode(codeConfig, err)
 	}
-	old, err := config.Parse(before, path)
-	if err != nil {
-		return configSetResult{}, withReason(codeConfig, config.EditUnreadable, fmt.Errorf("the config file cannot be read, so it was not changed: %w", err))
-	}
 	after, err := config.SetKey(before, key, value, unset)
 	if err != nil {
 		return configSetResult{}, editError(err)
+	}
+	old, err := config.Parse(before, path)
+	if err != nil {
+		reason := config.EditUnreadable
+		if strings.Contains(err.Error(), "already defined") {
+			reason = config.EditDuplicateKey
+		}
+		return configSetResult{}, withReason(codeConfig, reason, fmt.Errorf("the config file cannot be read, so it was not changed: %w", err))
 	}
 	next, err := config.VerifyEdit(before, after, path, key, value, unset)
 	if err != nil {
@@ -187,6 +192,13 @@ type configGetResult struct {
 var configGetKeys = []string{"db", "delay", "output", "out_dir"}
 
 func runConfigGet(cmd *cobra.Command, args []string) error {
+	if len(args) == 1 && !slices.Contains(configGetKeys, args[0]) {
+		err := withCode(codeInvalidArgs, fmt.Errorf("%q is not one of %s", args[0], strings.Join(configGetKeys, ", ")))
+		if jsonMode(cmd) {
+			return emitJSON(cmd, nil, err)
+		}
+		return err
+	}
 	res, err := configGetCore()
 	if jsonMode(cmd) {
 		if err != nil {
@@ -199,9 +211,6 @@ func runConfigGet(cmd *cobra.Command, args []string) error {
 	}
 	keys := configGetKeys
 	if len(args) == 1 {
-		if _, ok := res.Values[args[0]]; !ok {
-			return withCode(codeInvalidArgs, fmt.Errorf("%q is not one of %s", args[0], strings.Join(configGetKeys, ", ")))
-		}
 		v := res.Values[args[0]]
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), configText(v.Value))
 		return nil
