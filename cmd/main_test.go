@@ -3,6 +3,8 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/adrg/xdg"
@@ -23,12 +25,19 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
-		_ = os.Setenv(k, dir+"/"+k)
+	// The *_DIRS pair must be set, not unset: unset, they fall back to system
+	// folders, which on Windows include the user's own Roaming profile.
+	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS"} {
+		_ = os.Setenv(k, filepath.Join(dir, k))
 	}
-	_ = os.Unsetenv("XDG_CONFIG_DIRS")
 	_ = os.Unsetenv("FSS_LANG")
 	xdg.Reload()
+	for _, d := range append([]string{xdg.ConfigHome, xdg.DataHome}, xdg.ConfigDirs...) {
+		if !strings.HasPrefix(d, dir) {
+			fmt.Fprintf(os.Stderr, "test config folder %s is outside the scratch dir %s\n", d, dir)
+			os.Exit(1)
+		}
+	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
