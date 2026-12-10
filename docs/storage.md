@@ -521,7 +521,8 @@ the files this restore created are removed again, each only while it is still
 the trashed copy, and the line is cleared when nothing of the studio is left.
 If the process is killed instead, the line stays, and the next restore finishes
 that studio, but only when every file under the studio's names is byte for byte
-its trashed copy and no other file names the studio. That check, not the line,
+its trashed copy (an empty file counts as absent, as a killed write without hard
+links leaves one) and no other file names the studio. That check, not the line,
 is what makes it safe: finishing writes no file that is already there, merges
 runs by start time and puts the acknowledgement back only if there is none, so
 a line left over from an older restore cannot overwrite anything. A line that

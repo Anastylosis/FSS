@@ -267,8 +267,9 @@ const (
 
 // leftover reports (flat) that the files the store holds for e are what an
 // earlier restore wrote before it stopped: each one is byte for byte its
-// trashed copy, and no other file names the studio. Redoing the restore then
-// writes nothing over them, so a stale restoring.log line is harmless.
+// trashed copy (or empty, which counts as absent), and no other file names
+// the studio. Redoing the restore then writes nothing over them, so a stale
+// restoring.log line is harmless.
 func (rs *restorer) leftover(e trashStudio) (bool, error) {
 	key := store.KeyFor(e.URL)
 	rels, dsts := rs.flatFiles(e)
@@ -279,6 +280,12 @@ func (rs *restorer) leftover(e trashStudio) (bool, error) {
 			if err != nil {
 				return false, err
 			}
+			continue
+		}
+		// A killed no-hard-link write leaves an empty placeholder.
+		if empty, err := emptyFile(dst); err != nil {
+			return false, err
+		} else if empty {
 			continue
 		}
 		if same, err := sameAsTrash(rs.dir, rels[i], dst); err != nil || !same {
