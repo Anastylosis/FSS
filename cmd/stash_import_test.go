@@ -434,24 +434,6 @@ func TestDiffStrings_noneNew(t *testing.T) {
 	}
 }
 
-func TestExtractTagIDs(t *testing.T) {
-	tags := []stash.Tag{{ID: "10", Name: "POV"}, {ID: "20", Name: "MILF"}}
-	got := extractTagIDs(tags)
-	want := []string{"10", "20"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
-func TestExtractPerfIDs(t *testing.T) {
-	perfs := []stash.Performer{{ID: "1", Name: "Alice"}, {ID: "2", Name: "Bob"}}
-	got := extractPerfIDs(perfs)
-	want := []string{"1", "2"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
 func TestDedup(t *testing.T) {
 	got := dedup([]string{"a", "b", "a", "c", "b"})
 	want := []string{"a", "b", "c"}
@@ -967,22 +949,23 @@ func lookupServer(t *testing.T, exists map[string]bool, aliases map[string]bool,
 		w.Header().Set("Content-Type", "application/json")
 		hit := (byAlias && aliases[value]) || (!byAlias && exists[value])
 		body := `{"tags":[]}`
+		item := fmt.Sprintf(`{"id":"1","name":%q,"aliases":[%q]}`, value, value)
 		switch {
 		case strings.Contains(req.Query, "findTags"):
 			if hit {
-				body = `{"findTags":{"tags":[{"id":"1","name":"x"}]}}`
+				body = `{"findTags":{"tags":[` + item + `]}}`
 			} else {
 				body = `{"findTags":{"tags":[]}}`
 			}
 		case strings.Contains(req.Query, "findPerformers"):
 			if hit {
-				body = `{"findPerformers":{"performers":[{"id":"1","name":"x"}]}}`
+				body = `{"findPerformers":{"performers":[` + item + `]}}`
 			} else {
 				body = `{"findPerformers":{"performers":[]}}`
 			}
 		case strings.Contains(req.Query, "findStudios"):
 			if hit {
-				body = `{"findStudios":{"studios":[{"id":"1","name":"x"}]}}`
+				body = `{"findStudios":{"studios":[` + item + `]}}`
 			} else {
 				body = `{"findStudios":{"studios":[]}}`
 			}
@@ -1035,7 +1018,7 @@ func TestEntityLookupCachesByName(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		queries++
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(w, `{"data":{"findTags":{"tags":[{"id":"1","name":"x"}]}}}`)
+		_, _ = fmt.Fprint(w, `{"data":{"findTags":{"tags":[{"id":"1","name":"Same"}]}}}`)
 	}))
 	defer ts.Close()
 

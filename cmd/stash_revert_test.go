@@ -167,9 +167,12 @@ func TestComputeRevert_urlsRemovesAdded(t *testing.T) {
 
 	in, _, _ := computeRevert(entry, current, nil)
 
-	want := []string{"https://user-added.example/x"}
-	if !reflect.DeepEqual(in.scene.URLs, want) {
-		t.Errorf("got %v, want %v", in.scene.URLs, want)
+	want := []string{"https://manyvids.com/foo", "https://c4s.com/bar"}
+	if !reflect.DeepEqual(in.removeURLs, want) {
+		t.Errorf("removeURLs = %v, want %v", in.removeURLs, want)
+	}
+	if in.scene.URLs != nil {
+		t.Errorf("URLs must go through RemoveSceneURLs, not the update: %v", in.scene.URLs)
 	}
 }
 
@@ -372,26 +375,6 @@ func TestSubtractIDsPreservesOrder(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("subtractIDs = %v, want %v", got, want)
 		}
-	}
-}
-
-func TestCurrentTagAndPerfIDs(t *testing.T) {
-	ss := stash.Scene{
-		Tags:       []stash.Tag{{ID: "t1"}, {ID: "t2"}},
-		Performers: []stash.Performer{{ID: "p1"}},
-	}
-	if got := currentTagIDs(ss); len(got) != 2 || got[0] != "t1" || got[1] != "t2" {
-		t.Errorf("currentTagIDs = %v", got)
-	}
-	if got := currentPerfIDs(ss); len(got) != 1 || got[0] != "p1" {
-		t.Errorf("currentPerfIDs = %v", got)
-	}
-	empty := stash.Scene{}
-	if got := currentTagIDs(empty); len(got) != 0 {
-		t.Errorf("currentTagIDs(empty) = %v", got)
-	}
-	if got := currentPerfIDs(empty); len(got) != 0 {
-		t.Errorf("currentPerfIDs(empty) = %v", got)
 	}
 }
 
