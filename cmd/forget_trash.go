@@ -185,7 +185,7 @@ func writeDurableMode(path string, data []byte, mtime time.Time, replace bool) e
 		if err := os.Rename(name, path); err != nil {
 			return err
 		}
-	} else if err := linkNew(name, path, data); err != nil {
+	} else if err := linkNew(name, path); err != nil {
 		return err
 	}
 	if !mtime.IsZero() {
@@ -195,29 +195,32 @@ func writeDurableMode(path string, data []byte, mtime time.Time, replace bool) e
 	return nil
 }
 
+// osLink is a seam for tests that need the no-hard-link fallback.
+var osLink = os.Link
+
 // linkNew publishes the synced temp file at path without replacing anything:
 // a hard link, or where the filesystem has none (FAT, some network shares) an
-// exclusive create and copy.
-func linkNew(tmp, path string, data []byte) error {
-	err := os.Link(tmp, path)
+// empty exclusive placeholder that the temp file is then renamed over, so the
+// name is empty for an instant or complete, never partial.
+func linkNew(tmp, path string) error {
+	err := osLink(tmp, path)
 	if err == nil || errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	f, cerr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if cerr != nil {
-		return cerr
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
 	}
-	_, werr := f.Write(data)
-	if werr == nil {
-		werr = f.Sync()
-	}
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
+	if err := f.Close(); err != nil {
 		_ = os.Remove(path)
+		return err
 	}
-	return werr
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	store.SyncDir(filepath.Dir(path))
+	return nil
 }
 
 func writeManifest(dir string, m trashManifest) error {

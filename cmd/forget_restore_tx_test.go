@@ -551,19 +551,70 @@ func TestWriteDurableNewDoesNotReplace(t *testing.T) {
 	if b, _ := os.ReadFile(p); string(b) != "one" {
 		t.Errorf("content %q", b)
 	}
-	// The exclusive-create fallback, used where hard links are unavailable.
-	q := filepath.Join(t.TempDir(), "b.json")
-	if err := os.WriteFile(q, []byte("x"), 0o600); err != nil {
+}
+
+func noHardLinks(t *testing.T) {
+	t.Helper()
+	old := osLink
+	osLink = func(string, string) error { return errors.New("links not supported") }
+	t.Cleanup(func() { osLink = old })
+}
+
+func tempsIn(t *testing.T, dir string) (n int) {
+	t.Helper()
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".fss-tmp-") {
+			n++
+		}
+	}
+	return n
+}
+
+// Where hard links are unavailable the name is never left partial.
+func TestWriteDurableNewWithoutHardLinks(t *testing.T) {
+	noHardLinks(t)
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.json")
+	if err := writeDurableNew(p, []byte("copy"), time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := linkNew(filepath.Join(t.TempDir(), "missing"), q, []byte("y")); !errors.Is(err, fs.ErrExist) {
-		t.Errorf("fallback over an existing file: %v", err)
+	if b, _ := os.ReadFile(p); string(b) != "copy" {
+		t.Errorf("content %q", b)
 	}
-	r := filepath.Join(t.TempDir(), "c.json")
-	if err := linkNew(filepath.Join(t.TempDir(), "missing"), r, []byte("copy")); err != nil {
+	if err := writeDurableNew(p, []byte("two"), time.Time{}); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("over an existing file: %v", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "copy" {
+		t.Errorf("existing file changed: %q", b)
+	}
+	if n := tempsIn(t, dir); n != 0 {
+		t.Errorf("%d temp files left", n)
+	}
+	// A failure after the placeholder was made leaves no file.
+	q := filepath.Join(dir, "b.json")
+	if err := linkNew(filepath.Join(dir, "missing"), q); err == nil {
+		t.Error("expected an error for a missing temp file")
+	}
+	if _, err := os.Lstat(q); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("placeholder left behind: %v", err)
+	}
+}
+
+// A zero-length file under a studio's name carries no data: the studio is
+// absent and a restore brings it back.
+func TestForgetFlatRestoreTreatsAnEmptyFileAsAbsent(t *testing.T) {
+	forgetEnv(t)
+	dir, want := flatForgotten(t)
+	empty := filepath.Join(dir, store.Slugify(targetURL)+".json")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(r); string(b) != "copy" {
-		t.Errorf("fallback content %q", b)
+	res, err := doRestore(t, forgetOpts{db: noDB(), outDir: dir})
+	if err != nil || res.Restore.Studios[0].Status != forgetRestored {
+		t.Fatalf("%+v, %v", res.Restore.Studios, err)
+	}
+	if got := readFiles(t, dir); !equalMaps(got, want) {
+		t.Errorf("after the restore: %v, want %v", got, want)
 	}
 }
