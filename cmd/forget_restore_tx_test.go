@@ -618,3 +618,46 @@ func TestForgetFlatRestoreTreatsAnEmptyFileAsAbsent(t *testing.T) {
 		t.Errorf("after the restore: %v, want %v", got, want)
 	}
 }
+
+// A restore killed between a placeholder and its rename leaves an empty file
+// beside a complete one; the redo restores the studio instead of skipping it.
+func TestForgetFlatRedoReplacesAnEmptyPlaceholder(t *testing.T) {
+	root := forgetEnv(t)
+	dir, flat := flatStore(t)
+	if err := flat.Save(store.KeyFor(targetURL), targetScenes()); err != nil {
+		t.Fatal(err)
+	}
+	writeInventoryFile(t, dir, "variant.json", targetURL, 1)
+	want := readFiles(t, dir)
+	if _, err := forgetCore(context.Background(), nil, forgetOpts{urls: []string{targetURL}, db: noDB(), outDir: dir, apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	forgetNow = func() time.Time { return restoreClock }
+	noHardLinks(t)
+	n := 0
+	beforeRestoreWrite = func(dst string) {
+		if n++; n == 2 {
+			_ = os.WriteFile(dst, nil, 0o600)
+			panic("killed")
+		}
+	}
+	t.Cleanup(func() { beforeRestoreWrite = nil })
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = doRestore(t, forgetOpts{db: noDB(), outDir: dir})
+	}()
+	beforeRestoreWrite = nil
+	if !readRestoring(filepath.Join(root, trashName))[targetURL] {
+		t.Fatal("the killed restore left no mark")
+	}
+	if got := readFiles(t, dir); len(got) != len(want) || equalMaps(got, want) {
+		t.Fatalf("setup: want one empty file, got %v", got)
+	}
+	res, err := doRestore(t, forgetOpts{db: noDB(), outDir: dir})
+	if err != nil || res.Restore.Studios[0].Status != forgetRestored {
+		t.Fatalf("%+v, %v", res.Restore.Studios, err)
+	}
+	if got := readFiles(t, dir); !equalMaps(got, want) {
+		t.Errorf("after the redo: %v, want %v", got, want)
+	}
+}
