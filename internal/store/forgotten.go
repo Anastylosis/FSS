@@ -145,7 +145,8 @@ func clearForgotten(q execQuerier, key StudioKey) error {
 }
 
 func clearForgottenURL(q execQuerier, url string) error {
-	if ok, err := tableExists(q, ForgottenTable); err != nil || !ok {
+	// A table of another shape is ignored, as reads do: it cannot fail a save.
+	if _, current, err := forgottenShape(q); err != nil || !current {
 		return err
 	}
 	_, err := q.Exec(`DELETE FROM forgotten_studios WHERE studio_url = ?`, url)

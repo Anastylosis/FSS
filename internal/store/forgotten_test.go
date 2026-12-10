@@ -252,3 +252,21 @@ func TestUpsertStudioIsOneTransaction(t *testing.T) {
 		t.Errorf("the studio row was written despite the error: %+v", studios)
 	}
 }
+
+// A forgotten_studios table of a foreign shape never stops a save or an import.
+func TestForeignForgottenTableDoesNotFailASave(t *testing.T) {
+	s, _ := openTestSQLite(t)
+	if _, err := s.db.Exec(`CREATE TABLE forgotten_studios(url, at)`); err != nil {
+		t.Fatal(err)
+	}
+	key := KeyFor("https://a.example.com")
+	if err := s.Save(key, []models.Scene{{ID: "1", SiteID: "a", Title: "t", URL: "u", ScrapedAt: time.Now()}}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if err := s.UpsertStudio(key, models.Studio{SiteID: "a", Name: "A", AddedAt: time.Now()}); err != nil {
+		t.Fatalf("UpsertStudio: %v", err)
+	}
+	if fp, _ := s.Footprint(key); fp.Scenes != 1 || fp.Studio == nil {
+		t.Errorf("not saved: %+v", fp)
+	}
+}
