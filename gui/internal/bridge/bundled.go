@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -32,9 +33,10 @@ func insideAppBundle(exePath string) bool {
 // self-update never rewrites the signed bundle. An existing copy is replaced
 // when the bundled fss is a newer release (judged by `fss version
 // --offline` of both) or the copy cannot run, never when it is older or equal:
-// the user may have updated it. Elsewhere the bundled binary is used in place. found is false
-// when nothing is bundled. When the copy fails, the in-bundle path is returned
-// with the error.
+// the user may have updated it. A copy whose probe timed out is kept, and a
+// copy is replaced for not running at most once per run. Elsewhere the bundled
+// binary is used in place. found is false when nothing is bundled. When the
+// copy fails, the in-bundle path is returned with the error.
 func ResolveBundled(goos, exePath, supportDir string) (path string, found bool, err error) {
 	return ResolveBundledWith(goos, exePath, supportDir, probeVersion)
 }
@@ -66,7 +68,10 @@ func ResolveBundledWith(goos, exePath, supportDir string, version func(path stri
 	return dest, true, nil
 }
 
-var checkedPairs sync.Map
+var (
+	checkedPairs sync.Map
+	replacedDest sync.Map
+)
 
 // fileKey identifies a file's content well enough to know it was looked at.
 func fileKey(p string) string {
@@ -78,9 +83,11 @@ func fileKey(p string) string {
 }
 
 // shouldRefresh is true when the copy cannot run (and the bundled fss can) or
-// when both versions are plain releases and the bundled one is higher. Each
-// pair of files is probed once per run, whatever the outcome, because the
-// lookup runs before every call.
+// when both versions are plain releases and the bundled one is higher. A copy
+// whose probe timed out may only be slow (a newer one being scanned), so it is
+// kept, and a copy that cannot run is replaced once per run per path, so one
+// that still fails is not copied again. Each pair of files is probed once per
+// run, whatever the outcome, because the lookup runs before every call.
 func shouldRefresh(bundled, dest string, version func(string) (string, error)) bool {
 	key := fileKey(bundled) + "#" + fileKey(dest)
 	if _, seen := checkedPairs.LoadOrStore(key, struct{}{}); seen {
@@ -92,7 +99,11 @@ func shouldRefresh(bundled, dest string, version func(string) (string, error)) b
 	}
 	dv, err := version(dest)
 	if err != nil {
-		return true
+		if errors.Is(err, context.DeadlineExceeded) {
+			return false
+		}
+		_, again := replacedDest.LoadOrStore(dest, struct{}{})
+		return !again
 	}
 	b, ok1 := parseSemver(bv)
 	d, ok2 := parseSemver(dv)

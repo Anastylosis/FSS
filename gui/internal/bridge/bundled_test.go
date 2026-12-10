@@ -1,6 +1,8 @@
 package bridge
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -227,5 +229,59 @@ func TestResolveBundledMacBrokenBundleLeavesTheCopyAndProbesOnce(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("probed %d times, want 1", n)
+	}
+}
+
+func TestResolveBundledMacTimedOutProbeKeepsTheCopy(t *testing.T) {
+	exe, bundled := macBundle(t)
+	support := t.TempDir()
+	dest := filepath.Join(support, "FSS", "bin", "fss")
+	writeFile(t, dest, "user-newer", 0o755)
+	probe := func(p string) (string, error) {
+		if p == bundled {
+			return "v1.40.0", nil
+		}
+		return "", fmt.Errorf("fss version --offline: %w", context.DeadlineExceeded)
+	}
+	if _, _, err := ResolveBundledWith("darwin", exe, support, probe); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(dest); string(b) != "user-newer" {
+		t.Errorf("copy = %q, want it untouched", b)
+	}
+}
+
+func TestResolveBundledMacStillFailingCopyReplacedOnce(t *testing.T) {
+	exe, bundled := macBundle(t)
+	support := t.TempDir()
+	dest := filepath.Join(support, "FSS", "bin", "fss")
+	writeFile(t, dest, "broken", 0o755)
+	probes, copies := 0, 0
+	probe := func(p string) (string, error) {
+		probes++
+		if p == bundled {
+			return "v1.40.0", nil
+		}
+		return "", os.ErrInvalid
+	}
+	var mtime time.Time
+	for i := 0; i < 5; i++ {
+		if _, _, err := ResolveBundledWith("darwin", exe, support, probe); err != nil {
+			t.Fatal(err)
+		}
+		if fi, _ := os.Stat(dest); !fi.ModTime().Equal(mtime) {
+			mtime = fi.ModTime()
+			copies++
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if copies != 1 {
+		t.Errorf("copied %d times over 5 calls, want 1", copies)
+	}
+	if b, _ := os.ReadFile(dest); string(b) != "bundled" {
+		t.Errorf("copy = %q, want the bundled one", b)
+	}
+	if probes > 4 {
+		t.Errorf("probed %d times, want at most 4", probes)
 	}
 }
