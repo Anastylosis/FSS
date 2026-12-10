@@ -105,6 +105,19 @@ func TestCreateConfigFileNeverReplaces(t *testing.T) {
 	}
 }
 
+func TestCreateConfigFileTreatsAnEmptyFileAsAbsent(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := createConfigFile(p, []byte("a: 1\n")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "a: 1\n" {
+		t.Errorf("content %q", b)
+	}
+}
+
 func TestListStudiosLimitMessageMatchesBehaviour(t *testing.T) {
 	_, err := loadStudioPageForTest(listStudiosOpts{limit: -1})
 	if err == nil || !strings.Contains(err.Error(), "0 (the default, 50) or between 1 and 500") {

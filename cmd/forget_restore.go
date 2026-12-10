@@ -188,14 +188,32 @@ func (rs *restorer) present(e trashStudio) (bool, error) {
 	}
 	_, dsts := rs.flatFiles(e)
 	for _, p := range dsts {
-		if _, err := os.Lstat(p); err == nil {
-			return true, nil
-		} else if !errors.Is(err, fs.ErrNotExist) {
+		if empty, err := emptyFile(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, err
+		} else if err == nil && !empty {
+			return true, nil
 		}
 	}
 	files, err := rs.flat.StudioFiles(key)
-	return len(files) > 0, err
+	if err != nil {
+		return false, err
+	}
+	for _, f := range files {
+		if empty, err := emptyFile(f.Path); err != nil || !empty {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// emptyFile reports whether p is a zero-length regular file: it carries no
+// data, so a crashed write there does not make a studio present.
+func emptyFile(p string) (bool, error) {
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return false, err
+	}
+	return fi.Mode().IsRegular() && fi.Size() == 0, nil
 }
 
 // provenRemoved reports, for a studio whose delete began and is not marked
@@ -596,9 +614,13 @@ func (rs *restorer) putBackFiles(e trashStudio) (created map[string]string, kept
 		if err != nil {
 			return created, kept, err
 		}
-		if _, err := os.Lstat(dsts[i]); err == nil {
+		if empty, err := emptyFile(dsts[i]); err == nil && !empty {
 			kept = true
 			continue
+		} else if err == nil {
+			if err := os.Remove(dsts[i]); err != nil {
+				return created, kept, err
+			}
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return created, kept, err
 		}

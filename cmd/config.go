@@ -142,8 +142,13 @@ func withOutDirSet(body, dir string) (string, error) {
 // createConfigFile writes a new file without ever replacing one: an
 // interrupted write leaves no partial config behind.
 func createConfigFile(path string, body []byte) error {
-	if _, err := os.Lstat(path); err == nil {
-		return withReason(codeConfig, "exists", fmt.Errorf("config already exists at %s", path))
+	if empty, err := emptyFile(path); err == nil {
+		if !empty {
+			return withReason(codeConfig, "exists", fmt.Errorf("config already exists at %s", path))
+		}
+		if err := os.Remove(path); err != nil {
+			return fmt.Errorf("replacing the empty config: %w", err)
+		}
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
