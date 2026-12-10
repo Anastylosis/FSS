@@ -182,7 +182,7 @@
     <Details summary="Details" text={logText} />
     <Details summary="Details (open)" text={logText} open />
     <div class="row">
-      <Button onclick={() => toasts.push('Removed 2 studios from your library.', { action: { label: 'Undo', run: () => toasts.push('Restored 2 studios.', { kind: 'success' }) } })}>Toast with Undo</Button>
+      <Button onclick={() => toasts.push('Removed 2 studios from your library.', { action: { label: 'Undo', run: () => toasts.push('Brought back 2 studios.', { kind: 'success' }) } })}>Toast with Undo</Button>
       <Button onclick={() => toasts.push('Northlight Studio is up to date.', { kind: 'success' })}>Success toast</Button>
       <Button onclick={() => toasts.push('Could not reach the site. Try again later.', { kind: 'error' })}>Error toast</Button>
     </div>

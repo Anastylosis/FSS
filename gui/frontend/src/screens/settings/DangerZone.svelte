@@ -9,7 +9,7 @@
   let { hasLibrary }: Props = $props();
 
   const last = $derived(removal.last);
-  const clearLock = $derived(removal.lockReason || (hasLibrary ? '' : 'There is no library to clear yet.'));
+  const clearLock = $derived(removal.lockReasonInSettings || (hasLibrary ? '' : 'There is no library to clear yet.'));
 
   $effect(() => {
     if (removal.supported) void removal.refreshLast();
@@ -38,7 +38,7 @@
   {#if removal.supported && (hasLibrary || last?.backup)}
     <Row label="Last removal">
       {#if last?.backup}
-        <p>{lastRemovalText(last.backup, last.restorable, when(last.backup.createdAt))}</p>
+        <p>{lastRemovalText(last.backup, last.restorable, when(last.backup.createdAt), last.studios ?? [])}</p>
         {#if last.error}<p class="hint">fss could not check what Undo would bring back.</p>{/if}
       {:else if removal.lastError}
         <p class="hint">Could not check for removed studios.</p>
@@ -50,8 +50,8 @@
       {#snippet action()}
         {#if last?.backup}
           {@const name = last.backup.name}
-          <span title={removal.lockReason || (last.restorable ? '' : 'Everything in it is back in your library.')}>
-            <Button disabled={!!removal.lockReason || (last.restorable === 0 && !last.error)} onclick={() => void removal.undo(name)}>
+          <span title={removal.lockReasonInSettings || (last.restorable ? '' : 'Undo has nothing to bring back.')}>
+            <Button disabled={!!removal.lockReasonInSettings || (last.restorable === 0 && !last.error)} onclick={() => void removal.undo(name)}>
               {#snippet icon()}<Icon name="undo" size={18} />{/snippet}
               Undo last removal
             </Button>

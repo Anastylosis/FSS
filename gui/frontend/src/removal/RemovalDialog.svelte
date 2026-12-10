@@ -4,7 +4,7 @@
   import { removal } from '../lib/removal.svelte';
   import { setup } from '../lib/setup.svelte';
   import { FILES_HELD } from '../lib/exportFolderModel';
-  import { confirmText, DELETE_WORD, formatBytes, plural, TRASH_DAYS, type Row } from '../lib/removalModel';
+  import { confirmText, DELETE_WORD, FILES_WARNING, formatBytes, plural, TRASH_DAYS, undoOffer, type Row } from '../lib/removalModel';
 
   const c = $derived(removal.confirmation);
   const result = $derived(removal.result);
@@ -32,6 +32,7 @@
           {#if scenesShown}<span class="num muted">{r.label}</span>{:else}<StatusPill tone={r.tone} label={r.label} />{/if}
         </div>
         {#if r.note}<p class="note">{r.note}</p>{/if}
+        {#if r.detail}<div class="rowdetail"><Details summary="Details" text={r.detail} /></div>{/if}
       </li>
     {/each}
   </ul>
@@ -65,13 +66,14 @@
             checked={removal.files}
             disabled={removal.busy || setup.folderPrompt}
             onchange={(e) => removal.setFiles(e.currentTarget.checked)}
-            hint={setup.folderPrompt ? FILES_HELD : 'Undo cannot bring exported files back.'}
+            hint={setup.folderPrompt ? FILES_HELD : undefined}
           >Also delete exported JSON/CSV files</Checkbox>
-          {#if removal.files}
+          {#if removal.files && !setup.folderPrompt}
+            <Banner kind="warning">{FILES_WARNING}</Banner>
             <p class="muted" aria-live="polite">{removal.rechecking ? 'Counting exported files…' : c.exports ? `${plural(c.exports, 'exported file', 'exported files')} will be deleted.` : 'There are no exported files to delete.'}</p>
           {/if}
           {#if c.all}
-            <TextInput label={`Type ${DELETE_WORD} to confirm`} bind:value={removal.typed} autocomplete="off" autocapitalize="off" spellcheck={false} disabled={removal.busy} />
+            <TextInput label={`Type ${DELETE_WORD} in capitals to confirm`} bind:value={removal.typed} autocomplete="off" autocapitalize="off" spellcheck={false} disabled={removal.busy} />
           {/if}
           {#if removal.lockReason && !removal.busy}<p class="muted">{removal.lockReason}</p>{/if}
         {/if}
@@ -80,47 +82,52 @@
         <div class="wait" role="status"><Spinner size={20} /><span>{c?.all ? 'Clearing your library… This can take a while.' : 'Removing…'}</span></div>
       {/if}
     {:else if removal.phase === 'removed'}
-      {@render failure()}
-      {#if result}
-        <div class="outcome" role="status">
-          <p class="lead">{result.headline}</p>
-          {#each result.notes as n (n)}<p>{n}</p>{/each}
-        </div>
-        {#if result.rows.length && (!removal.all || result.failed || result.notFound || result.extra)}{@render rows(result.rows, false)}{/if}
-        {#if trashName}<p>Changed your mind? Undo brings {removal.all ? 'your library' : result.removed === 1 ? 'it' : 'them'} back for the next {TRASH_DAYS} days.</p>{/if}
-      {/if}
+      <div class="result" data-autofocus tabindex="-1">
+        {@render failure()}
+        {#if result}
+          <div class="outcome" role="status">
+            <p class="lead">{result.headline}</p>
+            {#each result.notes as n (n)}<p>{n}</p>{/each}
+          </div>
+          {#if result.rows.length && (!removal.all || result.failed || result.notFound || result.extra)}{@render rows(result.rows, false)}{/if}
+          {#if trashName}<p>{undoOffer({ all: removal.all, removed: result.removed, exportsRemoved: result.exportsRemoved })}</p>{/if}
+          {#if result.details}<Details summary="Details" text={result.details} />{/if}
+        {/if}
+      </div>
     {:else if removal.phase === 'undoing'}
       <div class="wait" role="status"><Spinner size={20} /><span>Bringing studios back…</span></div>
     {:else if removal.phase === 'undone'}
-      {@render failure()}
-      {#if undoResult}
-        <div class="outcome" role="status">
-          <p class="lead">{undoResult.headline}</p>
-          {#each undoResult.notes as n (n)}<p>{n}</p>{/each}
-        </div>
-        {#if undoResult.rows.length}{@render rows(undoResult.rows, false)}{/if}
-      {/if}
+      <div class="result" data-autofocus tabindex="-1">
+        {@render failure()}
+        {#if undoResult}
+          <div class="outcome" role="status">
+            <p class="lead">{undoResult.headline}</p>
+            {#each undoResult.notes as n (n)}<p>{n}</p>{/each}
+          </div>
+          {#if undoResult.rows.length}{@render rows(undoResult.rows, false)}{/if}
+        {/if}
+      </div>
     {/if}
   </div>
   {#snippet footer()}
     {#if removal.phase === 'checking' || removal.phase === 'confirm' || removal.phase === 'removing'}
       <Button data-autofocus onclick={() => removal.close()} disabled={removal.busy}>Cancel</Button>
       {#if c && !c.nothing}
-        <Button variant="danger" disabled={!removal.canConfirm && !removal.busy} loading={removal.busy} onclick={() => void removal.confirm()}>
-          {#snippet icon()}<Icon name="trash" size={18} />{/snippet}
-          {c.all ? 'Clear library' : `Remove ${plural(c.studios, 'studio', 'studios')}`}
+        <Button variant="danger" disabled={!removal.canConfirm} onclick={() => void removal.confirm()}>
+          {#snippet icon()}{#if removal.busy}<Spinner size={18} />{:else}<Icon name="trash" size={18} />{/if}{/snippet}
+          {#if removal.busy}{c.all ? 'Clearing…' : 'Removing…'}{:else}{c.all ? `Clear library (${plural(c.studios, 'studio', 'studios')})` : `Remove ${plural(c.studios, 'studio', 'studios')}`}{/if}
         </Button>
       {/if}
     {:else if removal.phase === 'removed'}
       {#if trashName}
         <Button disabled={!!removal.lockReason} onclick={() => void removal.undo(trashName)}>
           {#snippet icon()}<Icon name="undo" size={18} />{/snippet}
-          Undo
+          Undo removal
         </Button>
       {/if}
-      <Button variant="primary" data-autofocus onclick={() => removal.close()}>Close</Button>
+      <Button variant="primary" onclick={() => removal.close()}>Close</Button>
     {:else}
-      <Button variant="primary" data-autofocus disabled={removal.busy} onclick={() => removal.close()}>Close</Button>
+      <Button variant="primary" disabled={removal.busy} onclick={() => removal.close()}>Close</Button>
     {/if}
   {/snippet}
 </Dialog>
@@ -136,5 +143,7 @@
   .rows li:first-child { border-top: 0; }
   .line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
   .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .result { display: flex; flex-direction: column; gap: var(--space-3); outline: none; }
+  .rowdetail { margin-top: var(--space-2); }
   .note { margin-top: var(--space-1); font-size: var(--text-xs); color: var(--text-2); overflow-wrap: anywhere; }
 </style>

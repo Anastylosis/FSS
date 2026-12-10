@@ -3,7 +3,7 @@
 import { errorDetail, lastRemoval, removePreview, removeStudios, toBridgeError, undoRemove, type BridgeError, type LastRemoval, type RemoveOutcome, type RemoveRequest } from './api';
 import { scrape } from './scrape.svelte';
 import {
-  canConfirm, confirmationOf, failureOf, removalResultOf, removeLock, undoResultOf, SCRAPE_BLOCKED,
+  canConfirm, confirmationOf, failureOf, removalResultOf, removeLock, undoOffer, undoResultOf, SCRAPE_BLOCKED,
   type Message, type Outcome
 } from './removalModel';
 
@@ -34,7 +34,7 @@ class RemovalStore {
   failure = $state<Message | null>(null);
   failureDetail = $state('');
   /** The removal the Undo notice offers to undo, by the trash folder fss named for it. */
-  notice = $state<{ trashName: string; headline: string } | null>(null);
+  notice = $state<{ trashName: string; headline: string; offer: string } | null>(null);
   /** The newest backup of this library, as fss lists it. */
   last = $state<LastRemoval | null>(null);
   lastError = $state<BridgeError | null>(null);
@@ -55,6 +55,8 @@ class RemovalStore {
   get open() { return this.phase !== 'closed'; }
   /** Why nothing can be removed right now; '' when it can. */
   get lockReason() { return removeLock({ supported: this.supported, scrapeActive: scrape.active, removalBusy: this.busy }); }
+  /** The same reason worded for the Settings screen, which is where "Update fss" lives. */
+  get lockReasonInSettings() { return removeLock({ supported: this.supported, scrapeActive: scrape.active, removalBusy: this.busy }, true); }
   get confirmation() { return this.preview && !this.failure ? confirmationOf(asOutcome(this.preview), this.all) : null; }
   get canConfirm() {
     const blocked = this.phase !== 'confirm' || this.rechecking || scrape.active || !this.supported;
@@ -152,7 +154,10 @@ class RemovalStore {
       const o = await this.#driver.remove({ urls: this.all ? [] : c.targets, all: this.all, files: this.files });
       this.outcome = o;
       this.#fail(failureOf('remove', asOutcome(o), null), o.error);
-      if (o.trashName) this.notice = { trashName: o.trashName, headline: this.result?.headline ?? 'Studios were removed.' };
+      const r = this.result;
+      if (o.trashName && r) {
+        this.notice = { trashName: o.trashName, headline: r.headline, offer: undoOffer({ all: this.all, removed: r.removed, exportsRemoved: r.exportsRemoved }) };
+      }
     } catch (e) {
       const err = toBridgeError(e);
       this.outcome = null;

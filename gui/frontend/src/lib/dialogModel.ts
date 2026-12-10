@@ -13,3 +13,8 @@ export function closeAction(s: { open: boolean; dismissible: boolean; nativeOpen
 
 /** Escape must not reach the native dialog when the dialog must be answered. */
 export const blocksEscape = (key: string, dismissible: boolean): boolean => key === 'Escape' && !dismissible;
+
+/** A held Enter or Space repeats; on a dialog button that would press it again and again, so
+ *  a held key could dismiss a result nobody has read. */
+export const ignoresRepeat = (key: string, repeat: boolean, onButton: boolean): boolean =>
+  repeat && onButton && (key === 'Enter' || key === ' ');

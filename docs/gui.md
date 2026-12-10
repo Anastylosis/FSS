@@ -137,7 +137,7 @@ Then it checks your fss settings and decides what to ask.
 **You have never used fss.** The app shows **Set up your library**. Click **Set up my library**. The app creates:
 
 - A settings file (`config.yaml`) for fss.
-- A small database. This is your library. It stays on your computer and nothing is sent anywhere.
+- A library file (a small database). This is your library. It stays on your computer and nothing is sent anywhere.
 - An `export` folder next to the database. fss writes a JSON file for each studio here as well, so other programs can read your data.
 
 Where these are is listed in [Where things live](#where-things-live). The **Advanced** section on this screen shows the exact paths on your computer.
@@ -147,8 +147,8 @@ Where these are is listed in [Where things live](#where-things-live). The **Adva
 **You already use fss on the command line.** The app does not change your settings behind your back.
 
 - If your settings already turn the database on, the app opens straight to the Library. It shows the studios in that database.
-- If they do not, the app asks **Use a database for your library?** Choose **Use a database (recommended)** to turn it on. This changes one setting, `db`, in your fss config file. It also changes where `fss scrape` saves from the command line: into the database, with files still written as before. Choose **Not now** to leave everything as it is. The Library stays empty until you turn the database on. You can do it later in Settings, under Library settings, with **Turn on…**.
-- If you turn the database on and you have studio files in your output folder, the app offers **Bring in your existing studios?** The button **Import** copies them into the database. Your files are not changed. A large library can take several minutes. You can skip this and import later with **Import studio files…** in Settings.
+- If they do not, the app asks **Turn on your library?** Choose **Turn on the library (recommended)** to turn it on. This changes one setting, `db`, in your fss config file. It also changes where `fss scrape` saves from the command line: into the database, with files still written as before. Choose **Not now** to leave everything as it is. The Library stays empty until you turn the library on. You can do it later in Settings, under Library settings, with **Turn on…**.
+- If you turn the database on and you have studio files in your output folder, the app offers **Bring in your existing studios?** The button **Import** copies them into your library. Your files are not changed. A large library can take several minutes. You can skip this and import later with **Import studio files…** in Settings.
 
 If fss cannot read its settings file, the app says so, and changes nothing. Open the file with **Open the settings file**, fix it, and click **Try again**.
 
@@ -212,11 +212,11 @@ In the Library, click a studio to see its scenes. Type in **Search titles** to f
 1. In the Library, tick one or more studios.
 2. Click **Remove from library…**.
 3. The app shows what will be removed, with the number of studios and scenes. Nothing is removed until you confirm.
-4. Click the red button that names the count, such as **Remove 3 studios**.
+4. Click the red button that names the count, such as **Remove 3 studios**. While it works, the button says **Removing…**.
 
 The tick box **Also delete exported JSON/CSV files** is off by default. Leave it off to keep the files fss wrote for these studios. Turn it on to delete them too.
 
-Removing is not final. The app keeps a backup of what it removed for 30 days. Right after a removal, the Library shows a message with **Undo**. You can also use **Undo last removal** later, in Settings under **Danger zone**. Undo brings back studios that are not in the library now. A studio that you added again in the meantime is left as it is. **Undo cannot bring back exported files**, so if you ticked the box, the files are gone.
+Removing is not final. The app keeps a backup of what it removed for 30 days. Right after a removal, the Library shows a message with **Undo removal**. You can also use **Undo last removal** later, in Settings under **Danger zone**. Undo brings back studios that are not in the library now. A studio that you added again in the meantime is left as it is, and the result says so under **Details**. **Undo does not bring back exported files.** If you ticked the box, the app warns you first: the files are moved into the removal backup folder and kept there for 30 days, and you can copy them out of it by hand.
 
 You cannot remove studios while an update runs.
 
@@ -224,7 +224,7 @@ You cannot remove studios while an update runs.
 
 ### Clear the library
 
-To remove everything, open **Settings**, go to **Danger zone**, and click **Clear entire library…**. The app makes a backup copy of the database first and tells you how much disk space it needs. If there is too little room, nothing is removed. To confirm, type `DELETE` and click **Clear library**. As with removing studios, you can undo for 30 days, and exported files are not brought back if you choose to delete them.
+To remove everything, open **Settings**, go to **Danger zone**, and click **Clear entire library…**. The app makes a backup copy of the database first and tells you how much disk space it needs. If there is too little room, nothing is removed. To confirm, type `DELETE` in capitals and click **Clear library** (it shows the number of studios). As with removing studios, you can undo for 30 days, and exported files are not brought back by Undo if you choose to delete them.
 
 ### Settings
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -135,5 +136,26 @@ func TestRealClearAndUndo(t *testing.T) {
 	}
 	if n := studioTotal(t, e); n != 2 {
 		t.Fatalf("after undoing the clear: %d studios", n)
+	}
+}
+
+func TestRealLastRemovalThroughASymlinkedLibraryPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	ctx := context.Background()
+	e := realLibrary(t)
+	got, err := e.svc.Remove(ctx, RemoveRequest{URLs: []string{"https://a.example/x"}})
+	if err != nil || got.TrashName == "" {
+		t.Fatalf("remove: %+v %v", got, err)
+	}
+	link := filepath.Join(e.tmp, "link-to-data")
+	if err := os.Symlink(filepath.Join(e.data, "fss"), link); err != nil {
+		t.Fatal(err)
+	}
+	e.writeConfig(t, "db: '"+filepath.ToSlash(filepath.Join(link, "fss.db"))+"'\nout_dir: "+filepath.ToSlash(e.outDir)+"\n")
+	last, err := e.svc.LastRemoval(ctx)
+	if err != nil || last.Backup == nil || last.Backup.Name != got.TrashName || last.Restorable != 1 {
+		t.Fatalf("the same library through a symlink was not recognised: %+v %v", last, err)
 	}
 }

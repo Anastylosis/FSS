@@ -159,18 +159,22 @@ func TestUndoNamesItsTrash(t *testing.T) {
 	}
 }
 
-func TestLastRemovalPicksThisLibrary(t *testing.T) {
+func TestLastRemovalAsksFssWhichBackupIsThisLibraries(t *testing.T) {
+	// The same library through a symlink and in other letter case: only fss
+	// can tell, and it accepts both; the app must not compare the paths.
+	link := fssrunner.ForgetStore{Kind: "sqlite", Path: "/LINK/Fss.db"}
 	here := fssrunner.ForgetStore{Kind: "sqlite", Path: "/d/fss.db"}
-	other := fssrunner.ForgetStore{Kind: "sqlite", Path: "/elsewhere/fss.db"}
+	t0 := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	avail := []fssrunner.TrashEntry{
-		{Name: "20261206T120000Z", Store: other, Complete: true},
-		{Name: "20261206T110000Z", Store: here},
-		{Name: "20261205T100000Z", Store: here, Complete: true, Studios: 2},
+		{Name: "20261204T100000Z", Store: link, Complete: true, Studios: 9, CreatedAt: t0.Add(-48 * time.Hour)},
+		{Name: "20261206T120000Z", Store: fssrunner.ForgetStore{Kind: "sqlite", Path: "/elsewhere/fss.db"}, Complete: true, CreatedAt: t0},
+		{Name: "20261206T110000Z", Store: link, CreatedAt: t0.Add(-time.Hour)},
+		{Name: "20261205T100000Z", Store: link, Complete: true, Studios: 2, CreatedAt: t0.Add(-24 * time.Hour)},
 	}
 	h := newHarness(t, &fakeRunner{restore: func(name string, apply bool) (fssrunner.ForgetResult, error) {
 		res := fssrunner.ForgetResult{Mode: "restore", Store: here, Restore: &fssrunner.RestoreInfo{Available: avail}}
-		if name == "" {
-			res.Restore.Chosen = avail[0].Name
+		if name == "" || name == avail[1].Name {
+			res.Restore.Chosen = avail[1].Name
 			return res, &fssrunner.CommandError{Code: fssrunner.CodeRefused, Reason: fssrunner.ReasonOtherStore}
 		}
 		res.Restore.Chosen = name
@@ -181,8 +185,28 @@ func TestLastRemovalPicksThisLibrary(t *testing.T) {
 	if err != nil || got.Backup == nil || got.Backup.Name != "20261205T100000Z" || got.Restorable != 1 || len(got.Studios) != 2 || got.Error != nil {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if r := h.runner.restores; len(r) != 2 || r[1] != "20261205T100000Z" {
-		t.Errorf("%v", r)
+	// Previewed by name, newest first, the incomplete one never.
+	want := []string{"", "20261206T120000Z", "20261205T100000Z"}
+	if r := h.runner.restores; len(r) != len(want) || r[0] != want[0] || r[1] != want[1] || r[2] != want[2] {
+		t.Errorf("%v, want %v", r, want)
+	}
+
+	// Every folder belongs to another library: nothing to undo.
+	h.runner.restore = func(name string, _ bool) (fssrunner.ForgetResult, error) {
+		return fssrunner.ForgetResult{Mode: "restore", Store: here, Restore: &fssrunner.RestoreInfo{Available: avail, Chosen: name}},
+			&fssrunner.CommandError{Code: fssrunner.CodeRefused, Reason: fssrunner.ReasonOtherStore}
+	}
+	if got, err := h.svc.LastRemoval(context.Background()); err != nil || got.Backup != nil {
+		t.Fatalf("all other store: %+v %v", got, err)
+	}
+
+	// A refusal for another reason is reported, not skipped over.
+	h.runner.restore = func(name string, _ bool) (fssrunner.ForgetResult, error) {
+		return fssrunner.ForgetResult{Mode: "restore", Store: here, Restore: &fssrunner.RestoreInfo{Available: avail, Chosen: name}},
+			&fssrunner.CommandError{Code: fssrunner.CodeInvalidArgs, Message: "unreadable"}
+	}
+	if got, err := h.svc.LastRemoval(context.Background()); err != nil || got.Backup == nil || got.Error == nil {
+		t.Fatalf("other failure: %+v %v", got, err)
 	}
 
 	h.runner.restore = func(string, bool) (fssrunner.ForgetResult, error) {

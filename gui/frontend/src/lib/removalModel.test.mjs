@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   canConfirm, confirmationOf, confirmText, deleteTyped, failureOf, formatBytes, lastRemovalText, removalResultOf,
-  removeLock, undoResultOf, SCRAPE_BLOCKED
+  removeLock, undoResultOf, SCRAPE_BLOCKED, FILES_WARNING, undoOffer, sweptLine
 } from '../../node_modules/.cache/fss-test/removalModel.js';
 
 // The goldens the Go tests check against fss, as the bridge passes them on.
@@ -96,7 +96,9 @@ test('remove outcome: removed, not found and failed per studio', () => {
   ], { trashName: '20261206T101500Z', code: 'error', error: { kind: 'command', code: 'error', message: 'x', detail: '' } });
   const r = removalResultOf(confirmed, o, false);
   assert.deepEqual(r.rows.map((x) => x.label), ['Removed', 'Not in your library', 'Not fully removed']);
-  assert.equal(r.rows[2].note, 'file in use');
+  assert.doesNotMatch(r.rows[2].note, /file in use/, 'fss text stays out of the sentence');
+  assert.match(r.rows[2].note, /Undo removal can bring it back/);
+  assert.equal(r.rows[2].detail, 'file in use');
   assert.equal(r.headline, 'Removed 1 studio from your library.');
   assert.deepEqual(r.notes, ['1 studio was no longer in your library.', '1 studio could not be removed.']);
   assert.equal(r.trashName, '20261206T101500Z');
@@ -128,8 +130,9 @@ test('undo outcome: restored, skipped with fss reason, failed', () => {
   const o = golden('forget_restore_skipped.json.golden');
   const u = undoResultOf(o);
   assert.equal(u.skipped, 1);
-  assert.equal(u.rows[0].label, 'Skipped');
-  assert.equal(u.rows[0].note, o.result.restore.studios[0].reason);
+  assert.equal(u.rows[0].label, 'Left as it is');
+  assert.equal(u.rows[0].detail, o.result.restore.studios[0].reason, 'fss text goes under Details');
+  assert.doesNotMatch(u.rows[0].note, /fss import|--db|\//, 'no command or path in the sentence');
   assert.equal(u.headline, 'Nothing was brought back.');
   assert.equal(failureOf('undo', o, null), null, 'a skip is a normal outcome');
 
@@ -140,9 +143,10 @@ test('undo outcome: restored, skipped with fss reason, failed', () => {
     { url: 'u3', name: 'Three', status: 'failed', scenes: 0, runs: 0, error: 'database is locked' }
   ] } };
   const m = undoResultOf(mixed);
-  assert.deepEqual(m.rows.map((r) => r.label), ['Back in your library', 'Skipped', 'Could not be brought back']);
-  assert.equal(m.headline, 'Brought back 1 studio.');
-  assert.deepEqual(m.notes, ['1 studio was skipped. The reason is shown next to it.', '1 studio could not be brought back.']);
+  assert.deepEqual(m.rows.map((r) => r.label), ['Brought back', 'Left as it is', 'Could not be brought back']);
+  assert.equal(m.headline, 'Brought back 1 of 3 studios.');
+  assert.deepEqual(m.notes, ['1 studio was left as it is. Details are under it.', '1 studio could not be brought back.']);
+  assert.equal(m.rows[2].detail, 'database is locked');
 });
 
 test('refusals are explained by code and reason, not message text', () => {
@@ -182,5 +186,49 @@ test('the Danger zone line about the newest backup', () => {
   const t = { name: 'n', createdAt: '', all: false, studios: 3, scenes: 120, complete: true };
   assert.equal(lastRemovalText(t, 3, 'on 6 December'), 'Removed on 6 December: 3 studios (120 scenes).');
   assert.match(lastRemovalText(t, 1, 'x'), /1 studio can be brought back/);
-  assert.match(lastRemovalText({ ...t, all: true }, 0, 'x'), /whole library.*back in your library/);
+  assert.match(lastRemovalText({ ...t, all: true }, 0, 'x'), /whole library.*Undo has nothing to bring back\.$/);
+  const skipped = [{ url: 'u', status: 'skipped', scenes: 0 }, { url: 'v', status: 'skipped', scenes: 0 }];
+  const text = lastRemovalText(t, 0, 'x', skipped);
+  assert.match(text, /fss skipped 2 studios/);
+  assert.doesNotMatch(text, /is back|are back|Everything/, 'skipped is not back');
+});
+
+test('the headline counts the studios that were not brought back', () => {
+  const all = mk([], { result: { restore: { available: [], studios: [
+    { url: 'a', status: 'restored', scenes: 1, runs: 0 }, { url: 'b', status: 'restored', scenes: 1, runs: 0 }
+  ] } } });
+  assert.equal(undoResultOf(all).headline, 'Brought back 2 studios.');
+  const half = mk([], { result: { restore: { available: [], studios: [
+    { url: 'a', status: 'restored', scenes: 1, runs: 0 }, { url: 'b', status: 'skipped', scenes: 0, runs: 0, reason: 'x' }
+  ] } } });
+  assert.equal(undoResultOf(half).headline, 'Brought back 1 of 2 studios.');
+  assert.equal(undoResultOf(half).tone, 'warning');
+});
+
+test('Undo is never offered without saying exported files stay out', () => {
+  assert.match(FILES_WARNING, /Undo does not bring exported files back/);
+  assert.match(FILES_WARNING, /30 days/);
+  const plain = undoOffer({ all: false, removed: 2, exportsRemoved: 0 });
+  assert.match(plain, /brings back the studios/);
+  assert.doesNotMatch(plain, /Exported files/);
+  const withFiles = undoOffer({ all: false, removed: 1, exportsRemoved: 3 });
+  assert.match(withFiles, /brings back the studio for/);
+  assert.match(withFiles, /Exported files are not brought back by Undo\. They are kept in the backup folder for 30 days\./);
+  assert.doesNotMatch(withFiles, /\bthem\b/);
+});
+
+test('the removal result counts exported files from the apply and reports swept backups', () => {
+  const o = mk([studio('https://a.example/1', 'removed')], { trashName: 't', result: { applied: true, swept: ['old1', 'old2'] } });
+  o.result.totals.exports = 2;
+  const r = removalResultOf(['https://a.example/1'], o, false);
+  assert.equal(r.exportsRemoved, 2);
+  assert.equal(r.details, '2 removal backups older than 30 days were deleted to free space.');
+  assert.equal(sweptLine([]), '');
+  assert.equal(sweptLine(['x']), '1 removal backup older than 30 days was deleted to free space.');
+});
+
+test('the lock text drops "Update fss in Settings" when already in Settings', () => {
+  const s = { supported: false, scrapeActive: false, removalBusy: false };
+  assert.match(removeLock(s), /Update fss in Settings/);
+  assert.doesNotMatch(removeLock(s, true), /Settings/);
 });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import IconButton from './IconButton.svelte';
-  import { blocksEscape, closeAction } from '../dialogModel';
+  import { blocksEscape, closeAction, ignoresRepeat } from '../dialogModel';
 
   interface Props {
     open: boolean;
@@ -39,7 +39,8 @@
     if (dismissible) onclose();
   }}
   onkeydown={(e) => {
-    if (blocksEscape(e.key, dismissible)) e.preventDefault();
+    const onButton = e.target instanceof Element && !!e.target.closest('button');
+    if (blocksEscape(e.key, dismissible) || ignoresRepeat(e.key, e.repeat, onButton)) e.preventDefault();
   }}
   onclose={() => {
     // The native dialog closes by itself on a second Escape; a dialog that must be

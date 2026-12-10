@@ -38,7 +38,7 @@
   <form id={formId} onsubmit={submit}>
     <div class="msg">{@render children()}</div>
     {#if requireText}
-      <TextInput label={`Type ${requireText} to confirm`} bind:value={typed} autocomplete="off" autocapitalize="off" spellcheck={false} />
+      <TextInput label={`Type ${requireText} in capitals to confirm`} bind:value={typed} autocomplete="off" autocapitalize="off" spellcheck={false} />
     {/if}
   </form>
   {#snippet footer()}

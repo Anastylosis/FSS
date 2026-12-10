@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Anastylosis/FSS/gui/internal/fssrunner"
@@ -146,9 +147,11 @@ func (s *Service) UndoRemove(ctx context.Context, trashName string) (RemoveOutco
 	return out, err
 }
 
-// LastRemoval asks fss for its trash folders and previews restoring the
-// newest complete one that came from this library. fss keeps a trash folder
-// for 30 days; nothing about it is stored by the app.
+// LastRemoval asks fss for its trash folders and previews restoring them,
+// newest first, until fss accepts one: a folder that came from another
+// library is refused as other_store, and the app never compares store paths
+// itself, because fss compares the files (symlinks, letter case). fss keeps a
+// trash folder for 30 days; nothing about it is stored by the app.
 func (s *Service) LastRemoval(ctx context.Context) (LastRemoval, error) {
 	fr, err := s.forgetter(ctx, false)
 	if err != nil {
@@ -159,38 +162,37 @@ func (s *Service) LastRemoval(ctx context.Context) (LastRemoval, error) {
 	res, err := fr.Restore(pctx, "", "", false)
 	// A preview of the newest folder can fail (one from another library, say)
 	// while the list itself is fine.
-	if res.Restore == nil || res.Store.Kind == "" {
+	if res.Restore == nil {
 		return LastRemoval{}, errOrNil(err)
 	}
-	var pick *fssrunner.TrashEntry
-	for i, e := range res.Restore.Available {
-		if e.Complete && sameStore(e.Store, res.Store) {
-			pick = &res.Restore.Available[i]
-			break
+	cands := slices.Clone(res.Restore.Available)
+	cands = slices.DeleteFunc(cands, func(e fssrunner.TrashEntry) bool { return !e.Complete })
+	slices.SortStableFunc(cands, func(a, b fssrunner.TrashEntry) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	for i := range cands {
+		e := cands[i]
+		pres := res
+		perr := err
+		if res.Restore.Chosen != e.Name || err != nil {
+			pres, perr = fr.Restore(pctx, "", e.Name, false)
 		}
-	}
-	if pick == nil {
-		return LastRemoval{}, nil
-	}
-	out := LastRemoval{Backup: pick}
-	if res.Restore.Chosen != pick.Name || err != nil {
-		res, err = fr.Restore(pctx, "", pick.Name, false)
-		if err != nil {
-			out.Error = MapError(err)
+		var ce *fssrunner.CommandError
+		if errors.As(perr, &ce) && ce.Code == fssrunner.CodeRefused && ce.Reason == fssrunner.ReasonOtherStore {
+			continue
+		}
+		out := LastRemoval{Backup: &e}
+		if perr != nil || pres.Restore == nil {
+			out.Error = MapError(perr)
 			return out, nil
 		}
-	}
-	out.Studios = res.Restore.Studios
-	for _, st := range out.Studios {
-		if st.Status == fssrunner.ForgetWouldRestore {
-			out.Restorable++
+		out.Studios = pres.Restore.Studios
+		for _, st := range out.Studios {
+			if st.Status == fssrunner.ForgetWouldRestore {
+				out.Restorable++
+			}
 		}
+		return out, nil
 	}
-	return out, nil
-}
-
-func sameStore(a, b fssrunner.ForgetStore) bool {
-	return a.Kind == b.Kind && filepath.Clean(a.Path) == filepath.Clean(b.Path)
+	return LastRemoval{}, nil
 }
 
 // whileForgetting runs f with the forgetting flag set, refusing while

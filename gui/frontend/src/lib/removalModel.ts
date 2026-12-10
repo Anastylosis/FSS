@@ -20,6 +20,7 @@ export interface FResult {
   studios: FStudio[] | null;
   totals: { studios: number; scenes: number; exports: number; notFound: number };
   trash?: string;
+  swept?: string[] | null;
   database?: FDatabase | null;
   restore?: { available: FTrash[] | null; chosen?: string; studios: FRestored[] | null } | null;
 }
@@ -27,11 +28,30 @@ export interface FResult {
 export interface Outcome { result: FResult; trashName: string; code: string; reason: string; error: ErrorShape | null }
 
 export type Tone = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
-export interface Row { url: string; name: string; scenes: number; label: string; tone: Tone; note: string }
+/** `note` is the app's own sentence; `detail` is fss's text, shown only under Details. */
+export interface Row { url: string; name: string; scenes: number; label: string; tone: Tone; note: string; detail?: string }
 export interface Message { title: string; text: string }
 
 export const DELETE_WORD = 'DELETE';
 export const TRASH_DAYS = 30;
+
+/** Shown in the dialog while "Also delete exported files" is ticked. */
+export const FILES_WARNING = `Undo does not bring exported files back. They are moved into the removal backup folder and kept there for ${TRASH_DAYS} days.`;
+/** Added wherever Undo is offered after exported files were deleted. */
+export const EXPORTS_NOT_RESTORED = `Exported files are not brought back by Undo. They are kept in the backup folder for ${TRASH_DAYS} days.`;
+
+/** What Undo offers after a removal; says so when exported files went too. */
+export function undoOffer(o: { all: boolean; removed: number; exportsRemoved: number }): string {
+  const what = o.all ? 'your library' : o.removed === 1 ? 'the studio' : 'the studios';
+  const base = `Changed your mind? Undo brings back ${what} for the next ${TRASH_DAYS} days.`;
+  return o.exportsRemoved > 0 ? `${base} ${EXPORTS_NOT_RESTORED}` : base;
+}
+
+/** One plain line about backups fss deleted for being old; '' when none were. */
+export function sweptLine(swept: string[] | null | undefined): string {
+  const n = swept?.length ?? 0;
+  return n ? `${plural(n, 'removal backup', 'removal backups')} older than ${TRASH_DAYS} days ${n === 1 ? 'was' : 'were'} deleted to free space.` : '';
+}
 
 export const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 export const studios = (n: number) => plural(n, 'studio', 'studios');
@@ -50,8 +70,8 @@ export function formatBytes(n: number): string {
 }
 
 /** Why removing is not possible right now, in plain words; '' when it is. */
-export function removeLock(s: { supported: boolean; scrapeActive: boolean; removalBusy: boolean }): string {
-  if (!s.supported) return 'This version of fss cannot remove studios. Update fss in Settings to use this.';
+export function removeLock(s: { supported: boolean; scrapeActive: boolean; removalBusy: boolean }, inSettings = false): string {
+  if (!s.supported) return inSettings ? 'This version of fss cannot remove studios.' : 'This version of fss cannot remove studios. Update fss in Settings to use this.';
   if (s.scrapeActive) return 'An update is running. You can remove studios when it has finished.';
   if (s.removalBusy) return 'Studios are being removed or brought back. Wait for that to finish.';
   return '';
@@ -126,6 +146,10 @@ export interface RemovalResult {
   headline: string;
   tone: Tone;
   notes: string[];
+  /** Exported files fss moved into the backup folder. */
+  exportsRemoved: number;
+  /** fss's own text for the Details area. */
+  details: string;
 }
 
 /** Per-studio outcome of an apply, against what the user confirmed. */
@@ -137,7 +161,7 @@ export function removalResultOf(confirmed: string[], o: Outcome, all: boolean): 
     switch (s.status) {
       case 'removed': return { ...base, label: 'Removed', tone: 'success', note: '' };
       case 'not_found': return { ...base, label: 'Not in your library', tone: 'neutral', note: '' };
-      case 'partly_removed': return { ...base, label: 'Not fully removed', tone: 'danger', note: s.error ?? '' };
+      case 'partly_removed': return { ...base, label: 'Not fully removed', tone: 'danger', note: 'Part of this studio could not be removed. A backup was made first, so Undo removal can bring it back.', detail: s.error };
       default: return { ...base, label: 'Not removed', tone: 'warning', note: 'Still in your library.' };
     }
   });
@@ -160,8 +184,10 @@ export function removalResultOf(confirmed: string[], o: Outcome, all: boolean): 
   if (extra) notes.push(`${plural(extra, 'studio', 'studios')} added after you confirmed ${extra === 1 ? 'was' : 'were'} removed too.`);
   const db = o.result.database;
   if (db?.reclaimError) notes.push('The library file could not be made smaller. Everything else worked.');
+  const details = sweptLine(o.result.swept);
   return {
-    rows, removed, notFound, failed, extra, trashName: o.trashName, headline, notes,
+    rows, removed, notFound, failed, extra, trashName: o.trashName, headline, notes, details,
+    exportsRemoved: o.result.applied ? o.result.totals?.exports ?? 0 : 0,
     tone: failed || o.error ? 'warning' : removed ? 'success' : 'neutral'
   };
 }
@@ -173,21 +199,23 @@ export function undoResultOf(o: Outcome): UndoResult {
   const rows: Row[] = list.map((s) => {
     const base = { url: s.url, name: label(s), scenes: s.scenes };
     switch (s.status) {
-      case 'restored': return { ...base, label: 'Back in your library', tone: 'success', note: s.warning ?? '' };
-      // fss's own words: there is no reason code to translate.
-      case 'skipped': return { ...base, label: 'Skipped', tone: 'neutral', note: s.reason ?? '' };
-      case 'failed': return { ...base, label: 'Could not be brought back', tone: 'danger', note: s.error ?? '' };
+      case 'restored': return { ...base, label: 'Brought back', tone: 'success', note: '', detail: s.warning };
+      // fss gives no reason code, only prose with commands and paths: it goes under Details.
+      case 'skipped': return { ...base, label: 'Left as it is', tone: 'neutral', note: 'Not brought back. It may already be in your library, or it may have changed since it was removed.', detail: s.reason };
+      case 'failed': return { ...base, label: 'Could not be brought back', tone: 'danger', note: 'Nothing of it was added to your library.', detail: s.error };
       default: return { ...base, label: 'Not brought back', tone: 'warning', note: '' };
     }
   });
   const restored = list.filter((s) => s.status === 'restored').length;
   const skipped = list.filter((s) => s.status === 'skipped').length;
   const failed = list.length - restored - skipped;
-  const headline = restored ? `Brought back ${studios(restored)}.` : 'Nothing was brought back.';
+  let headline = 'Nothing was brought back.';
+  if (restored && restored === list.length) headline = `Brought back ${studios(restored)}.`;
+  else if (restored) headline = `Brought back ${restored.toLocaleString('en-US')} of ${studios(list.length)}.`;
   const notes: string[] = [];
-  if (skipped) notes.push(`${plural(skipped, 'studio was', 'studios were')} skipped. The reason is shown next to ${skipped === 1 ? 'it' : 'each one'}.`);
+  if (skipped) notes.push(`${plural(skipped, 'studio was', 'studios were')} left as ${skipped === 1 ? 'it is' : 'they are'}. Details are under ${skipped === 1 ? 'it' : 'each one'}.`);
   if (failed) notes.push(`${plural(failed, 'studio', 'studios')} could not be brought back.`);
-  return { rows, restored, skipped, failed, headline, notes, tone: failed || o.error ? 'warning' : restored ? 'success' : 'neutral' };
+  return { rows, restored, skipped, failed, headline, notes, tone: failed || o.error || (skipped && restored) ? 'warning' : restored ? 'success' : 'neutral' };
 }
 
 export type Step = 'preview' | 'remove' | 'undo';
@@ -202,10 +230,10 @@ export function failureOf(step: Step, o: Outcome | null, err: ErrorShape | null,
   if (!o && err) {
     if (err.kind === 'busy' || err.code === 'too_many_studios' || err.code === 'not_set_up') return { title: 'Not now', text: err.message };
     if (step === 'preview') return { title: 'Could not check your library', text: 'fss did not answer as expected. Nothing was changed. Please try again.' };
-    if (step === 'undo') return { title: 'Bringing studios back did not finish', text: 'Check your library, then try Undo again. Studios that are back already are skipped.' };
+    if (step === 'undo') return { title: 'Bringing studios back did not finish', text: 'Check your library, then try Undo removal again. Studios that are back already are left as they are.' };
     return {
       title: 'The removal did not finish',
-      text: 'The app could not tell how far it got. Check your library. Anything that was removed can be brought back from Settings, under Danger zone.'
+      text: 'The app could not tell how far it got. Check your library. Anything that was removed can be brought back with Undo last removal, in Settings under Danger zone.'
     };
   }
   if (!o) return null;
@@ -225,8 +253,8 @@ export function failureOf(step: Step, o: Outcome | null, err: ErrorShape | null,
   }
   if (code === 'interrupted') {
     return step === 'undo'
-      ? { title: 'Bringing studios back was stopped', text: 'Studios already back stay in your library. Try Undo again for the rest.' }
-      : { title: 'The removal was stopped', text: 'Each studio is either removed or still in your library. Removed studios can be brought back with Undo.' };
+      ? { title: 'Bringing studios back was stopped', text: 'Studios already back stay in your library. Try Undo removal again for the rest.' }
+      : { title: 'The removal was stopped', text: 'Each studio is either removed or still in your library. Removed studios can be brought back with Undo removal.' };
   }
   if (code === 'invalid_args') {
     if (step === 'undo') {
@@ -239,16 +267,21 @@ export function failureOf(step: Step, o: Outcome | null, err: ErrorShape | null,
     if ((o.result.studios ?? []).length && (o.result.totals?.studios ?? 0) === 0) return null;
     if (o.result.all && o.result.store?.kind && !(o.result.studios ?? []).length) return null;
   }
-  if (step === 'remove' && trash) return { title: 'Something went wrong', text: 'Not every studio could be removed. Those that were can be brought back with Undo.' };
+  if (step === 'remove' && trash) return { title: 'Something went wrong', text: 'Not every studio could be removed. Those that were can be brought back with Undo removal.' };
   if (step === 'undo') return { title: 'Something went wrong', text: 'Not every studio could be brought back. Studios that are back stay in your library.' };
   return { title: 'Something went wrong', text: step === 'preview' ? 'fss could not check your library. Nothing was changed.' : 'Nothing was removed.' };
 }
 
-/** The Danger zone's line about the newest backup. */
-export function lastRemovalText(t: FTrash, restorable: number, when: string): string {
+/** The Danger zone's line about the newest backup. `list` is what fss reported a restore would do. */
+export function lastRemovalText(t: FTrash, restorable: number, when: string, list: FRestored[] = []): string {
   const what = t.all ? `the whole library (${studios(t.studios)}, ${scenes(t.scenes)})` : `${studios(t.studios)} (${scenes(t.scenes)})`;
   const base = `Removed ${when}: ${what}.`;
-  if (restorable === 0) return `${base} Everything in it is back in your library.`;
+  if (restorable === 0) {
+    const skipped = list.filter((s) => s.status === 'skipped').length;
+    return skipped
+      ? `${base} Undo has nothing to bring back: fss skipped ${plural(skipped, 'studio', 'studios')}, which may already be in your library.`
+      : `${base} Undo has nothing to bring back.`;
+  }
   if (restorable < t.studios) return `${base} ${studios(restorable)} can be brought back.`;
   return base;
 }

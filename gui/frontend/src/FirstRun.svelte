@@ -137,24 +137,24 @@
     <h1 tabindex="-1" bind:this={heading}>Set up your library</h1>
     <p>
       FSS keeps the studios you add, with all their scenes, in a library on this computer. Setting it up
-      creates a small database in your user folder, and nothing is sent anywhere.
+      creates a library file in your user folder, and nothing is sent anywhere.
     </p>
     <div class="actions">
       <Button variant="primary" size="lg" loading={busy} onclick={setUp}>Set up my library</Button>
     </div>
   {:else if phase === 'choose'}
     <span class="mark"><Icon name="library" size={26} /></span>
-    <h1 tabindex="-1" bind:this={heading}>Use a database for your library?</h1>
+    <h1 tabindex="-1" bind:this={heading}>Turn on your library?</h1>
     <p>
-      This app lists and searches your studios from a database. Your fss settings do not use one yet,
+      FSS lists and searches your studios from a library file. Your fss settings do not use one yet,
       {s?.database.state === 'off' ? 'because they say to keep studios as files only.' : 'so your studios are kept as files.'}
     </p>
     <p>
-      Turning it on also changes where updates are saved when you use fss from the command line: into the
-      database, with files still written as before. Only that one setting is changed.
+      Turning it on also changes where updates are saved when you use fss from the command line: into your
+      library, with files still written as before. Only that one setting is changed.
     </p>
     <div class="actions">
-      <Button variant="primary" size="lg" loading={busy} onclick={useDatabase}>Use a database (recommended)</Button>
+      <Button variant="primary" size="lg" loading={busy} onclick={useDatabase}>Turn on the library (recommended)</Button>
       <Button variant="quiet" size="lg" disabled={busy} onclick={notNow}>Not now</Button>
     </div>
   {:else if phase === 'checking'}
@@ -164,8 +164,8 @@
     <h1 tabindex="-1" bind:this={heading}>{preview && preview.studios > 0 ? 'Bring in your existing studios?' : 'Your existing studio files'}</h1>
     {#if preview && preview.studios > 0}
       <p>
-        fss found {studios(preview.studios)} with {scenes(preview.scenes)} saved as files in {folder(s)}.
-        Importing copies them into the database so they appear in your library. The files are not changed.
+        FSS found {studios(preview.studios)} with {scenes(preview.scenes)} saved as files in {folder(s)}.
+        Importing copies them into your library so they appear here. The files are not changed.
       </p>
       {#if preview.skipped?.length}
         <p class="note">{preview.skipped.length === 1 ? 'One other file in that folder cannot be imported and will be left alone.' : `${n(preview.skipped.length)} other files in that folder cannot be imported and will be left alone.`}</p>
@@ -185,7 +185,7 @@
   {:else if phase === 'none'}
     <span class="mark"><Icon name="folder" size={26} /></span>
     <h1 tabindex="-1" bind:this={heading}>No studio files to import</h1>
-    <p>fss found no studio files in {folder(s)}, so there is nothing to bring in.</p>
+    <p>FSS found no studio files in {folder(s)}, so there is nothing to bring in.</p>
     <div class="actions"><Button variant="primary" size="lg" onclick={finish}>Open the library</Button></div>
   {:else if phase === 'importing'}
     <div class="wait" role="status">
@@ -230,8 +230,8 @@
       <summary>Advanced</summary>
       <dl>
         <dt>Settings file</dt><dd><code>{s.path}</code></dd>
-        <dt>Database</dt><dd><code>{s.databaseFile || s.defaultDatabase}</code></dd>
-        <dt>Studio files</dt><dd>{#if phase === 'new'}in an <code>export</code> folder next to the database{:else}<code>{s.outDir.value || '.'}</code>{#if !s.exportFolder.ready} (not a fixed folder yet){/if}{/if}</dd>
+        <dt>Library file</dt><dd><code>{s.databaseFile || s.defaultDatabase}</code></dd>
+        <dt>Studio files</dt><dd>{#if phase === 'new'}in an <code>export</code> folder next to the library file{:else}<code>{s.outDir.value || '.'}</code>{#if !s.exportFolder.ready} (not a fixed folder yet){/if}{/if}</dd>
         <dt>Same as</dt>
         <dd><code>{phase === 'new' ? 'fss config init --db' : phase === 'choose' ? 'fss config set db default' : `fss import ${s.outDir.value || '.'}`}</code></dd>
       </dl>

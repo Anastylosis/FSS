@@ -6,7 +6,6 @@
   import { router } from '../lib/router.svelte';
   import { scrape } from '../lib/scrape.svelte';
   import { removal } from '../lib/removal.svelte';
-  import { TRASH_DAYS } from '../lib/removalModel';
   import { setup } from '../lib/setup.svelte';
   import ErrorBanner from './library/ErrorBanner.svelte';
   import { exactTime, relativeTime, studioTitle } from './library/format';
@@ -256,12 +255,12 @@
 
   {#if removal.notice}
     <Banner kind="info" title={removal.notice.headline} ondismiss={() => removal.dismissNotice()}>
-      Changed your mind? Undo brings them back. For the next {TRASH_DAYS} days you can also undo this in Settings, under Danger zone.
+      {removal.notice.offer} You can also use Undo last removal in Settings, under Danger zone.
       {#snippet action()}
         <span title={removal.lockReason}>
           <Button size="sm" disabled={!!removal.lockReason} onclick={() => removal.notice && void removal.undo(removal.notice.trashName)}>
             {#snippet icon()}<Icon name="undo" size={16} />{/snippet}
-            Undo
+            Undo removal
           </Button>
         </span>
       {/snippet}
