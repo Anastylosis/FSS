@@ -46,7 +46,7 @@ func TestGoldenConfigInitSetGet(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strings.Replace(defaultConfig, "\ndb: \"\"\n", "\ndb: 'default'\n", 1)
-	if !strings.HasPrefix(string(b), want) || !strings.HasSuffix(string(b), "/fss/export'\n") {
+	if !strings.HasPrefix(string(b), want) || !strings.HasSuffix(string(b), filepath.Join("fss", "export")+"'\n") {
 		t.Fatalf("init --db changed more than the db line and out_dir:\n%s", b)
 	}
 	run("config_get.json.golden", "config", "get", "--format", "json")
@@ -267,14 +267,15 @@ func TestConfigInitWithoutDBLeavesOutDirDefault(t *testing.T) {
 }
 
 func TestWithOutDirSetKeepsExistingValue(t *testing.T) {
+	abs := filepath.Join(t.TempDir(), "new")
 	for _, body := range []string{"out_dir: .\n", "out_dir: \".\"\n", "out_dir: /mine\n"} {
-		got, err := withOutDirSet(body, "/new")
+		got, err := withOutDirSet(body, abs)
 		if err != nil || got != body {
 			t.Errorf("%q became %q, %v", body, got, err)
 		}
 	}
-	got, err := withOutDirSet("delay: 5\n", "/new")
-	if err != nil || got != "delay: 5\nout_dir: '/new'\n" {
+	got, err := withOutDirSet("delay: 5\n", abs)
+	if err != nil || got != "delay: 5\nout_dir: '"+abs+"'\n" {
 		t.Errorf("got %q, %v", got, err)
 	}
 }
