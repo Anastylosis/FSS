@@ -4,13 +4,14 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Anastylosis/FSS/gui/internal/fssrunner"
 )
 
 func relCfg(output string) *fssrunner.ConfigGetResult {
-	c := cfgState(true, "default", "/d/fss.db")
+	c := cfgState(true, "default", testDB)
 	c.DefaultOutDir = filepath.Join(testOut, "suggested")
 	c.Values["out_dir"] = fssrunner.ConfigValue{Value: "."}
 	c.Values["output"] = fssrunner.ConfigValue{Set: true, Value: output}
@@ -124,5 +125,81 @@ func TestRealRunnerStartsInAFixedFolder(t *testing.T) {
 	}
 	if fi, err := os.Stat(r.Dir); err != nil || !fi.IsDir() {
 		t.Fatal("not an existing folder")
+	}
+}
+
+func TestRelativeLibraryPathHoldsBackEverythingThatUsesTheLibrary(t *testing.T) {
+	ctx := context.Background()
+	c := cfgState(true, "fss.db", "fss.db")
+	h, lr := newLibHarness(t, c)
+	h.runner.scrape = func() (ScrapeRun, error) { return newFakeRun(), nil }
+	wantHeld := func(what string, err error) {
+		t.Helper()
+		be := MapError(err)
+		if be == nil || be.Code != CodeLibraryPathRelative || !strings.Contains(be.Message, c.Path) {
+			t.Fatalf("%s: got %v", what, err)
+		}
+	}
+	_, err := h.svc.StartScrape(ScrapeOptions{Targets: []string{"https://a.example/x"}})
+	wantHeld("scrape", err)
+	_, err = h.svc.ImportPreview(ctx)
+	wantHeld("import preview", err)
+	_, err = h.svc.ImportLibrary(ctx)
+	wantHeld("import", err)
+	_, err = h.svc.ListStudios(ctx, fssrunner.StudiosQuery{})
+	wantHeld("list", err)
+	_, err = h.svc.Scenes(ctx, fssrunner.ScenesQuery{Source: fssrunner.SceneSource{UseDB: true}})
+	wantHeld("scenes", err)
+	_, err = h.svc.RemovePreview(ctx, RemoveRequest{URLs: []string{"https://a.example/x"}})
+	wantHeld("remove preview", err)
+	_, err = h.svc.Remove(ctx, RemoveRequest{All: true})
+	wantHeld("remove", err)
+	if len(h.runner.started)+len(lr.imports)+len(h.runner.forgets)+len(h.runner.listed) != 0 {
+		t.Fatal("a held call reached fss")
+	}
+	l, err := h.svc.LibrarySettings(ctx)
+	if err != nil || !l.LibraryPathHeld {
+		t.Fatalf("not reported: %+v %v", l.LibraryPathHeld, err)
+	}
+	// A full path is not held.
+	h, _ = newLibHarness(t, cfgState(true, testDB, testDB))
+	if l, _ := h.svc.LibrarySettings(ctx); l.LibraryPathHeld {
+		t.Error("a full path was held")
+	}
+}
+
+func TestScrapeFailsClosedWhenTheConfigCannotBeRead(t *testing.T) {
+	h, _ := newLibHarness(t, nil)
+	h.runner.cfgErr = context.DeadlineExceeded
+	h.runner.scrape = func() (ScrapeRun, error) { return newFakeRun(), nil }
+	_, err := h.svc.StartScrape(ScrapeOptions{Targets: []string{"https://a.example/x"}})
+	if be := MapError(err); be == nil || be.Code != CodeConfigUnavailable || !strings.Contains(be.Message, "Try again") {
+		t.Fatalf("got %v", err)
+	}
+	if len(h.runner.started) != 0 {
+		t.Fatal("the run started")
+	}
+	// A settings file fss cannot parse is for the run to report.
+	h.runner.cfgErr = &fssrunner.CommandError{Code: fssrunner.CodeConfig, Message: "bad"}
+	run := newFakeRun()
+	h.runner.scrape = func() (ScrapeRun, error) { return run, nil }
+	if _, err := h.svc.StartScrape(ScrapeOptions{Targets: []string{"https://a.example/x"}}); err != nil {
+		t.Fatalf("an unparsable config blocked the run: %v", err)
+	}
+	close(run.events)
+	close(run.done)
+	<-h.finished
+}
+
+func TestScrapeRejectsFolderFlags(t *testing.T) {
+	h, _ := newLibHarness(t, nil)
+	h.runner.scrape = func() (ScrapeRun, error) { return newFakeRun(), nil }
+	for _, f := range []string{"--db", "--db=x.db", "--out-dir", "--out-dir=/tmp/x"} {
+		if _, err := h.svc.StartScrape(ScrapeOptions{Flags: []string{"--full", f}}); MapError(err) == nil || MapError(err).Code != "invalid_flag" {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+	if len(h.runner.started) != 0 {
+		t.Fatal("a rejected call reached fss")
 	}
 }

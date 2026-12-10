@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log"
 	"strconv"
 	"strings"
@@ -35,6 +36,7 @@ const (
 	StateFailed      = "fss_failed"
 	handshakeTimeout = 5 * time.Second
 	capsTimeout      = 10 * time.Second
+	configTimeout    = 30 * time.Second
 	callTimeout      = 2 * time.Minute
 )
 
@@ -365,6 +367,9 @@ func configuredDB(ctx context.Context, r Runner) (bool, error) {
 	if cg.Database == "" {
 		return false, errNotSetUp
 	}
+	if err := libraryPathError(cg); err != nil {
+		return false, err
+	}
 	return cg.DatabaseExists, nil
 }
 
@@ -445,14 +450,15 @@ func (s *Service) StartScrape(options ScrapeOptions) (string, error) {
 	if err != nil {
 		return "", errOrNil(err)
 	}
+	if err := checkFlags(options.Flags); err != nil {
+		return "", err
+	}
 	// Unknown capabilities mean the plain run an old fss can do.
 	cctx, cancel := context.WithTimeout(s.ctx, capsTimeout)
-	caps, _ := r.Capabilities(cctx)
-	// A config fss cannot read is for the run itself to report.
-	cg, cgErr := r.ConfigGet(cctx)
+	caps, capsErr := r.Capabilities(cctx)
 	cancel()
-	if cgErr == nil && exportFolderOf(cg).UpdatesHeld {
-		return "", &BridgeError{Kind: KindCommand, Code: CodeExportFolderNeeded, Message: exportFolderMessage}
+	if err := s.holdScrape(r, capsErr == nil && !caps.ConfigEdit); err != nil {
+		return "", err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -479,6 +485,45 @@ func (s *Service) StartScrape(options ScrapeOptions) (string, error) {
 	id := newRunID()
 	go s.pump(id, run)
 	return id, nil
+}
+
+// CodeConfigUnavailable: the settings could not be read just now.
+const CodeConfigUnavailable = "config_unavailable"
+
+// holdScrape fails closed: a run starts only when the settings say where it
+// writes. A settings file fss cannot parse is left for the run to report, and
+// an fss too old to have `config get` has nothing to read.
+func (s *Service) holdScrape(r Runner, noConfigGet bool) error {
+	if noConfigGet {
+		return nil
+	}
+	cctx, cancel := context.WithTimeout(s.ctx, configTimeout)
+	cg, err := r.ConfigGet(cctx)
+	cancel()
+	if err != nil {
+		var ce *fssrunner.CommandError
+		if errors.As(err, &ce) && ce.Code == fssrunner.CodeConfig {
+			return nil
+		}
+		return &BridgeError{Kind: KindCommand, Code: CodeConfigUnavailable, Message: "The app could not read your settings just now. Try again in a moment.", Detail: err.Error()}
+	}
+	if exportFolderOf(cg).UpdatesHeld {
+		return &BridgeError{Kind: KindCommand, Code: CodeExportFolderNeeded, Message: exportFolderMessage}
+	}
+	return libraryPathError(cg)
+}
+
+// checkFlags keeps the app's own choice of folders: the frontend cannot
+// redirect a run to another library or export folder.
+func checkFlags(flags []string) error {
+	for _, f := range flags {
+		for _, name := range []string{"--db", "--out-dir"} {
+			if f == name || strings.HasPrefix(f, name+"=") {
+				return &BridgeError{Kind: KindCommand, Code: "invalid_flag", Message: "That option cannot be used from the app."}
+			}
+		}
+	}
+	return nil
 }
 
 // StopScrape asks the running scrape to stop; it does nothing when idle.

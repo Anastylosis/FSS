@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { folderNeeded, heldWhat, updatesHeld } from '../../node_modules/.cache/fss-test/exportFolderModel.js';
+import { folderNeeded, heldWhat, libraryHeld, updatesHeld } from '../../node_modules/.cache/fss-test/exportFolderModel.js';
 
 const st = (over = {}, ef = {}) => ({
   exists: true, unreadable: false,
@@ -25,4 +25,13 @@ test('updates are held only when they would write files there', () => {
   assert.equal(updatesHeld(st({}, { ready: true, updatesHeld: false })), false);
   assert.match(heldWhat(st()), /^Updates, importing/);
   assert.match(heldWhat(st({}, { updatesHeld: false })), /^Importing/);
+});
+
+test('a relative library path is held only for a readable, existing config', () => {
+  assert.equal(libraryHeld(st({ libraryPathHeld: true })), true);
+  assert.equal(libraryHeld(st({ libraryPathHeld: false })), false);
+  assert.equal(libraryHeld(st({})), false);
+  assert.equal(libraryHeld(st({ libraryPathHeld: true, unreadable: true })), false);
+  assert.equal(libraryHeld(st({ libraryPathHeld: true, exists: false })), false);
+  assert.equal(libraryHeld(null), false);
 });

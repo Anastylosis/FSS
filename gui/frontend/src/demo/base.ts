@@ -16,6 +16,7 @@ export const readyLibrary: LibrarySettings = {
   delay: { state: 'set', value: 500 }, output: { state: 'set', values: ['json'] },
   database: { state: 'default', path: '' }, outDir: { state: 'set', value: '/home/ana/Documents/fss' },
   exportFolder: { ready: true, value: '/home/ana/Documents/fss', suggested: '/home/ana/.local/share/fss/export', updatesHeld: false },
+  libraryPathHeld: false,
   databaseFile: '/home/ana/.local/share/fss/fss.db', databaseExists: true,
   defaultDatabase: '/home/ana/.local/share/fss/fss.db', step: 'ready', notNow: false
 };

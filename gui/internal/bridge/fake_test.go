@@ -12,6 +12,7 @@ import (
 
 // testOut is an absolute export folder on every OS.
 var testOut = filepath.Join(os.TempDir(), "fss-out")
+var testDB = filepath.Join(os.TempDir(), "fss-lib", "fss.db")
 
 type fakeRunner struct {
 	hs     fssrunner.Handshake
@@ -64,7 +65,7 @@ func (f *fakeRunner) ConfigGet(context.Context) (fssrunner.ConfigGetResult, erro
 		return r, f.cfgErr
 	}
 	return fssrunner.ConfigGetResult{
-		Path: "/c", Exists: true, Database: "/d/fss.db", DatabaseExists: true,
+		Path: "/c", Exists: true, Database: testDB, DatabaseExists: true,
 		Values: map[string]fssrunner.ConfigValue{"output": {Value: "json"}, "out_dir": {Set: true, Value: testOut}},
 	}, nil
 }

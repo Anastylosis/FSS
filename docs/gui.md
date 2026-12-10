@@ -307,6 +307,8 @@ If it says **Your library is not set up yet**, your fss settings do not use a da
 
 The app shows **Exported files need a folder** when your fss settings have no `out_dir`, or one that is not a full path, such as `.`. Such a folder depends on where fss is started, which for an app can be anywhere. Until you choose one, the app pauses what depends on it: updates that write files, importing studio files, and the option to delete exported files. Everything else keeps working.
 
+A `db:` path that is not a full path, such as `db: fss.db`, is held the same way, and so is the library itself: the app shows **The library path is not complete** and pauses updates, importing, removing and the library list, because it cannot tell which folder the path means. Set `db` to a full path in the settings file (**Settings** has the button to open it).
+
 Click **Choose folder…** and pick a folder, or click **Use the suggested folder** for the `export` folder next to your library. The app saves it with `fss config set out_dir` and reads it back. You can change it later in Settings, under **Library settings**, with **Choose folder…**. Studio files that already sit in an older folder stay there. To bring them in, choose that folder, then use **Import studio files…**.
 
 ### Where to report problems

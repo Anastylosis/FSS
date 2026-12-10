@@ -49,7 +49,7 @@ func cfgState(exists bool, db any, database string) *fssrunner.ConfigGetResult {
 		v = fssrunner.ConfigValue{Set: true, Value: db}
 	}
 	return &fssrunner.ConfigGetResult{
-		Path: "/c/config.yaml", Exists: exists, Database: database, DefaultDatabase: "/d/fss.db",
+		Path: "/c/config.yaml", Exists: exists, Database: database, DefaultDatabase: testDB,
 		Values: map[string]fssrunner.ConfigValue{"db": v, "delay": {Value: float64(500)}, "output": {Value: "json"}, "out_dir": {Value: testOut}},
 	}
 }
@@ -72,7 +72,7 @@ func TestSetupStepFromConfig(t *testing.T) {
 		{name: "no config", cfg: cfgState(false, nil, ""), step: StepNew, db: CfgAbsent},
 		{name: "config without db", cfg: cfgState(true, nil, ""), step: StepChoose, db: CfgAbsent},
 		{name: "db off on purpose", cfg: cfgState(true, "", ""), step: StepChoose, db: DBOff},
-		{name: "db default", cfg: cfgState(true, "default", "/d/fss.db"), step: StepReady, db: DBDefault},
+		{name: "db default", cfg: cfgState(true, "default", testDB), step: StepReady, db: DBDefault},
 		{name: "db path", cfg: cfgState(true, "/x.db", "/x.db"), step: StepReady, db: DBCustom},
 		{name: "unreadable", cfg: &fssrunner.ConfigGetResult{Path: "/c", Exists: true}, err: &fssrunner.CommandError{Code: fssrunner.CodeConfig, Message: "parsing config"}, step: StepUnreadable, db: CfgUnreadable},
 	} {
@@ -97,7 +97,7 @@ func TestSetUpLibraryNeverTouchesAnExistingConfig(t *testing.T) {
 	}
 
 	h, lr = newLibHarness(t, cfgState(false, nil, ""))
-	lr.onWrite = func() { h.runner.cfg = cfgState(true, "default", "/d/fss.db") }
+	lr.onWrite = func() { h.runner.cfg = cfgState(true, "default", testDB) }
 	l, err := h.svc.SetUpLibrary(context.Background())
 	if err != nil || l.Step != StepReady || len(lr.inits) != 1 || lr.inits[0] != "" {
 		t.Fatalf("%+v %v %v", l, err, lr.inits)
@@ -117,7 +117,7 @@ func TestUseDatabase(t *testing.T) {
 	if _, err := h.svc.SetDatabaseNotNow(true); err != nil {
 		t.Fatal(err)
 	}
-	lr.onWrite = func() { h.runner.cfg = cfgState(true, "default", "/d/fss.db") }
+	lr.onWrite = func() { h.runner.cfg = cfgState(true, "default", testDB) }
 	l, err := h.svc.UseDatabase(context.Background())
 	if err != nil || l.Step != StepReady || len(lr.sets) != 1 || lr.sets[0] != "db=default" {
 		t.Fatalf("%+v %v %v", l, err, lr.sets)
@@ -144,7 +144,7 @@ func TestUseDatabase(t *testing.T) {
 }
 
 func TestImportIsExclusive(t *testing.T) {
-	h, lr := newLibHarness(t, cfgState(true, "default", "/d/fss.db"))
+	h, lr := newLibHarness(t, cfgState(true, "default", testDB))
 	lr.importWait = make(chan struct{})
 	lr.importRes = fssrunner.ImportSummary{Studios: 2}
 	done := make(chan error, 1)
@@ -178,9 +178,9 @@ func TestImportIsExclusive(t *testing.T) {
 }
 
 func TestSettingsControlsConfirmThroughFss(t *testing.T) {
-	h, lr := newLibHarness(t, cfgState(true, "default", "/d/fss.db"))
+	h, lr := newLibHarness(t, cfgState(true, "default", testDB))
 	lr.onWrite = func() {
-		c := cfgState(true, "default", "/d/fss.db")
+		c := cfgState(true, "default", testDB)
 		c.Values["delay"] = fssrunner.ConfigValue{Set: true, Value: float64(750)}
 		c.Values["output"] = fssrunner.ConfigValue{Set: true, Value: "json,csv"}
 		h.runner.cfg = c

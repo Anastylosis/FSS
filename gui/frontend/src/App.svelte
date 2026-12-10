@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Shell, Spinner, ToastHost, registerShortcuts, type NavItem } from './lib';
+  import { Banner, Shell, Spinner, ToastHost, registerShortcuts, type NavItem } from './lib';
   import { chooseFile, errorText, openExternal, setFssPath, startup, toBridgeError, type Status } from './lib/api';
   import { checkForUpdatesOnStartup, dismissUpdates, realDriver, type UpdateBanner as UpdateBannerData } from './lib/api/settings';
   import { demoName, loadDemo, type DemoEntry } from './demo/registry';
@@ -8,7 +8,7 @@
   import FssSetup from './FssSetup.svelte';
   import FirstRun from './FirstRun.svelte';
   import ExportFolderPrompt from './ExportFolderPrompt.svelte';
-  import { UPDATES_HELD } from './lib/exportFolderModel';
+  import { LIBRARY_HELD, LIBRARY_HELD_FIX, LIBRARY_HELD_TITLE, UPDATES_HELD } from './lib/exportFolderModel';
   import { setup } from './lib/setup.svelte';
   import { scrape } from './lib/scrape.svelte';
   import { removal } from './lib/removal.svelte';
@@ -45,7 +45,7 @@
   $effect(() => scrape.setCapabilities(fssStatus?.capabilities));
   $effect(() => removal.setCapabilities(fssStatus?.capabilities));
   $effect(() => {
-    scrape.heldBy = !gate && setup.updatesHeld ? UPDATES_HELD : '';
+    scrape.heldBy = gate ? '' : setup.libraryHeld ? LIBRARY_HELD : setup.updatesHeld ? UPDATES_HELD : '';
   });
 
   const ready = $derived(fssStatus?.state === 'ready' || !!demo);
@@ -187,6 +187,13 @@
     {:else if gate}
       {#key gate}<FirstRun />{/key}
     {:else}
+      {#if setup.libraryHeld}
+        <div class="update">
+          <Banner kind="warning" title={LIBRARY_HELD_TITLE}>
+            {LIBRARY_HELD} {LIBRARY_HELD_FIX} <code>{setup.state?.path}</code>
+          </Banner>
+        </div>
+      {/if}
       {#if setup.folderPrompt}<div class="update"><ExportFolderPrompt /></div>{/if}
       {#if route.name === 'library'}<Library />{/if}
       {#if route.name === 'add'}<AddStudio />{/if}

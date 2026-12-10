@@ -1,7 +1,7 @@
 // Whether the app opens on first run, derived from fss's config on every start. The only
 // thing remembered by the app itself is the "Not now" answer.
 import { toBridgeError, type BridgeError } from './api';
-import { folderNeeded, updatesHeld } from './exportFolderModel';
+import { folderNeeded, libraryHeld, updatesHeld } from './exportFolderModel';
 import { realSetupDriver, type LibrarySettings, type SetupDriver } from './api/setup';
 
 /** What first run shows; null lets the normal screens through. */
@@ -35,6 +35,8 @@ class SetupStore {
   /** Exported files have no fixed folder yet: updates, import and deleting files wait. */
   get folderPrompt() { return folderNeeded(this.state); }
   get updatesHeld() { return updatesHeld(this.state); }
+  /** db in the settings file is a relative path: everything that uses the library waits. */
+  get libraryHeld() { return libraryHeld(this.state); }
 
   /** The folder picker, then `fss config set out_dir`. Returns false when cancelled. */
   async chooseExportFolder(title = 'Choose a folder for exported files'): Promise<boolean> {

@@ -4,6 +4,7 @@
 export interface FolderState {
   exists: boolean;
   unreadable: boolean;
+  libraryPathHeld?: boolean;
   exportFolder: { ready: boolean; value: string; suggested: string; updatesHeld: boolean };
 }
 
@@ -28,3 +29,13 @@ export function heldWhat(s: FolderState): string {
 }
 
 export const FOLDER_BODY = 'FSS saves studio files, JSON or CSV, in a folder on this computer. Yours is not set to a fixed place yet.';
+
+export const LIBRARY_HELD_TITLE = 'The library path is not complete';
+export const LIBRARY_HELD =
+  "The library file's path in the settings file is relative, so the app cannot tell which folder it means. Updates, importing, removing and the library are paused.";
+export const LIBRARY_HELD_FIX = 'Set it to a full path in the settings file:';
+
+/** A relative db path would read or create a library in the wrong folder. */
+export function libraryHeld(s: FolderState | null | undefined): boolean {
+  return !!s && s.exists && !s.unreadable && !!s.libraryPathHeld;
+}

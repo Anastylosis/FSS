@@ -96,6 +96,22 @@ func exportFolderOf(cg fssrunner.ConfigGetResult) ExportFolder {
 	return out
 }
 
+// CodeLibraryPathRelative: db in the settings file is a relative path.
+const CodeLibraryPathRelative = "library_path_relative"
+
+// libraryPathHeld: a relative db path follows the folder fss starts in, which
+// for the app is not the folder a command-line user meant.
+func libraryPathHeld(cg fssrunner.ConfigGetResult) bool {
+	return cg.Database != "" && !filepath.IsAbs(cg.Database)
+}
+
+func libraryPathError(cg fssrunner.ConfigGetResult) error {
+	if !libraryPathHeld(cg) {
+		return nil
+	}
+	return &BridgeError{Kind: KindCommand, Code: CodeLibraryPathRelative, Message: "The library file's path in the settings file is relative, so the app cannot tell which folder it means. Set it to a full path in " + cg.Path + "."}
+}
+
 // needExportFolder fails unless fss's out_dir is an absolute path.
 func needExportFolder(ctx context.Context, r Runner) error {
 	cg, err := r.ConfigGet(ctx)
@@ -120,6 +136,9 @@ type LibrarySettings struct {
 	OutDir     TextSetting     `json:"outDir"`
 	// ExportFolder is OutDir judged for the app: relative means held back.
 	ExportFolder ExportFolder `json:"exportFolder"`
+	// LibraryPathHeld: db is a relative path, so everything that reads or
+	// writes the library is held back until it is a full path.
+	LibraryPathHeld bool `json:"libraryPathHeld"`
 	// DatabaseFile is where scrapes are saved, "" without a database;
 	// DefaultDatabase is the standard location.
 	DatabaseFile    string `json:"databaseFile"`
@@ -193,6 +212,7 @@ func (s *Service) librarySettings(cg fssrunner.ConfigGetResult, err error) Libra
 		out.Database = DatabaseSetting{State: DBCustom, Path: v}
 	}
 	out.DatabaseFile, out.DatabaseExists = cg.Database, cg.DatabaseExists
+	out.LibraryPathHeld = libraryPathHeld(cg)
 	switch {
 	case !cg.Exists:
 		out.Step = StepNew
@@ -417,6 +437,9 @@ func (s *Service) runImport(ctx context.Context, dryRun bool) (fssrunner.ImportS
 	}
 	if cg.Database == "" {
 		return fssrunner.ImportSummary{}, errNotSetUp
+	}
+	if err := libraryPathError(cg); err != nil {
+		return fssrunner.ImportSummary{}, err
 	}
 	if !exportFolderOf(cg).Ready {
 		return fssrunner.ImportSummary{}, &BridgeError{Kind: KindCommand, Code: CodeExportFolderNeeded, Message: exportFolderMessage}

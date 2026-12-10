@@ -64,7 +64,7 @@ func TestActivityNamesWhatRuns(t *testing.T) {
 }
 
 func TestImportAndFssUpdateBlockQuitting(t *testing.T) {
-	h, lr := newLibHarness(t, cfgState(true, "default", "/d/fss.db"))
+	h, lr := newLibHarness(t, cfgState(true, "default", testDB))
 	lr.importWait = make(chan struct{})
 	done := make(chan struct{})
 	go func() {

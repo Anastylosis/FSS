@@ -246,8 +246,8 @@ func TestLibraryReadsAreGated(t *testing.T) {
 		wantErr bool
 	}{
 		{"no database configured", fssrunner.ConfigGetResult{Exists: true}, CodeNotSetUp, 0, true},
-		{"configured, not created", fssrunner.ConfigGetResult{Exists: true, Database: "/d/fss.db"}, "", 0, false},
-		{"configured and there", fssrunner.ConfigGetResult{Exists: true, Database: "/d/fss.db", DatabaseExists: true}, "", 1, false},
+		{"configured, not created", fssrunner.ConfigGetResult{Exists: true, Database: testDB}, "", 0, false},
+		{"configured and there", fssrunner.ConfigGetResult{Exists: true, Database: testDB, DatabaseExists: true}, "", 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := tc.cfg
