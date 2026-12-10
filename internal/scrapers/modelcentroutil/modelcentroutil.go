@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -247,6 +248,7 @@ func ParseTags(raw json.RawMessage) []string {
 				tags = append(tags, t.Alias)
 			}
 		}
+		sort.Strings(tags)
 		return tags
 	}
 
@@ -258,6 +260,7 @@ func ParseTags(raw json.RawMessage) []string {
 				tags = append(tags, t.Alias)
 			}
 		}
+		sort.Strings(tags)
 		return tags
 	}
 
