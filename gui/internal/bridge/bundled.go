@@ -30,9 +30,9 @@ func insideAppBundle(exePath string) bool {
 // ResolveBundled finds the fss shipped beside the app. On macOS inside a .app
 // it copies that fss to <supportDir>/FSS/bin and returns the copy, so
 // self-update never rewrites the signed bundle. An existing copy is replaced
-// only when the bundled fss is a newer release (judged by `fss version
-// --offline` of both), never when it is older or equal: the user may have
-// updated it. Elsewhere the bundled binary is used in place. found is false
+// when the bundled fss is a newer release (judged by `fss version
+// --offline` of both) or the copy cannot run, never when it is older or equal:
+// the user may have updated it. Elsewhere the bundled binary is used in place. found is false
 // when nothing is bundled. When the copy fails, the in-bundle path is returned
 // with the error.
 func ResolveBundled(goos, exePath, supportDir string) (path string, found bool, err error) {
@@ -53,7 +53,7 @@ func ResolveBundledWith(goos, exePath, supportDir string, version func(path stri
 	}
 	dest := filepath.Join(supportDir, "FSS", "bin", fssName(goos))
 	if fi, statErr := os.Stat(dest); statErr == nil && fi.Mode().IsRegular() {
-		if bundledIsNewer(bundled, dest, version) {
+		if shouldRefresh(bundled, dest, version) {
 			if err := copyExecutable(bundled, dest); err != nil {
 				return dest, true, fmt.Errorf("refreshing the copy of fss: %w", err)
 			}
@@ -77,12 +77,13 @@ func fileKey(p string) string {
 	return fmt.Sprintf("%s|%d|%d", p, fi.Size(), fi.ModTime().UnixNano())
 }
 
-// bundledIsNewer is true only when both versions are plain releases and the
-// bundled one is higher. Each pair of files is probed once per run, because
-// the lookup runs before every call.
-func bundledIsNewer(bundled, dest string, version func(string) (string, error)) bool {
+// shouldRefresh is true when the copy cannot run (and the bundled fss can) or
+// when both versions are plain releases and the bundled one is higher. Each
+// pair of files is probed once per run, whatever the outcome, because the
+// lookup runs before every call.
+func shouldRefresh(bundled, dest string, version func(string) (string, error)) bool {
 	key := fileKey(bundled) + "#" + fileKey(dest)
-	if _, seen := checkedPairs.Load(key); seen {
+	if _, seen := checkedPairs.LoadOrStore(key, struct{}{}); seen {
 		return false
 	}
 	bv, err := version(bundled)
@@ -91,9 +92,8 @@ func bundledIsNewer(bundled, dest string, version func(string) (string, error)) 
 	}
 	dv, err := version(dest)
 	if err != nil {
-		return false
+		return true
 	}
-	checkedPairs.Store(key, struct{}{})
 	b, ok1 := parseSemver(bv)
 	d, ok2 := parseSemver(dv)
 	return ok1 && ok2 && b.greater(d)

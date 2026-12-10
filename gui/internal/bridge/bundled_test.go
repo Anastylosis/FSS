@@ -132,7 +132,7 @@ func TestResolveBundledMacRefreshesOnlyToANewerRelease(t *testing.T) {
 		{"same version is kept", "v1.40.0", "v1.40.0", "user-copy"},
 		{"a development copy is kept", "v1.40.0", "dev", "user-copy"},
 		{"a development bundle is not used", "dev", "v1.37.0", "user-copy"},
-		{"an unreadable copy is left alone", "v1.40.0", "", "user-copy"},
+		{"a copy that cannot run is replaced", "v1.40.0", "", "bundled"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			exe, bundled := macBundle(t)
@@ -174,5 +174,58 @@ func TestResolveBundledMacProbesEachPairOnce(t *testing.T) {
 	}
 	if n != 2 {
 		t.Errorf("probed %d times, want 2", n)
+	}
+}
+
+func TestResolveBundledMacBrokenCopyReplacedAndProbedOncePerPair(t *testing.T) {
+	exe, bundled := macBundle(t)
+	support := t.TempDir()
+	dest := filepath.Join(support, "FSS", "bin", "fss")
+	writeFile(t, dest, "", 0o755)
+	n := 0
+	probe := func(p string) (string, error) {
+		n++
+		if p == bundled {
+			return "v1.40.0", nil
+		}
+		if b, _ := os.ReadFile(p); len(b) == 0 {
+			return "", os.ErrInvalid
+		}
+		return "v1.40.0", nil
+	}
+	for i := 0; i < 3; i++ {
+		if _, _, err := ResolveBundledWith("darwin", exe, support, probe); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, _ := os.ReadFile(dest); string(b) != "bundled" {
+		t.Errorf("copy = %q, want the bundled one", b)
+	}
+	// Two probes for the broken pair, two for the replaced one.
+	if n != 4 {
+		t.Errorf("probed %d times, want 4", n)
+	}
+}
+
+func TestResolveBundledMacBrokenBundleLeavesTheCopyAndProbesOnce(t *testing.T) {
+	exe, _ := macBundle(t)
+	support := t.TempDir()
+	dest := filepath.Join(support, "FSS", "bin", "fss")
+	writeFile(t, dest, "user-copy", 0o755)
+	n := 0
+	probe := func(p string) (string, error) {
+		n++
+		return "", os.ErrInvalid
+	}
+	for i := 0; i < 3; i++ {
+		if _, _, err := ResolveBundledWith("darwin", exe, support, probe); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b, _ := os.ReadFile(dest); string(b) != "user-copy" {
+		t.Errorf("copy = %q", b)
+	}
+	if n != 1 {
+		t.Errorf("probed %d times, want 1", n)
 	}
 }
