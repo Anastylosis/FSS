@@ -1,11 +1,15 @@
 package bridge
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+
+	"github.com/Anastylosis/FSS/gui/internal/fssrunner"
 )
 
 func fssName(goos string) string {
@@ -24,12 +28,19 @@ func insideAppBundle(exePath string) bool {
 }
 
 // ResolveBundled finds the fss shipped beside the app. On macOS inside a .app
-// it copies that fss once to <supportDir>/FSS/bin and returns the copy, so
-// self-update never rewrites the signed bundle; an existing copy is never
-// overwritten because the user may have updated it. Elsewhere the bundled
-// binary is used in place. found is false when nothing is bundled. When the
-// copy fails, the in-bundle path is returned with the error.
+// it copies that fss to <supportDir>/FSS/bin and returns the copy, so
+// self-update never rewrites the signed bundle. An existing copy is replaced
+// only when the bundled fss is a newer release (judged by `fss version
+// --offline` of both), never when it is older or equal: the user may have
+// updated it. Elsewhere the bundled binary is used in place. found is false
+// when nothing is bundled. When the copy fails, the in-bundle path is returned
+// with the error.
 func ResolveBundled(goos, exePath, supportDir string) (path string, found bool, err error) {
+	return ResolveBundledWith(goos, exePath, supportDir, probeVersion)
+}
+
+// ResolveBundledWith is ResolveBundled with the version probe given.
+func ResolveBundledWith(goos, exePath, supportDir string, version func(path string) (string, error)) (path string, found bool, err error) {
 	if exePath == "" {
 		return "", false, nil
 	}
@@ -42,12 +53,58 @@ func ResolveBundled(goos, exePath, supportDir string) (path string, found bool, 
 	}
 	dest := filepath.Join(supportDir, "FSS", "bin", fssName(goos))
 	if fi, statErr := os.Stat(dest); statErr == nil && fi.Mode().IsRegular() {
+		if bundledIsNewer(bundled, dest, version) {
+			if err := copyExecutable(bundled, dest); err != nil {
+				return dest, true, fmt.Errorf("refreshing the copy of fss: %w", err)
+			}
+		}
 		return dest, true, nil
 	}
 	if err := copyExecutable(bundled, dest); err != nil {
 		return bundled, true, fmt.Errorf("copying bundled fss out of the app: %w", err)
 	}
 	return dest, true, nil
+}
+
+var checkedPairs sync.Map
+
+// fileKey identifies a file's content well enough to know it was looked at.
+func fileKey(p string) string {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return p
+	}
+	return fmt.Sprintf("%s|%d|%d", p, fi.Size(), fi.ModTime().UnixNano())
+}
+
+// bundledIsNewer is true only when both versions are plain releases and the
+// bundled one is higher. Each pair of files is probed once per run, because
+// the lookup runs before every call.
+func bundledIsNewer(bundled, dest string, version func(string) (string, error)) bool {
+	key := fileKey(bundled) + "#" + fileKey(dest)
+	if _, seen := checkedPairs.Load(key); seen {
+		return false
+	}
+	bv, err := version(bundled)
+	if err != nil {
+		return false
+	}
+	dv, err := version(dest)
+	if err != nil {
+		return false
+	}
+	checkedPairs.Store(key, struct{}{})
+	b, ok1 := parseSemver(bv)
+	d, ok2 := parseSemver(dv)
+	return ok1 && ok2 && b.greater(d)
+}
+
+// probeVersion runs `fss version --offline --format json`.
+func probeVersion(path string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), handshakeTimeout)
+	defer cancel()
+	hs, err := fssrunner.New(path).Handshake(ctx)
+	return hs.Version, err
 }
 
 func copyExecutable(src, dest string) error {

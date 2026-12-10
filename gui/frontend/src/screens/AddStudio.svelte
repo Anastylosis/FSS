@@ -3,6 +3,7 @@
   import { Banner, Button, Details, Icon, Spinner, TextInput } from '../lib';
   import { copyText, errorDetail, errorText, toBridgeError, type BridgeError } from '../lib/api';
   import { router } from '../lib/router.svelte';
+  import { longDate } from '../lib/timeFormat';
   import { scrape } from '../lib/scrape.svelte';
   import { setup } from '../lib/setup.svelte';
   import { checker } from './add/checker';
@@ -109,8 +110,8 @@
 
   function lastUpdated(iso: string | null): string {
     if (!iso) return 'It has not been updated yet.';
-    const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? '' : `It was last updated on ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.`;
+    const day = longDate(iso);
+    return day ? `It was last updated on ${day}.` : '';
   }
 
   const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);

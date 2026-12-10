@@ -1,30 +1,4 @@
-const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-const DAY = 86_400_000;
-
-export function relativeTime(iso: string, now = Date.now()): string {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return '';
-  const diff = t - now;
-  const abs = Math.abs(diff);
-  if (abs < 60_000) return 'just now';
-  if (abs < 3_600_000) return rtf.format(Math.round(diff / 60_000), 'minute');
-  if (abs < DAY) return rtf.format(Math.round(diff / 3_600_000), 'hour');
-  if (abs < 30 * DAY) return rtf.format(Math.round(diff / DAY), 'day');
-  if (abs < 365 * DAY) return rtf.format(Math.round(diff / (30 * DAY)), 'month');
-  return rtf.format(Math.round(diff / (365 * DAY)), 'year');
-}
-
-export function exactTime(iso: string): string {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? '' : new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-/** Scene dates are calendar days stored at midnight UTC, so they are shown in UTC. */
-export function sceneDate(iso?: string | null): string {
-  if (!iso) return '';
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? '' : new Date(t).toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
-}
+export { exactTime, relativeTime, sceneDate } from '../../lib/timeFormat';
 
 export function duration(seconds?: number): string {
   if (!seconds || seconds <= 0) return '';

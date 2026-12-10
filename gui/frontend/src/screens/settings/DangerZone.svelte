@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Button, Icon } from '../../lib';
+  import { onDateAt } from '../../lib/timeFormat';
   import { removal } from '../../lib/removal.svelte';
   import { lastRemovalText, TRASH_DAYS } from '../../lib/removalModel';
   import Row from './Row.svelte';
@@ -14,11 +15,6 @@
   $effect(() => {
     if (removal.supported) void removal.refreshLast();
   });
-
-  function when(iso: string): string {
-    const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? 'earlier' : `on ${d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })} at ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
-  }
 </script>
 
 <Section id="danger-zone" title="Danger zone" intro="Clearing your library, and undoing the last removal.">
@@ -38,7 +34,7 @@
   {#if removal.supported && (hasLibrary || last?.backup)}
     <Row label="Last removal">
       {#if last?.backup}
-        <p>{lastRemovalText(last.backup, last.restorable, when(last.backup.createdAt), last.studios ?? [])}</p>
+        <p>{lastRemovalText(last.backup, last.restorable, onDateAt(last.backup.createdAt), last.studios ?? [])}</p>
         {#if last.error}<p class="hint">fss could not check what Undo would bring back.</p>{/if}
       {:else if removal.lastError}
         <p class="hint">Could not check for removed studios.</p>

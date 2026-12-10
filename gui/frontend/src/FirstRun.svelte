@@ -240,7 +240,7 @@
 </div>
 
 <style>
-  .first { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-3); max-width: 36rem; margin-inline: auto; padding-top: var(--space-7); }
+  .first { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-3); max-width: 36rem; margin-inline: auto; padding-block: clamp(var(--space-2), 4vh, var(--space-6)) var(--space-5); }
   h1 { font-size: var(--text-xl); font-weight: 650; outline: none; text-wrap: balance; }
   p { color: var(--text-2); text-wrap: pretty; max-width: 32rem; }
   .note { font-size: var(--text-sm); }

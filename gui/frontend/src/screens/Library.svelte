@@ -406,7 +406,7 @@
   .toolbar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
   .search { flex: 1 1 16rem; max-width: 26rem; min-width: 0; }
   .picked { display: flex; align-items: center; gap: var(--space-2); margin-inline-start: auto; font-size: var(--text-sm); color: var(--text-2); }
-  .tablebox { min-width: 0; }
+  .tablebox { min-width: 0; max-width: 100%; overflow-x: auto; }
   .tablebox :global(tbody tr) { cursor: pointer; }
   .tablebox :global(.scroll) { overflow-x: auto; }
   .name { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: 24rem; padding: var(--space-2) 0; }

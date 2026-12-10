@@ -229,13 +229,26 @@ func (s *Scrape) Wait() (ScrapeResult, error) {
 	return s.res, s.resErr
 }
 
+// maxLineBytes bounds one line of the stream. A real line holds one studio's
+// result and stays far below it; a variable so a test can lower it.
+var maxLineBytes = 16 << 20
+
+// ErrLineTooLong is the code of the event that stands in for a skipped line.
+const ErrLineTooLong = "line_too_long"
+
 func (s *Scrape) read() {
 	defer close(s.readDone)
 	defer s.q.close()
 	br := bufio.NewReaderSize(s.stdout, 64<<10)
 	for {
-		line, err := br.ReadBytes('\n')
-		if len(line) > 0 {
+		line, tooLong, err := readLine(br, maxLineBytes)
+		switch {
+		case tooLong:
+			s.q.push(Event{
+				Type: EventUnknown, DecodeError: "a line of fss output was longer than the limit and was skipped",
+				Error: &ErrorInfo{Code: ErrLineTooLong, Message: "a line of fss output was longer than the limit and was skipped"},
+			})
+		case len(line) > 0:
 			if ev := ParseLine(line); len(ev.Raw) > 0 {
 				if ev.Summary != nil {
 					s.mu.Lock()
@@ -248,6 +261,25 @@ func (s *Scrape) read() {
 		if err != nil {
 			return
 		}
+	}
+}
+
+// readLine reads up to the next newline, keeping at most limit bytes: a longer
+// line is read through and dropped, so memory stays bounded.
+func readLine(br *bufio.Reader, limit int) (line []byte, tooLong bool, err error) {
+	for {
+		part, e := br.ReadSlice('\n')
+		if !tooLong {
+			if len(line)+len(part) > limit {
+				line, tooLong = nil, true
+			} else {
+				line = append(line, part...)
+			}
+		}
+		if errors.Is(e, bufio.ErrBufferFull) {
+			continue
+		}
+		return line, tooLong, e
 	}
 }
 

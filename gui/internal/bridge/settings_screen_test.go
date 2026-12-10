@@ -16,13 +16,17 @@ type cfgRunner struct {
 	ran  [][]string
 	// onText runs after a command, e.g. to create the file.
 	onText func()
+	// deadlines records whether each RunText context had one.
+	deadlines []bool
 }
 
 func (c *cfgRunner) ConfigPath(context.Context) (fssrunner.ConfigPathResult, error) {
 	return c.cp, nil
 }
 
-func (c *cfgRunner) RunText(_ context.Context, args ...string) (TextResult, error) {
+func (c *cfgRunner) RunText(ctx context.Context, args ...string) (TextResult, error) {
+	_, has := ctx.Deadline()
+	c.deadlines = append(c.deadlines, has)
 	c.ran = append(c.ran, args)
 	res, err := c.text(args...)
 	if c.onText != nil {
@@ -45,6 +49,9 @@ func TestCreateConfigFile(t *testing.T) {
 	}
 	if len(cr.ran) != 1 || !reflect.DeepEqual(cr.ran[0], []string{"config", "init"}) {
 		t.Fatalf("ran %v", cr.ran)
+	}
+	if len(cr.deadlines) != 1 || !cr.deadlines[0] {
+		t.Fatalf("config init ran without a timeout: %v", cr.deadlines)
 	}
 	// A second click must not run anything: the file now exists.
 	if _, err := h.svc.CreateConfigFile(context.Background()); MapError(err) == nil || MapError(err).Code != "config_exists" {

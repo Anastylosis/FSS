@@ -143,3 +143,16 @@ func TestStartScrapePassesFlagsOnlyWhenFssHasThem(t *testing.T) {
 		})
 	}
 }
+
+func TestStartScrapeRejectsATargetWithANewline(t *testing.T) {
+	h := newHarness(t, &fakeRunner{scrape: func() (ScrapeRun, error) { return newFakeRun(), nil }})
+	for _, target := range []string{"https://a.example/x\nhttps://b.example/y", "https://a.example/x\r", "\nhttps://a.example/x"} {
+		_, err := h.svc.StartScrape(ScrapeOptions{Targets: []string{"https://ok.example/", target}})
+		if be := MapError(err); be == nil || be.Code != "invalid_target" {
+			t.Errorf("%q: %v", target, err)
+		}
+	}
+	if len(h.runner.started) != 0 {
+		t.Fatal("a target with a newline reached the runner")
+	}
+}

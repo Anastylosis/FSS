@@ -66,7 +66,10 @@ func main() {
 		Title:  "FSS",
 		Width:  1000,
 		Height: 618,
-		URL:    "/",
+		// Below this the sidebar and the Library table no longer fit side by side.
+		MinWidth:  720,
+		MinHeight: 480,
+		URL:       "/",
 	})
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if !guardQuit() {

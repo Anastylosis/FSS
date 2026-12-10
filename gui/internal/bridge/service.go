@@ -435,6 +435,12 @@ func (s *Service) Version(ctx context.Context) (fssrunner.VersionResult, error) 
 // StartScrape starts one run and returns its ID. Events may reach the
 // frontend before this returns.
 func (s *Service) StartScrape(options ScrapeOptions) (string, error) {
+	// A newline would split one target into two lines of the targets file.
+	for _, t := range options.Targets {
+		if strings.ContainsAny(t, "\r\n") {
+			return "", &BridgeError{Kind: KindCommand, Code: "invalid_target", Message: "An address cannot contain a line break."}
+		}
+	}
 	r, err := s.current()
 	if err != nil {
 		return "", errOrNil(err)

@@ -40,12 +40,7 @@ export function humanPattern(p: string): string {
   return p.replace(/\{([^}]+)\}/g, '‹$1›');
 }
 
-/** "2026-11-20" as "20 November 2026"; anything else is returned unchanged. */
-export function prettyDate(d: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
-  if (!m) return d;
-  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-}
+export { calendarDay as prettyDate } from '../../lib/timeFormat';
 
 export function studioLabel(s: Studio): string {
   return s.name || s.siteId || s.url;

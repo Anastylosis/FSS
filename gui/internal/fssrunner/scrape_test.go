@@ -1,6 +1,7 @@
 package fssrunner
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -101,6 +102,32 @@ func TestScrapeLongLine(t *testing.T) {
 	res, err := s.Wait()
 	if err != nil || res.Outcome != OutcomeSuccess || res.Summary == nil || res.Summary.Saved != 1 {
 		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}
+
+func TestScrapeOverlongLineIsSkippedWithAnError(t *testing.T) {
+	old := maxLineBytes
+	maxLineBytes = 1 << 20
+	t.Cleanup(func() { maxLineBytes = old })
+	r := stubRunner(t)
+	s := startStub(context.Background(), t, r, "stub://big", ScrapeOptions{})
+	evs := drain(s)
+	if len(evs) != 2 || evs[0].Type != EventUnknown || evs[0].Error == nil || evs[0].Error.Code != ErrLineTooLong || evs[0].DecodeError == "" || evs[1].Summary == nil {
+		t.Fatalf("events: %+v", evs)
+	}
+	res, err := s.Wait()
+	if err != nil || res.Summary == nil || res.Summary.Saved != 1 {
+		t.Fatalf("the stream after the long line was lost: %+v %v", res, err)
+	}
+}
+
+func TestReadLineKeepsAtMostTheLimit(t *testing.T) {
+	br := bufio.NewReaderSize(strings.NewReader(strings.Repeat("x", 300)+"\nshort\n"), 16)
+	if line, tooLong, err := readLine(br, 100); !tooLong || line != nil || err != nil {
+		t.Fatalf("%d %v %v", len(line), tooLong, err)
+	}
+	if line, tooLong, err := readLine(br, 100); tooLong || string(line) != "short\n" || err != nil {
+		t.Fatalf("%q %v %v", line, tooLong, err)
 	}
 }
 

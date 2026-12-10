@@ -32,7 +32,9 @@ func (s *Service) CreateConfigFile(ctx context.Context) (ConfigCreated, error) {
 	if !ok {
 		return ConfigCreated{}, &BridgeError{Kind: KindInternal, Message: "This build cannot create the file."}
 	}
-	res, err := tr.RunText(ctx, "config", "init")
+	ictx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	res, err := tr.RunText(ictx, "config", "init")
 	if err != nil {
 		return ConfigCreated{}, errOrNil(err)
 	}

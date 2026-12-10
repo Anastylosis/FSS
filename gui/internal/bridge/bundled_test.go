@@ -111,3 +111,68 @@ func TestInsideAppBundle(t *testing.T) {
 		}
 	}
 }
+
+func versionsFrom(m map[string]string) func(string) (string, error) {
+	return func(p string) (string, error) {
+		v, ok := m[p]
+		if !ok {
+			return "", os.ErrNotExist
+		}
+		return v, nil
+	}
+}
+
+func TestResolveBundledMacRefreshesOnlyToANewerRelease(t *testing.T) {
+	for _, tc := range []struct {
+		name, bundledV, destV string
+		want                  string
+	}{
+		{"newer bundle replaces an old copy", "v1.40.0", "v1.37.0", "bundled"},
+		{"a copy the user updated is kept", "v1.40.0", "v1.41.0", "user-copy"},
+		{"same version is kept", "v1.40.0", "v1.40.0", "user-copy"},
+		{"a development copy is kept", "v1.40.0", "dev", "user-copy"},
+		{"a development bundle is not used", "dev", "v1.37.0", "user-copy"},
+		{"an unreadable copy is left alone", "v1.40.0", "", "user-copy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, bundled := macBundle(t)
+			support := t.TempDir()
+			dest := filepath.Join(support, "FSS", "bin", "fss")
+			writeFile(t, dest, "user-copy", 0o755)
+			probe := map[string]string{bundled: tc.bundledV}
+			if tc.destV != "" {
+				probe[dest] = tc.destV
+			}
+			p, found, err := ResolveBundledWith("darwin", exe, support, versionsFrom(probe))
+			if err != nil || !found || p != dest {
+				t.Fatalf("got %q %v %v", p, found, err)
+			}
+			if b, _ := os.ReadFile(dest); string(b) != tc.want {
+				t.Errorf("copy = %q, want %q", b, tc.want)
+			}
+			if entries, _ := os.ReadDir(filepath.Dir(dest)); len(entries) != 1 {
+				t.Errorf("temp file left behind: %v", entries)
+			}
+		})
+	}
+}
+
+func TestResolveBundledMacProbesEachPairOnce(t *testing.T) {
+	exe, bundled := macBundle(t)
+	support := t.TempDir()
+	dest := filepath.Join(support, "FSS", "bin", "fss")
+	writeFile(t, dest, "user-copy", 0o755)
+	n := 0
+	probe := func(p string) (string, error) {
+		n++
+		return map[string]string{bundled: "v1.40.0", dest: "v1.41.0"}[p], nil
+	}
+	for i := 0; i < 3; i++ {
+		if _, _, err := ResolveBundledWith("darwin", exe, support, probe); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n != 2 {
+		t.Errorf("probed %d times, want 2", n)
+	}
+}
