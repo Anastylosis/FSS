@@ -114,7 +114,7 @@ jobs:
             echo "::error::no stable fss release (vX.Y.Z) found"
             exit 1
           fi
-          min=$(grep -oE 'MinFssVersion = "[0-9]+\.[0-9]+\.[0-9]+"' gui/internal/bridge/service.go | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          min=$(grep -oE 'MinFssVersion = "[0-9]+\.[0-9]+\.[0-9]+"' gui/internal/bridge/service.go | grep -oE '[0-9]+\.[0-9]+\.[0-9]+') || true
           if [ -z "$min" ]; then
             echo "::error::could not read MinFssVersion from gui/internal/bridge/service.go"
             exit 1
