@@ -91,7 +91,7 @@ func runConfigInit(cmd *cobra.Command, _ []string) error {
 		res.DB, _ = cmd.Flags().GetString("db")
 		body, err = withDBSet(body, res.DB)
 		if err == nil {
-			res.OutDir = filepath.Join(filepath.Dir(config.DefaultDBPath()), "export")
+			res.OutDir = config.DefaultOutDir()
 			body, err = withOutDirSet(body, res.OutDir)
 		}
 	}

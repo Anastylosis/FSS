@@ -183,9 +183,10 @@ not contain the key (after `--unset`, or before it was first added). A refusal
 is an error with a `reason`: `unknown_key` and `invalid_value` (code
 `invalid_args`); `duplicate_key`, `unsupported_form`, `unreadable` and `missing`
 (code `config`). A value that cannot be right is `invalid_value`: an `output`
-other than `json` and `csv`, a `delay` over 3600000 (one hour), a `db` or
-`output` with a control or line-separator character, or one that would leave
-a file fss cannot load. `duplicate_key` covers any key written twice in the
+other than `json` and `csv`, a `delay` over 3600000 (one hour), a `db`,
+`out_dir` or `output` with a control or line-separator character, an `out_dir`
+that is empty, relative or removed with `--unset` (only an absolute path is
+accepted), or one that would leave a file fss cannot load. `duplicate_key` covers any key written twice in the
 file, not only the one being set. The file is unchanged whenever `ok` is false.
 
 ## config get
@@ -195,11 +196,13 @@ file, not only the one being set. The file is unchanged whenever `ok` is false.
  "values":{"db":{"set":true,"value":"default"},"delay":{"set":false,"value":500},
            "out_dir":{"set":true,"value":"."},"output":{"set":true,"value":"json"}},
  "database":"/home/you/.local/share/fss/fss.db","databaseExists":false,
- "defaultDatabase":"/home/you/.local/share/fss/fss.db"}
+ "defaultDatabase":"/home/you/.local/share/fss/fss.db",
+ "defaultOutDir":"/home/you/.local/share/fss/export"}
 ```
 
 Each value is the effective one, defaults included; `set` says whether the file
 names it. `database` is where `fss scrape` writes, `""` for the flat store.
+`defaultOutDir` is the export folder `config init --db` would write.
 An unreadable config is a `config` error whose `result` still carries `path`
 and `exists`.
 
