@@ -5,6 +5,7 @@ package kvssitemaputil
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -133,18 +134,22 @@ func (s *Scraper) filter(studioURL string) (section, slug string, ok bool) {
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
+	// A failure past page 1 leaves a truncated catalogue: report it and still
+	// deliver what was collected.
 	scenes, err := s.fetchSitemap(ctx, studioURL, opts)
 	if err != nil {
-		send(ctx, out, scraper.Error(err))
-		return
+		if !send(ctx, out, scraper.Error(err)) || len(scenes) == 0 {
+			return
+		}
 	}
 
 	if section, slug, ok := s.filter(studioURL); ok {
 		scraper.Debugf(1, "%s: filtering by %s/%s", s.cfg.SiteID, section, slug)
 		ids, err := s.filterIDs(ctx, section, slug, opts)
 		if err != nil {
-			send(ctx, out, scraper.Error(err))
-			return
+			if !send(ctx, out, scraper.Error(err)) || len(ids) == 0 {
+				return
+			}
 		}
 		kept := scenes[:0]
 		for _, sc := range scenes {
@@ -196,17 +201,17 @@ func (s *Scraper) fetchSitemap(ctx context.Context, studioURL string, opts scrap
 		smURL := s.cfg.Base + sitemapPath + strconv.Itoa(page)
 		body, err := s.fetch(ctx, smURL)
 		if err != nil {
-			if page > 1 {
+			if page > 1 && isPastEnd(err) {
 				return all, nil
 			}
-			return nil, err
+			return all, err
 		}
 		scenes, err := s.parseSitemap(body, studioURL, now)
 		if err != nil {
-			if page > 1 {
+			if page > 1 && errors.Is(err, errNoEntries) {
 				return all, nil
 			}
-			return nil, scraper.ParseError(smURL, err)
+			return all, scraper.ParseError(smURL, err)
 		}
 		for _, sc := range scenes {
 			if !seen[sc.ID] {
@@ -220,6 +225,15 @@ func (s *Scraper) fetchSitemap(ctx context.Context, studioURL string, opts scrap
 	}
 }
 
+var errNoEntries = errors.New("sitemap has no entries")
+
+// isPastEnd reports a 404, the only failure that means a page number is past
+// the last page rather than that the fetch went wrong.
+func isPastEnd(err error) bool {
+	var se *httpx.StatusError
+	return errors.As(err, &se) && se.StatusCode == http.StatusNotFound
+}
+
 // parseSitemap builds the base scenes in sitemap order.
 func (s *Scraper) parseSitemap(data []byte, studioURL string, now time.Time) ([]models.Scene, error) {
 	var sm sitemap
@@ -227,7 +241,7 @@ func (s *Scraper) parseSitemap(data []byte, studioURL string, now time.Time) ([]
 		return nil, err
 	}
 	if len(sm.URLs) == 0 {
-		return nil, fmt.Errorf("sitemap has no entries")
+		return nil, errNoEntries
 	}
 	scenes := make([]models.Scene, 0, len(sm.URLs))
 	for _, e := range sm.URLs {
@@ -278,7 +292,7 @@ func (s *Scraper) filterIDs(ctx context.Context, section, slug string, opts scra
 		}
 		body, err := s.fetch(ctx, u)
 		if err != nil {
-			if page > 1 {
+			if page > 1 && isPastEnd(err) {
 				return ids, nil
 			}
 			return ids, err
