@@ -1,6 +1,6 @@
 # Covered Sites — All Domains
 
-2085 scrapers covering 2198 distinct domains. Auto-generated from the scraper registry by `TestSitesMdInSync` — do not hand-edit; instead update the scraper's `Patterns()` and re-run `go test ./internal/scrapers/all/...`. The `stashbox` scraper is omitted here because its covered hosts are config-driven; see [`scrapers.md`](scrapers.md).
+2089 scrapers covering 2202 distinct domains. Auto-generated from the scraper registry by `TestSitesMdInSync` — do not hand-edit; instead update the scraper's `Patterns()` and re-run `go test ./internal/scrapers/all/...`. The `stashbox` scraper is omitted here because its covered hosts are config-driven; see [`scrapers.md`](scrapers.md).
 
 Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scraper ID(s)** column lists every scraper that claims URLs on that domain — most domains have one entry, but table-driven networks (`adultprime`, `tmw`, `nextdoorstudios`, etc.) host many sub-studios on a single root domain. See [`scrapers.md`](scrapers.md) for what each ID covers.
 
@@ -295,6 +295,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | brandnewamateurs.com | `brandnewamateurs` |
 | brandnewfaces.com | `brandnewfaces` |
 | brandonlh.com | `brandonleeharrington` |
+| brasileirinhas.com | `brasileirinhas` |
 | brasilvr.com | `brasilvr` |
 | bratprincess.us | `bratprincess` |
 | brattybrittany.com | `philflash` |
@@ -821,6 +822,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | gogobarauditions.com | `gogobarauditions` |
 | goldenslut.com | `porngutter` |
 | goldwinpass.com | `goldwinpass` |
+| goonmuse.com | `goonmuse` |
 | gostuckyourself.net | `gostuckyourself` |
 | gotfilled.com | `gotfilled` |
 | gothgirlfriends.com | `gothgirlfriends` |
@@ -909,6 +911,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | hotsexyplumpers.com | `hotsexyplumpers` |
 | hotwifexxx.com | `hotwifexxx` |
 | hotwivesandgirlfriends.com | `hotwivesandgirlfriends` |
+| householdfantasy.com | `householdfantasy` |
 | househumpers.com | `househumpers` |
 | houseofyre.com | `houseofyre` |
 | housewifekelly.com | `housewifekelly` |
@@ -1143,6 +1146,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | massage-x.com | `massagex` |
 | massagebait.com | `massagebait` |
 | massagerooms.com | `massagerooms` |
+| materiall.jp | `materiall` |
 | mature.nl | `maturenl` |
 | maturefetish.com | `maturefetish` |
 | maturefucksteen.com | `porngutter` |
