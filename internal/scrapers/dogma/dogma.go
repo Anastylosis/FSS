@@ -408,7 +408,7 @@ func parseProduct(body string, ref productRef, studioURL string, now time.Time) 
 
 	if m := priceRe.FindStringSubmatch(page); m != nil {
 		if price, err := strconv.ParseFloat(strings.ReplaceAll(m[1], ",", ""), 64); err == nil && price > 0 {
-			scene.AddPrice(models.PriceSnapshot{Date: now, Regular: price})
+			scene.AddPrice(models.PriceSnapshot{Date: now, Regular: price, Currency: "JPY"})
 		}
 	}
 	return scene, nil
