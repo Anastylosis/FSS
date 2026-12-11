@@ -388,7 +388,6 @@ func (s *Scraper) fetchDetailScene(ctx context.Context, studioURL string, update
 		Date:        d.date,
 		ScrapedAt:   now,
 	}
-	scene.AddPrice(models.PriceSnapshot{Date: now, IsFree: false})
 	return scene, nil
 }
 

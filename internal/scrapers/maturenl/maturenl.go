@@ -316,7 +316,6 @@ func (s *Scraper) fetchDetailScene(ctx context.Context, studioURL string, update
 		Studio:      d.producer,
 		ScrapedAt:   now,
 	}
-	scene.AddPrice(models.PriceSnapshot{Date: now, IsFree: false})
 	return scene, nil
 }
 
@@ -445,7 +444,6 @@ func cardToScene(c card, studioURL string, now time.Time) models.Scene {
 		Studio:     c.producer,
 		ScrapedAt:  now,
 	}
-	scene.AddPrice(models.PriceSnapshot{Date: now, IsFree: false})
 	return scene
 }
 
