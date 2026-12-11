@@ -12,6 +12,7 @@ package puremediautil
 
 import (
 	"context"
+	"errors"
 	"html"
 	"net/http"
 	"regexp"
@@ -86,9 +87,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	scraper.Debugf(1, "%s: found %d model pages", s.cfg.ID, len(modelURLs))
 
 	workers := scraper.WorkerCount(opts, detailWorkers)
-	stubs := s.collectScenes(ctx, workers, modelURLs, opts.Delay)
+	stubs, pageErrs := s.collectScenes(ctx, workers, modelURLs, opts.Delay)
 	if ctx.Err() != nil {
 		return
+	}
+	for _, e := range pageErrs {
+		select {
+		case out <- scraper.Error(e):
+		case <-ctx.Done():
+			return
+		}
 	}
 	scraper.Debugf(1, "%s: collected %d unique scenes", s.cfg.ID, len(stubs))
 
@@ -114,8 +122,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			if !scraper.Pace(ctx, opts.Delay) {
 				return
 			}
-			scene := s.toScene(ctx, studioURL, st, now)
-			if scene.ID == "" {
+			scene, err := s.toScene(ctx, studioURL, st, now)
+			if err != nil {
+				select {
+				case out <- scraper.Error(err):
+				case <-ctx.Done():
+				}
 				return
 			}
 			select {
@@ -156,8 +168,9 @@ func (s *Scraper) fetchModelList(ctx context.Context) ([]string, error) {
 
 // collectScenes walks every model page (worker pool) and aggregates scene stubs,
 // deduping by trailer URL and unioning the performers that listed each scene.
-func (s *Scraper) collectScenes(ctx context.Context, workers int, modelURLs []string, delay time.Duration) []*sceneStub {
+func (s *Scraper) collectScenes(ctx context.Context, workers int, modelURLs []string, delay time.Duration) ([]*sceneStub, []error) {
 	var mu sync.Mutex
+	var errs []error
 	byURL := map[string]*sceneStub{}
 	var order []*sceneStub
 
@@ -178,6 +191,11 @@ func (s *Scraper) collectScenes(ctx context.Context, workers int, modelURLs []st
 			}
 			body, err := s.get(ctx, modelURL)
 			if err != nil {
+				if ctx.Err() == nil {
+					mu.Lock()
+					errs = append(errs, err)
+					mu.Unlock()
+				}
 				return
 			}
 			performer := humanizeModel(modelURL)
@@ -206,13 +224,13 @@ func (s *Scraper) collectScenes(ctx context.Context, workers int, modelURLs []st
 		}(mu0)
 	}
 	wg.Wait()
-	return order
+	return order, errs
 }
 
-func (s *Scraper) toScene(ctx context.Context, studioURL string, st *sceneStub, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, st *sceneStub, now time.Time) (models.Scene, error) {
 	body, err := s.get(ctx, st.url)
 	if err != nil {
-		return models.Scene{}
+		return models.Scene{}, err
 	}
 	detail := string(body)
 	og := parseutil.OpenGraph(body)
@@ -228,7 +246,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, st *sceneStub, 
 	}
 	if id == "" {
 		// Without a content id we cannot key the scene reliably.
-		return models.Scene{}
+		return models.Scene{}, scraper.ParseError(st.url, errors.New("no content id on detail page"))
 	}
 
 	title := ""
@@ -265,7 +283,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, st *sceneStub, 
 			scene.Date = d
 		}
 	}
-	return scene
+	return scene, nil
 }
 
 func findDetailDate(detail string) time.Time {

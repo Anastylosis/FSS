@@ -216,3 +216,44 @@ func TestCleanText(t *testing.T) {
 		}
 	}
 }
+
+func TestListScenes_failuresAreReported(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/tour/models/models.html":
+			_, _ = fmt.Fprint(w, modelsIndexHTML(srv.URL))
+		case "/tour/models/Jane-Doe.html":
+			_, _ = fmt.Fprint(w, janeDoeHTML(srv.URL))
+		case "/tour/trailers/scene-one.html":
+			_, _ = fmt.Fprint(w, sceneOneHTML)
+		case "/tour/trailers/scene-two.html":
+			_, _ = fmt.Fprint(w, `<html><body>no id here</body></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	s := New(testConfig(srv.URL))
+	ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, errs := 0, 0
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			if r.Scene.ID == "" {
+				t.Error("scene with empty ID emitted")
+			}
+			scenes++
+		case scraper.KindError:
+			errs++
+		}
+	}
+	// Amy-Lee page 404, scene-two has no content id, scene-three is never reached.
+	if scenes != 1 || errs != 2 {
+		t.Errorf("scenes = %d, errors = %d, want 1 and 2", scenes, errs)
+	}
+}
