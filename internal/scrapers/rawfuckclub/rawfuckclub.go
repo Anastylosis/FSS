@@ -17,6 +17,9 @@ import (
 	"github.com/Anastylosis/FSS/scraper"
 )
 
+// defaultWorkers sizes the detail pool when --workers is unset.
+const defaultWorkers = 4
+
 type Scraper struct {
 	client *http.Client
 	base   string
@@ -244,7 +247,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			work = append(work, e)
 		}
 
-		results := s.fetchDetails(ctx, work, opts.Delay, studioURL)
+		results := s.fetchDetails(ctx, work, scraper.WorkerCount(opts, defaultWorkers), opts.Delay, studioURL)
 
 		var scenes []models.Scene
 		for _, sc := range results {
@@ -272,10 +275,10 @@ type sceneOrErr struct {
 	Err   error
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, entries []listEntry, delay time.Duration, studioURL string) []sceneOrErr {
+func (s *Scraper) fetchDetails(ctx context.Context, entries []listEntry, workers int, delay time.Duration, studioURL string) []sceneOrErr {
 	results := make([]sceneOrErr, len(entries))
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 4)
+	sem := make(chan struct{}, workers)
 	for i, e := range entries {
 		if ctx.Err() != nil {
 			// Breaking here stops launching goroutines, so every remaining slot

@@ -24,10 +24,10 @@ import (
 )
 
 const (
-	siteID  = "eastboys"
-	studio  = "EastBoys"
-	base    = "https://www.eastboys.com"
-	workers = 6
+	siteID         = "eastboys"
+	studio         = "EastBoys"
+	base           = "https://www.eastboys.com"
+	defaultWorkers = 6
 )
 
 // Scraper implements scraper.StudioScraper for eastboys.com.
@@ -91,7 +91,7 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 			return scraper.PageResult{Done: true}, nil
 		}
 
-		scenes := s.enrich(ctx, cards, now)
+		scenes := s.enrich(ctx, scraper.WorkerCount(opts, defaultWorkers), opts.Delay, cards, now)
 
 		done := maxPage > 0 && page >= maxPage
 		return scraper.PageResult{Scenes: scenes, Done: done}, nil
@@ -114,7 +114,7 @@ func (s *Scraper) fetchListing(ctx context.Context, page int) ([]byte, error) {
 // enrich fetches each card's detail page concurrently to add performers, tags
 // and description on top of the listing data. A detail-fetch failure is
 // non-fatal: the listing-only scene is kept and the failure is logged.
-func (s *Scraper) enrich(ctx context.Context, cards []card, now time.Time) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, workers int, delay time.Duration, cards []card, now time.Time) []models.Scene {
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(cards), workers)
 
 	scenes := make([]models.Scene, len(cards))
@@ -126,6 +126,9 @@ func (s *Scraper) enrich(ctx context.Context, cards []card, now time.Time) []mod
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
+				if !scraper.Pace(ctx, delay) {
+					return
+				}
 				scenes[i] = s.buildScene(ctx, cards[i], now)
 			}
 		}()

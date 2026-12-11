@@ -89,8 +89,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		for _, it := range items {
 			sc := s.toScene(studioURL, it, now)
 			// Best-effort category enrichment; never drop the scene.
-			if cats := s.fetchCategories(ctx, it.Slug); len(cats) > 0 {
-				sc.Categories = cats
+			if scraper.Pace(ctx, opts.Delay) {
+				if cats := s.fetchCategories(ctx, it.Slug); len(cats) > 0 {
+					sc.Categories = cats
+				}
 			}
 			scenes = append(scenes, sc)
 		}

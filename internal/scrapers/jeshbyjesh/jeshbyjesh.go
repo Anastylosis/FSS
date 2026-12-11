@@ -161,7 +161,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{Done: true}, nil
 		}
 
-		scenes := s.fetchDetails(ctx, fresh, studioURL, workers, out)
+		scenes := s.fetchDetails(ctx, fresh, studioURL, workers, opts.Delay, out)
 		return scraper.PageResult{
 			Scenes: scenes,
 			Done:   filter != "",
@@ -169,7 +169,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	})
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, urls []string, studioURL string, workers int, out chan<- scraper.SceneResult) []models.Scene {
+func (s *Scraper) fetchDetails(ctx context.Context, urls []string, studioURL string, workers int, delay time.Duration, out chan<- scraper.SceneResult) []models.Scene {
 	results := make([]*models.Scene, len(urls))
 	errs := make([]error, len(urls))
 
@@ -180,6 +180,9 @@ func (s *Scraper) fetchDetails(ctx context.Context, urls []string, studioURL str
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
+				if !scraper.Pace(ctx, delay) {
+					return
+				}
 				body, err := s.get(ctx, urls[i])
 				if err != nil {
 					errs[i] = err

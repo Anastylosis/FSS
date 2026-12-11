@@ -354,7 +354,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{}, scraper.ParseError(u, fmt.Errorf("no scene cards on the first listing page"))
 		}
 
-		scenes := s.fetchChunk(ctx, refs, studioURL, workers, out)
+		scenes := s.fetchChunk(ctx, refs, studioURL, workers, opts.Delay, out)
 
 		w.advance(cards)
 		return scraper.PageResult{
@@ -405,7 +405,7 @@ func (w *walk) total() int {
 	return perPage * w.lastPage
 }
 
-func (s *Scraper) fetchChunk(ctx context.Context, refs []sceneRef, studioURL string, workers int, out chan<- scraper.SceneResult) []models.Scene {
+func (s *Scraper) fetchChunk(ctx context.Context, refs []sceneRef, studioURL string, workers int, delay time.Duration, out chan<- scraper.SceneResult) []models.Scene {
 	scenes := make([]models.Scene, len(refs))
 	failed := make([]error, len(refs))
 
@@ -417,6 +417,10 @@ func (s *Scraper) fetchChunk(ctx context.Context, refs []sceneRef, studioURL str
 			defer wg.Done()
 			for i := range jobs {
 				sc := refs[i].scene(studioURL, s.cfg.SiteID)
+				if !scraper.Pace(ctx, delay) {
+					scenes[i], failed[i] = sc, ctx.Err()
+					continue
+				}
 				body, err := s.get(ctx, refs[i].url)
 				if err != nil {
 					failed[i] = err

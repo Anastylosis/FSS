@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -250,5 +252,65 @@ func TestMatchesURL(t *testing.T) {
 		if got := s.MatchesURL(c.url); got != c.want {
 			t.Errorf("MatchesURL(%q) = %v want %v", c.url, got, c.want)
 		}
+	}
+}
+
+func TestDetailPoolHonoursDelayAndWorkers(t *testing.T) {
+	const delay = 80 * time.Millisecond
+	var (
+		mu       sync.Mutex
+		stamps   []time.Time
+		inFlight int
+		maxSeen  int
+	)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/tour/video", func(w http.ResponseWriter, r *http.Request) {
+		if p := r.URL.Query().Get("page"); p == "" || p == "1" {
+			_, _ = fmt.Fprint(w, listingPage(card1+card2))
+			return
+		}
+		_, _ = fmt.Fprint(w, listingPage(""))
+	})
+	detail := func(body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			stamps = append(stamps, time.Now())
+			inFlight++
+			maxSeen = max(maxSeen, inFlight)
+			mu.Unlock()
+			time.Sleep(10 * time.Millisecond)
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, body)
+		}
+	}
+	mux.HandleFunc("/tour/eastboys-trailer/3730/casting-matias-robles", detail(detail3730))
+	mux.HandleFunc("/tour/eastboys-trailer/3729/daniel-rabit-handjob-in-a-hammock", detail(detail3729))
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	s := New()
+	s.client = ts.Client()
+	s.base = ts.URL
+
+	ch, err := s.ListScenes(context.Background(), s.base, scraper.ListOpts{Workers: 1, Delay: delay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for res := range ch {
+		if res.Kind == scraper.KindError {
+			t.Fatalf("scrape error: %v", res.Err)
+		}
+	}
+
+	if len(stamps) != 2 {
+		t.Fatalf("detail requests = %d, want 2", len(stamps))
+	}
+	if gap := stamps[1].Sub(stamps[0]); gap < delay/2 {
+		t.Errorf("detail requests %v apart, want them paced by ~%v", gap, delay)
+	}
+	if maxSeen != 1 {
+		t.Errorf("max concurrent detail requests = %d, want 1 with Workers=1", maxSeen)
 	}
 }

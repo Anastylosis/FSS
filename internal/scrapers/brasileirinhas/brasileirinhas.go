@@ -192,10 +192,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	scraper.Debugf(1, "%s: %d scene pages to fetch", siteID, len(urls))
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = defaultWorkers
-	}
+	workers := scraper.WorkerCount(opts, defaultWorkers)
 
 	// The sitemap is not in date order and the site publishes no dated feed, so
 	// the KnownIDs early-stop cannot apply and is not used.
@@ -205,7 +202,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{Done: true}, nil
 		}
 		end := min(start+chunkSize, len(urls))
-		scenes := s.fetchChunk(ctx, urls[start:end], studioURL, performer, workers, out)
+		scenes := s.fetchChunk(ctx, urls[start:end], studioURL, performer, workers, opts.Delay, out)
 		return scraper.PageResult{
 			Scenes:   scenes,
 			Total:    len(urls),
@@ -215,7 +212,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	})
 }
 
-func (s *Scraper) fetchChunk(ctx context.Context, urls []string, studioURL, performer string, workers int, out chan<- scraper.SceneResult) []models.Scene {
+func (s *Scraper) fetchChunk(ctx context.Context, urls []string, studioURL, performer string, workers int, delay time.Duration, out chan<- scraper.SceneResult) []models.Scene {
 	results := make([]*models.Scene, len(urls))
 	errs := make([]error, len(urls))
 
@@ -226,6 +223,9 @@ func (s *Scraper) fetchChunk(ctx context.Context, urls []string, studioURL, perf
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
+				if !scraper.Pace(ctx, delay) {
+					return
+				}
 				body, err := s.get(ctx, urls[i])
 				if err != nil {
 					errs[i] = err

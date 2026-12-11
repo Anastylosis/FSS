@@ -235,7 +235,7 @@ func (s *Scraper) scrapeModelPage(ctx context.Context, studioURL string, opts sc
 			return
 		}
 
-		scene := s.buildScene(ctx, item, now)
+		scene := s.buildScene(ctx, item, opts.Delay, now)
 		select {
 		case out <- scraper.Scene(scene):
 		case <-ctx.Done():
@@ -265,13 +265,13 @@ func (s *Scraper) scrapeListingPages(ctx context.Context, opts scraper.ListOpts,
 
 		scenes := make([]models.Scene, len(items))
 		for i, item := range items {
-			scenes[i] = s.buildScene(ctx, item, now)
+			scenes[i] = s.buildScene(ctx, item, opts.Delay, now)
 		}
 		return scraper.PageResult{Scenes: scenes, Total: total, Done: len(items) < perPage}, nil
 	})
 }
 
-func (s *Scraper) buildScene(ctx context.Context, item sceneItem, now time.Time) models.Scene {
+func (s *Scraper) buildScene(ctx context.Context, item sceneItem, delay time.Duration, now time.Time) models.Scene {
 	url := item.url
 	if strings.HasPrefix(url, "/") {
 		url = s.base + url
@@ -288,10 +288,12 @@ func (s *Scraper) buildScene(ctx context.Context, item sceneItem, now time.Time)
 		if strings.HasPrefix(detailURL, "/") {
 			detailURL = s.base + detailURL
 		}
-		if body, err := s.fetchPage(ctx, detailURL); err == nil {
-			detail := parseDetailPage(body)
-			desc = detail.description
-			tags = detail.tags
+		if scraper.Pace(ctx, delay) {
+			if body, err := s.fetchPage(ctx, detailURL); err == nil {
+				detail := parseDetailPage(body)
+				desc = detail.description
+				tags = detail.tags
+			}
 		}
 	}
 

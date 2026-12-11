@@ -44,8 +44,8 @@ import (
 const (
 	siteID     = "vintageflash"
 	studioName = "Vintage Flash"
-	// workers bounds concurrent id probes.
-	workers = 4
+	// defaultWorkers bounds concurrent id probes.
+	defaultWorkers = 4
 	// maxGap is how many consecutive missing ids end the walk. Gaps inside the
 	// catalogue are common (deleted sets), so this is well above the largest
 	// run observed.
@@ -127,7 +127,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if end > maxID+1 {
 			end = maxID + 1
 		}
-		scenes, found := s.fetchBatch(ctx, studioURL, start, end, opts.Delay, now)
+		scenes, found := s.fetchBatch(ctx, studioURL, start, end, scraper.WorkerCount(opts, defaultWorkers), opts.Delay, now)
 
 		for i, sc := range scenes {
 			if !found[i] {
@@ -151,7 +151,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 // fetchBatch probes ids in [start, end) concurrently and returns the results in
 // id order, alongside a parallel slice marking which ids existed.
-func (s *Scraper) fetchBatch(ctx context.Context, studioURL string, start, end int, delay time.Duration, now time.Time) ([]models.Scene, []bool) {
+func (s *Scraper) fetchBatch(ctx context.Context, studioURL string, start, end, workers int, delay time.Duration, now time.Time) ([]models.Scene, []bool) {
 	n := end - start
 	scenes := make([]models.Scene, n)
 	found := make([]bool, n)

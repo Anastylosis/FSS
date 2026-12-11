@@ -196,7 +196,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			perPage = len(items)
 		}
 
-		scenes := s.fetchDetails(ctx, items, studioURL, workers, out)
+		scenes := s.fetchDetails(ctx, items, studioURL, workers, opts.Delay, out)
 		return scraper.PageResult{
 			Scenes: scenes,
 			Total:  perPage * last,
@@ -205,7 +205,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	})
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, studioURL string, workers int, out chan<- scraper.SceneResult) []models.Scene {
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, studioURL string, workers int, delay time.Duration, out chan<- scraper.SceneResult) []models.Scene {
 	scenes := make([]models.Scene, len(items))
 	failed := make([]error, len(items))
 
@@ -217,6 +217,10 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, studioURL 
 			defer wg.Done()
 			for i := range jobs {
 				sc := s.baseScene(items[i], studioURL)
+				if !scraper.Pace(ctx, delay) {
+					scenes[i], failed[i] = sc, ctx.Err()
+					continue
+				}
 				body, err := s.get(ctx, sc.URL)
 				if err != nil {
 					failed[i] = err

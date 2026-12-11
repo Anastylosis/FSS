@@ -90,7 +90,7 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 		if len(cards) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), cards, now)
+		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), opts.Delay, cards, now)
 		return scraper.PageResult{Scenes: scenes}, nil
 	})
 }
@@ -112,7 +112,7 @@ func (s *Scraper) fetchListing(ctx context.Context, page int) ([]card, error) {
 // enrich fetches each card's detail page (date/duration/description) with a
 // bounded worker pool, then builds the scenes. Detail failures fall back to the
 // listing data so a transient error never drops a scene.
-func (s *Scraper) enrich(ctx context.Context, workers int, cards []card, now time.Time) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, workers int, delay time.Duration, cards []card, now time.Time) []models.Scene {
 	scenes := make([]models.Scene, len(cards))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -121,6 +121,9 @@ func (s *Scraper) enrich(ctx context.Context, workers int, cards []card, now tim
 		go func() {
 			defer wg.Done()
 			for idx := range jobs {
+				if !scraper.Pace(ctx, delay) {
+					return
+				}
 				scenes[idx] = s.toScene(ctx, cards[idx], now)
 			}
 		}()
@@ -136,6 +139,9 @@ func (s *Scraper) enrich(ctx context.Context, workers int, cards []card, now tim
 	}
 	close(jobs)
 	wg.Wait()
+	if ctx.Err() != nil {
+		return scenes[:0]
+	}
 	return scenes
 }
 

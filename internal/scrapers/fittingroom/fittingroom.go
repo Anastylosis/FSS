@@ -86,7 +86,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{Done: true}, nil
 		}
 
-		scenes := s.buildScenes(ctx, studioURL, cards, now, out)
+		scenes := s.buildScenes(ctx, studioURL, cards, scraper.WorkerCount(opts, detailWorker), opts.Delay, now, out)
 
 		// A short page is the last page. If every card's detail fetch failed
 		// we still have raw cards, so keep walking (Continue) but signal the
@@ -181,19 +181,19 @@ func splitTitle(s string) (model, title string) {
 
 // ---- detail fetch (absolute date) ----
 
-func (s *Scraper) buildScenes(ctx context.Context, studioURL string, cards []card, now time.Time, out chan<- scraper.SceneResult) []models.Scene {
-	scraper.Debugf(1, "%s: fetching %d detail pages with %d workers", siteID, len(cards), detailWorker)
+func (s *Scraper) buildScenes(ctx context.Context, studioURL string, cards []card, workers int, delay time.Duration, now time.Time, out chan<- scraper.SceneResult) []models.Scene {
+	scraper.Debugf(1, "%s: fetching %d detail pages with %d workers", siteID, len(cards), workers)
 
 	results := make([]*models.Scene, len(cards))
 	jobs := make(chan int)
 
 	var wg sync.WaitGroup
-	for w := 0; w < detailWorker; w++ {
+	for w := 0; w < workers; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for idx := range jobs {
-				if ctx.Err() != nil {
+				if !scraper.Pace(ctx, delay) {
 					return
 				}
 				c := cards[idx]
