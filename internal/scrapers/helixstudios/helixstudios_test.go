@@ -169,8 +169,18 @@ func TestResolveListingSeriesAndChannel(t *testing.T) {
 		},
 		{
 			"https://www.helixstudios.net/videos/studios/35/helix-latin-america",
-			"/watch-newest-helix-studios-clips-and-scenes.html",
+			"/watch-newest-helix-studios-clips-and-scenes.html?series=62683",
 			"Helix Latin America",
+		},
+		{
+			"https://www.helixstudios.net/videos/studios/12/latinstuds",
+			"/watch-newest-helix-studios-clips-and-scenes.html?series=62483",
+			"Latin Studs",
+		},
+		{
+			"https://www.helixstudios.net/videos/studios/99/unknown-channel",
+			"/watch-newest-helix-studios-clips-and-scenes.html",
+			"Helix Studios",
 		},
 	}
 	for _, c := range cases {
@@ -213,5 +223,52 @@ func TestRegistered(t *testing.T) {
 		if newFor(id) == nil {
 			t.Errorf("site %q not registered", id)
 		}
+	}
+}
+
+func TestChannelURLRequestsItsOwnListing(t *testing.T) {
+	inner := newTestServer(t)
+	defer inner.Close()
+	var queries []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/watch-newest-helix-studios-clips-and-scenes.html" {
+			queries = append(queries, r.URL.Query().Get("series"))
+		}
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+	s := newTestScraper(t, ts)
+
+	scenes := collect(t, s, ts.URL+"/videos/studios/35/helix-latin-america", scraper.ListOpts{})
+	if len(scenes) == 0 {
+		t.Fatal("no scenes")
+	}
+	if len(queries) == 0 || queries[0] != "62683" {
+		t.Errorf("listing requests series = %v, want 62683 first", queries)
+	}
+	for _, sc := range scenes {
+		if sc.Studio != "Helix Latin America" {
+			t.Errorf("Studio = %q", sc.Studio)
+		}
+	}
+}
+
+func TestUnknownChannelIsAnError(t *testing.T) {
+	s := New(sites[0])
+	ch, err := s.ListScenes(context.Background(), "https://www.helixstudios.com/videos/studios/99/no-such-channel", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errs, scenes int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindError:
+			errs++
+		case scraper.KindScene:
+			scenes++
+		}
+	}
+	if errs != 1 || scenes != 0 {
+		t.Errorf("got %d errors and %d scenes, want 1 and 0", errs, scenes)
 	}
 }
