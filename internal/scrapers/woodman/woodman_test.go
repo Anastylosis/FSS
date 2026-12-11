@@ -566,3 +566,38 @@ func TestRunListingStopsWhenThePagerClamps(t *testing.T) {
 		t.Fatal("the walk did not terminate against a pager that clamps")
 	}
 }
+
+func TestRunListingContinuesPastPageWithFilteredCards(t *testing.T) {
+	page1 := strings.Replace(buildFullListingPage(pageSize), `href="/casting-x/model-0_9000.html"`, `href="https://www.wakeupnfuck.com/scene/x_1"`, 1)
+	page2 := strings.ReplaceAll(buildFullListingPage(1), "model-0_9000", "model-100_9100")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch {
+		case r.URL.Path == "/new" && r.URL.Query().Get("page") == "1":
+			_, _ = fmt.Fprint(w, page1)
+		case r.URL.Path == "/new" && r.URL.Query().Get("page") == "2":
+			_, _ = fmt.Fprint(w, page2)
+		case r.URL.Path == "/new":
+			_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+		default:
+			_, _ = fmt.Fprint(w, testDetailHTML)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{Client: ts.Client(), base: ts.URL}
+	out := make(chan scraper.SceneResult, 8*pageSize)
+	go func() {
+		s.runListing(context.Background(), ts.URL+"/", scraper.ListOpts{}, out)
+		close(out)
+	}()
+	n := 0
+	for r := range out {
+		if r.Kind == scraper.KindScene {
+			n++
+		}
+	}
+	if want := pageSize; n != want {
+		t.Errorf("got %d scenes, want %d (page 2 must be fetched)", n, want)
+	}
+}
