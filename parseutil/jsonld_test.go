@@ -346,3 +346,39 @@ func TestKeywordsStringStillSplitsAndTrims(t *testing.T) {
 		t.Errorf("Keywords = %q", vo.Keywords)
 	}
 }
+
+func TestExtractVideoObjectFlexibleShapes(t *testing.T) {
+	tests := []struct {
+		name     string
+		json     string
+		wantName string
+		director string
+	}{
+		{"director string", `{"@type":"VideoObject","name":"V","director":"Jane Doe"}`, "V", "Jane Doe"},
+		{"director array of strings", `{"@type":"VideoObject","name":"V","director":["Jane Doe","Bob"]}`, "V", "Jane Doe"},
+		{"director array of objects", `{"@type":"VideoObject","name":"V","director":[{"@type":"Person","name":"Jane Doe"}]}`, "V", "Jane Doe"},
+		{"https type url", `{"@type":"https://schema.org/VideoObject","name":"V"}`, "V", ""},
+		{"http type url in list", `{"@type":["http://schema.org/VideoObject"],"name":"V"}`, "V", ""},
+		{"mainEntity", `{"@type":"WebPage","mainEntity":{"@type":"VideoObject","name":"V"}}`, "V", ""},
+		{"video property", `{"@type":"WebPage","video":{"@type":"VideoObject","name":"V"}}`, "V", ""},
+		{"video list in graph", `{"@graph":[{"@type":"WebPage","video":[{"@type":"VideoObject","name":"V"}]}]}`, "V", ""},
+	}
+	for _, tt := range tests {
+		body := []byte(`<script type="application/ld+json">` + tt.json + `</script>`)
+		vo := ExtractVideoObject(body)
+		if vo == nil {
+			t.Errorf("%s: no VideoObject", tt.name)
+			continue
+		}
+		if vo.Name != tt.wantName || vo.Director != tt.director {
+			t.Errorf("%s: Name=%q Director=%q", tt.name, vo.Name, vo.Director)
+		}
+	}
+}
+
+func TestExtractVideoObjectIgnoresLookalikeType(t *testing.T) {
+	body := []byte(`<script type="application/ld+json">{"@type":"https://example.com/VideoObject","name":"V"}</script>`)
+	if vo := ExtractVideoObject(body); vo != nil {
+		t.Errorf("got %+v, want nil", vo)
+	}
+}

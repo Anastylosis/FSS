@@ -6,7 +6,9 @@ import (
 )
 
 var (
-	ogMetaTagRe = regexp.MustCompile(`(?is)<meta\b[^>]*>`)
+	// A quoted value may contain ">"; a lone quote is the fallback so an
+	// unbalanced one does not drop the tag.
+	ogMetaTagRe = regexp.MustCompile(`(?is)<meta\b(?:"[^"]*"|'[^']*'|[^>"']|["'])*>`)
 	// Attribute names are preceded by whitespace (or a quote) so `content=`
 	// cannot match inside `data-content=`; the value is double-quoted,
 	// single-quoted or bare.

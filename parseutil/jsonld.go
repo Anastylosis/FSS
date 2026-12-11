@@ -197,7 +197,8 @@ func extractVideoObjects(body []byte, firstOnly bool) []VideoObject {
 }
 
 // walkJSONLD visits every VideoObject reachable through arrays, `@graph` and
-// ItemList elements, in document order, stopping when visit returns true.
+// ItemList elements and the `mainEntity`/`video` properties of other nodes, in
+// document order, stopping when visit returns true.
 func walkJSONLD(v any, depth int, visit func(map[string]any) bool) bool {
 	if depth > 8 {
 		return false
@@ -213,7 +214,7 @@ func walkJSONLD(v any, depth int, visit func(map[string]any) bool) bool {
 		if hasType(n["@type"], "VideoObject") {
 			return visit(n)
 		}
-		for _, key := range []string{"@graph", "itemListElement", "item"} {
+		for _, key := range []string{"@graph", "itemListElement", "item", "mainEntity", "video"} {
 			if child, ok := n[key]; ok && walkJSONLD(child, depth+1, visit) {
 				return true
 			}
@@ -225,12 +226,25 @@ func walkJSONLD(v any, depth int, visit func(map[string]any) bool) bool {
 func hasType(t any, want string) bool {
 	switch v := t.(type) {
 	case string:
-		return v == want
+		return typeIs(v, want)
 	case []any:
 		for _, e := range v {
-			if s, ok := e.(string); ok && s == want {
+			if s, ok := e.(string); ok && typeIs(s, want) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// typeIs matches a bare type name or its schema.org URL form.
+func typeIs(got, want string) bool {
+	if got == want {
+		return true
+	}
+	for _, prefix := range []string{"https://schema.org/", "http://schema.org/"} {
+		if got == prefix+want {
+			return true
 		}
 	}
 	return false
@@ -349,15 +363,11 @@ func parseFlexActors(raw json.RawMessage) []string {
 	return nil
 }
 
+// parseFlexPerson returns the first person named by a schema.org Person field
+// given as a string, an object or a list of either.
 func parseFlexPerson(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var obj struct {
-		Name string `json:"name"`
-	}
-	if json.Unmarshal(raw, &obj) == nil {
-		return strings.TrimSpace(obj.Name)
+	if names := parseFlexActors(raw); len(names) > 0 {
+		return names[0]
 	}
 	return ""
 }

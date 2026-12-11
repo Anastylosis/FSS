@@ -9,8 +9,9 @@ import (
 const maxDurationSeconds = 24 * 3600 // 24 hours; anything beyond is garbage input
 
 // ParseDurationColon parses colon-separated durations like "MM:SS" or
-// "HH:MM:SS" and returns the total seconds. At most three parts;
-// a part that is not a number, or a minute/second part of 60 or more, makes the
+// "HH:MM:SS" and returns the total seconds. At most three parts; the last may
+// carry a decimal fraction ("12:34.5"), which is rounded to whole seconds.
+// A part that is not a number, or a minute/second part of 60 or more, makes the
 // whole input unparseable. Returns 0 for empty, unparseable or over-24h input.
 func ParseDurationColon(s string) int {
 	parts := strings.Split(strings.TrimSpace(s), ":")
@@ -19,9 +20,20 @@ func ParseDurationColon(s string) int {
 	}
 	total := 0
 	for i, p := range parts {
-		n, err := strconv.Atoi(strings.TrimSpace(p))
-		if err != nil || n < 0 || n > maxDurationSeconds || (i > 0 && n >= 60) {
-			return 0
+		p = strings.TrimSpace(p)
+		var n int
+		if i == len(parts)-1 && strings.Contains(p, ".") {
+			f, ok := parseDecimal(p)
+			if !ok || f >= maxDurationSeconds || (i > 0 && f >= 60) {
+				return 0
+			}
+			n = int(math.Round(f))
+		} else {
+			var err error
+			n, err = strconv.Atoi(p)
+			if err != nil || n < 0 || n > maxDurationSeconds || (i > 0 && n >= 60) {
+				return 0
+			}
 		}
 		total = total*60 + n
 		if total > maxDurationSeconds {
@@ -32,12 +44,14 @@ func ParseDurationColon(s string) int {
 }
 
 // ParseDurationISO parses ISO 8601 durations like "PT1H2M3S" and returns the
-// total seconds. Input case is ignored. Fractional seconds are rounded. Returns 0 for empty or unparseable input.
+// total seconds. Input case is ignored. Each component may carry a decimal
+// fraction ("PT1.5M"); the total is rounded to whole seconds. Returns 0 for
+// empty or unparseable input.
 //
-// Only the time components (H/M/S) are understood. A duration carrying a date
-// part ("P1DT2H") is not supported and yields a partial result — no FSS scraper
-// has been seen to emit one, and guessing at day arithmetic would turn a visibly
-// wrong number into a plausibly wrong one.
+// Only the time components (H/M/S) are understood. The date part of a duration
+// ("P1DT2H") is skipped, so the result covers the time part only — no FSS
+// scraper has been seen to emit one, and guessing at day arithmetic would turn a
+// visibly wrong number into a plausibly wrong one.
 func ParseDurationISO(s string) int {
 	s = strings.TrimSpace(s)
 	if s == "" || s == "null" {
@@ -49,30 +63,45 @@ func ParseDurationISO(s string) int {
 	// not merely the hours. Feeds are inconsistent about the case of these
 	// literals, and a zero duration is not validated anywhere downstream.
 	s = strings.ToUpper(s)
-	s = strings.TrimPrefix(s, "PT")
+	if strings.HasPrefix(s, "P") {
+		i := strings.Index(s, "T")
+		if i < 0 {
+			return 0
+		}
+		s = s[i+1:]
+	}
 
-	var total int
+	var total float64
 	if i := strings.Index(s, "H"); i >= 0 {
-		if n, err := strconv.Atoi(s[:i]); err == nil && n > 0 && n <= 24 {
-			total += n * 3600
+		if f, ok := parseDecimal(s[:i]); ok && f > 0 && f <= 24 {
+			total += f * 3600
 		}
 		s = s[i+1:]
 	}
 	if i := strings.Index(s, "M"); i >= 0 {
-		if n, err := strconv.Atoi(s[:i]); err == nil && n > 0 && n <= 1440 {
-			total += n * 60
+		if f, ok := parseDecimal(s[:i]); ok && f > 0 && f <= 1440 {
+			total += f * 60
 		}
 		s = s[i+1:]
 	}
-	if i := strings.Index(s, "S"); i >= 0 && isDecimal(s[:i]) {
-		if f, err := strconv.ParseFloat(s[:i], 64); err == nil && f > 0 && f <= maxDurationSeconds {
-			total += int(math.Round(f))
+	if i := strings.Index(s, "S"); i >= 0 {
+		if f, ok := parseDecimal(s[:i]); ok && f > 0 && f <= maxDurationSeconds {
+			total += f
 		}
 	}
 	if total > maxDurationSeconds {
 		return 0
 	}
-	return total
+	return int(math.Round(total))
+}
+
+// parseDecimal parses digits with an optional decimal point.
+func parseDecimal(s string) (float64, bool) {
+	if !isDecimal(s) {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	return f, err == nil
 }
 
 func isDecimal(s string) bool {
