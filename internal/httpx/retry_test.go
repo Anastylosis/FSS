@@ -2,9 +2,12 @@ package httpx
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -247,4 +250,109 @@ func TestNewRetryClient_zeroTimeoutMeansNone(t *testing.T) {
 		t.Fatalf("zero timeout should not expire the request: %v", err)
 	}
 	_ = resp.Body.Close()
+}
+
+func TestRetryClientRefusesCrossHostRedirect(t *testing.T) {
+	var leaked atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("ApiKey") != "" {
+			leaked.Store(true)
+		}
+	}))
+	defer other.Close()
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/x", http.StatusTemporaryRedirect)
+	}))
+	defer src.Close()
+
+	// 127.0.0.1 on a different port is a different origin.
+	req, _ := http.NewRequest(http.MethodGet, src.URL, nil)
+	req.Header.Set("ApiKey", "secret")
+	_, err := NewRetryClient(time.Second).Do(req)
+	if err == nil || !strings.Contains(err.Error(), "another host") {
+		t.Fatalf("err = %v, want cross-host refusal", err)
+	}
+	if leaked.Load() {
+		t.Error("ApiKey header reached the other host")
+	}
+}
+
+func TestRetryClientFollowsSameHostRedirect(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/a", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/b", http.StatusFound) })
+	mux.HandleFunc("/b", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ok") })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	resp, err := NewGraphQLRetryClient(time.Second).Get(srv.URL + "/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if b, _ := io.ReadAll(resp.Body); string(b) != "ok" {
+		t.Errorf("body = %q", b)
+	}
+}
+
+func TestRetryTransportHonoursRetryAfter(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if calls.Add(1) == 1 {
+				w.Header().Set("Retry-After", "7")
+				w.WriteHeader(status)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		var waits []time.Duration
+		c := &http.Client{Transport: &retryTransport{
+			base: sharedTransport, attempts: 3,
+			sleep: func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil },
+		}}
+		resp, err := c.Get(srv.URL)
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if len(waits) != 1 || waits[0] < 7*time.Second {
+			t.Errorf("status %d: waits = %v, want one wait >= 7s", status, waits)
+		}
+	}
+}
+
+func TestRetryTransportClampsHugeRetryAfter(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "99999999")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	var max time.Duration
+	c := &http.Client{Transport: &retryTransport{
+		base: sharedTransport, attempts: 2,
+		sleep: func(_ context.Context, d time.Duration) error { max = d; return nil },
+	}}
+	resp, err := c.Get(srv.URL)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+	if max != maxRetryAfter {
+		t.Errorf("wait = %v, want %v", max, maxRetryAfter)
+	}
+}
+
+func TestRedactErrorMasksQuery(t *testing.T) {
+	inner := &url.Error{Op: "Post", URL: "http://h/graphql?apikey=SECRET", Err: io.EOF}
+	err := RedactError(fmt.Errorf("stash: %w", errors.Join(inner)))
+	if strings.Contains(err.Error(), "SECRET") {
+		t.Errorf("leaked: %v", err)
+	}
+	if !errors.Is(err, io.EOF) {
+		t.Error("chain lost")
+	}
+	plain := errors.New("boom")
+	if RedactError(plain) != plain {
+		t.Error("untouched error should be returned as is")
+	}
 }
