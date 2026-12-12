@@ -399,3 +399,48 @@ func TestDetailFailureKeepsTheListingScene(t *testing.T) {
 		t.Error("the detail failure must still be reported")
 	}
 }
+
+// A 404 is the end of a listing only past page 1; on page 1 it is a failure.
+func TestListing404(t *testing.T) {
+	run := func(firstPage404 bool) (scenes int, listingErrs int) {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/movie/") {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			page := r.URL.Query().Get("page")
+			if page != "1" || firstPage404 {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = fmt.Fprint(w, listingHTML)
+		}))
+		defer ts.Close()
+
+		s := New()
+		s.Client = ts.Client()
+		s.baseURL = ts.URL
+		ch, err := s.ListScenes(context.Background(), ts.URL+"/videos/all", scraper.ListOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for r := range ch {
+			switch r.Kind {
+			case scraper.KindScene:
+				scenes++
+			case scraper.KindError:
+				if strings.Contains(r.Err.Error(), "listing") {
+					listingErrs++
+				}
+			}
+		}
+		return scenes, listingErrs
+	}
+
+	if _, errs := run(true); errs != 1 {
+		t.Errorf("404 on page 1: listing errors = %d, want 1", errs)
+	}
+	if scenes, errs := run(false); scenes == 0 || errs != 0 {
+		t.Errorf("404 past page 1: scenes = %d, listing errors = %d, want scenes and no error", scenes, errs)
+	}
+}

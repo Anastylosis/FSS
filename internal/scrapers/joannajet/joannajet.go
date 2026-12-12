@@ -205,8 +205,14 @@ func (s *Scraper) highestVID(ctx context.Context, base string, opts scraper.List
 		if ctx.Err() != nil || !scraper.Pace(ctx, opts.Delay) {
 			break
 		}
-		body, err := s.fetch(ctx, base+"/movies_m.php?action=display&movieid="+id)
+		dvdURL := base + "/movies_m.php?action=display&movieid=" + id
+		body, err := s.fetch(ctx, dvdURL)
 		if err != nil {
+			// The newest vid may only be linked from this page, so the sweep
+			// bound may now be too low.
+			if ctx.Err() == nil {
+				send(ctx, out, scraper.Error(fmt.Errorf("dvd %s: %w", dvdURL, err)))
+			}
 			continue
 		}
 		highest = maxVID(highest, string(body))

@@ -311,3 +311,43 @@ func TestExtractMovieToleratesFieldShapes(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedDetailIsReported(t *testing.T) {
+	sitemap := readFixture(t, "videos_sitemap.xml")
+	detail := readFixture(t, "detail-russian-shower.html")
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc("/sitemap.xml", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `<sitemapindex><sitemap><loc>%s/videos_sitemap.xml</loc></sitemap></sitemapindex>`, srv.URL)
+	})
+	mux.HandleFunc("/videos_sitemap.xml", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, strings.ReplaceAll(sitemap, "https://virtualrealporn.com", srv.URL))
+	})
+	mux.HandleFunc("/vr-porn-video/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "bubble-bath") {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprint(w, detail)
+	})
+	srv = httptest.NewServer(mux)
+	defer srv.Close()
+
+	s := newTestScraper(t, srv)
+	ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != 2 || errs != 1 {
+		t.Errorf("scenes = %d, errors = %d, want 2 and 1", scenes, errs)
+	}
+}

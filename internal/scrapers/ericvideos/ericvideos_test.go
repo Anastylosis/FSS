@@ -149,3 +149,42 @@ func TestEmptyListingIsAParseError(t *testing.T) {
 		t.Errorf("got %d errors, want 1", errs)
 	}
 }
+
+func TestFailedActorPageIsReported(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/warning-all.php"):
+			_, _ = fmt.Fprint(w, "ok")
+		case r.URL.Path == "/EN/vod/1/page1":
+			_, _ = fmt.Fprint(w, listingCard("1", "one", "One", "10"))
+		case r.URL.Path == "/EN/vod/1/page2":
+			_, _ = fmt.Fprint(w, `<html>no cards</html>`)
+		case r.URL.Path == "/EN/acteurs/":
+			_, _ = fmt.Fprint(w, `<a href="/EN/acteurs/11/Tiago">Tiago</a>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	s := New()
+	s.client.Transport = srv.Client().Transport
+	s.base = srv.URL
+
+	ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != 1 || errs != 1 {
+		t.Errorf("scenes = %d, errors = %d, want 1 and 1", scenes, errs)
+	}
+}

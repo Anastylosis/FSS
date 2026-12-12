@@ -190,3 +190,50 @@ func TestModelURLScrapesOneModel(t *testing.T) {
 		t.Errorf("got %d scenes, want 1", n)
 	}
 }
+
+func TestFailedModelPagesAndEmptyListingAreReported(t *testing.T) {
+	run := func(handler http.HandlerFunc) (scenes int, kinds []scraper.FailureKind) {
+		srv := httptest.NewServer(handler)
+		defer srv.Close()
+		s := New()
+		s.client = srv.Client()
+		s.base = srv.URL
+		ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{Workers: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for r := range ch {
+			switch r.Kind {
+			case scraper.KindScene:
+				scenes++
+			case scraper.KindError:
+				kinds = append(kinds, scraper.Classify(r.Err))
+			}
+		}
+		return scenes, kinds
+	}
+
+	// Model index fails outright and one model page 404s: scenes still arrive.
+	scenes, kinds := run(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		switch {
+		case strings.HasPrefix(p, "/tour/categories/movies/1/"):
+			_, _ = fmt.Fprint(w, cardHTML("scene-a", "Scene A", "2025-03-22", "19:01"))
+		case strings.HasPrefix(p, "/tour/categories/movies/"):
+			_, _ = fmt.Fprint(w, `<html></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	if scenes != 1 || len(kinds) != 1 {
+		t.Errorf("failed model index: scenes = %d, errors = %v, want 1 scene and 1 error", scenes, kinds)
+	}
+
+	// A first listing page with no cards is a parse failure, not an empty studio.
+	scenes, kinds = run(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<html>redesigned</html>`)
+	})
+	if scenes != 0 || len(kinds) != 1 || kinds[0] != scraper.FailureParse {
+		t.Errorf("empty listing: scenes = %d, errors = %v, want a parse error", scenes, kinds)
+	}
+}

@@ -27,6 +27,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -141,11 +142,21 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	paths, err := s.discover(ctx, base, opts)
-	if err != nil {
-		send(ctx, out, scraper.Error(err))
+	paths, errs := s.discover(ctx, base, opts)
+	if ctx.Err() != nil {
 		return
 	}
+	// Scenes from the readable sitemaps are still worth fetching; each error
+	// keeps the run from counting as a complete traversal.
+	for _, e := range errs {
+		if !send(ctx, out, scraper.Error(e)) {
+			return
+		}
+	}
+	if len(errs) > 0 && len(paths) == 0 {
+		return
+	}
+	var err error
 	if len(paths) == 0 {
 		scraper.Debugf(1, "%s: sitemaps list no scenes, walking /%s?page=N", s.cfg.SiteID, s.cfg.ScenePrefix)
 		paths, err = s.crawlListing(ctx, base, opts)
@@ -172,10 +183,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 // discover reads the sitemap index and its children.
-func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOpts) ([]string, error) {
+func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOpts) ([]string, []error) {
 	index, err := s.fetch(ctx, base+"/sitemap.xml")
 	if err != nil {
-		return nil, fmt.Errorf("sitemap index: %w", err)
+		return nil, []error{fmt.Errorf("sitemap index: %w", err)}
 	}
 
 	children := make([]string, 0, 4)
@@ -189,18 +200,19 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 
 	seen := make(map[string]bool)
 	var paths []string
+	var errs []error
 	for i, c := range children {
 		if ctx.Err() != nil {
-			return paths, ctx.Err()
+			return paths, errs
 		}
 		if i > 0 && !scraper.Pace(ctx, opts.Delay) {
-			return paths, ctx.Err()
+			return paths, errs
 		}
 		body, err := s.fetch(ctx, c)
 		if err != nil {
 			// One unreadable child sitemap is not the catalogue; the others
 			// still contribute.
-			scraper.Debugf(1, "%s: sitemap %s unavailable: %v", s.cfg.SiteID, c, err)
+			errs = append(errs, scraper.TransportError(c, err))
 			continue
 		}
 		for _, m := range locRe.FindAllStringSubmatch(string(body), -1) {
@@ -212,7 +224,7 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 			paths = append(paths, p)
 		}
 	}
-	return paths, nil
+	return paths, errs
 }
 
 // crawlListing walks the paginated listing for a site whose sitemaps no longer
@@ -231,6 +243,11 @@ func (s *Scraper) crawlListing(ctx context.Context, base string, opts scraper.Li
 		listURL := fmt.Sprintf("%s/%s?page=%d", base, s.cfg.ScenePrefix, page)
 		body, err := s.fetch(ctx, listURL)
 		if err != nil {
+			// The listing 404s past its last page.
+			var se *httpx.StatusError
+			if page > 1 && errors.As(err, &se) && se.StatusCode == http.StatusNotFound {
+				break
+			}
 			if len(paths) > 0 {
 				return paths, scraper.TransportError(listURL, err)
 			}
@@ -367,31 +384,38 @@ func (s *Scraper) fetch(ctx context.Context, u string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return maybeGunzip(raw), nil
+	return maybeGunzip(raw)
 }
 
 // gzipMagic is the two-byte header every gzip stream starts with.
 var gzipMagic = []byte{0x1f, 0x8b}
 
-func maybeGunzip(raw []byte) []byte {
+// maxGunzipBytes bounds a decompressed sitemap, far above any real one, so a
+// compression bomb cannot exhaust memory.
+const maxGunzipBytes = 64 << 20
+
+func maybeGunzip(raw []byte) ([]byte, error) {
 	if !bytes.HasPrefix(raw, gzipMagic) {
-		return raw
+		return raw, nil
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
-		return raw
+		return raw, nil
 	}
 	defer func() { _ = zr.Close() }()
-	out, err := io.ReadAll(zr)
+	out, err := io.ReadAll(io.LimitReader(zr, maxGunzipBytes+1))
+	if len(out) > maxGunzipBytes {
+		return nil, fmt.Errorf("sitemap expands past %d bytes", maxGunzipBytes)
+	}
 	if err != nil {
 		// A truncated stream still yields whatever decoded before the error,
 		// which is more useful than the compressed bytes.
 		if len(out) > 0 {
-			return out
+			return out, nil
 		}
-		return raw
+		return raw, nil
 	}
-	return out
+	return out, nil
 }
 
 // ---- scene page ----

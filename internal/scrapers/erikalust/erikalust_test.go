@@ -109,17 +109,60 @@ func TestScenePath(t *testing.T) {
 // `/sitemap.xml` is gzip served without a `.gz` extension or a
 // `Content-Encoding` header, so nothing upstream unwraps it.
 func TestMaybeGunzip(t *testing.T) {
-	if got := string(maybeGunzip([]byte("<urlset/>"))); got != "<urlset/>" {
+	if got := string(mustGunzip(t, []byte("<urlset/>"))); got != "<urlset/>" {
 		t.Errorf("plain body was altered: %q", got)
 	}
-	if got := string(maybeGunzip(gz("<urlset/>"))); got != "<urlset/>" {
+	if got := string(mustGunzip(t, gz("<urlset/>"))); got != "<urlset/>" {
 		t.Errorf("gzip body not decompressed: %q", got)
 	}
 	// A body that starts like gzip but is not must come back untouched rather
 	// than empty — reading it verbatim beats losing the page.
 	broken := append([]byte{0x1f, 0x8b}, "not really gzip"...)
-	if got := maybeGunzip(broken); !bytes.Equal(got, broken) {
+	if got := mustGunzip(t, broken); !bytes.Equal(got, broken) {
 		t.Errorf("undecodable body was not passed through: %q", got)
+	}
+}
+
+func mustGunzip(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	out, err := maybeGunzip(raw)
+	if err != nil {
+		t.Fatalf("maybeGunzip: %v", err)
+	}
+	return out
+}
+
+func TestMaybeGunzipRejectsOversize(t *testing.T) {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	chunk := make([]byte, 1<<20)
+	for i := 0; i <= maxGunzipBytes>>20; i++ {
+		_, _ = zw.Write(chunk)
+	}
+	_ = zw.Close()
+	if _, err := maybeGunzip(buf.Bytes()); err == nil {
+		t.Error("oversize sitemap accepted")
+	}
+}
+
+func TestFailedChildSitemapIsReported(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/sitemap.xml":
+			_, _ = w.Write(gz(`<sitemapindex><sitemap><loc>https://x.test/a.xml.gz</loc></sitemap><sitemap><loc>https://x.test/b.xml.gz</loc></sitemap></sitemapindex>`))
+		case "/a.xml.gz":
+			http.NotFound(w, r)
+		case "/b.xml.gz":
+			_, _ = w.Write(gz(`<urlset><url><loc>https://x.test/film/one</loc></url></urlset>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	s := newTestScraper(t, "erikalust", srv)
+	paths, errs := s.discover(context.Background(), srv.URL, scraper.ListOpts{})
+	if len(paths) != 1 || len(errs) != 1 {
+		t.Errorf("paths = %v, errs = %v, want 1 path and 1 error", paths, errs)
 	}
 }
 
@@ -280,8 +323,9 @@ func TestListScenesEndToEnd(t *testing.T) {
 
 	s := newTestScraper(t, "xconfessions", srv)
 	scenes, errs := collect(t, s, srv.URL+"/", scraper.ListOpts{Workers: 2})
-	if len(errs) != 0 {
-		t.Fatalf("errors: %v", errs)
+	// The fixture's index lists one child sitemap that 404s.
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureTransport {
+		t.Fatalf("errors: %v, want one transport error for the missing child sitemap", errs)
 	}
 	if len(scenes) != 2 {
 		t.Fatalf("got %d scenes, want 2 (performers, confessions and /watch/ sub-pages are not scenes)", len(scenes))
@@ -335,6 +379,31 @@ func TestListScenesListingFallback(t *testing.T) {
 	scenes, errs := collect(t, newTestScraper(t, "xconfessions", srv), srv.URL+"/", scraper.ListOpts{Workers: 2})
 	if len(errs) != 0 || len(scenes) != 2 {
 		t.Fatalf("got %d scenes, errors %v; want 2 scenes", len(scenes), errs)
+	}
+}
+
+// The listing 404s past its last page; that is the end, not a failure.
+func TestListingFallbackEndsOnPast404(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/sitemap.xml", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<urlset><url><loc>https://xconfessions.com</loc></url></urlset>`)
+	})
+	mux.HandleFunc("/film", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "1" {
+			_, _ = fmt.Fprint(w, `<a href="/film/my-pregnant-desire">x</a>`)
+			return
+		}
+		http.NotFound(w, r)
+	})
+	mux.HandleFunc("/film/my-pregnant-desire", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, filmPage)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	scenes, errs := collect(t, newTestScraper(t, "xconfessions", srv), srv.URL+"/", scraper.ListOpts{Workers: 1})
+	if len(errs) != 0 || len(scenes) != 1 {
+		t.Fatalf("got %d scenes, errors %v; want 1 scene and no error", len(scenes), errs)
 	}
 }
 

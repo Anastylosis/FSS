@@ -391,3 +391,21 @@ func TestRunReportsADeadPreviewLink(t *testing.T) {
 		t.Errorf("error does not name the dead preview: %v", errs[0])
 	}
 }
+
+func TestRunReportsAFailedIndexPageButKeepsTheRest(t *testing.T) {
+	f := &fakeSite{
+		index: map[string]string{
+			"/tour/": `<a href="../preview/beth.htm">b</a>`,
+		},
+		previews: map[string]string{"/preview/beth.htm": previewPage},
+	}
+	s := newTestScraper(t, sites[3], f) // two index paths; /tour/thegirls.htm is missing
+
+	ids, errs := collect(t, s, "http://creampiesquad.example/")
+	if !slices.Equal(ids, []string{"beth"}) {
+		t.Errorf("ids = %v, want the scene from the working index", ids)
+	}
+	if len(errs) != 1 {
+		t.Errorf("errors = %v, want one for the failed index page", errs)
+	}
+}

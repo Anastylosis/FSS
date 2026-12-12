@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -139,6 +140,10 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 		return
 	}
 	if len(urls) == 0 {
+		select {
+		case out <- scraper.Error(scraper.ParseError(s.base+"/sitemap.xml", errors.New("no scene URLs in the video sitemaps"))):
+		case <-ctx.Done():
+		}
 		return
 	}
 	scraper.Debugf(1, "%s: %d scenes in catalogue", s.cfg.SiteID, len(urls))
@@ -162,11 +167,20 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 			total = len(urls)
 		}
 
-		scenes := s.fetchDetails(ctx, chunk, opts, now)
+		scenes, errs := s.fetchDetails(ctx, chunk, opts, now)
+		for _, e := range errs {
+			select {
+			case out <- scraper.Error(e):
+			case <-ctx.Done():
+				return scraper.PageResult{}, ctx.Err()
+			}
+		}
+		// A page whose details all failed must not end the walk.
 		return scraper.PageResult{
-			Scenes: scenes,
-			Total:  total,
-			Done:   page >= totalPages,
+			Scenes:   scenes,
+			Total:    total,
+			Continue: true,
+			Done:     page >= totalPages,
 		}, nil
 	})
 }
@@ -232,8 +246,8 @@ func (s *Scraper) sceneSitemapFiles(ctx context.Context) ([]string, error) {
 // fetchDetails enriches each scene URL from its detail page with a worker pool.
 // Order is preserved so Paginate's KnownIDs early-stop fires on the right
 // scene; known IDs become lightweight stubs (no detail fetch) and detail-fetch
-// failures are dropped.
-func (s *Scraper) fetchDetails(ctx context.Context, urls []string, opts scraper.ListOpts, now time.Time) []models.Scene {
+// failures are dropped and returned.
+func (s *Scraper) fetchDetails(ctx context.Context, urls []string, opts scraper.ListOpts, now time.Time) ([]models.Scene, []error) {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -241,6 +255,8 @@ func (s *Scraper) fetchDetails(ctx context.Context, urls []string, opts scraper.
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(urls), workers)
 
 	results := make([]models.Scene, len(urls))
+	var errs []error
+	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 
@@ -268,12 +284,18 @@ func (s *Scraper) fetchDetails(ctx context.Context, urls []string, opts scraper.
 			}
 
 			body, err := s.fetchPage(ctx, rawURL)
-			if err != nil {
-				scraper.Debugf(1, "%s: detail %s failed: %v (skipping)", s.cfg.SiteID, id, err)
-				return
+			if err == nil {
+				sc, ok := s.toScene(body, rawURL, id, now)
+				if ok {
+					results[idx] = sc
+					return
+				}
+				err = scraper.ParseError(rawURL, errors.New("no scene data on page"))
 			}
-			if sc, ok := s.toScene(body, rawURL, id, now); ok {
-				results[idx] = sc
+			if ctx.Err() == nil {
+				mu.Lock()
+				errs = append(errs, err)
+				mu.Unlock()
 			}
 		}(i, u, id)
 	}
@@ -286,7 +308,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, urls []string, opts scraper.
 		}
 		scenes = append(scenes, sc)
 	}
-	return scenes
+	return scenes, errs
 }
 
 // ldStrings decodes a JSON-LD property that may be a string, a

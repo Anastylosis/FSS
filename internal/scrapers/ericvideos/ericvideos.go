@@ -94,7 +94,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	cast := s.castByVideo(ctx, opts)
+	// Scenes without cast are still delivered; the errors mark them incomplete.
+	cast, castErrs := s.castByVideo(ctx, opts)
+	for _, e := range castErrs {
+		if !send(ctx, out, scraper.Error(e)) {
+			return
+		}
+	}
 	now := time.Now().UTC()
 	for _, c := range cards {
 		scene := models.Scene{
@@ -216,11 +222,15 @@ func descriptionFor(body, id string) string {
 
 // castByVideo maps video id to performers by walking the actor index: the
 // listing and the detail page both name the cast nowhere.
-func (s *Scraper) castByVideo(ctx context.Context, opts scraper.ListOpts) map[string][]string {
+func (s *Scraper) castByVideo(ctx context.Context, opts scraper.ListOpts) (map[string][]string, []error) {
 	cast := map[string][]string{}
+	var errs []error
 	body, err := s.fetchPage(ctx, s.base+"/EN/acteurs/")
 	if err != nil {
-		return cast
+		if ctx.Err() != nil {
+			return cast, nil
+		}
+		return cast, []error{err}
 	}
 	actors := map[string]string{}
 	for _, m := range actorRe.FindAllStringSubmatch(body, -1) {
@@ -243,6 +253,11 @@ func (s *Scraper) castByVideo(ctx context.Context, opts scraper.ListOpts) map[st
 			for j := range jobs {
 				page, err := s.fetchPage(ctx, fmt.Sprintf("%s/EN/acteurs/%s/%s", s.base, j.id, j.name))
 				if err != nil {
+					if ctx.Err() == nil {
+						mu.Lock()
+						errs = append(errs, err)
+						mu.Unlock()
+					}
 					continue
 				}
 				mu.Lock()
@@ -259,12 +274,12 @@ func (s *Scraper) castByVideo(ctx context.Context, opts scraper.ListOpts) map[st
 		case <-ctx.Done():
 			close(jobs)
 			wg.Wait()
-			return cast
+			return cast, errs
 		}
 	}
 	close(jobs)
 	wg.Wait()
-	return cast
+	return cast, errs
 }
 
 func appendUnique(list []string, v string) []string {

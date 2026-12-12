@@ -187,7 +187,7 @@ func (s *Scraper) expandSeriesChannel(ctx context.Context, seriesSlug string, op
 		slugs, lastPage, err := s.fetchSubChannels(ctx, pageURL)
 		if err != nil {
 			var se *httpx.StatusError
-			if errors.As(err, &se) && se.StatusCode == http.StatusNotFound {
+			if page > 1 && errors.As(err, &se) && se.StatusCode == http.StatusNotFound {
 				scraper.Debugf(1, "tainster: sub-channels page %d: 404, stopping", page)
 				break
 			}
@@ -226,7 +226,7 @@ func (s *Scraper) collectItems(ctx context.Context, basePath string, opts scrape
 		pageItems, lastPage, err := s.fetchListing(ctx, pageURL)
 		if err != nil {
 			var se *httpx.StatusError
-			if errors.As(err, &se) && se.StatusCode == http.StatusNotFound {
+			if page > 1 && errors.As(err, &se) && se.StatusCode == http.StatusNotFound {
 				scraper.Debugf(1, "tainster: listing %s page %d: 404, stopping pagination", basePath, page)
 				break
 			}

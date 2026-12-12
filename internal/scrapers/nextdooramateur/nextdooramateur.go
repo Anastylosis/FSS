@@ -180,7 +180,9 @@ func (s *Scraper) previews(ctx context.Context) ([]previewRef, error) {
 		// catalogue — the difference decides whether --full may delete.
 		return nil, scraper.ParseError(s.base+s.cfg.IndexPaths[0], fmt.Errorf("no preview pages linked"))
 	}
-	return refs, nil
+	// A failed index page still leaves refs from the others: hand both back so
+	// the caller can report the loss and keep going.
+	return refs, firstErr
 }
 
 // slugOf names the shoot. Sites that put each preview in its own directory
@@ -233,7 +235,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	refs, err := s.previews(ctx)
 	if err != nil {
 		send(ctx, out, scraper.Error(fmt.Errorf("%s: %w", s.cfg.SiteID, err)))
-		return
+		if ctx.Err() != nil || len(refs) == 0 {
+			return
+		}
 	}
 	scraper.Debugf(1, "%s: %d preview pages linked", s.cfg.SiteID, len(refs))
 	send(ctx, out, scraper.Progress(len(refs)))

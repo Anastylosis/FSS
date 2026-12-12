@@ -301,3 +301,33 @@ func TestContextCancellationStopsTheSweep(t *testing.T) {
 	for range ch { //nolint:revive // drain so the goroutines can finish their sends
 	}
 }
+
+func TestFailedDVDPageIsReported(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/scene_m.php":
+			vid, _ := strconv.Atoi(r.URL.Query().Get("vid"))
+			if vid != 3 {
+				_, _ = fmt.Fprint(w, emptyShell)
+				return
+			}
+			_, _ = fmt.Fprint(w, scenePage("Me and You 3", "d", "15 November 2024", "4K"))
+		case r.URL.Path == "/movies_m.php" && r.URL.Query().Get("action") == "display":
+			http.NotFound(w, r)
+		case r.URL.Path == "/movies_m.php":
+			_, _ = fmt.Fprint(w, `<html><body><a href="movies_m.php?action=display&movieid=16">m</a></body></html>`)
+		default:
+			_, _ = fmt.Fprint(w, indexPage(3))
+		}
+	}))
+	defer srv.Close()
+
+	s := newTestScraper(srv)
+	scenes, errs, _ := collect(t, s, "http://www.joannajet.com/", scraper.ListOpts{Workers: 1})
+	if len(scenes) != 1 {
+		t.Errorf("got %d scenes, want 1", len(scenes))
+	}
+	if len(errs) != 1 {
+		t.Errorf("errors = %v, want one for the failed DVD page", errs)
+	}
+}
