@@ -13,6 +13,10 @@ FSS
 
 # Scrape output files
 *.db
+*.db-wal
+*.db-shm
+*.lock
+*.migrate.lock
 *.csv
 *.json
 
