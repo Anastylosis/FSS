@@ -88,13 +88,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	var firstPageCount int
 	scraper.Paginate(ctx, opts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		u := pageURL(s.cfg.SiteBase, slug, page)
-		body, err := s.fetchPage(ctx, u)
+		body, status, err := s.fetchPage(ctx, u)
 		if err != nil {
 			return scraper.PageResult{}, err
 		}
 
 		cards := parseCards(body)
 		if len(cards) == 0 {
+			// The end of a listing is a 200 with no cards, so a 500 with none
+			// is an error page, not the end.
+			if status == http.StatusInternalServerError {
+				return scraper.PageResult{}, &httpx.StatusError{StatusCode: status}
+			}
 			return scraper.PageResult{}, nil
 		}
 
@@ -122,7 +127,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // Routes through `httpx.DoWithStatus` so the request still benefits
 // from shared transport, retries on network errors, and level-2 debug
 // logging — only the status-code classification is delegated here.
-func (s *Scraper) fetchPage(ctx context.Context, rawURL string) ([]byte, error) {
+func (s *Scraper) fetchPage(ctx context.Context, rawURL string) ([]byte, int, error) {
 	resp, err := httpx.DoWithStatus(ctx, s.Client, httpx.Request{
 		URL: rawURL,
 		Headers: map[string]string{
@@ -131,14 +136,15 @@ func (s *Scraper) fetchPage(ctx context.Context, rawURL string) ([]byte, error) 
 		},
 	})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 && resp.StatusCode != http.StatusInternalServerError {
-		return nil, &httpx.StatusError{StatusCode: resp.StatusCode}
+		return nil, 0, &httpx.StatusError{StatusCode: resp.StatusCode}
 	}
-	return httpx.ReadBody(resp.Body)
+	body, err := httpx.ReadBody(resp.Body)
+	return body, resp.StatusCode, err
 }
 
 // ---- parsing ----

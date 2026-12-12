@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -304,5 +305,65 @@ func TestMatchesURLAndPatterns(t *testing.T) {
 	}
 	if !hasTag {
 		t.Errorf("Patterns missing tag pattern: %v", pats)
+	}
+}
+
+func fullPostsJSON() string {
+	one := `{"id":%d,"date":"2026-01-15T12:30:00","link":"https://example.com/?p=%d","title":{"rendered":"T%d"},"excerpt":{"rendered":""},"content":{"rendered":""},"tags":[],"categories":[]}`
+	parts := make([]string, 100)
+	for i := range parts {
+		parts[i] = fmt.Sprintf(one, i+1, i+1, i+1)
+	}
+	return "[" + strings.Join(parts, ",") + "]"
+}
+
+// WP answers 400 both past the last page and for a malformed request, so a 400
+// ends the listing only when the pager headers never named the page count.
+func TestListScenes_400Handling(t *testing.T) {
+	run := func(totalPages string, page1Status int) (scenes, errs int) {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/wp-json/wp/v2/tags", "/wp-json/wp/v2/categories":
+				_, _ = fmt.Fprint(w, `[]`)
+			case "/wp-json/wp/v2/posts":
+				if r.URL.Query().Get("page") != "1" || page1Status != 200 {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				if totalPages != "" {
+					w.Header().Set("X-WP-TotalPages", totalPages)
+				}
+				_, _ = fmt.Fprint(w, fullPostsJSON())
+			}
+		}))
+		defer ts.Close()
+		s := New(SiteConfig{ID: "fototest", Studio: "Foto Test", SiteBase: ts.URL, MatchRe: regexp.MustCompile(`.*`)})
+		ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for r := range ch {
+			switch r.Kind {
+			case scraper.KindScene:
+				scenes++
+			case scraper.KindError:
+				errs++
+			}
+		}
+		return scenes, errs
+	}
+
+	// Exact multiple of 100 with the page count known: no request past the end.
+	if scenes, errs := run("1", 200); scenes != 100 || errs != 0 {
+		t.Errorf("known page count: scenes = %d, errors = %d, want 100 and 0", scenes, errs)
+	}
+	// No page-count header: the 400 on page 2 is the end.
+	if scenes, errs := run("", 200); scenes != 100 || errs != 0 {
+		t.Errorf("unknown page count: scenes = %d, errors = %d, want 100 and 0", scenes, errs)
+	}
+	// A 400 on page 1 is a failure, not an empty listing.
+	if scenes, errs := run("", 400); scenes != 0 || errs != 1 {
+		t.Errorf("400 on page 1: scenes = %d, errors = %d, want 0 and 1", scenes, errs)
 	}
 }

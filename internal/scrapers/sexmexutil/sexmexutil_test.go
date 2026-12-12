@@ -280,3 +280,31 @@ func TestListScenesKnownIDs(t *testing.T) {
 func fixedTime() time.Time {
 	return time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
 }
+
+// A 500 carrying a page with no cards is an error page, not the end of the
+// listing; a 500 that still carries cards stays accepted.
+func TestEmpty500PageIsAnError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`<html><body>Internal error</body></html>`))
+	}))
+	defer ts.Close()
+
+	s := &Scraper{
+		cfg:    SiteConfig{ID: "sexmex", Studio: "SexMex", SiteBase: ts.URL, MatchRe: regexp.MustCompile(`.*`)},
+		Client: ts.Client(),
+	}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/tour/updates", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errs int
+	for r := range ch {
+		if r.Kind == scraper.KindError {
+			errs++
+		}
+	}
+	if errs != 1 {
+		t.Errorf("errors = %d, want 1", errs)
+	}
+}

@@ -327,7 +327,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			// portal; walk until empty.
 			total = len(items)
 		case VariantWordPress:
-			items, total, wpTotalPages = parseWPListing(body, headers)
+			var perr error
+			items, total, wpTotalPages, perr = parseWPListing(body, headers)
+			if perr != nil {
+				return scraper.PageResult{}, scraper.ParseError(pageURL, perr)
+			}
 		}
 
 		if len(items) == 0 {
@@ -506,10 +510,10 @@ func gridHeadingTitle(block string) string {
 
 // ---- WordPress parser ----
 
-func parseWPListing(body []byte, headers http.Header) ([]sceneItem, int, int) {
+func parseWPListing(body []byte, headers http.Header) ([]sceneItem, int, int, error) {
 	var posts []wpPost
 	if err := json.Unmarshal(body, &posts); err != nil {
-		return nil, 0, 0
+		return nil, 0, 0, err
 	}
 	total, _ := strconv.Atoi(headers.Get("X-WP-Total"))
 	totalPages, _ := strconv.Atoi(headers.Get("X-WP-TotalPages"))
@@ -544,7 +548,7 @@ func parseWPListing(body []byte, headers http.Header) ([]sceneItem, int, int) {
 		}
 		items = append(items, item)
 	}
-	return items, total, totalPages
+	return items, total, totalPages, nil
 }
 
 // ---- Helpers ----

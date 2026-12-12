@@ -206,11 +206,21 @@ func TestParseGridListing(t *testing.T) {
 	}
 }
 
+func TestParseWPListingRejectsNonArray(t *testing.T) {
+	_, _, _, err := parseWPListing([]byte(`{"code":"rest_error","message":"x"}`), http.Header{})
+	if err == nil {
+		t.Error("a JSON error object must not read as an empty listing")
+	}
+}
+
 func TestParseWPListing(t *testing.T) {
 	h := http.Header{}
 	h.Set("X-WP-Total", "44")
 	h.Set("X-WP-TotalPages", "1")
-	items, total, totalPages := parseWPListing([]byte(wpListingJSON), h)
+	items, total, totalPages, err := parseWPListing([]byte(wpListingJSON), h)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(items) != 2 {
 		t.Fatalf("got %d items, want 2", len(items))
 	}
