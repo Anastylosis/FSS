@@ -12,8 +12,6 @@ import (
 	"time"
 	"unicode"
 
-	"golang.org/x/text/runes"
-	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/Anastylosis/FSS/models"
@@ -195,31 +193,42 @@ var (
 	formatSuffixRe   = regexp.MustCompile(`(?i)\s*\(\s*(?:full\s+hd|4k|hd|mp4|mov|wmv|avi|mkv|1080p|720p|480p|sd)\s*\)\s*$`)
 )
 
-// accentFold strips combining marks after NFD decomposition, folding accented
-// Latin letters to their base form (é→e, ñ→n) so accented and unaccented
-// spellings of the same title match.
-var accentFold = transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+// accentFold decomposes s and drops combining marks that follow a Latin-script
+// base letter (é→e, ñ→n), so accented and unaccented spellings of the same
+// title match. Marks in every other script carry meaning (kana voicing,
+// Cyrillic й, Indic and Thai vowel signs) and are kept.
+func accentFold(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	latin := false
+	for _, r := range norm.NFD.String(s) {
+		if unicode.Is(unicode.Mn, r) && latin {
+			continue
+		}
+		latin = unicode.Is(unicode.Latin, r) && unicode.IsLetter(r)
+		b.WriteRune(r)
+	}
+	return norm.NFC.String(b.String())
+}
 
-// Normalize lowercases, folds accents, splits camelCase, and collapses runs of
+// Normalize lowercases, folds accents on Latin letters, splits camelCase, and collapses runs of
 // non-letter/non-digit characters into single spaces. Unlike a plain [a-z0-9]
 // strip it preserves letters and digits of every script, so Cyrillic and CJK
 // titles survive instead of normalizing to an empty string.
 func Normalize(s string) string {
 	s = stripFormatSuffix(s)
-	// Drop invalid UTF-8 up front. Otherwise transform.String errors on the bad
-	// bytes, the accentFold below is skipped, and accented letters survive
-	// unfolded — making Normalize non-idempotent (the second pass, on now-valid
-	// input, would fold them). collapseToWords discards these bytes anyway.
+	// Drop invalid UTF-8 up front so the fold sees only valid runes and the
+	// result stays idempotent.
 	s = strings.ToValidUTF8(s, "")
-	if folded, _, err := transform.String(accentFold, s); err == nil {
-		s = folded
-	}
+	s = accentFold(s)
 	s = camelLowerUpper.ReplaceAllString(s, "${1} ${2}")
 	s = camelUpperSeries.ReplaceAllString(s, "${1} ${2}")
-	return collapseToWords(strings.ToLower(s))
+	// Lowercasing can itself create a mark (İ -> i + U+0307), so fold again.
+	return collapseToWords(accentFold(strings.ToLower(s)))
 }
 
-// collapseToWords keeps Unicode letters and digits, replacing every other run
+// collapseToWords keeps Unicode letters, digits and the combining marks that
+// follow them, replacing every other run
 // of characters with a single space and trimming the ends.
 func collapseToWords(s string) string {
 	var b strings.Builder
@@ -231,6 +240,8 @@ func collapseToWords(s string) string {
 				b.WriteByte(' ')
 			}
 			pendingSpace = false
+			b.WriteRune(r)
+		} else if unicode.IsMark(r) && !pendingSpace && b.Len() > 0 {
 			b.WriteRune(r)
 		} else {
 			pendingSpace = true
@@ -399,7 +410,7 @@ func (idx *SceneIndex) Match(filename string, fileDurationSec float64) MatchResu
 	}
 
 	// Pass 1: match against original titles.
-	if r := matchAgainst(idx.byTitle, idx.titleSubstrIdx, norm, fileDurationSec, 0.5); r.Confidence != MatchNone {
+	if r := matchAgainst(idx.byTitle, idx.titleSubstrIdx, norm, fileDurationSec, 0.5, false); r.Confidence != MatchNone {
 		return r
 	}
 
@@ -408,7 +419,7 @@ func (idx *SceneIndex) Match(filename string, fileDurationSec float64) MatchResu
 	// sanitized title index might match.
 	sanitized := stripNoise(norm)
 	if sanitized != "" {
-		if r := matchAgainst(idx.byTitleSanitized, idx.sanitizedSubstrIdx, sanitized, fileDurationSec, 0.5); r.Confidence != MatchNone {
+		if r := matchAgainst(idx.byTitleSanitized, idx.sanitizedSubstrIdx, sanitized, fileDurationSec, 0.5, false); r.Confidence != MatchNone {
 			return r
 		}
 	}
@@ -418,10 +429,11 @@ func (idx *SceneIndex) Match(filename string, fileDurationSec float64) MatchResu
 	// but the filename uses a site-wide episode number (e.g. "044"). The
 	// performer name is the real match key; duration disambiguates. Only
 	// attempted when file duration is known — without it, single-word names
-	// like "Marsha" would match too broadly.
+	// like "Marsha" would match too broadly — and only against scenes with a
+	// known duration, since a missing one cannot disambiguate.
 	noID := stripTrailingNumber(norm)
 	if noID != "" && noID != norm && fileDurationSec > 0 {
-		if r := matchAgainst(idx.byTitleNoTrailingID, idx.noTrailingIDSubstrIdx, noID, fileDurationSec, 0); r.Confidence != MatchNone {
+		if r := matchAgainst(idx.byTitleNoTrailingID, idx.noTrailingIDSubstrIdx, noID, fileDurationSec, 0, true); r.Confidence != MatchNone {
 			return r
 		}
 	}
@@ -429,9 +441,9 @@ func (idx *SceneIndex) Match(filename string, fileDurationSec float64) MatchResu
 	return MatchResult{Confidence: MatchNone}
 }
 
-func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm string, fileDurationSec float64, minWordRatio float64) MatchResult {
+func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm string, fileDurationSec float64, minWordRatio float64, needKnownDuration bool) MatchResult {
 	if scenes, ok := titleMap[norm]; ok {
-		filtered := filterByDuration(scenes, fileDurationSec)
+		filtered := filterByDuration(scenes, fileDurationSec, needKnownDuration)
 		if len(filtered) > 0 {
 			// Multiple scenes share this normalized title. Only merge them
 			// (MergeScenes unions casts/URLs onto one Stash scene) when they
@@ -458,7 +470,7 @@ func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm s
 	var candidates []candidate
 	for _, title := range si.findCandidateTitles(strings.Fields(norm), minWordRatio) {
 		scenes := titleMap[title]
-		filtered := filterByDuration(scenes, fileDurationSec)
+		filtered := filterByDuration(scenes, fileDurationSec, needKnownDuration)
 		if len(filtered) > 0 {
 			candidates = append(candidates, candidate{title: title, scenes: filtered})
 		} else if fileDurationSec == 0 {
@@ -585,12 +597,17 @@ func durationClose(fssDuration int, fileDuration float64) bool {
 	return diff <= tolerance
 }
 
-func filterByDuration(scenes []models.Scene, fileDuration float64) []models.Scene {
+// filterByDuration keeps scenes whose duration is close to the file's. With
+// needKnown, a scene without a duration is dropped instead of passing.
+func filterByDuration(scenes []models.Scene, fileDuration float64, needKnown bool) []models.Scene {
 	if fileDuration == 0 {
 		return scenes
 	}
 	var out []models.Scene
 	for _, s := range scenes {
+		if needKnown && s.Duration <= 0 {
+			continue
+		}
 		if durationClose(s.Duration, fileDuration) {
 			out = append(out, s)
 		}

@@ -20,6 +20,8 @@ If your Stash instance requires authentication, provide an API key via:
 
 Precedence: flag > env var > config.
 
+FSS does not follow a redirect from Stash to a different host or port, so the API key is never sent elsewhere; point `--url` at the final address. Same-host redirects and an `http` to `https` upgrade on default ports still work.
+
 ## CLI flags
 
 All `fss stash` subcommands support the global `-d` flag for debug output (stackable: `-d`, `-dd`, `-ddd`).
@@ -153,7 +155,7 @@ scenes and exits 0.
 
 ## Matching strategy
 
-FSS matches Stash scenes to FSS scenes by comparing each Stash scene's filename (minus extension) against FSS scene titles. Both sides are normalized: camelCase boundaries split into words (e.g. `SunnyDayAtTheBeach` → `sunny day at the beach`), format suffixes stripped (e.g. `(FULL HD)`, `(mp4)`, `(mov)`), lowercased, non-alphanumeric characters replaced with spaces, trimmed.
+FSS matches Stash scenes to FSS scenes by comparing each Stash scene's filename (minus extension) against FSS scene titles. Both sides are normalized: camelCase boundaries split into words (e.g. `SunnyDayAtTheBeach` → `sunny day at the beach`), format suffixes stripped (e.g. `(FULL HD)`, `(mp4)`, `(mov)`), lowercased, accents on Latin letters folded (`é` → `e`), non-alphanumeric characters replaced with spaces, trimmed. Letters and combining marks of other scripts are kept as they are (Japanese voiced kana, Cyrillic `й`, Thai and Indic vowel signs).
 
 **Three-pass matching** — returns the first hit:
 
@@ -163,7 +165,7 @@ FSS matches Stash scenes to FSS scenes by comparing each Stash scene's filename 
 2. **Sanitized index** — strip noise words (e.g. "step") from both filename and titles, then retry exact + substring. This handles cases where studios add "step-" prefixes that aren't in the filename.
 3. **Trailing-number index** — strip the last numeric token from both filename and titles, then retry exact + substring with **no word-count minimum**. This pass **only fires when the Stash file has a known duration**, since duration is the sole guard against false positives. Designed for sites like SpankingGlamour where FSS titles use a per-performer sequence number (`Hester Prynne 1`) but the filename uses a site-wide episode number (`[SpankingGlamour] - Hester Prynne - 044.mp4`) — different numbering systems that passes 1–2 can never reconcile. Dropping the word-count minimum also lets single-word performer names like `Marsha` match.
 
-**Duration filtering:** When the file's duration is known, candidates where the FSS scene duration differs by more than `max(10% of file duration, 30 seconds)` are rejected. This reduces false positives when multiple scenes have similar titles. In pass 3, duration is required — without it, the pass is skipped entirely.
+**Duration filtering:** When the file's duration is known, candidates where the FSS scene duration differs by more than `max(10% of file duration, 30 seconds)` are rejected. This reduces false positives when multiple scenes have similar titles. In pass 3, duration is required on both sides: without a file duration the pass is skipped entirely, and an FSS scene with no duration is never matched by it (passes 1–2 still accept scenes with an unknown duration).
 
 **Disambiguation:** When multiple distinct titles match as substrings, the longest (most specific) title wins. If two titles tie in length, the match is flagged as ambiguous and skipped. The same holds when a substring hit yields several scenes that conflict on date (more than 36h) or duration: they are different scenes sharing a title, so the match is ambiguous rather than merged. Scenes carrying different IDs for the same `ExternalIDs` source (e.g. `stashdb`) are always different; equal IDs always agree.
 
