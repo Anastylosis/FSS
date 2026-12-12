@@ -151,7 +151,7 @@ func scenesCore(_ context.Context, c *config.Config, o scenesOpts) (scenesResult
 		o.limit = scenesDefaultLimit
 	}
 	if o.limit < 0 || o.limit > scenesMaxLimit {
-		return scenesResult{}, withCode(codeInvalidArgs, fmt.Errorf("--limit must be between 1 and %d, not %d", scenesMaxLimit, o.limit))
+		return scenesResult{}, withCode(codeInvalidArgs, fmt.Errorf("--limit must be 0 (the default, %d) or between 1 and %d, not %d", scenesDefaultLimit, scenesMaxLimit, o.limit))
 	}
 	if o.offset < 0 {
 		return scenesResult{}, withCode(codeInvalidArgs, fmt.Errorf("--offset must not be negative, not %d", o.offset))
