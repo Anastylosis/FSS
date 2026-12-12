@@ -138,8 +138,8 @@ Scrapers compile their regexes on first use, so a program that never calls
 `scraper.ForURL` pays only the init above. The first `ForURL` asks every scraper
 whether it matches the URL, and that compiles their URL patterns once.
 
-Per-site imports are not offered. Each would be a public package, about 567 of
-them, and sites are retired and renamed too often to promise those paths stay
+Per-site imports are not offered. Each would be a public package, one for every scraper package under
+`internal/scrapers/` (several hundred), and sites are retired and renamed too often to promise those paths stay
 stable. If the 5 MB matters to you, open an issue. Per-site packages could be
 added without breaking anything.
 
@@ -368,7 +368,7 @@ for r := range ch {
 }
 ```
 
-All scrapers respect `ctx.Done()` on every page fetch and channel send — cancellation is immediate with no goroutine leaks.
+All scrapers respect `ctx.Done()` on every page fetch and channel send — every send is guarded by the context, so cancelling lets the scraper goroutine exit even if you stop reading. A scraper you neither cancel nor read to the end stays blocked on its next send.
 
 ## Matching & Merging (`match`)
 
@@ -597,10 +597,10 @@ image := og["og:image"]
 
 ```go
 // Lenient XML — sitemaps and feeds routinely carry an unescaped `&`
-xml := parseutil.DecodeXML(body, &urlset)
+err := parseutil.DecodeXML(body, &urlset)
 ```
 
-`DecodeXML` is `xml.Unmarshal` with strict mode off. Sitemaps in the wild carry
+`DecodeXML` is `xml.Unmarshal` with strict mode off, and returns its error. Sitemaps in the wild carry
 unescaped `&` in titles, which strict `encoding/xml` rejects outright — one bare
 ampersand costs the whole document rather than the entry containing it. Input
 that parses strictly parses identically here.
