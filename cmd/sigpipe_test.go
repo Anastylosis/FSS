@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"sync/atomic"
@@ -44,7 +45,7 @@ type failingWriter struct{ writes atomic.Int32 }
 
 func (w *failingWriter) Write([]byte) (int, error) {
 	w.writes.Add(1)
-	return 0, errors.New("broken pipe")
+	return 0, io.ErrClosedPipe
 }
 
 func TestLineStream_failedWriteCancelsOnceAndStops(t *testing.T) {

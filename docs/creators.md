@@ -81,7 +81,10 @@ stores:
 Loading fails — loudly, naming the file — on a missing `name` or `stores`, a URL
 without a scheme, a duplicated URL within one file, a negative delay, or two
 files claiming the same creator name or alias. Unknown keys only warn, so a file
-written for a newer FSS still loads.
+written for a newer FSS still loads. An alias that keys the same as the creator's own
+name is not a collision. A run that selects creators (`--creator`, `--all-creators`) fails
+on a broken file; a scrape that selects none only warns and skips the branding
+fold for that run.
 
 **A note on `stores:`.** Writing `urls:` instead is the obvious mistake this
 format invites, and it is a hard error rather than a creator with no

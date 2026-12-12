@@ -6,8 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -354,5 +358,34 @@ func TestScrapeProgress_interruptOrdering(t *testing.T) {
 	want := "[start progress progress/final target/saved start progress progress/final target/interrupted target/skipped summary]"
 	if fmt.Sprint(kinds) != want {
 		t.Errorf("events = %v\nwant     %s", kinds, want)
+	}
+}
+
+type errWriter struct{ err error }
+
+func (w errWriter) Write([]byte) (int, error) { return 0, w.err }
+
+func TestLineStream_onlyAClosedPipeIsTheReaderLeaving(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		failed bool
+	}{
+		{"closed pipe", fmt.Errorf("write: %w", io.ErrClosedPipe), false},
+		{"epipe", &os.PathError{Op: "write", Path: "stdout", Err: syscall.EPIPE}, false},
+		{"disk full", errors.New("no space left on device"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cancelled atomic.Int32
+			ls := newLineStream(errWriter{tc.err}, func() { cancelled.Add(1) })
+			ls.emit(lineWarning, true, scrapeWarningResult{Level: levelWarn, Code: "w", Message: "m"}, nil)
+			ls.close()
+			if cancelled.Load() != 1 {
+				t.Errorf("run not stopped: %d", cancelled.Load())
+			}
+			if got := ls.failure() != nil; got != tc.failed {
+				t.Errorf("failure() = %v, want error=%v", ls.failure(), tc.failed)
+			}
+		})
 	}
 }
