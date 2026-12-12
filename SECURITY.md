@@ -32,8 +32,10 @@ FSS makes outbound HTTP requests to:
 - Scraper target sites (the studio URLs you provide)
 - Algolia's API (`TSMKFA364Q-dsn.algolia.net`) for Gamma Entertainment scrapers
 - Your Stash instance (default `localhost:9999`)
+- Stash-box instances you list under `stashbox:` in the config
+- GitHub's API, for `fss version` and `fss doctor`
 
-No data is sent to any analytics services, or any other third party.
+fss sends no data to analytics services.
 
 ### SSRF mitigations
 
@@ -49,7 +51,17 @@ Both are off by default, and no image is fetched unless you ask for it — neith
 
 The implementation is `internal/mediafetch`: `ValidateURL` enforces the scheme and address rules, `Fetch` applies the size cap. `fss stash import`'s cover download (`mediafetch.DataURI`, a wrapper over `Fetch`) and `identify`'s poster download both go through it, so there is no second, unvalidated fetch path. See [docs/stash.md — Cover image fetching](docs/stash.md#cover-image-fetching) and [docs/identify.md — Posters](docs/identify.md#posters-and-expiring-thumbnails).
 
-**Limitation**: the DNS lookup happens before the HTTP request. DNS rebinding attacks (where a hostname resolves to a public IP during validation but to a private IP during the actual fetch) are not mitigated. For the expected threat model — importing someone else's JSON dump — the attacker would also need to control DNS for a domain the user resolves, which is a low-probability scenario.
+**DNS rebinding.** `ValidateURL` resolves the host before the request, but that is only a pre-check. Unless the private-address flag is given, the download runs on a dedicated transport whose dialer checks the IP address of each connection it is about to make and refuses a non-public one (`ErrBlocked`, never retried), so a hostname that answered with a public address during validation and a private one when connecting is still refused. The transport has no proxy support, and every redirect (at most 5) is validated the same way as the first URL. The blocked ranges cover RFC1918, loopback, link-local, carrier-grade NAT, documentation, multicast and reserved IPv4 and IPv6 ranges, and the embedded IPv4 address of NAT64 addresses. With `--cover-allow-private` or `--poster-allow-private` the address checks are skipped; the scheme and size limits still apply. Response bodies must also sniff as JPEG, PNG, WebP, GIF or AVIF, or they are rejected.
+
+## Other surfaces
+
+**MCP server.** `fss mcp` speaks the protocol on stdin and stdout only; it opens no network listener. Its tools are read-only except `scrape`, which only adds or updates scenes, and no tool takes a directory, database path or Stash URL or key (see [docs/mcp.md](docs/mcp.md)). Tool results carry text scraped from third-party sites (titles, descriptions, performer and tag names) and the client passes it to a model. fss does not filter that text, so a client should treat it as data, not instructions. `detect_platform` fetches any URL it is given, local-network addresses included; do not give the server to a client you do not want probing your network.
+
+**Update check.** `fss version` (and `--update`) calls the GitHub API (`api.github.com/repos/Anastylosis/FSS/releases`) with no credentials, a 5-second timeout and a single attempt; `fss doctor` pings `api.github.com/zen`. The release notes it prints are stripped of control characters first, so an escape sequence in a release cannot reach your terminal. A downloaded update is checked against `SHA256SUMS` (see Release signing below).
+
+**Stash-box.** The stashbox scraper sends the `api_key` of each `stashbox:` entry in `config.yaml` as an `ApiKey` header, and only to that entry's configured GraphQL endpoint: a URL is handled only when its host matches a configured entry. The key is replaced with `[redacted]` in GraphQL error messages. Like the Stash key, it sits in the config file in plain text.
+
+**Site cookies.** `site_cookies` (or `--site-cookie`) supplies a `Cookie` header that you copied from your own browser, for the few hosts that refuse an anonymous request; fss neither obtains nor refreshes one. It is sent only on requests of the scraper whose ID it is set for, and a value containing a newline is rejected so it cannot inject a second header. A session cookie is a credential: treat the config file as you would one holding `api_key`. Recorded exchanges (`FSS_RECORD_DIR`) scrub cookies before writing to disk.
 
 ## Release signing
 
