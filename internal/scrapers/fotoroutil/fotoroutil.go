@@ -128,16 +128,20 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 
 	now := time.Now().UTC()
+	knowsPages := false
 	scraper.Paginate(ctx, opts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		posts, total, err := s.fetchPosts(ctx, page, tagFilter)
+		posts, total, totalPages, err := s.fetchPosts(ctx, page, tagFilter, page > 1 && !knowsPages)
 		if err != nil {
 			return scraper.PageResult{}, err
+		}
+		if totalPages > 0 {
+			knowsPages = true
 		}
 		scenes := make([]models.Scene, len(posts))
 		for i, p := range posts {
 			scenes[i] = s.postToScene(studioURL, p, tagMap, catMap, now)
 		}
-		return scraper.PageResult{Scenes: scenes, Total: total, Done: len(posts) < 100}, nil
+		return scraper.PageResult{Scenes: scenes, Total: total, Done: len(posts) < 100 || (totalPages > 0 && page >= totalPages)}, nil
 	})
 }
 
@@ -152,6 +156,7 @@ func (s *Scraper) sendErr(ctx context.Context, out chan<- scraper.SceneResult, e
 
 func (s *Scraper) fetchTerms(ctx context.Context, kind string) (map[int]string, error) {
 	terms := make(map[int]string)
+	knowsPages := false
 	for page := 1; ; page++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -162,12 +167,17 @@ func (s *Scraper) fetchTerms(ctx context.Context, kind string) (map[int]string, 
 			Headers: httpx.BrowserHeaders(httpx.UserAgentChrome),
 		})
 		if err != nil {
-			// WP returns 400 when paging past the last page — treat as done.
+			// WP answers 400 past the last page, but a 400 is the end only when
+			// the pager headers never said how many pages there are.
 			var se *httpx.StatusError
-			if errors.As(err, &se) && se.StatusCode == http.StatusBadRequest {
+			if page > 1 && !knowsPages && errors.As(err, &se) && se.StatusCode == http.StatusBadRequest {
 				break
 			}
 			return nil, fmt.Errorf("%s page %d: %w", kind, page, err)
+		}
+		totalPages, _ := strconv.Atoi(resp.Header.Get("X-WP-TotalPages"))
+		if totalPages > 0 {
+			knowsPages = true
 		}
 		var batch []wpTerm
 		err = func() error {
@@ -180,7 +190,7 @@ func (s *Scraper) fetchTerms(ctx context.Context, kind string) (map[int]string, 
 		for _, t := range batch {
 			terms[t.ID] = html.UnescapeString(t.Name)
 		}
-		if len(batch) < 100 {
+		if len(batch) < 100 || (totalPages > 0 && page >= totalPages) {
 			break
 		}
 	}
@@ -210,7 +220,10 @@ func (s *Scraper) resolveTagID(ctx context.Context, slug string) (int, error) {
 
 // ---- post fetching ----
 
-func (s *Scraper) fetchPosts(ctx context.Context, page, tagID int) ([]wpPost, int, error) {
+// fetchPosts reads one page of posts. pastEndOK treats HTTP 400 as the end of
+// the listing, which is only safe when the pager headers have not already said
+// how many pages exist: WP also answers 400 for a malformed request.
+func (s *Scraper) fetchPosts(ctx context.Context, page, tagID int, pastEndOK bool) ([]wpPost, int, int, error) {
 	u := fmt.Sprintf("%s/wp-json/wp/v2/posts?per_page=100&page=%d&orderby=date&order=desc&_fields=id,date,link,title,excerpt,content,tags,categories,jetpack_featured_media_url",
 		s.cfg.SiteBase, page)
 	if tagID > 0 {
@@ -222,20 +235,21 @@ func (s *Scraper) fetchPosts(ctx context.Context, page, tagID int) ([]wpPost, in
 	})
 	if err != nil {
 		var se *httpx.StatusError
-		if errors.As(err, &se) && se.StatusCode == http.StatusBadRequest {
-			return nil, 0, nil // past last page
+		if pastEndOK && errors.As(err, &se) && se.StatusCode == http.StatusBadRequest {
+			return nil, 0, 0, nil // past last page
 		}
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	total, _ := strconv.Atoi(resp.Header.Get("X-WP-Total"))
+	totalPages, _ := strconv.Atoi(resp.Header.Get("X-WP-TotalPages"))
 
 	var posts []wpPost
 	if err := httpx.DecodeJSON(resp.Body, &posts); err != nil {
-		return nil, 0, fmt.Errorf("decode: %w", err)
+		return nil, 0, 0, fmt.Errorf("decode: %w", err)
 	}
-	return posts, total, nil
+	return posts, total, totalPages, nil
 }
 
 // ---- scene conversion ----

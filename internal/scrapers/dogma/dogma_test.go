@@ -78,6 +78,8 @@ func TestParseProduct(t *testing.T) {
 	}
 	if len(scene.PriceHistory) != 1 || scene.PriceHistory[0].Regular != 3120 {
 		t.Errorf("PriceHistory = %+v", scene.PriceHistory)
+	} else if scene.PriceHistory[0].Currency != "JPY" {
+		t.Errorf("Currency = %q, want JPY", scene.PriceHistory[0].Currency)
 	}
 	if scene.Description != "説明 & more" {
 		t.Errorf("Description = %q", scene.Description)

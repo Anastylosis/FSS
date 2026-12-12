@@ -166,6 +166,11 @@ func TestParseListingCards(t *testing.T) {
 	if len(c2.performers) != 1 || c2.performers[0] != "Anna B." {
 		t.Errorf("card 2 performers = %v", c2.performers)
 	}
+
+	scene := cardToScene(c, siteBase, time.Now().UTC())
+	if len(scene.PriceHistory) != 0 {
+		t.Errorf("PriceHistory = %+v, want none: the site exposes no pricing", scene.PriceHistory)
+	}
 }
 
 func TestEstimateTotal(t *testing.T) {

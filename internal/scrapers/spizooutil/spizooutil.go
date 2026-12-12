@@ -291,7 +291,7 @@ func (s *Scraper) fetchDetailScenes(ctx context.Context, studioURL string, items
 			}
 			continue
 		}
-		scenes = append(scenes, toScene(s.cfg.SiteID, studioURL, r.item, r.detail, now))
+		scenes = append(scenes, toScene(s.cfg.SiteID, s.cfg.StudioName, studioURL, r.item, r.detail, now))
 	}
 	return scenes, nil
 }
@@ -342,7 +342,7 @@ func parseDetailPage(body []byte) detailData {
 	return d
 }
 
-func toScene(siteID, studioURL string, it listItem, d detailData, now time.Time) models.Scene {
+func toScene(siteID, studioName, studioURL string, it listItem, d detailData, now time.Time) models.Scene {
 	performers := d.performers
 	if len(performers) == 0 {
 		performers = it.performers
@@ -352,6 +352,7 @@ func toScene(siteID, studioURL string, it listItem, d detailData, now time.Time)
 		ID:          it.slug,
 		SiteID:      siteID,
 		StudioURL:   studioURL,
+		Studio:      studioName,
 		Title:       it.title,
 		URL:         it.url,
 		Thumbnail:   it.thumbnail,

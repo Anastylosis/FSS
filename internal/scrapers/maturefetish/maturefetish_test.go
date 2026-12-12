@@ -245,6 +245,9 @@ func TestPaginatedScrape(t *testing.T) {
 	if scenes[0].Title == "" {
 		t.Error("scene has empty Title — detail fixture was not parsed")
 	}
+	if len(scenes[0].PriceHistory) != 0 {
+		t.Errorf("PriceHistory = %+v, want none: the site exposes no pricing", scenes[0].PriceHistory)
+	}
 }
 
 func TestKnownIDsStopsEarly(t *testing.T) {

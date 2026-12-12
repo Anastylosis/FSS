@@ -2,6 +2,7 @@ package nookies
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -472,7 +473,7 @@ func (s *Scraper) runNewCMS(ctx context.Context, studioURL, slug string, opts sc
 			total = maxPage * len(ids)
 		}
 
-		scenes := s.fetchNewScenes(ctx, ids, slug, base, studioURL, opts, now)
+		scenes := s.fetchNewScenes(ctx, ids, slug, base, studioURL, opts, now, out)
 		// If every detail fetch failed, scenes is empty while the page had ids;
 		// keep going (the terminal page is the empty-ids early return above).
 		return scraper.PageResult{
@@ -530,8 +531,8 @@ func maxPageNum(body []byte) int {
 // fetchNewScenes enriches each listing ID with its VideoObject detail page,
 // using a worker pool. Order is preserved so Paginate's KnownIDs early-stop
 // works: known IDs become lightweight stubs (no detail fetch) that trigger the
-// stop, and detail-fetch failures are dropped.
-func (s *Scraper) fetchNewScenes(ctx context.Context, ids []string, slug, base, studioURL string, opts scraper.ListOpts, now time.Time) []models.Scene {
+// stop. A detail that fails to fetch or parse is dropped and reported.
+func (s *Scraper) fetchNewScenes(ctx context.Context, ids []string, slug, base, studioURL string, opts scraper.ListOpts, now time.Time, out chan<- scraper.SceneResult) []models.Scene {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -564,13 +565,22 @@ func (s *Scraper) fetchNewScenes(ctx context.Context, ids []string, slug, base, 
 				return
 			}
 
-			body, err := s.fetchPage(ctx, base+"/video/"+id)
-			if err != nil {
-				scraper.Debugf(1, "nookies: %s detail %s failed: %v (skipping)", slug, id, err)
+			detailURL := base + "/video/" + id
+			body, err := s.fetchPage(ctx, detailURL)
+			if err == nil {
+				sc, ok := newScene(body, id, slug, base, studioURL, now)
+				if ok {
+					results[idx] = sc
+					return
+				}
+				err = scraper.ParseError(detailURL, errors.New("no VideoObject title"))
+			}
+			if ctx.Err() != nil {
 				return
 			}
-			if sc, ok := newScene(body, id, slug, base, studioURL, now); ok {
-				results[idx] = sc
+			select {
+			case out <- scraper.Error(err):
+			case <-ctx.Done():
 			}
 		}(i, id)
 	}

@@ -178,7 +178,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		end := min(start+chunkSize, len(ids))
 		chunk := ids[start:end]
 
-		scenes := s.fetchChunk(ctx, chunk, studioURL, workers, out)
+		scenes := s.fetchChunk(ctx, chunk, studioURL, workers, opts.Delay, out)
 		return scraper.PageResult{
 			Scenes: scenes,
 			Total:  len(ids),
@@ -203,7 +203,7 @@ func girlfriendOf(studioURL string) string {
 // fetchChunk resolves a chunk of clip ids concurrently but returns them in the
 // order they were asked for: the early stop reads the first known id it sees,
 // so a shuffled chunk would stop the walk at the wrong place.
-func (s *Scraper) fetchChunk(ctx context.Context, ids []int, studioURL string, workers int, out chan<- scraper.SceneResult) []models.Scene {
+func (s *Scraper) fetchChunk(ctx context.Context, ids []int, studioURL string, workers int, delay time.Duration, out chan<- scraper.SceneResult) []models.Scene {
 	results := make([]*models.Scene, len(ids))
 	errs := make([]error, len(ids))
 
@@ -214,6 +214,9 @@ func (s *Scraper) fetchChunk(ctx context.Context, ids []int, studioURL string, w
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
+				if !scraper.Pace(ctx, delay) {
+					return
+				}
 				sc, err := s.fetchClip(ctx, ids[i], studioURL)
 				if err != nil {
 					errs[i] = err

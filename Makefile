@@ -118,8 +118,25 @@ vet: ## go vet on all packages (including integration-tagged).
 	$(GO) vet -tags=integration $(PKGS)
 
 .PHONY: lint
-lint: vet ## Run go vet + golangci-lint.
+lint: vet lint-version ## Run go vet + golangci-lint (must be at least CI's pinned version).
 	$(GOLINT) run --timeout=5m
+
+# CI's pinned golangci-lint, read from the workflow rather than repeated here.
+LINT_PIN := $(shell awk '/golangci-lint-version:/ { print $$2; exit }' .github/workflows/ci.yml)
+
+# An older linter was built with an older Go and refuses go.mod's toolchain
+# line without saying why; fail with the fix instead.
+.PHONY: lint-version
+lint-version:
+	@have=$$($(GOLINT) version 2>/dev/null | sed -n 's/^golangci-lint has version v\{0,1\}\([0-9][0-9.]*\).*/\1/p'); \
+	want=$(LINT_PIN); want=$${want#v}; \
+	if [ -z "$$want" ]; then echo "lint: cannot read golangci-lint-version from .github/workflows/ci.yml"; exit 1; fi; \
+	if [ -z "$$have" ]; then echo "lint: cannot run '$(GOLINT)' (install golangci-lint v$$want or newer, or set GOLINT=<path>)"; exit 1; fi; \
+	if [ "$$(printf '%s\n%s\n' "$$want" "$$have" | sort -V | head -n1)" != "$$want" ]; then \
+	  dir=$$(dirname "$$(command -v $(GOLINT))"); \
+	  echo "lint: $(GOLINT) is v$$have, CI pins v$$want: GOBIN=$$dir go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$$want"; \
+	  exit 1; \
+	fi
 
 # The go line of go.mod: the oldest toolchain an importer may build with.
 MIN_GO := $(shell awk '/^go [0-9]/ { print $$2; exit }' go.mod)
@@ -143,6 +160,9 @@ ci: lint test-offline min-go ## Every CI gate that can run locally. Run before p
 	./packaging/aur/gen-srcinfo.sh --check
 	@want=$$(scripts/go-version.sh); got=$$(awk -F= '/^ARG GO_VERSION=/ { print $$2; exit }' Dockerfile); \
 	  [ "$$want" = "$$got" ] || { echo "Dockerfile GO_VERSION=$$got, go.mod builds with $$want"; exit 1; }
+	@if command -v govulncheck >/dev/null 2>&1; then govulncheck ./...; \
+	  else echo "ci: govulncheck not installed, skipping (go install golang.org/x/vuln/cmd/govulncheck@latest)"; fi
+	$(GO) test -count=1 -run Fuzz ./match/... ./parseutil/... ./output/... ./nfo/...
 	@echo "ci: all local gates passed"
 
 .PHONY: tidy

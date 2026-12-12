@@ -17,7 +17,8 @@
 // request sends the cookie. The main scraper also recognises the per-channel
 // series filters (Helix Europe / Helix Latin America / Latin Studs), which the
 // site exposes as `?series={id}` views of the main listing endpoint, and the
-// `/videos/studios/{id}/{slug}` URLs that redirect to them.
+// `/videos/studios/{id}/{slug}` channel URLs, which are scraped through the same
+// filters.
 package helixstudios
 
 import (
@@ -143,7 +144,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 }
 
 // channelStudioRe matches the /videos/studios/{id}/{slug} channel URLs that the
-// site 301-redirects to ?series={id} listing filters.
+// site redirects to ?series={id} listing filters.
 var channelStudioRe = lazyre.New(`/videos/studios/\d+/([a-z0-9-]+)`)
 
 // resolveListing returns the listing path (with any query string) and the
@@ -162,8 +163,11 @@ func (s *Scraper) resolveListing(studioURL string) (listPath, studioName string)
 	}
 
 	if m := channelStudioRe.FindStringSubmatch(u.Path); m != nil {
-		scraper.Debugf(1, "helixstudios: channel URL %q (treating as listing root)", m[1])
-		return listPath, channelStudioName(m[1])
+		scraper.Debugf(1, "helixstudios: channel URL %q", m[1])
+		if series := channelSeries(m[1]); series != "" {
+			return listPath + "?series=" + series, seriesStudioName(series)
+		}
+		return listPath, studioName
 	}
 
 	if series := u.Query().Get("series"); series != "" {
@@ -173,17 +177,18 @@ func (s *Scraper) resolveListing(studioURL string) (listPath, studioName string)
 	return listPath, studioName
 }
 
-// channelStudioName maps a channel slug to a display name.
-func channelStudioName(slug string) string {
+// channelSeries maps a channel slug to the series id of its listing filter, or
+// "" for a channel with no known filter.
+func channelSeries(slug string) string {
 	switch slug {
 	case "helix-europe":
-		return "Helix Europe"
+		return "62682"
 	case "helix-latin-america":
-		return "Helix Latin America"
+		return "62683"
 	case "latinstuds", "latin-studs":
-		return "Latin Studs"
+		return "62483"
 	default:
-		return "Helix Studios"
+		return ""
 	}
 }
 
@@ -350,6 +355,15 @@ func parseDetail(body []byte) detailData {
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
+	// An unknown channel has no listing filter; walking the main listing would
+	// store the whole catalogue under the channel's URL.
+	if m := channelStudioRe.FindStringSubmatch(studioURL); m != nil && channelSeries(m[1]) == "" {
+		select {
+		case out <- scraper.Error(fmt.Errorf("helixstudios: unknown channel %q", m[1])):
+		case <-ctx.Done():
+		}
+		return
+	}
 	listPath, studioName := s.resolveListing(studioURL)
 	listURL := s.base + listPath
 	now := time.Now().UTC()

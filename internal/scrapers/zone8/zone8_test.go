@@ -241,6 +241,8 @@ func TestEnglishLadsParsesBothLayouts(t *testing.T) {
 	}
 	if len(premium.PriceHistory) != 1 || premium.PriceHistory[0].Regular != 24 {
 		t.Errorf("premium PriceHistory = %v", premium.PriceHistory)
+	} else if premium.PriceHistory[0].Currency != "GBP" {
+		t.Errorf("premium price currency = %q, want GBP", premium.PriceHistory[0].Currency)
 	}
 	// The date comes from the URL on this site, not the page.
 	if premium.Date.Format("2006-01-02") != "2025-05-16" {

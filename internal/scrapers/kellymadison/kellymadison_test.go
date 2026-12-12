@@ -292,3 +292,43 @@ func TestRegistration(t *testing.T) {
 		}
 	}
 }
+
+func TestFidelityFailedDetailIsReported(t *testing.T) {
+	listing := readFixture(t, "fidelity_listing.html")
+	detail := readFixture(t, "fidelity_detail.html")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/episodes" && r.URL.Query().Get("page") == "":
+			_, _ = w.Write(listing)
+		case r.URL.Path == "/episodes":
+			_, _ = w.Write([]byte("<html><body></body></html>"))
+		case r.URL.Path == "/episodes/803446345":
+			http.NotFound(w, r)
+		default:
+			_, _ = w.Write(detail)
+		}
+	}))
+	defer srv.Close()
+
+	s := newFor("pornfidelity")
+	s.Client = srv.Client()
+	s.base = srv.URL
+
+	ch, err := s.ListScenes(context.Background(), srv.URL+"/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != 1 || errs != 1 {
+		t.Errorf("scenes = %d, errors = %d, want 1 and 1", scenes, errs)
+	}
+}

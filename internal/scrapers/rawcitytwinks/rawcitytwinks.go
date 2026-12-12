@@ -4,6 +4,7 @@ package rawcitytwinks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -91,14 +92,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	cards, err := s.walkListing(ctx, opts)
 	if err != nil {
 		s.send(ctx, out, scraper.Error(err))
-		return
+		if len(cards) == 0 {
+			return
+		}
 	}
 	if len(cards) == 0 {
 		return
 	}
 	s.send(ctx, out, scraper.Progress(len(cards)))
 
-	cast := s.castBySlug(ctx, s.modelSlugs(ctx, opts), opts)
+	// Scenes without cast are still delivered; the errors mark them incomplete.
+	slugs, slugErrs := s.modelSlugs(ctx, opts)
+	cast, castErrs := s.castBySlug(ctx, slugs, opts)
+	for _, e := range append(slugErrs, castErrs...) {
+		if !s.send(ctx, out, scraper.Error(e)) {
+			return
+		}
+	}
 	now := time.Now().UTC()
 	for _, c := range cards {
 		scene := toScene(c, studioURL, now)
@@ -129,6 +139,9 @@ func (s *Scraper) walkListing(ctx context.Context, opts scraper.ListOpts) ([]car
 		}
 		found := parseCards(body)
 		if len(found) == 0 {
+			if page == 1 {
+				return nil, scraper.ParseError(pageURL, errors.New("no video cards in the listing"))
+			}
 			return cards, nil
 		}
 		fresh := 0
@@ -172,18 +185,27 @@ func (s *Scraper) runModel(ctx context.Context, studioURL, slug string, out chan
 
 // modelSlugs walks the paginated model index, which is the only place the tour
 // lists its models — the scene listing links none.
-func (s *Scraper) modelSlugs(ctx context.Context, opts scraper.ListOpts) []string {
+func (s *Scraper) modelSlugs(ctx context.Context, opts scraper.ListOpts) ([]string, []error) {
 	seen := map[string]bool{}
 	var slugs []string
+	var errs []error
 	for page := 1; page <= maxModelIndexPages; page++ {
 		if ctx.Err() != nil {
 			break
 		}
 		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return slugs
+			return slugs, errs
 		}
 		body, err := s.fetchPage(ctx, fmt.Sprintf("%s/tour/models/%d/popular/", s.base, page))
 		if err != nil {
+			// Only a 404 past page 1 means the index ran out.
+			var se *httpx.StatusError
+			if page > 1 && errors.As(err, &se) && se.StatusCode == http.StatusNotFound {
+				break
+			}
+			if ctx.Err() == nil {
+				errs = append(errs, fmt.Errorf("model index page %d: %w", page, err))
+			}
 			break
 		}
 		fresh := 0
@@ -200,13 +222,14 @@ func (s *Scraper) modelSlugs(ctx context.Context, opts scraper.ListOpts) []strin
 		}
 	}
 	scraper.Debugf(1, "rawcitytwinks: model index yielded %d models", len(slugs))
-	return slugs
+	return slugs, errs
 }
 
 // castBySlug maps each scene slug to its performers by fetching every model
 // page once — the trailer pages name no cast, and the listing cards do not either.
-func (s *Scraper) castBySlug(ctx context.Context, slugs []string, opts scraper.ListOpts) map[string][]string {
+func (s *Scraper) castBySlug(ctx context.Context, slugs []string, opts scraper.ListOpts) (map[string][]string, []error) {
 	cast := map[string][]string{}
+	var errs []error
 	if len(slugs) > maxModelPages {
 		slugs = slugs[:maxModelPages]
 	}
@@ -226,6 +249,11 @@ func (s *Scraper) castBySlug(ctx context.Context, slugs []string, opts scraper.L
 			for slug := range work {
 				body, err := s.fetchPage(ctx, fmt.Sprintf("%s/tour/models/%s.html", s.base, slug))
 				if err != nil {
+					if ctx.Err() == nil {
+						mu.Lock()
+						errs = append(errs, err)
+						mu.Unlock()
+					}
 					continue
 				}
 				name := modelName(body)
@@ -246,12 +274,12 @@ func (s *Scraper) castBySlug(ctx context.Context, slugs []string, opts scraper.L
 		case <-ctx.Done():
 			close(work)
 			wg.Wait()
-			return cast
+			return cast, errs
 		}
 	}
 	close(work)
 	wg.Wait()
-	return cast
+	return cast, errs
 }
 
 func toScene(c card, studioURL string, now time.Time) models.Scene {

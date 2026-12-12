@@ -97,9 +97,9 @@ func TestScrapeSubspacelandDetail(t *testing.T) {
 	now := time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC)
 
 	detailURL := ts.URL + "/video/jane-doe/the-binding-session"
-	scene, ok := s.scrapeSubspacelandDetail(context.Background(), "https://www.subspaceland.com", detailURL, now)
-	if !ok {
-		t.Fatal("scrapeSubspacelandDetail returned ok=false")
+	scene, err := s.scrapeSubspacelandDetail(context.Background(), "https://www.subspaceland.com", detailURL, now)
+	if err != nil {
+		t.Fatalf("scrapeSubspacelandDetail: %v", err)
 	}
 	if scene.Title != "The Binding Session" {
 		t.Errorf("Title = %q", scene.Title)
@@ -148,9 +148,9 @@ func TestScrapeSubspacelandDetailFallsBackToURL(t *testing.T) {
 
 	s := NewSubspaceland()
 	s.Client = ts.Client()
-	scene, ok := s.scrapeSubspacelandDetail(context.Background(), "https://www.subspaceland.com", ts.URL+"/video/lyen-parker/slaves-nightmare", time.Now())
-	if !ok {
-		t.Fatal("ok=false")
+	scene, err := s.scrapeSubspacelandDetail(context.Background(), "https://www.subspaceland.com", ts.URL+"/video/lyen-parker/slaves-nightmare", time.Now())
+	if err != nil {
+		t.Fatal(err)
 	}
 	if scene.Title != "Slaves Nightmare" {
 		t.Errorf("Title = %q", scene.Title)
@@ -174,9 +174,9 @@ func TestScrapeSubspacelandDetail_noTitleDropped(t *testing.T) {
 
 	s := NewSubspaceland()
 	s.Client = ts.Client()
-	_, ok := s.scrapeSubspacelandDetail(context.Background(), "x", ts.URL+"/video/a/b", time.Now())
-	if ok {
-		t.Error("expected ok=false when no <h1> title")
+	_, err := s.scrapeSubspacelandDetail(context.Background(), "x", ts.URL+"/video/a/b", time.Now())
+	if err == nil || scraper.Classify(err) != scraper.FailureParse {
+		t.Errorf("err = %v, want a parse error when there is no title", err)
 	}
 }
 
@@ -419,5 +419,17 @@ func TestRunOldje3someMissingBlock(t *testing.T) {
 	}
 	if errs != 1 {
 		t.Errorf("got %d errors, want 1", errs)
+	}
+}
+
+func TestScrapeSubspacelandDetail_fetchFailureReturned(t *testing.T) {
+	ts := httptest.NewServer(http.NotFoundHandler())
+	defer ts.Close()
+
+	s := NewSubspaceland()
+	s.Client = ts.Client()
+	_, err := s.scrapeSubspacelandDetail(context.Background(), "x", ts.URL+"/video/a/b", time.Now())
+	if err == nil {
+		t.Error("a failed detail fetch must be returned, not dropped")
 	}
 }

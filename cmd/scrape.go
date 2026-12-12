@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -55,7 +56,7 @@ func init() {
 	scrapeCmd.Flags().String("name", "", "human-readable label for this studio (stored when --db is set)")
 	scrapeCmd.Flags().Int("delay", 0, "milliseconds between page requests (default 500 from config; 0 = no delay)")
 	scrapeCmd.Flags().StringSlice("site-delay", nil, "per-scraper delay override, e.g. --site-delay manyvids=0,pornhub=2000 (overrides --delay for matching sites)")
-	scrapeCmd.Flags().StringSlice("site-cookie", nil, "per-scraper Cookie header, e.g. --site-cookie mydirtyhobby=\"KEY=abc; other=1\" (for a gate the operator has passed in a browser)")
+	scrapeCmd.Flags().StringArray("site-cookie", nil, "per-scraper Cookie header, e.g. --site-cookie mydirtyhobby=\"KEY=abc; other=1\" (for a gate the operator has passed in a browser)")
 	scrapeCmd.Flags().String("content-language", "", "content language to request where a site publishes in several, e.g. --content-language de (sites with one language ignore it)")
 	scrapeCmd.Flags().StringSlice("site-language", nil, "per-scraper content language, e.g. --site-language mydirtyhobby=de (overrides --content-language)")
 	scrapeCmd.Flags().StringArray("performer", nil, "replace the performers on every scene this run scrapes (repeat, or comma-separate, for several)")
@@ -123,7 +124,7 @@ func scrapeOptsFrom(cmd *cobra.Command, args []string) scrapeOpts {
 		o.contentLanguage = &l
 	}
 	o.siteDelays, _ = f.GetStringSlice("site-delay")
-	o.siteCookies, _ = f.GetStringSlice("site-cookie")
+	o.siteCookies, _ = f.GetStringArray("site-cookie")
 	o.siteLanguages, _ = f.GetStringSlice("site-language")
 	if f.Changed("performer") {
 		p, _ := f.GetStringArray("performer")
@@ -145,7 +146,7 @@ func runScrape(cmd *cobra.Command, args []string) error {
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	ctx, stop := interruptContext(parent, cmd.ErrOrStderr(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -158,13 +159,38 @@ func runScrape(cmd *cobra.Command, args []string) error {
 		if o.progress {
 			ignoreSIGPIPE()
 			ls := newLineStream(cmd.OutOrStdout(), cancel)
-			defer ls.close()
 			o.emit = ls.emit
 			o.now = progressClock
+			_, err := scrapeCore(ctx, cfg, o)
+			ls.close()
+			if werr := ls.failure(); werr != nil && (err == nil || exitCodeOf(err) == ExitInterrupted) {
+				return withCode(codeError, fmt.Errorf("writing --progress output: %w", werr))
+			}
+			return err
 		}
 	}
 	_, err := scrapeCore(ctx, cfg, o)
 	return err
+}
+
+// interruptContext cancels on the first signal and then restores default
+// handling, so a second one aborts instead of being swallowed by a context
+// whose stop is only deferred.
+func interruptContext(parent context.Context, w io.Writer, sigs ...os.Signal) (context.Context, func()) {
+	ctx, stop := signal.NotifyContext(parent, sigs...)
+	var finished atomic.Bool
+	go func() {
+		<-ctx.Done()
+		if finished.Load() || parent.Err() != nil {
+			return
+		}
+		stop()
+		_, _ = fmt.Fprintln(w, "interrupted: finishing up; press Ctrl+C again to abort immediately")
+	}()
+	return ctx, func() {
+		finished.Store(true)
+		stop()
+	}
 }
 
 // progressClock is indirected so goldens can freeze the rate limiter.
@@ -216,8 +242,11 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 		return withCode(codeInvalidArgs, fmt.Errorf("--full and --refresh are mutually exclusive"))
 	}
 
+	if o.workers < 0 {
+		return withCode(codeInvalidArgs, fmt.Errorf("--workers must not be negative, got %d (0 uses the config default)", o.workers))
+	}
 	workers := o.workers
-	if workers <= 0 {
+	if workers == 0 {
 		workers = c.Workers
 	}
 
@@ -301,7 +330,11 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 	// or the two routes disagree about who is in a scene.
 	creatorList, err := loadCreatorsFrom(c, o.creatorsDir)
 	if err != nil {
-		return withCode(codeConfig, err)
+		if len(o.creators) > 0 || o.allCreators {
+			return withCode(codeConfig, err)
+		}
+		rep.warn("creators_unreadable", fmt.Sprintf("warning: creators ignored for this run, so storefront branding is not folded out of performer credits: %v\n", err))
+		creatorList = nil
 	}
 	overrides.canon = creators.NewCanon(creatorList, studioKey)
 
@@ -534,7 +567,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	}
 
 	if name == "" && len(scenes) > 0 && scenes[0].Studio != "" {
-		name = scenes[0].Studio
+		name = derivedStudioName(st, key, scenes[0].Studio)
 	}
 
 	// A2: a clean 0-scene --full/--refresh would hard-delete (or soft-delete)
@@ -588,16 +621,6 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		oc.written = append([]string{dbPath}, oc.written...)
 	}
 
-	if dbPath != "" {
-		_, eErr := exportStudio(ctx, st, store.NewFlat(outDir, nil), studioURL, outDir, formats, nil, false, !sameDir(outDir, filepath.Dir(dbPath)))
-		if errors.Is(eErr, errExportRefused) {
-			scrapeWarn(ctx, errOf(ctx), levelWarn, "export_refused", fmt.Sprintf("warning: %v\n", eErr))
-			oc.written = []string{dbPath}
-		} else if eErr != nil {
-			return eErr
-		}
-	}
-
 	now := time.Now().UTC()
 	var stamp *time.Time
 	if !cov.incomplete && ctx.Err() == nil {
@@ -613,6 +636,16 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		scrapeWarn(ctx, errOf(ctx), levelWarn, "studio_record", fmt.Sprintf("warning: could not update studio record: %v\n", uErr))
 	}
 
+	if dbPath != "" {
+		_, eErr := exportStudio(ctx, st, store.NewFlat(outDir, nil), studioURL, outDir, formats, nil, false, !sameDir(outDir, filepath.Dir(dbPath)))
+		if errors.Is(eErr, errExportRefused) {
+			scrapeWarn(ctx, errOf(ctx), levelWarn, "export_refused", fmt.Sprintf("warning: %v\n", eErr))
+			oc.written = []string{dbPath}
+		} else if eErr != nil {
+			return eErr
+		}
+	}
+
 	elapsed := time.Since(start).Round(time.Second)
 	if ctx.Err() != nil {
 		_, _ = fmt.Fprintf(out, "Partial save complete: %d scenes (%s elapsed).\n", len(scenes), elapsed)
@@ -620,6 +653,21 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		_, _ = fmt.Fprintf(out, "Done: %d scenes saved (%s elapsed).\n", len(scenes), elapsed)
 	}
 	return nil
+}
+
+// derivedStudioName is the scene-derived name to store, or "" when the studio
+// already has one: only --name overwrites an existing name.
+func derivedStudioName(st store.Store, key store.StudioKey, derived string) string {
+	studios, err := st.ListStudios()
+	if err != nil {
+		return derived
+	}
+	for _, s := range studios {
+		if store.KeyFor(s.URL) == key && s.Name != "" {
+			return ""
+		}
+	}
+	return derived
 }
 
 // scrapeAll does a full traversal — no KnownIDs early-stop hint. Scenes that no
@@ -866,7 +914,7 @@ func mergeSiteCookies(fromConfig map[string]string, cliPairs []string) (map[stri
 		}
 		eq := strings.IndexByte(p, '=')
 		if eq < 1 || eq == len(p)-1 {
-			return nil, fmt.Errorf("--site-cookie: %q is not in name=cookies form", p)
+			return nil, fmt.Errorf("--site-cookie: expected name=cookies (value not shown)")
 		}
 		name := strings.TrimSpace(p[:eq])
 		value := strings.TrimSpace(p[eq+1:])
@@ -912,7 +960,7 @@ func mergeSiteLanguages(fromConfig map[string]string, cliPairs []string) (map[st
 // one in the config file: a typo there leaves the override silently inactive.
 func checkSiteIDs(c *config.Config, cmd *cobra.Command) error {
 	d, _ := cmd.Flags().GetStringSlice("site-delay")
-	ck, _ := cmd.Flags().GetStringSlice("site-cookie")
+	ck, _ := cmd.Flags().GetStringArray("site-cookie")
 	l, _ := cmd.Flags().GetStringSlice("site-language")
 	return checkSiteIDsFor(c, d, ck, l)
 }
@@ -924,10 +972,14 @@ func checkSiteIDsFor(c *config.Config, delays, cookies, languages []string) erro
 	}{{"site-delay", delays}, {"site-cookie", cookies}, {"site-language", languages}} {
 		flag := in.flag
 		for _, p := range in.pairs {
-			name, _, _ := strings.Cut(strings.TrimSpace(p), "=")
+			name, _, hasEq := strings.Cut(strings.TrimSpace(p), "=")
 			name = strings.TrimSpace(name)
 			if name == "" {
 				continue
+			}
+			if flag == "site-cookie" && !hasEq {
+				// Without a `name=` the whole value may be the cookie itself.
+				return fmt.Errorf("--site-cookie: expected name=cookies (value not shown)")
 			}
 			if _, err := scraper.ForID(name); err != nil {
 				return fmt.Errorf("--%s: unknown scraper ID %q (see `fss list-scrapers`)", flag, name)

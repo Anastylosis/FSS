@@ -95,10 +95,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	workers := defaultWorker
-	if opts.Workers > 0 {
-		workers = opts.Workers
-	}
+	workers := scraper.WorkerCount(opts, defaultWorker)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(urls), workers)
 
 	jobs := make(chan string)
@@ -108,7 +105,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		go func() {
 			defer wg.Done()
 			for u := range jobs {
-				if ctx.Err() != nil {
+				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
 				scene, err := s.fetchScene(ctx, studioURL, u, now)

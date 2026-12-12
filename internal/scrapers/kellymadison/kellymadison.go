@@ -168,7 +168,14 @@ func (s *Scraper) runFidelity(ctx context.Context, opts scraper.ListOpts, out ch
 			return scraper.PageResult{}, nil
 		}
 
-		scenes := s.fidelityScenes(ctx, items, opts, now)
+		scenes, errs := s.fidelityScenes(ctx, items, opts, now)
+		for _, e := range errs {
+			select {
+			case out <- scraper.Error(e):
+			case <-ctx.Done():
+				return scraper.PageResult{}, ctx.Err()
+			}
+		}
 		return scraper.PageResult{Scenes: scenes}, nil
 	})
 }
@@ -236,7 +243,7 @@ func episodeIDFromURL(u string) string {
 // fidelityScenes enriches each new listing item with its detail page (worker
 // pool). Known IDs become lightweight stubs so Paginate's early-stop fires
 // without spending a detail fetch.
-func (s *Scraper) fidelityScenes(ctx context.Context, items []fidelityItem, opts scraper.ListOpts, now time.Time) []models.Scene {
+func (s *Scraper) fidelityScenes(ctx context.Context, items []fidelityItem, opts scraper.ListOpts, now time.Time) ([]models.Scene, []error) {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -244,6 +251,8 @@ func (s *Scraper) fidelityScenes(ctx context.Context, items []fidelityItem, opts
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
 
 	results := make([]models.Scene, len(items))
+	var errs []error
+	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 
@@ -272,7 +281,11 @@ func (s *Scraper) fidelityScenes(ctx context.Context, items []fidelityItem, opts
 			detailURL := fmt.Sprintf("%s/episodes/%s", s.base, item.id)
 			body, err := s.fetchPage(ctx, detailURL)
 			if err != nil {
-				scraper.Debugf(1, "%s: detail %s failed: %v (skipping)", s.cfg.SiteID, item.id, err)
+				if ctx.Err() == nil {
+					mu.Lock()
+					errs = append(errs, err)
+					mu.Unlock()
+				}
 				return
 			}
 			results[idx] = s.fidelityScene(item, body, detailURL, now)
@@ -287,7 +300,7 @@ func (s *Scraper) fidelityScenes(ctx context.Context, items []fidelityItem, opts
 		}
 		scenes = append(scenes, sc)
 	}
-	return scenes
+	return scenes, errs
 }
 
 func (s *Scraper) fidelityScene(item fidelityItem, detailBody []byte, detailURL string, now time.Time) models.Scene {

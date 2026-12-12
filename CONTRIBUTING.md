@@ -679,6 +679,8 @@ go test -race -count=1 ./...             # all tests pass
 go build -o fss . && ./fss list-scrapers # new scraper appears
 ```
 
+`make ci` runs every CI gate that can run locally, and is worth running before pushing to master: `make lint` (go vet plus `golangci-lint`), the offline-isolated test run, the build, vet and public-package tests with go.mod's minimum Go, a Windows `go vet`, the AUR `.SRCINFO` and Dockerfile Go-version checks, `govulncheck ./...` (skipped with a message when it is not installed) and the fuzz targets against their seed corpora. `make lint` fails with the rebuild command when the installed `golangci-lint` is older than the version pinned in `.github/workflows/ci.yml`; `GOLINT=<path>` points it at another binary.
+
 #### Registry-wide checks your scraper must satisfy
 
 Several tests in `internal/scrapers/all` run against **every** registered scraper, so a
@@ -846,7 +848,7 @@ GOARCH=amd64 VERSION=1.7.0 nfpm package --packager deb --target dist/
 Before clicking approve, confirm:
 
 - [ ] `make smoke` (scrapers + Stash integration) passed locally — CI cannot run these because Cloudflare blocks shared GitHub runner IP ranges and Stash is a local service.
-- [ ] `CHANGELOG`/release notes accurately describe user-visible changes.
+- [ ] The release notes (the tag annotation, shown at the top of the release page, plus the generated commit list) accurately describe user-visible changes. There is no CHANGELOG file.
 - [ ] No known regressions in any of the high-severity checks you track.
 - [ ] The new binary's `fss version` shows the expected tag when run locally.
 
@@ -859,9 +861,11 @@ These pins live inside `run:` shell strings (not `go.mod`) so Dependabot can't b
 | Tool | Pin | Input | Reusable workflow |
 |------|-----|-------|-------------------|
 | `gotestsum` | `v1.13.0` | `gotestsum-version` | `go-ci.yml` (test job) |
-| `golangci-lint` | `v2.11.4` | `golangci-lint-version` | `go-ci.yml` (lint job) |
+| `golangci-lint` | `v2.15.0` (set in this repo's `ci.yml`) | `golangci-lint-version` | `go-ci.yml` (lint job) |
 | `govulncheck` | `v1.3.0` | `govulncheck-version` | `go-ci.yml` (vulncheck job) |
 | `nfpm` | `v2.46.3` | `nfpm-version` | `go-release.yml` (build job) |
+
+The linter must be built with a Go at least as new as go.mod's `toolchain` line, or it refuses the module; that is why this repo overrides the shared default. `make lint` reads the pin from `ci.yml`.
 
 Bump the default in the shared repo when every project should move together; pass the input from this repo's caller when only FSS should. Check the upstream changelog for breaking format changes — `gotestsum` in particular produces the `junit.xml` uploaded to Codecov. (The coverage summary reads `coverage.out` directly, so it is unaffected by `gotestsum`'s output format.)
 

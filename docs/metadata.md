@@ -58,8 +58,10 @@ newer layout on a guess would silently drop whatever that layout added.
   normally and are stamped on the next save.
 - A version **greater** than this build's is a hard error naming the file.
 
-SQLite has had the equivalent since v0: a `schema_version` table plus numbered
-migrations in `internal/store/sqlite.go`.
+SQLite has the equivalent: a `schema_version` table plus numbered migrations in
+`internal/store/sqlite.go`, applied when the database is opened. A database whose
+version is newer than the build knows is refused at open with an error telling
+you to upgrade fss; nothing is read or written.
 
 ## JSON Schema
 
@@ -254,11 +256,13 @@ Changes to the metadata layout are additive. Concretely:
   `first_seen_at` is backfilled by SQLite migration 4 and on the next save for
   the flat store.
 - **New files, old binary** — JSON decoding ignores unknown keys, and both the
-  SQLite `SELECT` and `INSERT` name their columns explicitly, so an older build
-  opens a migrated database without error. It will not *populate* the new
-  fields, and because `Save` is authoritative, an old build that rewrites a new
-  studio file drops them. The `schemaVersion` guard prevents this from v2
-  onward; it cannot retroactively teach older builds to refuse.
+  SQLite `SELECT` and `INSERT` name their columns explicitly. A build
+  that has the schema check described above refuses a database migrated by a
+  newer build instead of opening it; a build from before the check existed would
+  not refuse. For flat files, an old build that rewrites a new studio file drops the fields
+  it does not know, because `Save` is authoritative. The `schemaVersion` guard
+  prevents this from v2 onward; it cannot retroactively teach older builds to
+  refuse.
 - **`currency` on price snapshots** — an optional field (`"currency"`, omitted
   when empty), so no `schemaVersion` bump. SQLite gains `price_history.currency`
   in migration 11. Existing snapshots stay unlabelled; a snapshot's currency is

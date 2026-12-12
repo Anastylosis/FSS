@@ -28,6 +28,14 @@ func TestHostMatches(t *testing.T) {
 		// Subdomains are not implied.
 		{"https://tour.example.com", []string{"example.com"}, false},
 
+		{"ftp://example.com/x", []string{"example.com"}, false},
+		{"file://example.com/x", []string{"example.com"}, false},
+		{"//example.com/x", []string{"example.com"}, false},
+		{"example.com/x", []string{"example.com"}, false},
+		{"HTTPS://example.com/x", []string{"example.com"}, true},
+		{"https://user@example.com/", []string{"example.com"}, false},
+		{"https://example.com:x@evil.invalid/", []string{"example.com"}, false},
+
 		{"", []string{"example.com"}, false},
 		{"not a url", []string{"example.com"}, false},
 		{"https://example.com", nil, false},

@@ -41,7 +41,8 @@ RUN apk add --no-cache ca-certificates tzdata && \
     mkdir -p /data /config && \
     chown -R fss:fss /data /config /home/fss
 
-ENV XDG_CONFIG_HOME=/config
+ENV XDG_CONFIG_HOME=/config \
+    XDG_DATA_HOME=/data
 
 COPY --from=builder /out/fss /usr/local/bin/fss
 

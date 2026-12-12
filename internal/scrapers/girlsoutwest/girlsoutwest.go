@@ -142,15 +142,15 @@ func (s *Scraper) enqueuePages(ctx context.Context, _ string, opts scraper.ListO
 			return
 		}
 
-		scenes := parseListingPage(body, s.base)
-		if len(scenes) == 0 {
+		scenes, cards := parseListing(body, s.base)
+		if cards == 0 {
 			return
 		}
 
 		if page == 1 {
 			maxPage := parseMaxPage(body)
 			if maxPage > 0 {
-				total := maxPage * len(scenes)
+				total := maxPage * cards
 				scraper.Debugf(1, "%s: ~%d total scenes (%d pages)", siteID, total, maxPage)
 				select {
 				case out <- scraper.Progress(total):
@@ -176,7 +176,9 @@ func (s *Scraper) enqueuePages(ctx context.Context, _ string, opts scraper.ListO
 			}
 		}
 
-		if len(scenes) < pageSize {
+		// Photo-set cards are dropped from scenes, so a short scene count does
+		// not mean a short page.
+		if cards < pageSize {
 			return
 		}
 	}
@@ -352,6 +354,13 @@ var (
 )
 
 func parseListingPage(body []byte, base string) []listingScene {
+	scenes, _ := parseListing(body, base)
+	return scenes
+}
+
+// parseListing also returns the number of cards on the page, before any are
+// dropped.
+func parseListing(body []byte, base string) ([]listingScene, int) {
 	page := string(body)
 	locs := sceneStartRe.FindAllStringIndex(page, -1)
 	var scenes []listingScene
@@ -369,7 +378,7 @@ func parseListingPage(body []byte, base string) []listingScene {
 		}
 		scenes = append(scenes, ls)
 	}
-	return scenes
+	return scenes, len(locs)
 }
 
 func parseListingEntry(block, base string) listingScene {

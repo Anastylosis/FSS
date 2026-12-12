@@ -20,6 +20,7 @@ package classmedia
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -215,9 +216,17 @@ func (s *Scraper) runSubspaceland(ctx context.Context, studioURL string, opts sc
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				sc, ok := s.scrapeSubspacelandDetail(ctx, studioURL, u, now)
-				if !ok {
-					continue
+				sc, err := s.scrapeSubspacelandDetail(ctx, studioURL, u, now)
+				if err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					select {
+					case out <- scraper.Error(err):
+						continue
+					case <-ctx.Done():
+						return
+					}
 				}
 				select {
 				case out <- scraper.Scene(sc):
@@ -269,10 +278,10 @@ func sslID(u string) string {
 	return u
 }
 
-func (s *Scraper) scrapeSubspacelandDetail(ctx context.Context, studioURL, u string, now time.Time) (models.Scene, bool) {
+func (s *Scraper) scrapeSubspacelandDetail(ctx context.Context, studioURL, u string, now time.Time) (models.Scene, error) {
 	body, err := s.get(ctx, u)
 	if err != nil {
-		return models.Scene{}, false
+		return models.Scene{}, err
 	}
 	page := string(body)
 
@@ -300,7 +309,7 @@ func (s *Scraper) scrapeSubspacelandDetail(ctx context.Context, studioURL, u str
 		scene.Title = deslug(slug)
 	}
 	if scene.Title == "" {
-		return models.Scene{}, false
+		return models.Scene{}, scraper.ParseError(u, errors.New("no scene title on page"))
 	}
 
 	if m := sslDateRe.FindStringSubmatch(page); m != nil {
@@ -334,7 +343,7 @@ func (s *Scraper) scrapeSubspacelandDetail(ctx context.Context, studioURL, u str
 		}
 	}
 
-	return scene, true
+	return scene, nil
 }
 
 // ---- Oldje (/gallery/{n} listing, listing-only) ----

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -396,4 +397,46 @@ func makeSceneEntry(slug, title, performer, duration, date, rating, thumb string
 		</ul>
 	</div>
 </div>`, slug, thumb, slug, title, title, performer, performer, duration, date, rating)
+}
+
+func TestRunListingContinuesPastPageWithPhotoSets(t *testing.T) {
+	photoSet := `<div class="iLatestScene"><div class="iLSceneDetails"><h4><a href="https://join2.example.com/signup.php" title="Set">Set</a></h4></div></div>`
+	var p1, p2 strings.Builder
+	p1.WriteString(`<html><body>`)
+	for i := 0; i < pageSize-1; i++ {
+		p1.WriteString(makeSceneEntry(fmt.Sprintf("A-%d", i), "A", "Ava", "10:00", "Jan 1, 2026", "7.50", "/t.jpg"))
+	}
+	p1.WriteString(photoSet + `</body></html>`)
+	p2.WriteString(`<html><body>` + makeSceneEntry("B-1", "B", "Ava", "10:00", "Jan 1, 2026", "7.50", "/t.jpg") + `</body></html>`)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/categories/Movies.html":
+			_, _ = fmt.Fprint(w, p1.String())
+		case r.URL.Path == "/categories/Movies_2_d.html":
+			_, _ = fmt.Fprint(w, p2.String())
+		case strings.HasPrefix(r.URL.Path, "/trailers/"):
+			_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.Client = ts.Client()
+	s.base = ts.URL
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/", scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for r := range ch {
+		if r.Kind == scraper.KindScene {
+			n++
+		}
+	}
+	if want := pageSize; n != want {
+		t.Errorf("got %d scenes, want %d (page 2 must be fetched)", n, want)
+	}
 }

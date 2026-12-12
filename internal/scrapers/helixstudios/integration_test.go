@@ -17,6 +17,11 @@ func TestLiveHelixEurope(t *testing.T) {
 		"https://www.helixstudios.net/watch-newest-helix-studios-clips-and-scenes.html?series=62682", 2)
 }
 
+func TestLiveHelixLatinAmericaChannel(t *testing.T) {
+	testutil.RunLiveScrape(t, newFor("helixstudios"),
+		"https://www.helixstudios.net/videos/studios/35/helix-latin-america", 2)
+}
+
 func TestLive8teenBoy(t *testing.T) {
 	testutil.RunLiveScrape(t, newFor("8teenboy"), "https://www.8teenboy.com/", 2)
 }

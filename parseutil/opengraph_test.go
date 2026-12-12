@@ -126,3 +126,27 @@ func TestOpenGraph_emptyContent(t *testing.T) {
 		t.Errorf("og:title = %q, ok=%v; want present and empty", v, ok)
 	}
 }
+
+func TestOpenGraph_gtInsideContent(t *testing.T) {
+	body := []byte(`<meta property="og:title" content="Tom > Jerry">` +
+		`<meta content='a > b' property='og:description'>` +
+		`<meta property="og:image" content="https://x/y.jpg">`)
+	got := OpenGraph(body)
+	want := map[string]string{
+		"og:title":       "Tom > Jerry",
+		"og:description": "a > b",
+		"og:image":       "https://x/y.jpg",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+}
+
+func TestOpenGraph_unbalancedQuoteKeepsLaterTags(t *testing.T) {
+	body := []byte(`<meta property=og:title content=it's><meta property="og:image" content="https://x/y.jpg">`)
+	if got := OpenGraph(body)["og:image"]; got != "https://x/y.jpg" {
+		t.Errorf("og:image = %q", got)
+	}
+}

@@ -39,7 +39,7 @@ The image declares two volumes:
 
 | Path | Purpose |
 |------|---------|
-| `/data` | Scrape output (JSON, CSV, SQLite). The container's working directory. |
+| `/data` | Scrape output (JSON, CSV, SQLite). The container's working directory. The image sets `XDG_DATA_HOME=/data`, so fss's own data directory is `/data/fss`: the default database (`--db`) is `/data/fss/fss.db` and `fss forget`'s trash goes under it, both on the volume. |
 | `/config` | Configuration. The image sets `XDG_CONFIG_HOME=/config`, so put your YAML at `/config/fss/config.yaml`. |
 
 ### The bind-mount UID gotcha

@@ -82,7 +82,6 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func init() { scraper.Register(New()) }
 
 var (
-	hostRe       = lazyre.New(`^https?://(?:www\.)?([^/?#:]+)`)
 	modelPathRe  = lazyre.New(`^https?://(?:www\.)?tgirl-network\.com/tour/([a-z0-9-]+)/?(?:[?#]|$)`)
 	modelParamRe = lazyre.New(`[?&]model=([A-Za-z0-9_-]+)`)
 )
@@ -109,11 +108,14 @@ func (s *Scraper) Patterns() []string {
 	return p
 }
 
-func hostOf(u string) string {
-	if m := hostRe.FindStringSubmatch(u); m != nil {
-		return strings.ToLower(m[1])
+// hostOf returns the lower-cased host without "www.", or "" unless u is an
+// http(s) URL with no userinfo.
+func hostOf(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
 	}
-	return ""
+	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 }
 
 func soloFor(host string) (soloSite, bool) {

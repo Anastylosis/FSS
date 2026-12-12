@@ -760,3 +760,44 @@ func TestParseCardSluglessURL(t *testing.T) {
 		t.Fatalf("got %+v ok=%v", it, ok)
 	}
 }
+
+func TestRunNewCMSReportsFailedDetails(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/video/101":
+			_, _ = fmt.Fprint(w, `<html><head><script type="application/ld+json">{"@type":"VideoObject","name":"Scene 101"}</script></head></html>`)
+		case r.URL.Path == "/video/102":
+			http.NotFound(w, r)
+		case r.URL.Path == "/video/103":
+			_, _ = fmt.Fprint(w, `<html><body>no json-ld</body></html>`)
+		case r.URL.Query().Get("page") == "1":
+			_, _ = fmt.Fprint(w, `<a href="/video/101">x</a><a href="/video/102">x</a><a href="/video/103">x</a><a href="/videos?page=1">1</a>`)
+		default:
+			_, _ = fmt.Fprint(w, `<html></html>`)
+		}
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.client = ts.Client()
+	out := make(chan scraper.SceneResult, 32)
+	s.runNewCMS(context.Background(), ts.URL+"/videos", "over40handjobs", scraper.ListOpts{Workers: 1}, out)
+	close(out)
+
+	var scenes, transport, parse int
+	for r := range out {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			if scraper.Classify(r.Err) == scraper.FailureParse {
+				parse++
+			} else {
+				transport++
+			}
+		}
+	}
+	if scenes != 1 || transport != 1 || parse != 1 {
+		t.Errorf("scenes = %d, transport = %d, parse = %d, want 1/1/1", scenes, transport, parse)
+	}
+}

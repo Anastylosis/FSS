@@ -206,6 +206,22 @@ func TestKnownIDsStopEarly(t *testing.T) {
 	}
 }
 
+func TestPageListURL(t *testing.T) {
+	tests := []struct {
+		listPath string
+		page     int
+		want     string
+	}{
+		{"/en/videos", 2, "/en/videos?page=2"},
+		{"/en/videos?sort=new", 2, "/en/videos?sort=new&page=2"},
+	}
+	for _, tt := range tests {
+		if got := pageListURL(tt.listPath, tt.page); got != tt.want {
+			t.Errorf("pageListURL(%q, %d) = %q, want %q", tt.listPath, tt.page, got, tt.want)
+		}
+	}
+}
+
 func TestListingPath(t *testing.T) {
 	tests := []struct {
 		url  string

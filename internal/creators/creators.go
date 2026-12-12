@@ -81,14 +81,14 @@ func (c Creator) URLs() []string {
 }
 
 // Keys returns the lookup keys a --creator value may match: the name and every
-// alias, canonicalised.
+// alias, canonicalised and deduplicated.
 func (c Creator) Keys() []string {
 	keys := make([]string, 0, len(c.Aliases)+1)
-	if k := Key(c.Name); k != "" {
-		keys = append(keys, k)
-	}
-	for _, a := range c.Aliases {
-		if k := Key(a); k != "" {
+	seen := map[string]bool{}
+	for _, n := range append([]string{c.Name}, c.Aliases...) {
+		// An alias keying like the name is not a second claim on it.
+		if k := Key(n); k != "" && !seen[k] {
+			seen[k] = true
 			keys = append(keys, k)
 		}
 	}

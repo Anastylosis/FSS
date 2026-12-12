@@ -146,15 +146,15 @@ func (s *Scraper) enqueuePages(ctx context.Context, _ string, opts scraper.ListO
 			return
 		}
 
-		scenes := parseListingPage(body, s.base)
-		if len(scenes) == 0 {
+		scenes, cards := parseListing(body, s.base)
+		if cards == 0 {
 			return
 		}
 
 		if page == 1 {
 			maxPage := parseMaxPage(body)
 			if maxPage > 0 {
-				total := maxPage * len(scenes)
+				total := maxPage * cards
 				scraper.Debugf(1, "%s: ~%d total scenes (%d pages)", siteID, total, maxPage)
 				select {
 				case out <- scraper.Progress(total):
@@ -186,11 +186,13 @@ func (s *Scraper) enqueuePages(ctx context.Context, _ string, opts scraper.ListO
 			}
 		}
 
-		if fresh == 0 {
+		if len(scenes) > 0 && fresh == 0 {
 			scraper.Debugf(1, "%s: page %d repeated scenes already seen, stopping", siteID, page)
 			return
 		}
-		if len(scenes) < pageSize {
+		// Cards for other sites are dropped from scenes, so a short scene count
+		// does not mean a short page.
+		if cards < pageSize {
 			return
 		}
 	}
@@ -342,6 +344,13 @@ var (
 )
 
 func parseListingPage(body []byte, base string) []listingScene {
+	scenes, _ := parseListing(body, base)
+	return scenes
+}
+
+// parseListing also returns the number of cards on the page, before any are
+// dropped.
+func parseListing(body []byte, base string) ([]listingScene, int) {
 	page := string(body)
 
 	type datePos struct {
@@ -355,7 +364,8 @@ func parseListingPage(body []byte, base string) []listingScene {
 	}
 
 	var scenes []listingScene
-	for _, m := range elementRe.FindAllStringSubmatchIndex(page, -1) {
+	cardMatches := elementRe.FindAllStringSubmatchIndex(page, -1)
+	for _, m := range cardMatches {
 		elem := page[m[2]:m[3]]
 		ls := parseElement(elem, base)
 		if ls.id == "" {
@@ -370,7 +380,7 @@ func parseListingPage(body []byte, base string) []listingScene {
 		}
 		scenes = append(scenes, ls)
 	}
-	return scenes
+	return scenes, len(cardMatches)
 }
 
 func parseElement(elem, base string) listingScene {

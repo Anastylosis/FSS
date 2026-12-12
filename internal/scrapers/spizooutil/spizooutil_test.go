@@ -293,6 +293,9 @@ func TestPagination(t *testing.T) {
 			if r.Scene.StudioURL != studioURL {
 				t.Errorf("StudioURL = %q, want %q", r.Scene.StudioURL, studioURL)
 			}
+			if r.Scene.Studio != "Test" {
+				t.Errorf("Studio = %q, want %q", r.Scene.Studio, "Test")
+			}
 		case scraper.KindError:
 			t.Errorf("unexpected error: %v", r.Err)
 		}

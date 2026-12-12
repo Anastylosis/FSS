@@ -439,3 +439,10 @@ func TestScenesMissingFirstSeenAtAgreesAcrossStores(t *testing.T) {
 		}
 	}
 }
+
+func TestScenesLimitMessageMatchesBehaviour(t *testing.T) {
+	_, err := scenesCore(context.Background(), &config.Config{}, scenesOpts{limit: -1})
+	if err == nil || !strings.Contains(err.Error(), "0 (the default, 50) or between 1 and 500") {
+		t.Errorf("message: %v", err)
+	}
+}

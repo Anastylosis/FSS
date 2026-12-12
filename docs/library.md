@@ -22,7 +22,7 @@ path declared in `go.mod`, so the old path resolves only for tags up to `v1.28.1
 | `models` | `github.com/Anastylosis/FSS/models` | `Scene`, `PriceSnapshot` — the core data model |
 | `match` | `github.com/Anastylosis/FSS/match` | Filename→title matching, cross-site merging, JSON loading |
 | `output` | `github.com/Anastylosis/FSS/output` | `WriteJSON`, `WriteCSV`, `Slugify` — write FSS output files |
-| `parseutil` | `github.com/Anastylosis/FSS/parseutil` | `ParseDurationColon`, `ParseDurationISO`, `StripOrdinalSuffix`, `OpenGraph`, `TryParseDate`, `ExtractVideoObject`, `ExtractVideoObjects`, `DecodeXML` — shared parsing helpers. `thumbnailUrl` in a VideoObject may be a string or an array; both decode, keeping the first entry. `keywords` and `genre` likewise accept a comma-separated string, a list, or a list of `{name}` objects — a list used to fail the decode and drop the whole VideoObject. `Keywords` stays a joined string; `Genres` is the parsed list. `ExtractVideoObject(s)` also finds VideoObjects inside `@graph`, top-level arrays, ItemLists of direct VideoObjects and a list-valued `@type`, accepts numeric/array scalar fields and raw newlines in strings, and matches the `<script>` tag case- and quote-insensitively. `ParseDurationColon` returns 0 for any non-numeric part or a minute/second part of 60 or more; `ParseDurationISO` rounds fractional seconds. `DecodeXML` converts ISO-8859-1/windows-1252 (any htmlindex label) to UTF-8. `OpenGraph` reads attributes in any order, unquoted values, `name="og:…"`, and ignores `data-content` |
+| `parseutil` | `github.com/Anastylosis/FSS/parseutil` | `ParseDurationColon`, `ParseDurationISO`, `StripOrdinalSuffix`, `OpenGraph`, `TryParseDate`, `ExtractVideoObject`, `ExtractVideoObjects`, `DecodeXML` — shared parsing helpers. `thumbnailUrl` in a VideoObject may be a string or an array; both decode, keeping the first entry. `keywords` and `genre` likewise accept a comma-separated string, a list, or a list of `{name}` objects — a list used to fail the decode and drop the whole VideoObject. `Keywords` stays a joined string; `Genres` is the parsed list. `ExtractVideoObject(s)` also finds VideoObjects inside `@graph`, top-level arrays, ItemLists of direct VideoObjects, a VideoObject under `mainEntity` or `video`, and a list-valued `@type` or a schema.org URL `@type`, reads `director` as a string, object or list (first name), accepts numeric/array scalar fields and raw newlines in strings, and matches the `<script>` tag case- and quote-insensitively. `ParseDurationColon` returns 0 for any non-numeric part or a minute/second part of 60 or more, and rounds a fractional last part (`12:34.5`); `ParseDurationISO` rounds fractional components (`PT1.5M`) and skips a date part (`P1DT2H` gives the time part only). `DecodeXML` converts ISO-8859-1/windows-1252 (any htmlindex label) to UTF-8. `OpenGraph` reads attributes in any order, unquoted values, `name="og:…"`, and ignores `data-content` |
 | `nfo` | `github.com/Anastylosis/FSS/nfo` | Kodi-style NFO XML generation |
 | `identify` | `github.com/Anastylosis/FSS/identify` | Video directory scan + match + NFO write |
 
@@ -138,8 +138,8 @@ Scrapers compile their regexes on first use, so a program that never calls
 `scraper.ForURL` pays only the init above. The first `ForURL` asks every scraper
 whether it matches the URL, and that compiles their URL patterns once.
 
-Per-site imports are not offered. Each would be a public package, about 567 of
-them, and sites are retired and renamed too often to promise those paths stay
+Per-site imports are not offered. Each would be a public package, one for every scraper package under
+`internal/scrapers/` (several hundred), and sites are retired and renamed too often to promise those paths stay
 stable. If the 5 MB matters to you, open an issue. Per-site packages could be
 added without breaking anything.
 
@@ -368,7 +368,7 @@ for r := range ch {
 }
 ```
 
-All scrapers respect `ctx.Done()` on every page fetch and channel send — cancellation is immediate with no goroutine leaks.
+All scrapers respect `ctx.Done()` on every page fetch and channel send — every send is guarded by the context, so cancelling lets the scraper goroutine exit even if you stop reading. A scraper you neither cancel nor read to the end stays blocked on its next send.
 
 ## Matching & Merging (`match`)
 
@@ -597,10 +597,10 @@ image := og["og:image"]
 
 ```go
 // Lenient XML — sitemaps and feeds routinely carry an unescaped `&`
-xml := parseutil.DecodeXML(body, &urlset)
+err := parseutil.DecodeXML(body, &urlset)
 ```
 
-`DecodeXML` is `xml.Unmarshal` with strict mode off. Sitemaps in the wild carry
+`DecodeXML` is `xml.Unmarshal` with strict mode off, and returns its error. Sitemaps in the wild carry
 unescaped `&` in titles, which strict `encoding/xml` rejects outright — one bare
 ampersand costs the whole document rather than the entry containing it. Input
 that parses strictly parses identically here.

@@ -175,6 +175,8 @@ type lineStream struct {
 	ch   chan []byte
 	done chan struct{}
 	once sync.Once
+	// werr is the first write failure; read it only after close.
+	werr error
 }
 
 const lineStreamDepth = 64
@@ -193,6 +195,7 @@ func newLineStream(w io.Writer, onFail func()) *lineStream {
 			}
 			if _, err := w.Write(b); err != nil {
 				failed = true
+				s.werr = err
 				fmt.Fprintf(os.Stderr, "writing JSON: %v\n", err)
 				if onFail != nil {
 					onFail()
@@ -221,6 +224,16 @@ func (s *lineStream) emit(typ string, ok bool, result any, je *jsonError) {
 		return
 	}
 	s.ch <- b
+}
+
+// failure is the write error that stopped the stream, or nil when none did or
+// the reader merely went away: a closed pipe is the reader's choice, any other
+// error means the output is lost and must fail the run. Call after close.
+func (s *lineStream) failure() error {
+	if s.werr == nil || isClosedPipe(s.werr) {
+		return nil
+	}
+	return s.werr
 }
 
 // close waits until every queued line is written.

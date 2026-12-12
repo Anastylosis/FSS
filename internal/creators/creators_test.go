@@ -181,6 +181,18 @@ func TestLoadRejectsAliasCollidingWithAnotherName(t *testing.T) {
 	}
 }
 
+func TestLoadAcceptsAliasKeyingLikeOwnName(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "a.yaml", "name: Jane Eyre\naliases: [JaneEyre, jane eyre]\nstores:\n  - url: https://a.example.com\n")
+	list, err := Load(dir)
+	if err != nil {
+		t.Fatalf("alias keying like the creator's own name collided with its own file: %v", err)
+	}
+	if got := list[0].Keys(); len(got) != 1 || got[0] != "janeeyre" {
+		t.Errorf("Keys() = %v, want one deduplicated key", got)
+	}
+}
+
 func TestLoadSortsByName(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "z.yaml", "name: Zoe\nstores:\n  - url: https://z.example.com\n")

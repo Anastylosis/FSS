@@ -66,7 +66,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	now := time.Now().UTC()
 
 	scraper.Paginate(ctx, opts, "crunchboy", out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		pageURL := fmt.Sprintf("%s%s?page=%d", s.base, listPath, page)
+		pageURL := s.base + pageListURL(listPath, page)
 		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
 			return scraper.PageResult{}, err
@@ -210,6 +210,16 @@ func listingPath(studioURL string) string {
 		return u[i:]
 	}
 	return "/en/videos"
+}
+
+// pageListURL joins a listing path, which may already carry a query such as
+// sort=new, to a page number.
+func pageListURL(listPath string, page int) string {
+	sep := "?"
+	if strings.Contains(listPath, "?") {
+		sep = "&"
+	}
+	return fmt.Sprintf("%s%spage=%d", listPath, sep, page)
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {

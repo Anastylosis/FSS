@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/lazyre"
@@ -334,7 +335,7 @@ func (s *Scraper) BuildScene(ctx context.Context, studioURL string, vid APIVideo
 // TitlePerformers returns the known performers whose names appear in title,
 // spelled as the title spells them.
 func TitlePerformers(title string, known map[string]bool) []string {
-	lower := strings.ToLower(title)
+	lower, off := lowerWithOffsets(title)
 	var found []string
 	for name := range known {
 		i := strings.Index(lower, name)
@@ -344,10 +345,25 @@ func TitlePerformers(title string, known map[string]bool) []string {
 		if (i > 0 && isWordByte(lower[i-1])) || (i+len(name) < len(lower) && isWordByte(lower[i+len(name)])) {
 			continue
 		}
-		found = append(found, title[i:i+len(name)])
+		found = append(found, title[off[i]:off[i+len(name)]])
 	}
 	sort.Strings(found)
 	return found
+}
+
+// lowerWithOffsets lower-cases s rune by rune and maps every byte offset of the
+// result back to the offset in s, because lower-casing can change byte length.
+func lowerWithOffsets(s string) (string, []int) {
+	var b strings.Builder
+	off := make([]int, 0, len(s)+1)
+	for i, r := range s {
+		n := b.Len()
+		b.WriteRune(unicode.ToLower(r))
+		for ; n < b.Len(); n++ {
+			off = append(off, i)
+		}
+	}
+	return b.String(), append(off, len(s))
 }
 
 func isWordByte(b byte) bool {

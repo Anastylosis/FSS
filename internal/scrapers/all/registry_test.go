@@ -179,52 +179,201 @@ func TestRegistryMatchesURLTerminatesTheHost(t *testing.T) {
 	}
 }
 
-// The converse: a scraper must accept the URLs it advertises. A pattern listed in
+// fillPlaceholders substitutes each {token} with a value shaped like what the
+// token names. A bare number is right for ids, but a slug slot may need to
+// start with a letter and a language slot needs a language code, so several
+// fills are tried and one accepted URL is enough.
+func fillPlaceholders(p string) []string {
+	named := placeholderRe.ReplaceAllStringFunc(p, func(tok string) string {
+		n := strings.ToLower(tok)
+		switch {
+		case n == "{n}", strings.Contains(n, "id"), strings.Contains(n, "page"):
+			return "1"
+		case strings.Contains(n, "lang"):
+			return "en"
+		case strings.Contains(n, "year"):
+			return "2024"
+		case strings.Contains(n, "month"), strings.Contains(n, "day"):
+			return "01"
+		}
+		return "abc"
+	})
+	out := []string{named}
+	for _, fill := range []string{"1", "abc"} {
+		out = append(out, placeholderRe.ReplaceAllString(p, fill))
+	}
+	return out
+}
+
+// selfURLs turns an advertised pattern into concrete URLs to offer MatchesURL.
+// ok is false for prose notes and patterns with no host.
+func selfURLs(p string) (urls []string, ok bool) {
+	p = strings.TrimSpace(p)
+	if p == "" || strings.Contains(p, " ") {
+		return nil, false
+	}
+	p = schemeRe.ReplaceAllString(p, "")
+	if !strings.Contains(p, ".") {
+		return nil, false
+	}
+	for _, cand := range fillPlaceholders(p) {
+		for _, c := range []string{cand, strings.TrimSuffix(cand, "/")} {
+			urls = append(urls, "https://"+c, "https://www."+c, "http://"+c)
+		}
+	}
+	return urls, true
+}
+
+// selfMatchExceptions are advertised patterns their own scraper's MatchesURL
+// legitimately rejects, keyed "id pattern". Gamma rows that carry their own
+// match regex are not listed: see TestRegistryAcceptsItsOwnPatterns.
+var selfMatchExceptions = map[string]string{
+	"8teenboy helixstudios.com/8teenboy-porn-videos.html":   "listing path on the main Helix host; the row only matches its own brand domain, so ForURL routes this to helixstudios",
+	"spankthis helixstudios.com/spankthis-porn-videos.html": "listing path on the main Helix host; the row only matches its own brand domain, so ForURL routes this to helixstudios",
+	"cumfortune cumfortune.com/Promos/AAA_GIRLS/{model}":    "the regex requires a .htm/.html suffix the display pattern omits",
+	"topwebmodels tour.topwebmodels.com":                    "four rows share one tour host; each regex needs its own sites/<slug> path",
+	"twmclassics tour.topwebmodels.com":                     "four rows share one tour host; each regex needs its own sites/<slug> path",
+	"twminterviews tour.topwebmodels.com":                   "four rows share one tour host; each regex needs its own sites/<slug> path",
+	"twmpornvault tour.topwebmodels.com":                    "four rows share one tour host; each regex needs its own sites/<slug> path",
+}
+
+// selfMatchHostExceptions covers every pattern on a host, keyed "id host".
+var selfMatchHostExceptions = map[string]string{
+	"lustygrandmas 21sextreme.com":       "Gamma row with its own channel regex; no row claims the parent host, so its performer/series/studio URLs have no scraper",
+	"oldyounglesbianlove 21sextreme.com": "Gamma row with its own channel regex; no row claims the parent host, so its performer/series/studio URLs have no scraper",
+	"21naturals 21naturals.com":          "row regex matches only the home page, so the performer/series/studio patterns it advertises are claimed by nobody",
+	"21eroticanal 21naturals.com":        "parent-host patterns beyond the home page are claimed by nobody (the 21naturals row regex matches only the home page)",
+	"21footart 21naturals.com":           "parent-host patterns beyond the home page are claimed by nobody (the 21naturals row regex matches only the home page)",
+}
+
+// A scraper must accept the URLs it advertises: a pattern listed in
 // `fss list-scrapers` that MatchesURL rejects sends the user to "no scraper
 // found for URL" for a site the tool does support.
 //
-// sampleURL only reports whether *some* pattern is acceptable, so this checks
-// every pattern that can be turned into a concrete URL and reports how many were
-// unusable rather than hiding the gap.
+// This differs from TestEveryPatternMatchesItself, which asks the pattern
+// matcher (URLLooksUnhandled, the `fss scrape` warning) and skips placeholder
+// patterns and bare hosts; this one asks MatchesURL, the dispatcher, for every
+// pattern including placeholders and host-only rows.
+//
+// Rows that implement scraper.URLRecognizer (Gamma rows with their own match
+// regex) advertise the parent network host, which belongs to the network row
+// and not to them. For those the rule is that another registered scraper
+// accepts the URL, so the pattern still routes somewhere.
 func TestRegistryAcceptsItsOwnPatterns(t *testing.T) {
-	var checked, unusable int
+	used := map[string]bool{}
+	var checked int
 	for _, s := range scraper.All() {
+		_, recognizer := s.(scraper.URLRecognizer)
 		for _, p := range s.Patterns() {
-			// Patterns naming a query string cannot be reconstructed from the
-			// display string. A scheme is stripped rather than skipped: the
-			// registry is inconsistent about including one, and skipping those
-			// patterns is what let a malformed host ("...comtour/models") sit
-			// in the listing unnoticed.
-			if strings.ContainsAny(p, "?=") {
-				unusable++
+			urls, ok := selfURLs(p)
+			if !ok {
 				continue
 			}
-			cand := placeholderRe.ReplaceAllString(p, "1")
-			cand = schemeRe.ReplaceAllString(cand, "")
-			cand = strings.TrimSuffix(cand, "/")
-			if !strings.Contains(cand, ".") {
-				unusable++
-				continue
-			}
-			var ok bool
-			for _, u := range []string{"https://" + cand, "https://www." + cand, "http://" + cand} {
+			var hit string
+			for _, u := range urls {
 				if s.MatchesURL(u) {
-					ok = true
+					hit = u
 					break
 				}
 			}
-			if !ok {
-				unusable++
+			checked++
+			if hit != "" {
 				continue
 			}
-			checked++
+			key := s.ID() + " " + p
+			if _, ok := selfMatchExceptions[key]; ok {
+				used[key] = true
+				continue
+			}
+			hostKey := s.ID() + " " + advertisedHostOf(p)
+			if _, ok := selfMatchHostExceptions[hostKey]; ok {
+				used[hostKey] = true
+				continue
+			}
+			if recognizer && claimedByAnother(s, urls) {
+				continue
+			}
+			t.Errorf("%s: advertised pattern %q is not accepted by its own MatchesURL", s.ID(), p)
 		}
 	}
-	// Reported, not capped silently: `unusable` is patterns this test could not
-	// turn into a URL, which is expected for query-string and odd-path patterns
-	// but should not grow without reason.
-	t.Logf("%d patterns accepted by their own scraper; %d not reconstructible from the display string", checked, unusable)
+	for _, m := range []map[string]string{selfMatchExceptions, selfMatchHostExceptions} {
+		for k := range m {
+			if !used[k] {
+				t.Errorf("stale exception %q: the pattern now matches (or is gone); remove it", k)
+			}
+		}
+	}
 	if checked == 0 {
 		t.Fatal("no patterns were exercised — the derivation is broken, not the scrapers")
+	}
+}
+
+func advertisedHostOf(p string) string {
+	h := schemeRe.ReplaceAllString(strings.TrimSpace(p), "")
+	if i := strings.IndexByte(h, '/'); i >= 0 {
+		h = h[:i]
+	}
+	return h
+}
+
+func claimedByAnother(self scraper.StudioScraper, urls []string) bool {
+	for _, o := range scraper.All() {
+		if o.ID() == self.ID() {
+			continue
+		}
+		for _, u := range urls {
+			if o.MatchesURL(u) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ForURL returns the first match, so a URL two scrapers accept is decided by
+// import order. Every self-matching advertised URL must have exactly one owner
+// unless the overlap is listed here, keyed "id other-id".
+var ambiguousOwners = map[string]string{
+	"masqulin thebronetwork":      "sub-studio rows are registered ahead of the network catch-all within bronetwork; that order is documented and load-bearing",
+	"menofmontreal thebronetwork": "sub-studio rows are registered ahead of the network catch-all within bronetwork; that order is documented and load-bearing",
+	"sindrive tainster":           "import order decides today",
+	"tainster sindrive":           "import order decides today",
+}
+
+func TestRegistryAdvertisedURLsHaveOneOwner(t *testing.T) {
+	used := map[string]bool{}
+	for _, s := range scraper.All() {
+		for _, p := range s.Patterns() {
+			urls, ok := selfURLs(p)
+			if !ok {
+				continue
+			}
+			var u string
+			for _, c := range urls {
+				if s.MatchesURL(c) {
+					u = c
+					break
+				}
+			}
+			if u == "" {
+				continue
+			}
+			for _, o := range scraper.All() {
+				if o.ID() == s.ID() || !o.MatchesURL(u) {
+					continue
+				}
+				key := s.ID() + " " + o.ID()
+				if _, ok := ambiguousOwners[key]; ok {
+					used[key] = true
+					continue
+				}
+				t.Errorf("%s: advertised %q (%s) is also claimed by %s", s.ID(), p, u, o.ID())
+			}
+		}
+	}
+	for k := range ambiguousOwners {
+		if !used[k] {
+			t.Errorf("stale exception %q: the overlap is gone; remove it", k)
+		}
 	}
 }

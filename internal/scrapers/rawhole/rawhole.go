@@ -183,7 +183,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{Done: true}, nil
 		}
 		end := min(start+chunkSize, len(urls))
-		scenes := s.fetchChunk(ctx, urls[start:end], studioURL, workers, out)
+		scenes := s.fetchChunk(ctx, urls[start:end], studioURL, workers, opts.Delay, out)
 		return scraper.PageResult{
 			Scenes:   scenes,
 			Total:    len(urls),
@@ -193,7 +193,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	})
 }
 
-func (s *Scraper) fetchChunk(ctx context.Context, urls []string, studioURL string, workers int, out chan<- scraper.SceneResult) []models.Scene {
+func (s *Scraper) fetchChunk(ctx context.Context, urls []string, studioURL string, workers int, delay time.Duration, out chan<- scraper.SceneResult) []models.Scene {
 	results := make([]*models.Scene, len(urls))
 	errs := make([]error, len(urls))
 
@@ -204,6 +204,9 @@ func (s *Scraper) fetchChunk(ctx context.Context, urls []string, studioURL strin
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
+				if !scraper.Pace(ctx, delay) {
+					return
+				}
 				body, err := s.get(ctx, urls[i])
 				if err != nil {
 					errs[i] = err

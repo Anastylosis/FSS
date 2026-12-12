@@ -137,7 +137,7 @@ func TestCheckSiteIDs(t *testing.T) {
 	mk := func(args ...string) *cobra.Command {
 		c := &cobra.Command{Use: "scrape"}
 		c.Flags().StringSlice("site-delay", nil, "")
-		c.Flags().StringSlice("site-cookie", nil, "")
+		c.Flags().StringArray("site-cookie", nil, "")
 		c.Flags().StringSlice("site-language", nil, "")
 		if err := c.ParseFlags(args); err != nil {
 			t.Fatal(err)

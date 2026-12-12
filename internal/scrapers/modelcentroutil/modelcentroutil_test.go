@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -85,6 +86,17 @@ func TestParseTagsFlat(t *testing.T) {
 	}
 	if !found["blonde"] || !found["dirty talk"] {
 		t.Errorf("tags = %v", tags)
+	}
+}
+
+func TestParseTagsSortedAndStable(t *testing.T) {
+	raw := json.RawMessage(`{"collection":{"10":{"alias":"pov"},"20":{"alias":"milf"},"30":{"alias":"blonde"},"40":{"alias":"anal"}}}`)
+	want := []string{"anal", "blonde", "milf", "pov"}
+	for i := 0; i < 50; i++ {
+		tags := ParseTags(raw)
+		if !slices.Equal(tags, want) {
+			t.Fatalf("run %d: tags = %v, want %v", i, tags, want)
+		}
 	}
 }
 

@@ -42,6 +42,10 @@ func TestMatchesURL(t *testing.T) {
 		"https://nataliemars.xxx/",
 		"https://shemale-club.com/",
 		"https://www.kimberleelive.com/",
+		"https://tgirl-network.com:x@evil.invalid/",
+		"https://user@tgirl-network.com/",
+		"ftp://tgirl-network.com/",
+		"tgirl-network.com/tour/",
 	} {
 		if s.MatchesURL(u) {
 			t.Errorf("MatchesURL(%q) = true", u)

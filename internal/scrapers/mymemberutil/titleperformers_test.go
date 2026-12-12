@@ -25,6 +25,22 @@ func TestTitlePerformers(t *testing.T) {
 	}
 }
 
+func TestTitlePerformersLowerCaseChangesByteLength(t *testing.T) {
+	known := map[string]bool{"anna": true, "kay": true}
+	cases := map[string][]string{
+		"\u023A anna": {"anna"}, // grows when lower-cased
+		"\u0130\u0130\u0130\u0130\u0130 with anna": {"anna"},     // shrinks
+		"\u212Aay and friends":                     {"\u212Aay"}, // Kelvin sign is 3 bytes, k is 1
+		"\u0130 \u212Aay \u023A ANNA!":             {"ANNA", "\u212Aay"},
+	}
+	for title, want := range cases {
+		got := TitlePerformers(title, known)
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("TitlePerformers(%q) = %q, want %q", title, got, want)
+		}
+	}
+}
+
 func TestBuildSceneTitlePerformersAndDropDescription(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`<html><head><meta property="og:description" content="Storefront blurb"/></head></html>`))

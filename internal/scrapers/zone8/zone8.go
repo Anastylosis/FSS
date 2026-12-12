@@ -60,10 +60,7 @@ type SiteConfig struct {
 	StudioName string
 	Template   Template
 	// Currency is the ISO code prices on this tour are quoted in; empty means
-	// the tour quotes none, which is what gates price recording. It is not
-	// stored with the snapshot — models.PriceSnapshot has no currency field —
-	// so it exists to say out loud that English Lads' figures are pounds, not
-	// the dollars every other priced scraper in FSS records.
+	// the tour quotes none, which is what gates price recording.
 	Currency string
 }
 
@@ -390,12 +387,11 @@ func (s *Scraper) buildScene(ctx context.Context, studioURL, base string, e list
 	}
 	// Only pay-per-view updates quote a price; membership-only ones quote
 	// none, and recording a zero there would make every scene look free.
-	// models.PriceSnapshot carries no currency, so the figure is stored bare —
-	// see the Currency field's own note.
 	if d.price > 0 && s.cfg.Currency != "" {
 		scene.AddPrice(models.PriceSnapshot{
-			Date:    scene.ScrapedAt,
-			Regular: d.price,
+			Date:     scene.ScrapedAt,
+			Regular:  d.price,
+			Currency: s.cfg.Currency,
 		})
 	}
 	return scene
