@@ -161,3 +161,17 @@ func TestFromMergedSceneAddsCategoriesAsTags(t *testing.T) {
 		t.Errorf("Tags = %s", got)
 	}
 }
+
+func TestFromMergedSceneDropsUnsafeThumbnail(t *testing.T) {
+	for _, u := range []string{
+		"javascript:alert(1)", "file:///etc/passwd", "//cdn.example.com/a.jpg", "/a.jpg",
+		"https://user:pw@example.com/a.jpg", "https://example.com/a\n.jpg", "https://example.com/a\x00.jpg", "ftp://example.com/a.jpg",
+	} {
+		if mov := FromMergedScene(match.MergedScene{Title: "T", Thumbnail: u}); len(mov.Thumbnails) != 0 {
+			t.Errorf("thumbnail %q was kept", u)
+		}
+	}
+	if mov := FromMergedScene(match.MergedScene{Title: "T", Thumbnail: "http://example.com/a.jpg?x=1"}); len(mov.Thumbnails) != 1 {
+		t.Error("plain http URL dropped")
+	}
+}

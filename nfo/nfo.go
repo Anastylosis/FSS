@@ -4,7 +4,10 @@ package nfo
 
 import (
 	"encoding/xml"
+	"net/url"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Anastylosis/FSS/internal/mediafetch"
 	"github.com/Anastylosis/FSS/match"
@@ -71,7 +74,7 @@ func FromMergedScene(m match.MergedScene) Movie {
 	// A thumbnail whose signed expiry has passed is a dead link: writing it
 	// makes the media manager fetch and fail. Omitting it is strictly better,
 	// and `fss identify --poster` replaces it with a downloaded local file.
-	if m.Thumbnail != "" && !mediafetch.Expired(m.Thumbnail, time.Now()) {
+	if safeThumbURL(m.Thumbnail) && !mediafetch.Expired(m.Thumbnail, time.Now()) {
 		mov.Thumbnails = []Thumb{{Aspect: "poster", URL: m.Thumbnail}}
 	}
 
@@ -80,6 +83,19 @@ func FromMergedScene(m match.MergedScene) Movie {
 	}
 
 	return mov
+}
+
+// safeThumbURL reports whether s is an absolute http(s) URL with no userinfo
+// and no control characters, the only form worth handing to a media manager.
+func safeThumbURL(s string) bool {
+	if s == "" || strings.IndexFunc(s, unicode.IsControl) >= 0 {
+		return false
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.User != nil || u.Host == "" {
+		return false
+	}
+	return u.Scheme == "http" || u.Scheme == "https"
 }
 
 // Marshal serialises a Movie to XML with an XML declaration header.
