@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/Anastylosis/FSS/scraper"
 )
 
 // repoDirs are the top-level directories of this repository. A backticked
@@ -212,4 +214,55 @@ func repoRootDir(t *testing.T) string {
 		t.Fatal("cannot locate the test file")
 	}
 	return filepath.Join(filepath.Dir(file), "..", "..", "..")
+}
+
+// docsCoverageAllowed lists registered scrapers deliberately absent from
+// docs/scrapers.md, keyed by ID, each with a reason.
+var docsCoverageAllowed = map[string]string{}
+
+// TestScrapersDocCoversEveryScraper fails for a registered scraper that
+// docs/scrapers.md names neither by ID nor by any of its advertised hosts.
+func TestScrapersDocCoversEveryScraper(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(repoRootDir(t), "docs", "scrapers.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only live table rows count: the prose sections below the table name
+	// hosts that are deliberately not covered, and a struck-through row is
+	// retired.
+	table := string(data)
+	if i := strings.Index(table, "\n## "); i >= 0 {
+		table = table[:i]
+	}
+	var live []string
+	for _, line := range strings.Split(table, "\n") {
+		if strings.HasPrefix(line, "|") && !strings.HasPrefix(line, "| ~~") {
+			live = append(live, line)
+		}
+	}
+	doc := strings.ToLower(strings.Join(live, "\n"))
+	var missing []string
+	for _, s := range scraper.All() {
+		id := s.ID()
+		if _, ok := docsCoverageAllowed[id]; ok {
+			continue
+		}
+		if regexp.MustCompile(`(?:^|[^a-z0-9-])` + regexp.QuoteMeta(strings.ToLower(id)) + `(?:$|[^a-z0-9-])`).MatchString(doc) {
+			continue
+		}
+		var hostHit bool
+		for _, h := range advertisedHosts(s.Patterns()) {
+			if strings.Contains(doc, strings.ToLower(strings.TrimPrefix(h, "www."))) {
+				hostHit = true
+				break
+			}
+		}
+		if !hostHit {
+			missing = append(missing, id)
+		}
+	}
+	sort.Strings(missing)
+	for _, id := range missing {
+		t.Errorf("%s: no row, ID or host in docs/scrapers.md", id)
+	}
 }
