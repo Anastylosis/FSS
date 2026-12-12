@@ -75,12 +75,17 @@ type Options struct {
 
 // FindVideos recursively lists all video files under dir. An entry below dir
 // that cannot be read is skipped with a warning on stderr; symlinked
-// directories are not followed.
+// directories inside the tree are not followed. dir itself may be a symlink to
+// a directory; returned paths still start with dir as given.
 func FindVideos(dir string) ([]string, error) {
+	root := dir
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		root = resolved
+	}
 	var videos []string
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if path == dir {
+			if path == root {
 				return err
 			}
 			fmt.Fprintf(os.Stderr, "warning: skipping %s: %v\n", path, err)
@@ -94,6 +99,9 @@ func FindVideos(dir string) ([]string, error) {
 		}
 		ext := strings.ToLower(filepath.Ext(path))
 		if videoExtensions[ext] {
+			if rel, rerr := filepath.Rel(root, path); rerr == nil {
+				path = filepath.Join(dir, rel)
+			}
 			videos = append(videos, path)
 		}
 		return nil

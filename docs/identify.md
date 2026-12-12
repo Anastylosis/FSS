@@ -66,7 +66,7 @@ change that. Every run prints which source it resolved to.
 
 ## Video discovery
 
-The video directory is scanned **recursively**. A subdirectory fss cannot read (`lost+found`, `@eaDir`, a stale mount) is skipped with a warning; symlinked directories are not followed. Files are identified by extension:
+The video directory is scanned **recursively**. A subdirectory fss cannot read (`lost+found`, `@eaDir`, a stale mount) is skipped with a warning; symlinked directories inside the tree are not followed (a symlink given as the directory argument itself is resolved). Files are identified by extension:
 
 `.mp4`, `.mkv`, `.avi`, `.wmv`, `.mov`, `.flv`, `.webm`, `.m4v`, `.mpg`, `.mpeg`, `.ts`
 
@@ -145,7 +145,7 @@ That `expires` value is the moment of the scrape plus a few hours. Days later th
 
 **By default** (no network access at all), FSS reads the expiry out of the URL and simply omits `<thumb>` when it has already passed. Recognised forms are `expires` / `exp` / `expiry` / `valid_until` holding a Unix timestamp, and AWS SigV4 presigning (`X-Amz-Date` + `X-Amz-Expires`). The check is deliberately conservative: a URL it cannot decide about is kept.
 
-**With `--poster`**, the image is downloaded to `<basename>-poster.<ext>` next to the video — the local-artwork convention Kodi, Jellyfin and Emby all recognise — and `<thumb>` points at that filename instead of a URL. A local file is present by definition, so the reference cannot rot. A `<basename>-poster.*` that is already there (one Kodi or Jellyfin wrote, say) is kept and referenced instead of downloaded; `--force` replaces it.
+**With `--poster`**, the image is downloaded to `<basename>-poster.<ext>` next to the video — the local-artwork convention Kodi, Jellyfin and Emby all recognise — and `<thumb>` points at that filename instead of a URL. A local file is present by definition, so the reference cannot rot. A `<basename>-poster.*` that is already there (one Kodi or Jellyfin wrote, say) is kept and referenced instead of downloaded; `--force` replaces it. Replacing is download-first: the new poster is written, and only then is an older `<basename>-poster.*` with a different extension (say `.png` when the new image is a `.jpg`) deleted so the video is left with one poster. If the download fails or is refused, the existing poster is left in place.
 
 ```bash
 fss identify /path/to/videos --json studio.json --apply --poster
