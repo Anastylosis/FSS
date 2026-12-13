@@ -59,6 +59,10 @@ func runImport(cmd *cobra.Command, args []string) error {
 	if len(files) == 0 {
 		return fmt.Errorf("no .json files found in %s", strings.Join(args, ", "))
 	}
+	files = dropNonStudioFiles(args, files, os.Stderr)
+	if len(files) == 0 {
+		return fmt.Errorf("no studio files found in %s", strings.Join(args, ", "))
+	}
 
 	// A dry run must not create anything. Opening a database that does not
 	// exist yet would create the file (and its directory), which made
@@ -172,6 +176,59 @@ func collectJSONFiles(args []string) ([]string, error) {
 		return a.Before(b)
 	})
 	return out, nil
+}
+
+// dropNonStudioFiles removes files found by expanding a directory argument that
+// are not studio files (the stash import changelog, run records), noting each
+// on w. A file named on the command line is kept so a wrong one still errors.
+// Unparseable files are kept too: importing them reports the parse error.
+func dropNonStudioFiles(args, files []string, w io.Writer) []string {
+	explicit := map[string]bool{}
+	for _, a := range args {
+		if info, err := os.Stat(a); err == nil && !info.IsDir() {
+			explicit[a] = true
+		}
+	}
+	studio := map[string]map[string]bool{} // dir -> studio or unreadable file names; nil if unscannable
+	var out []string
+	for _, p := range files {
+		if explicit[p] {
+			out = append(out, p)
+			continue
+		}
+		dir := filepath.Dir(p)
+		set, ok := studio[dir]
+		if !ok {
+			if _, broken, names, err := scanFlat(dir); err == nil {
+				set = map[string]bool{}
+				for _, list := range names {
+					for _, n := range list {
+						set[n] = true
+					}
+				}
+				for _, n := range broken {
+					// scanFlat also lists valid JSON that is not an object
+					// (the changelog is an array); that is not a studio file.
+					var v any
+					if data, err := os.ReadFile(filepath.Join(dir, n)); err == nil && json.Unmarshal(data, &v) == nil {
+						continue
+					}
+					set[n] = true
+				}
+			}
+			studio[dir] = set
+		}
+		if set == nil { // unscannable: let the import report the real error
+			out = append(out, p)
+			continue
+		}
+		if !set[filepath.Base(p)] {
+			_, _ = fmt.Fprintf(w, "note: skipping %s: not a studio file (no studioUrl)\n", p)
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // importFile loads one studio file into db and returns how many scenes the
@@ -324,6 +381,9 @@ func studioFromFile(sf models.StudioFile, scenes []models.Scene) models.Studio {
 	if st.AddedAt.IsZero() {
 		st.AddedAt = sf.ScrapedAt
 	}
+	if st.AddedAt.IsZero() {
+		st.AddedAt = time.Now().UTC()
+	}
 	if !sf.ScrapedAt.IsZero() {
 		last := sf.ScrapedAt
 		st.LastScrapedAt = &last
@@ -362,11 +422,25 @@ func mergePriceHistories(fresh, existing models.Scene) models.Scene {
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Date.Before(all[j].Date) })
 
+	// Legacy scenes carry a lowest price without the snapshots that produced
+	// it; the replay below would otherwise zero it.
+	var lowest float64
+	var lowestDate *time.Time
+	haveLowest := false
+	for _, sc := range []models.Scene{fresh, existing} {
+		if (sc.LowestPrice > 0 || sc.LowestPriceDate != nil) && (!haveLowest || sc.LowestPrice < lowest) {
+			lowest, lowestDate, haveLowest = sc.LowestPrice, sc.LowestPriceDate, true
+		}
+	}
+
 	fresh.PriceHistory = nil
 	fresh.LowestPrice = 0
 	fresh.LowestPriceDate = nil
 	for _, p := range all {
 		fresh.AddPrice(p)
+	}
+	if haveLowest && (fresh.LowestPrice == 0 && fresh.LowestPriceDate == nil || lowest < fresh.LowestPrice) {
+		fresh.LowestPrice, fresh.LowestPriceDate = lowest, lowestDate
 	}
 	return fresh
 }
