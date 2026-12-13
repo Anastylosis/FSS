@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,5 +52,24 @@ func TestIdentifyApplyWritesReadableReport(t *testing.T) {
 	}
 	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o644 {
 		t.Errorf("report mode = %v, want 0644", fi.Mode().Perm())
+	}
+}
+
+func TestIdentifyInterruptedExitsInterrupted(t *testing.T) {
+	videos, jsonFile := identifyFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	identifyCmd.SetContext(ctx)
+	defer identifyCmd.SetContext(context.Background())
+
+	out, err := runGolden(t, "identify", videos, "--json", jsonFile, "--apply")
+	if exitCodeOf(err) != ExitInterrupted {
+		t.Fatalf("exit code = %d (err %v), want %d", exitCodeOf(err), err, ExitInterrupted)
+	}
+	if !strings.Contains(out, "Interrupted") {
+		t.Errorf("output does not say interrupted:\n%s", out)
+	}
+	if _, statErr := os.Stat(filepath.Join(videos, "fss-report.txt")); !os.IsNotExist(statErr) {
+		t.Errorf("interrupted run wrote a report: %v", statErr)
 	}
 }

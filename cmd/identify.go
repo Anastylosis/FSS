@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -76,7 +77,11 @@ func runIdentify(cmd *cobra.Command, args []string) error {
 	poster, _ := cmd.Flags().GetBool("poster")
 	posterAllowPrivate, _ := cmd.Flags().GetBool("poster-allow-private")
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	parent := cmd.Context()
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	results := identify.RunContext(ctx, videos, idx, identify.Options{
@@ -136,6 +141,12 @@ func runIdentify(cmd *cobra.Command, args []string) error {
 	} else {
 		fmt.Printf("Dry-run: %d would match, %d unmatched, %d skipped, %d ambiguous\n",
 			stats.Matched, stats.Unmatched, stats.Skipped, stats.Ambiguous)
+	}
+
+	if ctx.Err() != nil {
+		// A partial report would read as a complete one.
+		fmt.Printf("Interrupted: %d of %d video files processed\n", len(results), len(videos))
+		return &exitError{code: ExitInterrupted, err: errors.New("interrupted")}
 	}
 
 	// --- write report ---
