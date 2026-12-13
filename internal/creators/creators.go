@@ -121,9 +121,9 @@ func Key(s string) string {
 func Filename(name string) string {
 	var b strings.Builder
 	lastHyphen := true
-	for _, r := range strings.ToLower(name) {
+	for _, r := range strings.ToLower(norm.NFC.String(name)) {
 		switch {
-		case unicode.IsLetter(r) || unicode.IsDigit(r):
+		case unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r):
 			b.WriteRune(r)
 			lastHyphen = false
 		case !lastHyphen:
