@@ -163,5 +163,7 @@ type DoctorCheck struct {
 	Section string `json:"section"`
 	Name    string `json:"name"`
 	OK      bool   `json:"ok"`
-	Detail  string `json:"detail,omitempty"`
+	// Status is "ok", "warn" or "fail"; OK stays true for a warning.
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
 }

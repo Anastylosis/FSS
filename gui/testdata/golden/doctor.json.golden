@@ -9,62 +9,73 @@
       {
         "name": "config file",
         "ok": true,
-        "section": "Config"
+        "section": "Config",
+        "status": "ok"
       },
       {
         "name": "scrapers registered",
         "ok": true,
-        "section": "Config"
+        "section": "Config",
+        "status": "ok"
       },
       {
         "detail": "disabled (flat JSON mode)",
         "name": "SQLite",
         "ok": true,
-        "section": "Database"
+        "section": "Database",
+        "status": "ok"
       },
       {
         "detail": "flat JSON (no `db:` configured)",
         "name": "active store",
         "ok": true,
-        "section": "Database"
+        "section": "Database",
+        "status": "ok"
       },
       {
         "detail": "no database to compare against",
         "name": "store contents",
         "ok": true,
-        "section": "Database"
+        "section": "Database",
+        "status": "ok"
       },
       {
         "detail": "no database",
         "name": "junction foreign keys",
         "ok": true,
-        "section": "Database"
+        "section": "Database",
+        "status": "ok"
       },
       {
         "detail": "no database",
         "name": "vocabulary",
         "ok": true,
-        "section": "Database"
+        "section": "Database",
+        "status": "ok"
       },
       {
         "name": "output directory",
         "ok": true,
-        "section": "Database"
+        "section": "Database",
+        "status": "ok"
       },
       {
         "name": "stash connection",
         "ok": true,
-        "section": "Stash"
+        "section": "Stash",
+        "status": "ok"
       },
       {
         "name": "ffprobe",
         "ok": true,
-        "section": "Tools"
+        "section": "Tools",
+        "status": "ok"
       },
       {
         "name": "HTTP egress",
         "ok": true,
-        "section": "Network"
+        "section": "Network",
+        "status": "ok"
       }
     ]
   }
