@@ -1032,7 +1032,7 @@ var (
 // first one is the refusal reason when the save is declined.
 func guardsFired(cov coverage, destructive bool) []string {
 	var out []string
-	if (cov.fresh > 0 || !destructive) && cov.collapsed() {
+	if (cov.fresh > 0 || !destructive) && (cov.collapsed() || destructive && cov.smallCollapsed()) {
 		out = append(out, refusalCoverageCollapse)
 	}
 	if cov.allNew() {

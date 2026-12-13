@@ -90,6 +90,18 @@ func (c coverage) collapsed() bool {
 	return float64(c.seen)/float64(c.stored) < coverageCollapseRatio
 }
 
+// minLostForSmallCollapse keeps a tiny studio that lost one scene from asking.
+const minLostForSmallCollapse = 2
+
+// smallCollapsed is collapsed() for the studios it exempts; only destructive
+// saves use it, since an incremental run cannot lose scenes.
+func (c coverage) smallCollapsed() bool {
+	if c.stored >= minStoredForCoverageCheck || c.incomplete || c.stoppedEarly || c.fresh == 0 {
+		return false
+	}
+	return c.stored-c.seen >= minLostForSmallCollapse && 2*c.seen < c.stored
+}
+
 // churnedFields names the fields that changed on more than fieldChurnRatio of
 // the re-collected scenes, with their counts, in a fixed order.
 func (c coverage) churnedFields() []string {
