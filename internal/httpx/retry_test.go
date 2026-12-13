@@ -328,17 +328,17 @@ func TestRetryTransportClampsHugeRetryAfter(t *testing.T) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	defer srv.Close()
-	var max time.Duration
+	var longest time.Duration
 	c := &http.Client{Transport: &retryTransport{
 		base: sharedTransport, attempts: 2,
-		sleep: func(_ context.Context, d time.Duration) error { max = d; return nil },
+		sleep: func(_ context.Context, d time.Duration) error { longest = d; return nil },
 	}}
 	resp, err := c.Get(srv.URL)
 	if err == nil {
 		_ = resp.Body.Close()
 	}
-	if max != maxRetryAfter {
-		t.Errorf("wait = %v, want %v", max, maxRetryAfter)
+	if longest != maxRetryAfter {
+		t.Errorf("wait = %v, want %v", longest, maxRetryAfter)
 	}
 }
 
@@ -352,7 +352,7 @@ func TestRedactErrorMasksQuery(t *testing.T) {
 		t.Error("chain lost")
 	}
 	plain := errors.New("boom")
-	if RedactError(plain) != plain {
+	if !errors.Is(RedactError(plain), plain) {
 		t.Error("untouched error should be returned as is")
 	}
 }

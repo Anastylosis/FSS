@@ -561,21 +561,21 @@ func TestFindVideosSkipsUnreadableDirectory(t *testing.T) {
 
 func TestFindVideosSymlinkedRoot(t *testing.T) {
 	base := t.TempDir()
-	real := filepath.Join(base, "real")
-	if err := os.MkdirAll(filepath.Join(real, "sub"), 0o755); err != nil {
+	target := filepath.Join(base, "real")
+	if err := os.MkdirAll(filepath.Join(target, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range []string{"a.mp4", filepath.Join("sub", "b.mkv")} {
-		if err := os.WriteFile(filepath.Join(real, f), nil, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(target, f), nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	link := filepath.Join(base, "link")
-	if err := os.Symlink(real, link); err != nil {
+	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("cannot create symlink: %v", err)
 	}
 	// A symlinked directory inside the tree stays unfollowed.
-	if err := os.Symlink(real, filepath.Join(real, "loop")); err != nil {
+	if err := os.Symlink(target, filepath.Join(target, "loop")); err != nil {
 		t.Skipf("cannot create symlink: %v", err)
 	}
 

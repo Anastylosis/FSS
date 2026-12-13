@@ -92,12 +92,13 @@ func RedactError(err error) error {
 	out := msg
 	var walk func(error)
 	walk = func(e error) {
-		if ue, ok := e.(*url.Error); ok && ue.URL != "" {
+		// The walk visits every node itself, so no errors.As here.
+		if ue, ok := e.(*url.Error); ok && ue.URL != "" { //nolint:errorlint
 			if r := redactURL(ue.URL); r != ue.URL {
 				out = strings.ReplaceAll(out, ue.URL, r)
 			}
 		}
-		switch x := e.(type) {
+		switch x := e.(type) { //nolint:errorlint
 		case interface{ Unwrap() []error }:
 			for _, c := range x.Unwrap() {
 				walk(c)
