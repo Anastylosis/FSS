@@ -98,6 +98,12 @@ behaviour, so a store that does not report its currency is assumed to match
 other unlabelled stores. A store's `avg price` counts each title once, at the
 listing that won the comparison within that store.
 
+A store whose own listings are in more than one currency has no single unit to
+total in: its `avg price` reads `mixed`, and in the cheapest-source section its
+savings are not totalled ("savings not totalled (mixed currencies)"; JSON
+`cheapest[].mixedCurrency: true` with `savingsTotal` 0). The output is the same
+on every run.
+
 > Prices are only as fresh as your last scrape of each store, and a scrape only
 > re-reads a scene's price when it re-fetches the scene. Incremental runs stop
 > early at known IDs, so **price data is refreshed by `--refresh`/`--full`, not

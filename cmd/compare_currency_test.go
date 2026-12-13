@@ -130,3 +130,22 @@ func FuzzWriteCompareCSVNeverEmitsAFormula(f *testing.F) {
 		assertNoFormulaCells(t, path)
 	})
 }
+
+func TestCompareMixedCurrencyStoreIsDeterministic(t *testing.T) {
+	scenes := []models.Scene{
+		pricedIn(storeA, "One", 5, "EUR"), pricedIn(storeC, "One", 9, "EUR"),
+		pricedIn(storeA, "Two", 5, ""), pricedIn(storeC, "Two", 9, ""),
+		pricedIn(storeA, "Three", 5, "EUR"), pricedIn(storeC, "Three", 8, "EUR"),
+	}
+	for i := 0; i < 50; i++ {
+		r := reportFixture(t, scenes)
+		a := statFor(r, storeA)
+		if !a.mixed || a.cheapest != 3 || a.savings != 0 {
+			t.Fatalf("run %d: mixed=%v cheapest=%d savings=%v, want mixed, 3, 0", i, a.mixed, a.cheapest, a.savings)
+		}
+		js := cheapestJSON(r)
+		if len(js) != 1 || !js[0].MixedCurrency || js[0].SavingsTotal != 0 {
+			t.Fatalf("run %d: cheapest json = %+v", i, js)
+		}
+	}
+}
