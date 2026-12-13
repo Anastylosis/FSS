@@ -301,6 +301,10 @@ When `--include-stashbox` modifies a scene that has StashDB data:
 
 The changelog is append-only — multiple import runs accumulate history. It is written in batches of 20 scenes (so an interrupted run loses at most one batch), each write is an atomic replace under a lock file (`fss-stashbox-changelog.json.lock`, so concurrent imports do not lose each other's entries), and the directory is created if missing. If the changelog cannot be written the command exits non-zero and says that the changes already applied to Stash are unrecorded.
 
+Every rewrite keeps the entries it does not understand byte for byte, so a field a newer fss added survives a later import or revert. **An older fss does not:** builds before the `reverted_at` marker read each entry into a fixed structure and write that back, which drops `reverted_at` (and any other field they do not know) from every entry whenever they append to or rewrite the changelog. Do not run an older fss against a changelog a newer one has touched; if you do, `revert` may apply an entry again.
+
+Tags, performers and URLs are added to the scene with Stash's add-only calls, after the scalar fields (title, details, date, studio, organized, cover) are written in one update. Anything you added in Stash since the scan stays, because the import never sends the scene's full lists. The cost is that the two steps are not atomic: if an add fails, the scalar fields are already written, the scene is reported as partial, and the tags, performers or URLs that failed are not recorded in the changelog. If the scalar update times out or the connection drops, fss reads the scene back: when Stash applied it the import carries on, when it verifiably did not, the tags, performers and studio created for that scene are deleted, and when the read-back also fails nothing is deleted and the error lists what was left in Stash.
+
 Names are compared the way Stash resolves them: case- and whitespace-insensitively, and tags also through aliases. A scene that already has `JOI` is not "missing" `joi`, so it is reported up to date, gets no new changelog entry, and `revert` can never strip a tag or performer the scene had before the import. Tag and performer entries record the Stash entity IDs actually added (`added_ids`), and studio entries the previous studio (`from_id`). A tag and a category of the same name are listed once. Scene filenames come from the `basename` Stash reports, so a Windows Stash server's paths match on a Linux or macOS fss.
 
 Example entry:
@@ -343,6 +347,7 @@ fss stash revert 42 --fields tags,urls --apply
 | `--dir` | string | config `out_dir` | Directory containing `fss-stashbox-changelog.json` |
 | `--apply` | bool | `false` | Actually write changes (default is dry-run) |
 | `--all` | bool | `false` | Revert every changelog entry for each scene; default reverts only the most recent |
+| `--force` | bool | `false` | Revert even if the scene's files no longer include the filename recorded in the changelog |
 | `--fields` | []string | _(all revertable)_ | Restrict to these fields: `title`, `date`, `urls`, `tags`, `performers`, `studio`, `organized` |
 
 **What can be reverted (and what can't):**
@@ -360,6 +365,10 @@ fss stash revert 42 --fields tags,urls --apply
 | `cover` | ✗ | The original cover URL was never recorded. Skipped with a warning. |
 
 A list or field that the revert empties (the last URL, tag or performer; a title or date that was empty before) is genuinely emptied. If a recorded tag or performer was deleted in Stash since the import, there is nothing to remove. With `--all`, if re-reading the scene after one entry fails, the remaining older entries for that scene are not applied against stale state and the run exits non-zero. A revert never adds anything — only sets/restores values and removes additions.
+
+**Same scene check.** Entries are keyed by Stash scene ID, which a rebuilt database or a second Stash instance can reuse for a different video. Before writing, revert compares the filename recorded in the entry with the basenames of the scene's files; on a mismatch that entry is skipped with a message, counted as failed (so the run exits non-zero), and nothing is written. `--force` reverts it anyway. Entries from changelogs with no recorded filename cannot be checked and proceed.
+
+**Reverted marker.** An entry that was fully applied (no `--fields` filter) is stamped `reverted_at` in the changelog. A later `revert` skips it with a note, and `--all` skips every stamped entry, so a second run cannot undo an import twice. A `--fields` revert does not stamp, because the rest of the entry is still unreverted. The marker is an optional field; builds older than it ignore it and drop it when they rewrite the changelog (see above).
 
 Re-running revert after a manual fix is safe; if the previous values are already in place, the corresponding changes simply don't apply.
 

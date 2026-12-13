@@ -406,3 +406,136 @@ func TestResolveExistingPerfIDsDropsUnknownNames(t *testing.T) {
 		t.Errorf("ids = %v, want just the performer that still exists", ids)
 	}
 }
+
+// --- revert guards and the reverted marker ------------------------------------
+
+// revertStash serves one scene whose file is `basename` and counts writes.
+func revertStash(t *testing.T, basename string) (*recStash, *stash.Client) {
+	t.Helper()
+	s := newRecStash(t, func(r recReq) string {
+		if strings.Contains(r.Query, "findScene(") {
+			return `{"findScene":{"id":"42","title":"New","files":[{"basename":"` + basename + `","path":"/v/` + basename + `"}]}}`
+		}
+		return ""
+	})
+	return s, s.client()
+}
+
+func titleEntry(file string, at time.Time) changelogEntry {
+	return changelogEntry{
+		StashSceneID: "42", Timestamp: at, Filename: file,
+		Changes: map[string]changelogFieldDiff{"title": {From: "Old", To: "New"}},
+	}
+}
+
+func TestRevertScene_skipsAndCountsAFilenameMismatch(t *testing.T) {
+	s, client := revertStash(t, "other.mp4")
+	dir := t.TempDir()
+	e := titleEntry("a.mp4", time.Now())
+	writeChangelog(t, changelogFile(dir), []changelogEntry{e})
+
+	var applied, failed int
+	out := captureStdout(t, func() {
+		applied, failed, _, _ = revertScene(context.Background(), client, newEntityLookup(context.Background(), client), dir, "42", []changelogEntry{e}, nil, true, false)
+	})
+	if applied != 0 || failed != 1 {
+		t.Errorf("applied=%d failed=%d, want 0 and 1", applied, failed)
+	}
+	if n := len(s.with("sceneUpdate")); n != 0 {
+		t.Errorf("sceneUpdate calls = %d, want none for a different scene", n)
+	}
+	if !strings.Contains(out, "skipped") || !strings.Contains(out, "--force") {
+		t.Errorf("output = %q", out)
+	}
+	got, _ := loadChangelog(dir)
+	if got[0].RevertedAt != nil {
+		t.Error("a skipped entry was marked reverted")
+	}
+}
+
+func TestRevertScene_forceOverridesTheFilenameCheck(t *testing.T) {
+	s, client := revertStash(t, "other.mp4")
+	dir := t.TempDir()
+	e := titleEntry("a.mp4", time.Now())
+	writeChangelog(t, changelogFile(dir), []changelogEntry{e})
+
+	var applied, failed int
+	captureStdout(t, func() {
+		applied, failed, _, _ = revertScene(context.Background(), client, newEntityLookup(context.Background(), client), dir, "42", []changelogEntry{e}, nil, true, true)
+	})
+	if applied != 1 || failed != 0 || len(s.with("sceneUpdate")) != 1 {
+		t.Errorf("applied=%d failed=%d updates=%d", applied, failed, len(s.with("sceneUpdate")))
+	}
+}
+
+func TestRevertScene_marksEntryAndSecondRevertSkipsIt(t *testing.T) {
+	s, client := revertStash(t, "a.mp4")
+	dir := t.TempDir()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	writeChangelog(t, changelogFile(dir), []changelogEntry{titleEntry("a.mp4", at), titleEntry("a.mp4", at.Add(time.Hour))})
+	entries, _ := loadChangelog(dir)
+
+	run := func(allowed map[string]bool) (int, int) {
+		entries, _ = loadChangelog(dir)
+		var applied, matched int
+		captureStdout(t, func() {
+			applied, _, matched, _ = revertScene(context.Background(), client, newEntityLookup(context.Background(), client), dir, "42", revertOrder(entries, true), allowed, true, false)
+		})
+		return applied, matched
+	}
+
+	if applied, _ := run(map[string]bool{"title": true}); applied != 2 {
+		t.Fatalf("applied = %d, want 2", applied)
+	}
+	if entries, _ = loadChangelog(dir); entries[0].RevertedAt != nil || entries[1].RevertedAt != nil {
+		t.Fatal("a --fields revert must not mark entries: the rest of the entry is still unreverted")
+	}
+	if applied, _ := run(nil); applied != 2 {
+		t.Fatalf("applied = %d, want 2", applied)
+	}
+	entries, _ = loadChangelog(dir)
+	if entries[0].RevertedAt == nil || entries[1].RevertedAt == nil {
+		t.Fatalf("entries not marked: %+v", entries)
+	}
+	before := len(s.with("sceneUpdate"))
+	if applied, matched := run(nil); applied != 0 || matched != 0 {
+		t.Errorf("second revert applied=%d matched=%d, want 0 and 0", applied, matched)
+	}
+	if n := len(s.with("sceneUpdate")); n != before {
+		t.Errorf("sceneUpdate calls grew from %d to %d on a second revert", before, n)
+	}
+}
+
+// A changelog written by a newer build may carry fields this one does not
+// know; neither appending nor marking an entry may drop them.
+func TestChangelogRewritesPreserveUnknownFields(t *testing.T) {
+	dir := t.TempDir()
+	path := changelogFile(dir)
+	const seed = `[{"stash_scene_id":"42","timestamp":"2026-01-02T03:04:05Z","filename":"a.mp4",` +
+		`"changes":{"title":{"from":"Old","to":"New","future_diff":1}},"future_entry":{"k":[1,2]}}]`
+	if err := os.WriteFile(path, []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := appendChangelog(dir, []changelogEntry{titleEntry("b.mp4", time.Now())}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := loadChangelog(dir)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("entries=%d err=%v", len(entries), err)
+	}
+	if err := markReverted(dir, entries[0]); err != nil {
+		t.Fatal(err)
+	}
+
+	data, _ := os.ReadFile(path)
+	for _, want := range []string{`"future_entry"`, `"future_diff"`, `"reverted_at"`, `"b.mp4"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("rewritten changelog lost %s:\n%s", want, data)
+		}
+	}
+	entries, _ = loadChangelog(dir)
+	if entries[0].RevertedAt == nil || entries[1].RevertedAt != nil {
+		t.Errorf("marker on the wrong entry: %+v", entries)
+	}
+}

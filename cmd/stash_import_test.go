@@ -737,6 +737,14 @@ type fakeStash struct {
 	existingTags map[string]string
 	existingPerf map[string]string
 	failUpdate   bool
+	// applyDelay makes sceneUpdate take effect, then stall the response so a
+	// client with a short timeout gives up on a write that landed.
+	applyDelay time.Duration
+	bulk       []map[string]any // inputs of every bulkSceneUpdate
+	scene      map[string]any   // what findScene returns after an applied sceneUpdate
+	failBulk   bool             // bulkSceneUpdate answers with a GraphQL error
+	noApply    bool             // with applyDelay: stall without applying
+	failFind   bool             // findScene answers with a GraphQL error
 }
 
 func newFakeStash(t *testing.T) *fakeStash {
@@ -777,8 +785,46 @@ func newFakeStash(t *testing.T) *fakeStash {
 			op, resp = "studioCreate", `{"studioCreate":{"id":"s1"}}`
 		case strings.Contains(q, "Destroy"):
 			op, resp = "destroy", `{"x":true}`
+		case strings.Contains(q, "bulkSceneUpdate"):
+			op, resp = "bulkSceneUpdate", `{"bulkSceneUpdate":[{"id":"1"}]}`
+			if f.failBulk {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprint(w, `{"errors":[{"message":"boom"}]}`)
+				return
+			}
+			f.mu.Lock()
+			in, _ := req.Variables["input"].(map[string]any)
+			f.bulk = append(f.bulk, in)
+			f.mu.Unlock()
+		case strings.Contains(q, "findScene("):
+			op, resp = "findScene", `{"findScene":null}`
+			if f.failFind {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprint(w, `{"errors":[{"message":"down"}]}`)
+				return
+			}
+			f.mu.Lock()
+			if f.scene != nil {
+				b, _ := json.Marshal(map[string]any{"findScene": f.scene})
+				resp = string(b)
+			}
+			f.mu.Unlock()
 		case strings.Contains(q, "sceneUpdate"):
 			op, resp = "sceneUpdate", `{"sceneUpdate":{"id":"1"}}`
+			if f.applyDelay > 0 {
+				in, _ := req.Variables["input"].(map[string]any)
+				f.mu.Lock()
+				if !f.noApply {
+					f.scene = map[string]any{"id": "1"}
+					for k, v := range in {
+						f.scene[k] = v
+					}
+				}
+				f.ops = append(f.ops, op)
+				f.mu.Unlock()
+				time.Sleep(f.applyDelay)
+				return
+			}
 			if f.failUpdate {
 				f.mu.Lock()
 				f.ops = append(f.ops, op)
@@ -863,6 +909,123 @@ func TestApplyScene_writesAllFieldsByDefault(t *testing.T) {
 		if !f.sawOp(op) {
 			t.Errorf("%s was not called", op)
 		}
+	}
+}
+
+// Tags and URLs are added too, and a scene whose only change is additive makes
+// no sceneUpdate at all.
+func TestApplyScene_tagsAndURLsAreAdditive(t *testing.T) {
+	f := newFakeStash(t)
+	f.existingTags = map[string]string{"old": "t-old"}
+	ss := stash.Scene{
+		ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}, URLs: []string{"https://a"},
+		Tags: []stash.Tag{{ID: "t-user", Name: "mine"}},
+	}
+	o := importOpts{apply: true, allowedFields: map[string]bool{"tags": true, "urls": true}}
+
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ss, match.MergedScene{},
+		[]string{"old"}, []string{"https://a", "https://b"}, "imp1", o)
+	if err != nil {
+		t.Fatalf("applyScene: %v", err)
+	}
+	if f.sawOp("sceneUpdate") {
+		t.Error("sceneUpdate sent although no scalar changed")
+	}
+	if len(f.bulk) != 2 {
+		t.Fatalf("bulk calls = %d, want 2 (urls, tags)", len(f.bulk))
+	}
+	urls, _ := f.bulk[0]["urls"].(map[string]any)
+	if !reflect.DeepEqual(urls["values"], []any{"https://b"}) || urls["mode"] != "ADD" {
+		t.Errorf("urls = %v, want only the new URL, ADD", urls)
+	}
+	tags, _ := f.bulk[1]["tag_ids"].(map[string]any)
+	if !reflect.DeepEqual(tags["ids"], []any{"imp1", "t-old"}) || tags["mode"] != "ADD" {
+		t.Errorf("tags = %v, want imp1 and t-old, ADD", tags)
+	}
+	if !reflect.DeepEqual(res.addedTagIDs, []string{"imp1", "t-old"}) {
+		t.Errorf("addedTagIDs = %v", res.addedTagIDs)
+	}
+}
+
+// A failed additive call is a partial import: the tags it would have added are
+// not recorded, so revert cannot strip anything that never landed.
+func TestApplyScene_failedTagAddIsPartialAndNotRecorded(t *testing.T) {
+	f := newFakeStash(t)
+	f.failBulk = true
+	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
+	o := importOpts{apply: true, allowedFields: map[string]bool{"tags": true}, tagName: "fss"}
+
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ss, match.MergedScene{},
+		nil, nil, "imp1", o)
+	if err != nil {
+		t.Fatalf("applyScene: %v", err)
+	}
+	if len(res.addedTagIDs) != 0 || len(res.failures) == 0 {
+		t.Errorf("addedTagIDs=%v failures=%v, want none recorded and a failure", res.addedTagIDs, res.failures)
+	}
+}
+
+// UpdateScene that Stash applied but answered too slowly: the created entities
+// are referenced now and must stay.
+func TestApplyScene_timedOutButAppliedKeepsCreatedEntities(t *testing.T) {
+	f := newFakeStash(t)
+	f.applyDelay = 400 * time.Millisecond
+	c := stash.NewClient(f.srv.URL, stash.WithHTTPClient(&http.Client{Timeout: 100 * time.Millisecond}))
+	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
+	merged := match.MergedScene{Title: "T", Performers: []string{"P"}}
+	l := newEntityLookup(context.Background(), c)
+
+	stderr := captureStderr(t, func() {
+		if _, err := applyScene(context.Background(), l, ss, merged, []string{"tag-a"}, nil, "imp1", importOpts{apply: true}); err != nil {
+			t.Errorf("applyScene: %v, want success: the update was applied", err)
+		}
+	})
+	if f.sawOp("destroy") {
+		t.Error("entities were deleted although the update was applied")
+	}
+	if len(l.created) == 0 {
+		t.Error("created entities forgotten")
+	}
+	if !strings.Contains(stderr, "Stash applied it") {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if len(f.bulk) == 0 {
+		t.Error("tags/performers were not added after the verified update")
+	}
+}
+
+// A timeout where the re-fetch shows the update absent is a real failure.
+func TestApplyScene_timedOutAndNotAppliedRollsBack(t *testing.T) {
+	f := newFakeStash(t)
+	f.applyDelay, f.noApply = 400*time.Millisecond, true
+	c := stash.NewClient(f.srv.URL, stash.WithHTTPClient(&http.Client{Timeout: 100 * time.Millisecond}))
+	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
+	f.scene = map[string]any{"id": "1", "title": "old"}
+
+	_, err := applyScene(context.Background(), newEntityLookup(context.Background(), c), ss,
+		match.MergedScene{Title: "T", Performers: []string{"P"}}, nil, nil, "imp1", importOpts{apply: true})
+	if err == nil {
+		t.Fatal("want the update error")
+	}
+	if !f.sawOp("destroy") {
+		t.Error("created entities were not rolled back though the update is verifiably absent")
+	}
+}
+
+// If the re-fetch fails too, nothing is deleted and the error says what stayed.
+func TestApplyScene_timedOutAndRefetchFailsDoesNotRollBack(t *testing.T) {
+	f := newFakeStash(t)
+	f.applyDelay, f.failFind = 400*time.Millisecond, true
+	c := stash.NewClient(f.srv.URL, stash.WithHTTPClient(&http.Client{Timeout: 100 * time.Millisecond}))
+	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
+
+	_, err := applyScene(context.Background(), newEntityLookup(context.Background(), c), ss,
+		match.MergedScene{Title: "T", Performers: []string{"P"}}, nil, nil, "imp1", importOpts{apply: true})
+	if err == nil || !strings.Contains(err.Error(), "left in Stash") || !strings.Contains(err.Error(), `performer "P"`) {
+		t.Fatalf("err = %v, want a message naming what was left", err)
+	}
+	if f.sawOp("destroy") {
+		t.Error("entities were deleted with the outcome unknown")
 	}
 }
 
@@ -1071,29 +1234,23 @@ func TestApplyScene_keepsPerformersAlreadyOnTheStashScene(t *testing.T) {
 	}
 
 	f.mu.Lock()
-	vars := f.last
-	f.mu.Unlock()
-	if vars == nil {
-		t.Fatal("no sceneUpdate was sent")
+	defer f.mu.Unlock()
+	if f.last != nil {
+		if input, _ := f.last["input"].(map[string]any); input["performer_ids"] != nil {
+			t.Errorf("sceneUpdate carried performer_ids %v: a full list overwrites what was added in Stash since the scan", input["performer_ids"])
+		}
 	}
-
-	input, ok := vars["input"].(map[string]any)
-	if !ok {
-		t.Fatalf("sceneUpdate had no input object: %#v", vars)
+	var perfs map[string]any
+	for _, b := range f.bulk {
+		if p, ok := b["performer_ids"].(map[string]any); ok {
+			perfs = p
+		}
 	}
-	raw, ok := input["performer_ids"].([]any)
-	if !ok {
-		t.Fatalf("performer_ids missing or not a list: %#v", input["performer_ids"])
+	if perfs["mode"] != "ADD" {
+		t.Errorf("performer mode = %v, want ADD", perfs["mode"])
 	}
-	got := map[string]bool{}
-	for _, v := range raw {
-		got[fmt.Sprint(v)] = true
-	}
-	if !got["p-costar"] {
-		t.Errorf("performer_ids = %v — the co-star already in Stash was dropped", raw)
-	}
-	if !got["p-becky"] {
-		t.Errorf("performer_ids = %v — the merged performer was not added", raw)
+	if !reflect.DeepEqual(perfs["ids"], []any{"p-becky"}) {
+		t.Errorf("performer ids = %v: only the performer the import adds may be sent, never the co-star already in Stash", perfs["ids"])
 	}
 }
 

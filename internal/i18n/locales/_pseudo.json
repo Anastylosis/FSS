@@ -141,6 +141,7 @@
   "report format: text, or json for JSON Lines on stdout, one line per target plus a summary (unrelated to -o/--output, which picks the export files; see docs/json-output.md)": "«report format: text, or json for JSON Lines on stdout, one line per target plus a summary (unrelated to -o/--output, which picks the export files; see docs/json-output.md)»",
   "report what would be imported without writing": "«report what would be imported without writing»",
   "restore forgotten studios from the trash: the newest folder, or the timestamp given as argument": "«restore forgotten studios from the trash: the newest folder, or the timestamp given as argument»",
+  "revert even when the scene's files no longer match the filename recorded in the changelog": "«revert even when the scene's files no longer match the filename recorded in the changelog»",
   "revert every changelog entry for the scene (default: only the most recent)": "«revert every changelog entry for the scene (default: only the most recent)»",
   "scenes to skip": "«scenes to skip»",
   "scrape a few scenes with the real scraper and report fill rates and failures; saves nothing": "«scrape a few scenes with the real scraper and report fill rates and failures; saves nothing»",
