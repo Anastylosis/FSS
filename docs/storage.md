@@ -434,8 +434,23 @@ modification time so a re-scrape wins over the original it sits beside, and two
 files describing one studio are reported rather than silently resolved. It also derives the `studios` row,
 which JSON does not carry, from the scenes themselves.
 
+An export carries the studio's real `last_scraped_at` as the file's `scrapedAt`
+(the zero time for a studio never scraped, which import reads back as "never
+scraped"), and a studio with no scenes exports `"scenes": []`. Exporting then
+importing therefore does not mark every studio as just scraped. Files written by
+older builds, which stamped the export time, still import.
+
 Nothing in the database schema needed to change to support this: it is a strict
 superset of the JSON layout.
+
+A new database file is created with mode 0600, like the flat store's files, and
+SQLite gives its `-wal` and `-shm` sidecars the same mode; an existing database
+keeps whatever mode it has. A save that finds the database busy even after the
+60 s busy timeout is retried a few times with a short backoff before it fails.
+Read-only code opens an existing database with `store.OpenSQLiteExisting`, which
+never creates it, takes no lock file and does not migrate: it refuses a database
+older than the build (run a scrape or `fss import` against it once) or newer.
+`fss forget --restore` reads the `--all` database copy with `store.OpenSQLiteImmutable`, the same without any `-wal`/`-shm` file.
 
 ---
 
