@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -25,6 +26,23 @@ func readOnlyAnnotations(title string, openWorld bool) *mcp.ToolAnnotations {
 		DestructiveHint: boolPtr(false),
 		OpenWorldHint:   boolPtr(openWorld),
 	}
+}
+
+// mcpToolNames is every tool the server can register.
+var mcpToolNames = []string{
+	"check_url", "detect_platform", "list_scrapers", "list_studios", "find_scenes",
+	"compare_creator", "doctor", "version", "stash_import_preview", "scrape",
+}
+
+// checkMCPToolNames rejects a disabled_tools entry that names no tool, so a
+// typo cannot leave a tool the operator meant to switch off enabled.
+func checkMCPToolNames(c *config.Config) error {
+	for _, n := range c.MCP.DisabledTools {
+		if !slices.Contains(mcpToolNames, n) {
+			return withCode(codeInvalidArgs, fmt.Errorf("mcp.disabled_tools: unknown tool %q (valid: %s)", n, strings.Join(mcpToolNames, ", ")))
+		}
+	}
+	return nil
 }
 
 // sceneSourceInput holds only filters: where scenes come from is the
@@ -143,7 +161,11 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "detect_platform",
 		Description: "Fetch one page and identify the platform or CMS behind a site that check_url does not support. Use it to see whether a related scraper might work; it makes a single network request.",
-		Annotations: readOnlyAnnotations("Detect site platform", true),
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "Detect site platform",
+			DestructiveHint: boolPtr(false),
+			OpenWorldHint:   boolPtr(true),
+		},
 	}, guard("detect_platform", func(ctx context.Context, _ *mcp.CallToolRequest, in urlInput) (*mcp.CallToolResult, detectResult, error) {
 		res, err := detectCore(ctx, in.URL)
 		if err != nil {

@@ -513,3 +513,28 @@ func TestMCPScrapeWorkersClamped(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPScrapeRefusesRelativeOutDirWithoutDatabase(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		c    *config.Config
+		ok   bool
+	}{
+		{"relative", &config.Config{OutDir: "."}, false},
+		{"unset", &config.Config{}, false},
+		{"absolute", &config.Config{OutDir: t.TempDir()}, true},
+		{"relative with database", &config.Config{OutDir: ".", DB: config.DBRef("default")}, true},
+	} {
+		err := requireScrapeDestination(tc.c)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: err = %v, want ok=%v", tc.name, err, tc.ok)
+		}
+	}
+
+	c := &config.Config{OutDir: ".", CreatorsDir: t.TempDir()}
+	res := connectMCP(t, c)
+	out, err := res.CallTool(context.Background(), &mcp.CallToolParams{Name: "scrape", Arguments: map[string]any{"urls": []string{mcpsPrefix + "x"}}})
+	if err != nil || !out.IsError || !strings.Contains(textOf(out), "out_dir") {
+		t.Fatalf("scrape with a relative out_dir: %v %+v", err, out)
+	}
+}

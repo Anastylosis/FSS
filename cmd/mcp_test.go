@@ -129,7 +129,7 @@ func TestMCPListsTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	openWorld := map[string]bool{
-		"check_url": false, "detect_platform": true, "list_scrapers": false, "list_studios": false,
+		"check_url": false, "list_scrapers": false, "list_studios": false,
 		"find_scenes": false, "compare_creator": false, "doctor": true, "version": true, "stash_import_preview": true,
 	}
 	got := map[string]*mcp.Tool{}
@@ -151,10 +151,57 @@ func TestMCPListsTools(t *testing.T) {
 			t.Errorf("%s lacks description or schemas", name)
 		}
 	}
+	// detect_platform fetches a URL the client chose, so it must not claim to
+	// be read-only: clients that gate non-read-only tools then ask first.
+	dp := got["detect_platform"]
+	if dp == nil || dp.Annotations == nil || dp.Annotations.ReadOnlyHint ||
+		dp.Annotations.OpenWorldHint == nil || !*dp.Annotations.OpenWorldHint ||
+		dp.Annotations.DestructiveHint == nil || *dp.Annotations.DestructiveHint {
+		t.Errorf("detect_platform annotations = %+v, want not read-only, non-destructive, open-world", dp)
+	}
 	for name := range got {
-		if _, ok := openWorld[name]; !ok && name != "scrape" {
+		if _, ok := openWorld[name]; !ok && name != "scrape" && name != "detect_platform" {
 			t.Errorf("unexpected tool %s", name)
 		}
+	}
+}
+
+func TestMCPDisabledToolsAreNotRegistered(t *testing.T) {
+	c := &config.Config{OutDir: t.TempDir(), MCP: config.MCPConfig{DisabledTools: []string{"scrape", "detect_platform"}}}
+	res, err := connectMCP(t, c).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, tool := range res.Tools {
+		names[tool.Name] = true
+	}
+	if names["scrape"] || names["detect_platform"] || !names["check_url"] || len(names) != len(mcpToolNames)-2 {
+		t.Errorf("tools = %v", names)
+	}
+	if err := checkMCPToolNames(c); err != nil {
+		t.Errorf("valid names rejected: %v", err)
+	}
+	c.MCP.DisabledTools = []string{"scrap"}
+	if err := checkMCPToolNames(c); err == nil {
+		t.Error("a misspelt tool name must be rejected")
+	}
+}
+
+func TestMCPToolNamesMatchRegisteredTools(t *testing.T) {
+	res, err := connectMCP(t, &config.Config{OutDir: t.TempDir()}).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, tool := range res.Tools {
+		got = append(got, tool.Name)
+	}
+	want := slices.Clone(mcpToolNames)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("mcpToolNames = %v, registered %v", want, got)
 	}
 }
 
