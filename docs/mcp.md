@@ -83,7 +83,7 @@ and by version. Check the client's own documentation.
 | `list_studios` | Lists studios in the configured SQLite database with their last scrape time. Needs `db:` in the config | yes | no |
 | `find_scenes` | Filters and pages through scenes already stored locally. Never scrapes | yes | no |
 | `compare_creator` | Compares one creator's prices and titles across their storefronts | yes | no |
-| `doctor` | Runs the self-checks. Repairs nothing | yes | yes |
+| `doctor` | Runs the self-checks, each `ok`, `warn` or `fail`. Repairs nothing | yes | yes |
 | `version` | Reports the installed version and whether a newer release exists. Never installs | yes | yes |
 | `stash_import_preview` | Dry run of a Stash import. Reads from Stash and writes nothing | yes | yes |
 | `scrape` | Scrapes URLs or creators and saves new and changed scenes | no | yes |

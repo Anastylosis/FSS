@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -175,5 +178,12 @@ func TestCommandName(t *testing.T) {
 	}
 	if got := errorCommandName(rootCmd, []string{"--bogus"}); got != "" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestToJSONErrorRedactsQuery(t *testing.T) {
+	err := fmt.Errorf("stash: %w", &url.Error{Op: "Post", URL: "http://h/graphql?apikey=SECRET", Err: io.EOF})
+	if msg := toJSONError(err).Message; strings.Contains(msg, "SECRET") {
+		t.Errorf("message leaks query: %q", msg)
 	}
 }

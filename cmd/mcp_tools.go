@@ -232,7 +232,7 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 	}))
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "doctor",
-		Description: "Run fss's self-checks: config file, scrapers, database consistency and network egress. Use it to diagnose why something is not working; it repairs nothing.",
+		Description: "Run fss's self-checks: config file, scrapers, database consistency and network egress; each check is ok, warn or fail, and only fail is a problem. Use it to diagnose why something is not working; it repairs nothing.",
 		Annotations: readOnlyAnnotations("Run diagnostics", true),
 	}, guard("doctor", func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, doctorResult, error) {
 		return nil, doctorCore(ctx, c, doctorOpts{w: io.Discard}), nil

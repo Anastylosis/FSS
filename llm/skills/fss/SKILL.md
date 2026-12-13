@@ -91,7 +91,8 @@ touched, and `--top` limits how many scenes.
 run; `--apply` writes the files. It has no JSON output; read its text.
 
 **Check the setup.** `fss doctor --format json` checks the config, database,
-output directory, Stash connection and network.
+output directory, Stash connection and network. Each check has a `status` of
+`ok`, `warn` or `fail`; only `fail` is a problem and makes the exit code 1.
 
 ## Ask before you do any of these
 

@@ -234,7 +234,10 @@ func TestMCPCompareCreator(t *testing.T) {
 }
 
 func TestMCPDoctorAndVersion(t *testing.T) {
-	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1") // keeps the egress check off the network
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+	prevEgress := egressURL
+	t.Cleanup(func() { egressURL = prevEgress })
+	egressURL = "http://127.0.0.1:1/zen" // keeps the egress check off the network
 	prev, pb := fetchLatestRelease, buildVersion
 	t.Cleanup(func() { fetchLatestRelease, buildVersion = prev, pb })
 	buildVersion = "v1.0.0"
@@ -251,6 +254,11 @@ func TestMCPDoctorAndVersion(t *testing.T) {
 	f.callOK(t, "doctor", nil, &d)
 	if len(d.Checks) == 0 {
 		t.Errorf("doctor = %+v", d)
+	}
+	for _, c := range d.Checks {
+		if c.Status == "" || c.OK != (c.Status != statusFail) {
+			t.Errorf("check %q: ok=%v status=%q", c.Name, c.OK, c.Status)
+		}
 	}
 }
 

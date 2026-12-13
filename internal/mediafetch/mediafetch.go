@@ -68,10 +68,23 @@ func Fetch(ctx context.Context, client *http.Client, rawURL string, allowPrivate
 	}
 
 	ct := strings.ToLower(http.DetectContentType(data))
+	if isAVIF(data) {
+		ct = "image/avif"
+	}
 	if !allowedImageTypes[ct] {
 		return Asset{}, fmt.Errorf("response is %s, not a supported image", ct)
 	}
 	return Asset{Data: data, ContentType: ct}, nil
+}
+
+// isAVIF checks for an ISO BMFF ftyp box whose major brand is avif or avis;
+// http.DetectContentType does not know the format.
+func isAVIF(b []byte) bool {
+	if len(b) < 12 || string(b[4:8]) != "ftyp" {
+		return false
+	}
+	brand := string(b[8:12])
+	return brand == "avif" || brand == "avis"
 }
 
 var allowedImageTypes = map[string]bool{

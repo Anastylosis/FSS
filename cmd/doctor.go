@@ -2,9 +2,13 @@ package cmd
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -35,8 +39,11 @@ func init() {
 type doctorCheck struct {
 	Section string `json:"section"`
 	Name    string `json:"name"`
-	OK      bool   `json:"ok"`
-	Detail  string `json:"detail,omitempty"`
+	// OK is false only for a failed check; a warning keeps it true.
+	OK bool `json:"ok"`
+	// Status is "ok", "warn" or "fail".
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
 	// Acknowledged lists history flags covered by `fss doctor --ack`; they
 	// are in Detail too and do not fail the check.
 	Acknowledged []string `json:"acknowledged,omitempty"`
@@ -44,6 +51,12 @@ type doctorCheck struct {
 	// removed whose JSON file is still in out_dir.
 	Notes []string `json:"notes,omitempty"`
 }
+
+const (
+	statusOK   = "ok"
+	statusWarn = "warn"
+	statusFail = "fail"
+)
 
 type doctorOpts struct {
 	prune bool
@@ -53,8 +66,18 @@ type doctorOpts struct {
 }
 
 type doctorResult struct {
-	AllOK  bool          `json:"allOk"`
+	AllOK  bool          `json:"allOk"` // false only when a check failed
 	Checks []doctorCheck `json:"checks"`
+}
+
+// hasWarnings reports whether a passing run carried a warn check.
+func (r doctorResult) hasWarnings() bool {
+	for _, c := range r.Checks {
+		if c.Status == statusWarn {
+			return true
+		}
+	}
+	return false
 }
 
 func doctorOptsFrom(cmd *cobra.Command) doctorOpts {
@@ -82,9 +105,12 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 	}
 	w := o.w
 	_, _ = fmt.Fprintln(w)
-	if res.AllOK {
+	switch {
+	case res.AllOK && res.hasWarnings():
+		_, _ = fmt.Fprintln(w, "Passed with warnings — see above.")
+	case res.AllOK:
 		_, _ = fmt.Fprintln(w, "All checks passed.")
-	} else {
+	default:
 		_, _ = fmt.Fprintln(w, "Some checks failed — see above.")
 		return &exitError{code: ExitFailure, err: errors.New("one or more doctor checks failed"), reported: true}
 	}
@@ -107,11 +133,14 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 		_, _ = fmt.Fprintln(w, name+":")
 	}
 
-	check := func(name string, fn func() (string, bool)) {
-		detail, ok := fn()
-		checks = append(checks, doctorCheck{Section: current, Name: name, OK: ok, Detail: detail})
+	checkS := func(name string, fn func() (string, string)) {
+		detail, st := fn()
+		checks = append(checks, doctorCheck{Section: current, Name: name, OK: st != statusFail, Status: st, Detail: detail})
 		status := "ok"
-		if !ok {
+		switch st {
+		case statusWarn:
+			status = "warn"
+		case statusFail:
 			status = "FAIL"
 			allOK = false
 		}
@@ -122,13 +151,20 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 		}
 	}
 
+	check := func(name string, fn func() (string, bool)) {
+		checkS(name, func() (string, string) {
+			d, ok := fn()
+			return d, passOrFail(ok)
+		})
+	}
+
 	section("Config")
-	check("config file", func() (string, bool) {
+	checkS("config file", func() (string, string) {
 		path := config.DefaultPath()
 		if _, err := os.Stat(path); err != nil {
-			return path + " — not found", false
+			return path + " — not found", statusWarn
 		}
-		return path, true
+		return path, statusOK
 	})
 	check("scrapers registered", func() (string, bool) {
 		all := scraper.All()
@@ -136,7 +172,7 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 	})
 
 	section("Database")
-	check("SQLite", func() (string, bool) { return sqliteCheck(c) })
+	checkS("SQLite", func() (string, string) { return sqliteCheck(c) })
 	check("active store", func() (string, bool) {
 		// What `fss scrape` writes to. Distinct from the "SQLite" check above,
 		// which only says whether a configured database is reachable — a
@@ -158,7 +194,10 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 	var storeNotes []string
 	check("store contents", func() (string, bool) {
 		db, _, err := openConfiguredDB(c)
-		if err != nil || db == nil {
+		if err != nil {
+			return err.Error(), false
+		}
+		if db == nil {
 			// Nothing to compare against. Not a failure: the flat store on its
 			// own is still the supported default.
 			return "no database to compare against", true
@@ -170,6 +209,10 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 			dir = c.OutDir
 		}
 		flat, broken, names, err := scanFlat(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			// A database-only setup has no out_dir to compare.
+			flat, broken, names, err = studioInventory{}, nil, nil, nil
+		}
 		if err != nil {
 			return err.Error(), false
 		}
@@ -202,7 +245,10 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 	checks[len(checks)-1].Notes = storeNotes
 	check("junction foreign keys", func() (string, bool) {
 		db, _, err := openConfiguredDB(c)
-		if err != nil || db == nil {
+		if err != nil {
+			return err.Error(), false
+		}
+		if db == nil {
 			return "no database", true
 		}
 		defer func() { _ = db.Close() }()
@@ -217,7 +263,10 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 	})
 	check("vocabulary", func() (string, bool) {
 		db, _, err := openConfiguredDB(c)
-		if err != nil || db == nil {
+		if err != nil {
+			return err.Error(), false
+		}
+		if db == nil {
 			return "no database", true
 		}
 		defer func() { _ = db.Close() }()
@@ -245,26 +294,33 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 		}
 		return "pruned " + describeCounts(removed), true
 	})
-	check("output directory", func() (string, bool) {
+	checkS("output directory", func() (string, string) {
 		dir := "."
 		if c != nil && c.OutDir != "" {
 			dir = c.OutDir
 		}
+		// Scenes live in the database, so a missing out_dir only matters for JSON.
+		bad := statusFail
+		if c != nil {
+			if p, set := c.DBSetting(); set && p != "" {
+				bad = statusWarn
+			}
+		}
 		info, err := os.Stat(dir)
 		if err != nil {
-			return dir + " — not found", false
+			return dir + " — not found", bad
 		}
 		if !info.IsDir() {
-			return dir + " — not a directory", false
+			return dir + " — not a directory", bad
 		}
 		f, err := os.CreateTemp(dir, ".fss-doctor-*")
 		if err != nil {
-			return dir + " — not writable", false
+			return dir + " — not writable", bad
 		}
 		name := f.Name()
 		_ = f.Close()
 		_ = os.Remove(name)
-		return dir, true
+		return dir, statusOK
 	})
 
 	// Shown only once there is a history, so a store that never ran a scrape
@@ -293,18 +349,7 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 	}
 
 	section("Stash")
-	check("stash connection", func() (string, bool) {
-		u := stashURLFor(c, o.stash)
-		if u == "" {
-			return "not configured", true
-		}
-		pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		defer cancel()
-		if err := stashClientFor(c, o.stash).Ping(pctx); err != nil {
-			return u + " — not reachable", false
-		}
-		return u, true
-	})
+	checkS("stash connection", func() (string, string) { return stashCheck(ctx, c, o.stash) })
 
 	section("Tools")
 	check("ffprobe", func() (string, bool) {
@@ -316,20 +361,7 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 	})
 
 	section("Network")
-	check("HTTP egress", func() (string, bool) {
-		hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		client := &http.Client{Timeout: 10 * time.Second}
-		resp, err := httpx.Do(hctx, client, httpx.Request{
-			URL:         "https://api.github.com/zen",
-			MaxAttempts: 1,
-		})
-		if err != nil {
-			return err.Error(), false
-		}
-		_ = resp.Body.Close()
-		return "github.com reachable", true
-	})
+	checkS("HTTP egress", func() (string, string) { return egressCheck(ctx) })
 
 	return doctorResult{AllOK: allOK, Checks: checks}
 }
@@ -370,29 +402,95 @@ func describeCounts(counts map[string]int) string {
 }
 
 // sqliteCheck reports whether the configured database exists and has every table.
-func sqliteCheck(c *config.Config) (string, bool) {
+func sqliteCheck(c *config.Config) (string, string) {
 	dbPath := ""
 	if c != nil {
 		dbPath, _ = c.DBSetting()
 	}
 	if dbPath == "" {
-		return "disabled (flat JSON mode)", true
+		return "disabled (flat JSON mode)", statusOK
 	}
 	dbPath = config.ResolveDBPath(dbPath)
 	if dbMissing(dbPath) {
-		return dbPath + " — does not exist yet; `fss scrape` or `fss import` with --db creates it", false
+		return dbPath + " — does not exist yet; `fss scrape` or `fss import` with --db creates it", statusWarn
 	}
 	s, err := store.NewSQLite(dbPath)
 	if err != nil {
-		return dbPath + " — " + err.Error(), false
+		return dbPath + " — " + err.Error(), statusFail
 	}
 	defer func() { _ = s.Close() }()
 	missing, err := s.MissingTables()
 	if err != nil {
-		return dbPath + " — " + err.Error(), false
+		return dbPath + " — " + err.Error(), statusFail
 	}
 	if len(missing) > 0 {
-		return dbPath + " — missing table(s): " + strings.Join(missing, ", "), false
+		return dbPath + " — missing table(s): " + strings.Join(missing, ", "), statusFail
 	}
-	return dbPath, true
+	return dbPath, statusOK
+}
+
+// egressURL is what the network check fetches; tests point it elsewhere.
+var egressURL = "https://api.github.com/zen"
+
+func passOrFail(ok bool) string {
+	if ok {
+		return statusOK
+	}
+	return statusFail
+}
+
+// unreachable reports a failure to reach the network at all (no route, DNS,
+// refused, timeout). A reply with an HTTP status, or a certificate problem,
+// means something answered and is not "offline".
+func unreachable(err error) bool {
+	var se *httpx.StatusError
+	if errors.As(err, &se) {
+		return false
+	}
+	var cv *tls.CertificateVerificationError
+	var ua x509.UnknownAuthorityError
+	var ci x509.CertificateInvalidError
+	var hn x509.HostnameError
+	if errors.As(err, &cv) || errors.As(err, &ua) || errors.As(err, &ci) || errors.As(err, &hn) {
+		return false
+	}
+	var op *net.OpError
+	var dns *net.DNSError
+	return errors.As(err, &op) || errors.As(err, &dns) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// defaultStashURL mirrors the config default, which is set even when the
+// operator has no Stash.
+const defaultStashURL = "http://localhost:9999"
+
+func stashCheck(ctx context.Context, c *config.Config, o stashOpts) (string, string) {
+	u := stashURLFor(c, o)
+	if u == "" {
+		return "not configured", statusOK
+	}
+	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := stashClientFor(c, o).Ping(pctx); err != nil {
+		// The built-in default answers only for operators who run Stash.
+		if o.url == "" && u == defaultStashURL {
+			return u + " — not reachable (the default; set stash.url if you use Stash)", statusWarn
+		}
+		return u + " — not reachable", statusFail
+	}
+	return u, statusOK
+}
+
+func egressCheck(ctx context.Context) (string, string) {
+	hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := httpx.Do(hctx, client, httpx.Request{URL: egressURL, MaxAttempts: 1})
+	if err != nil {
+		if unreachable(err) {
+			return err.Error(), statusWarn
+		}
+		return err.Error(), statusFail
+	}
+	_ = resp.Body.Close()
+	return "github.com reachable", statusOK
 }

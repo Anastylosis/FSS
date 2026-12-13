@@ -418,3 +418,26 @@ func TestFetchRefusesRebindingNameEndToEnd(t *testing.T) {
 		t.Fatalf("err=%v hits=%d", err, hits)
 	}
 }
+
+func TestFetchAcceptsAVIF(t *testing.T) {
+	avif := append([]byte{0, 0, 0, 0x18}, []byte("ftypavif\x00\x00\x00\x00avifmif1")...)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(avif)
+	}))
+	defer ts.Close()
+	asset, err := Fetch(context.Background(), ts.Client(), ts.URL+"/a.avif", true)
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if asset.ContentType != "image/avif" {
+		t.Errorf("type = %q", asset.ContentType)
+	}
+}
+
+func TestIsAVIFRejectsOtherBrands(t *testing.T) {
+	for _, b := range []string{"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00", "\x00\x00\x00\x18ftyphevc\x00\x00\x00\x00", "short"} {
+		if isAVIF([]byte(b)) {
+			t.Errorf("isAVIF(%q) = true", b)
+		}
+	}
+}

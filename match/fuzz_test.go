@@ -16,6 +16,9 @@ func FuzzNormalize(f *testing.F) {
 	f.Add("Привет Мир") // Cyrillic — must survive, not be stripped to ASCII
 	f.Add("日本語のタイトル")   // CJK
 	f.Add("ﺡ")          // Arabic presentation form (regression: kept as a letter)
+	f.Add("ガギ")         // kana voicing marks must survive
+	f.Add("ทิศ")        // Thai vowel signs
+	f.Add("İstanbul")   // lowercasing creates a combining mark
 	f.Add("\xf7û")      // invalid UTF-8 + accented letter (idempotency regression)
 
 	f.Fuzz(func(t *testing.T, s string) {
@@ -31,7 +34,7 @@ func FuzzNormalize(f *testing.F) {
 		// output holds only lowercase letters, digits, and single spaces.
 		for _, r := range out {
 			switch {
-			case r == ' ', unicode.IsDigit(r):
+			case r == ' ', unicode.IsDigit(r), unicode.IsMark(r):
 				// allowed
 			case unicode.IsLetter(r):
 				if r != unicode.ToLower(r) {

@@ -8,6 +8,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/scraper"
@@ -31,6 +33,7 @@ func NewRetryClient(timeout time.Duration) *http.Client {
 			attempts: 3,
 			timeout:  timeout,
 		},
+		CheckRedirect: sameHostRedirect,
 	}
 }
 
@@ -44,8 +47,82 @@ func NewGraphQLRetryClient(timeout time.Duration) *http.Client {
 			timeout:    timeout,
 			idempotent: graphQLQuery,
 		},
+		CheckRedirect: sameHostRedirect,
 	}
 }
+
+// sameHostRedirect refuses a redirect to another origin so custom headers such
+// as Stash's ApiKey, which net/http would forward, never leave the host. A
+// same-host path redirect and an http to https upgrade are allowed.
+func sameHostRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	first := via[0].URL
+	if req.URL.Hostname() != first.Hostname() || !samePort(first, req.URL) {
+		return fmt.Errorf("refusing redirect to another host (%s); check the Stash URL", req.URL.Host)
+	}
+	return nil
+}
+
+func samePort(from, to *url.URL) bool {
+	if from.Scheme == "http" && to.Scheme == "https" && from.Port() == "" && to.Port() == "" {
+		return true
+	}
+	return portOf(from) == portOf(to)
+}
+
+func portOf(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
+// RedactError returns err with the query string of every *url.Error URL in its
+// message masked, keeping the chain for errors.Is and errors.As.
+func RedactError(err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	out := msg
+	var walk func(error)
+	walk = func(e error) {
+		// The walk visits every node itself, so no errors.As here.
+		if ue, ok := e.(*url.Error); ok && ue.URL != "" { //nolint:errorlint
+			if r := redactURL(ue.URL); r != ue.URL {
+				out = strings.ReplaceAll(out, ue.URL, r)
+			}
+		}
+		switch x := e.(type) { //nolint:errorlint
+		case interface{ Unwrap() []error }:
+			for _, c := range x.Unwrap() {
+				walk(c)
+			}
+		case interface{ Unwrap() error }:
+			if c := x.Unwrap(); c != nil {
+				walk(c)
+			}
+		}
+	}
+	walk(err)
+	if out == msg {
+		return err
+	}
+	return &redactedError{msg: out, err: err}
+}
+
+type redactedError struct {
+	msg string
+	err error
+}
+
+func (e *redactedError) Error() string { return e.msg }
+func (e *redactedError) Unwrap() error { return e.err }
 
 func idempotentMethod(m string) bool {
 	switch m {
@@ -104,9 +181,12 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	var attemptErrs []error
+	var retryAfter time.Duration
 	for attempt := 0; attempt < t.attempts; attempt++ {
 		if attempt > 0 {
-			if err := sleep(req.Context(), jitter(time.Duration(attempt)*backoffBase)); err != nil {
+			wait := max(jitter(time.Duration(attempt)*backoffBase), retryAfter)
+			retryAfter = 0
+			if err := sleep(req.Context(), wait); err != nil {
 				return nil, errors.Join(append(attemptErrs, err)...)
 			}
 		}
@@ -140,6 +220,9 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return resp, nil
 		}
 
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+			retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
+		}
 		drainAndClose(resp)
 		cancel()
 		attemptErrs = append(attemptErrs, fmt.Errorf("attempt %d: %w", attempt+1, &StatusError{StatusCode: resp.StatusCode}))

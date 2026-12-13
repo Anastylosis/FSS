@@ -558,3 +558,38 @@ func TestFindVideosSkipsUnreadableDirectory(t *testing.T) {
 		t.Fatalf("FindVideos = %v, %v", videos, err)
 	}
 }
+
+func TestFindVideosSymlinkedRoot(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "real")
+	if err := os.MkdirAll(filepath.Join(target, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"a.mp4", filepath.Join("sub", "b.mkv")} {
+		if err := os.WriteFile(filepath.Join(target, f), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+	// A symlinked directory inside the tree stays unfollowed.
+	if err := os.Symlink(target, filepath.Join(target, "loop")); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+
+	videos, err := FindVideos(link)
+	if err != nil {
+		t.Fatalf("FindVideos: %v", err)
+	}
+	want := []string{filepath.Join(link, "a.mp4"), filepath.Join(link, "sub", "b.mkv")}
+	if len(videos) != len(want) {
+		t.Fatalf("videos = %v, want %v", videos, want)
+	}
+	for i := range want {
+		if videos[i] != want[i] {
+			t.Errorf("videos[%d] = %q, want %q", i, videos[i], want[i])
+		}
+	}
+}

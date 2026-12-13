@@ -100,7 +100,7 @@ func toJSONError(err error) *jsonError {
 	if err == nil {
 		return nil
 	}
-	je := &jsonError{Code: codeError, Message: err.Error()}
+	je := &jsonError{Code: codeError, Message: httpx.RedactError(err).Error()}
 	var ce *codedError
 	var se *httpx.StatusError
 	switch {

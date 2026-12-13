@@ -50,6 +50,15 @@ func TestNormalize(t *testing.T) {
 		// rather than normalizing to an empty string.
 		{"日本語 Title", "日本語 title"},
 		{"Привет Мир", "привет мир"},
+		// Marks are folded only after a Latin base; other scripts keep theirs.
+		{"ガギグ", "ガギグ"},
+		{"か\u3099", "が"},
+		{"Йога и Ёлка", "йога и ёлка"},
+		{"ทิศทาง", "ทิศทาง"},
+		{"हिन्दी फ़िल्म", "हिन्दी फ़िल्म"},
+		{"Café ガギ Йога", "cafe ガギ йога"},
+		{"e\u0301cole", "ecole"},
+		{"İstanbul", "istanbul"},
 	}
 	for _, c := range cases {
 		got := Normalize(c.input)
@@ -507,6 +516,37 @@ func TestMatchTrailingNumberSkippedWithoutDuration(t *testing.T) {
 	r := idx.Match("[Site] - Rachel - 108.mp4", 0)
 	if r.Confidence != MatchNone {
 		t.Errorf("confidence = %v, want NONE (pass 3 requires duration)", r.Confidence)
+	}
+}
+
+func TestMatchTrailingNumberRequiresKnownSceneDuration(t *testing.T) {
+	idx := BuildIndex([]models.Scene{
+		scene("1", "site", "Marsha 1"), // duration unknown
+	})
+	r := idx.Match("[Site] - Marsha - 042.mp4", 600)
+	if r.Confidence != MatchNone {
+		t.Errorf("confidence = %v, want NONE (pass 3 needs a known scene duration)", r.Confidence)
+	}
+
+	// A known, close duration still matches.
+	idx = BuildIndex([]models.Scene{sceneWithDuration("1", "site", "Marsha 1", 600)})
+	if r := idx.Match("[Site] - Marsha - 042.mp4", 600); r.Confidence != MatchSubstring {
+		t.Errorf("confidence = %v, want SUBSTR", r.Confidence)
+	}
+	// Known but distant duration does not.
+	if r := idx.Match("[Site] - Marsha - 042.mp4", 1500); r.Confidence != MatchNone {
+		t.Errorf("confidence = %v, want NONE", r.Confidence)
+	}
+}
+
+func TestMatchUnknownSceneDurationStillMatchesInEarlierPasses(t *testing.T) {
+	idx := BuildIndex([]models.Scene{scene("1", "site", "Marsha Rides")})
+	if r := idx.Match("Marsha Rides.mp4", 600); r.Confidence != MatchExact {
+		t.Errorf("pass 1 confidence = %v, want EXACT", r.Confidence)
+	}
+	idx = BuildIndex([]models.Scene{scene("1", "site", "Step Marsha Rides")})
+	if r := idx.Match("Marsha Rides.mp4", 600); r.Confidence != MatchExact {
+		t.Errorf("pass 2 confidence = %v, want EXACT", r.Confidence)
 	}
 }
 
