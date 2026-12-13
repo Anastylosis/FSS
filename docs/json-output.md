@@ -258,11 +258,17 @@ describes; `--brief` leaves out `description`, `priceHistory`, `tags`,
 ## doctor
 
 ```json
-{"allOk":false,"checks":[{"section":"Config","name":"config file","ok":true,"detail":"/home/…/config.yaml"}]}
+{"allOk":true,"checks":[{"section":"Config","name":"config file","ok":true,"status":"ok","detail":"/home/…/config.yaml"}]}
 ```
 
-When a check fails, the result is still filled in, `ok` is false and the exit
-code is 1.
+Each check has a `status` of `"ok"`, `"warn"` or `"fail"`. `ok` is true for
+`ok` and `warn` and false only for `fail`, so a reader that looks at `ok` alone
+still sees only failures. A warning is something a healthy install meets: no
+config file, no network for the `HTTP egress` check, a missing `out_dir` when a
+`db:` is configured, a configured database that does not exist yet. `allOk` is
+false only when a check failed. When one does, the result is still filled in,
+the envelope's `ok` is false and the exit code is 1; with only warnings the
+exit code is 0.
 
 Once scrapes have been recorded, a `Scrape history` section adds the checks
 `fill rates`, `scene counts` and `run outcomes`; a store with no history has

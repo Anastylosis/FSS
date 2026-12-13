@@ -263,6 +263,7 @@ func TestGoldenDoctor(t *testing.T) {
 		m := c.(map[string]any)
 		if doctorVolatile[m["name"].(string)] {
 			m["ok"] = true
+			m["status"] = "ok"
 			delete(m, "detail")
 		}
 	}
@@ -288,7 +289,7 @@ func TestGoldenDoctor(t *testing.T) {
 				l = "  " + name + " <volatile>"
 			}
 		}
-		if l == "All checks passed." || l == "Some checks failed — see above." {
+		if l == "All checks passed." || l == "Passed with warnings — see above." || l == "Some checks failed — see above." {
 			l = "<verdict>"
 		}
 		lines = append(lines, l)

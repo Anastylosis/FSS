@@ -143,7 +143,7 @@ Without the flags below it prints every studio, oldest first. Giving any of them
 
 Text output in paged mode ends with an `N of TOTAL` line.
 
-A database that does not exist yet is listed as empty and is **not** created. `fss scenes --db` on one is an error ("no studios tracked in …", `ok: false`, exit 1), as is `fss export` (`invalid_args`); neither creates it. `fss doctor` reports a configured database that does not exist yet as a failed `SQLite` check and creates nothing. `scrape` and `import` create the database, and so may `forget --restore --apply`, which writes to it.
+A database that does not exist yet is listed as empty and is **not** created. `fss scenes --db` on one is an error ("no studios tracked in …", `ok: false`, exit 1), as is `fss export` (`invalid_args`); neither creates it. `fss doctor` reports a configured database that does not exist yet as a `SQLite` warning and creates nothing. `scrape` and `import` create the database, and so may `forget --restore --apply`, which writes to it.
 
 ### `fss creators`
 
@@ -427,6 +427,15 @@ Checks environment health: config file, scraper registry, database writability, 
 | `--prune` | bool | false | Delete performer/tag/category rows no scene references any more |
 | `--ack` | string, repeatable | | Acknowledge a studio's flagged scrape history instead of running the checks; see below |
 | `--format` | string | `text` | `json` for every check as JSON on stdout. See [json-output.md](json-output.md#doctor) |
+
+Each check is `ok`, `warn` or `FAIL`. Only a failure makes the exit code 1; the last line reads `All checks passed.`, `Passed with warnings — see above.` or `Some checks failed — see above.`. These are warnings, not failures, because a healthy install meets them:
+
+- no config file (defaults apply);
+- no network: `HTTP egress` cannot reach GitHub (no route, DNS failure, timeout). A reply with an HTTP error status or a certificate error is still a failure;
+- a configured `db:` and an `out_dir` that is missing or unwritable, since scenes are stored in the database;
+- a configured database that does not exist yet (`scrape` or `import` creates it).
+
+A Stash URL you set that does not answer stays a failure (the built-in default `http://localhost:9999` not answering is only a warning), as does a database that exists but cannot be opened (`store contents`, `junction foreign keys` and `vocabulary` report the error).
 
 The `vocabulary` check counts entity rows nothing links to. `Save` deletes a scene's junction rows but never the shared `performers`/`tags`/`categories` rows they pointed at — the entity may still belong to another studio, and proving otherwise costs a full scan of the junction table, which is exactly what `Save`'s content-hash short-circuit exists to avoid (recording one new scene in a 59k-scene studio once issued about 296,000 statements). So they accumulate, and this is where they get cleared.
 
