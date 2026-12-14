@@ -440,3 +440,33 @@ func TestRunKeepsSceneWhenTheDetailPageFails(t *testing.T) {
 		t.Errorf("got %d errors, want the detail failure reported", len(errs))
 	}
 }
+
+// A chunk whose context ends before every detail was dispatched must not hand
+// back the zero-valued slots.
+func TestFetchChunkDropsSlotsNeverFilled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+		<-r.Context().Done()
+	}))
+	defer ts.Close()
+
+	s := New(sites[0])
+	s.Client = ts.Client()
+	s.base = ts.URL
+	refs := make([]sceneRef, 5)
+	for i := range refs {
+		refs[i] = sceneRef{id: strconv.Itoa(i + 1), url: fmt.Sprintf("%s/%d/x-streaming-scene-video.html", ts.URL, i+1)}
+	}
+	out := make(chan scraper.SceneResult, 16)
+	scenes := s.fetchChunk(ctx, refs, "https://example.com/", 1, 0, out)
+	if len(scenes) == len(refs) {
+		t.Errorf("got %d scenes, want the undispatched slots dropped", len(scenes))
+	}
+	for _, sc := range scenes {
+		if sc.ID == "" {
+			t.Error("a scene with an empty ID was returned")
+		}
+	}
+}

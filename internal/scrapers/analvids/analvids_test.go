@@ -262,3 +262,25 @@ func TestMatchesURL(t *testing.T) {
 		}
 	}
 }
+
+// A cancelled context must mark every unfilled slot as an error, never leave
+// a zero value that reads as a successful scene.
+func TestFetchDetailsMarksUnfilledSlotsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+		<-r.Context().Done()
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	entries := make([]listEntry, 5)
+	for i := range entries {
+		entries[i] = listEntry{id: fmt.Sprint(i + 1), url: fmt.Sprintf("/watch/%d/x", i+1)}
+	}
+	for i, r := range s.fetchDetails(ctx, entries, 1, 0, ts.URL) {
+		if r.Err == nil && r.Scene.ID == "" {
+			t.Errorf("slot %d is an empty scene with no error", i)
+		}
+	}
+}

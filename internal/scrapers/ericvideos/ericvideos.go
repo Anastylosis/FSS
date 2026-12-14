@@ -238,10 +238,7 @@ func (s *Scraper) castByVideo(ctx context.Context, opts scraper.ListOpts) (map[s
 	}
 	scraper.Debugf(1, "ericvideos: resolving cast from %d actor pages", len(actors))
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = defaultWorkers
-	}
+	workers := scraper.WorkerCount(opts, defaultWorkers)
 	type job struct{ id, name string }
 	jobs := make(chan job)
 	var mu sync.Mutex
@@ -251,6 +248,9 @@ func (s *Scraper) castByVideo(ctx context.Context, opts scraper.ListOpts) (map[s
 		go func() {
 			defer wg.Done()
 			for j := range jobs {
+				if !scraper.Pace(ctx, opts.Delay) {
+					return
+				}
 				page, err := s.fetchPage(ctx, fmt.Sprintf("%s/EN/acteurs/%s/%s", s.base, j.id, j.name))
 				if err != nil {
 					if ctx.Err() == nil {

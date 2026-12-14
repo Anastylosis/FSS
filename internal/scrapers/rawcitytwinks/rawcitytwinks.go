@@ -135,6 +135,11 @@ func (s *Scraper) walkListing(ctx context.Context, opts scraper.ListOpts) ([]car
 		scraper.Debugf(1, "rawcitytwinks: fetching page %d", page)
 		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
+			// Some tours answer 404 past the last page instead of an empty one.
+			var se *httpx.StatusError
+			if page > 1 && errors.As(err, &se) && se.StatusCode == http.StatusNotFound {
+				return cards, nil
+			}
 			return cards, fmt.Errorf("page %d: %w", page, err)
 		}
 		found := parseCards(body)
@@ -233,10 +238,7 @@ func (s *Scraper) castBySlug(ctx context.Context, slugs []string, opts scraper.L
 	if len(slugs) > maxModelPages {
 		slugs = slugs[:maxModelPages]
 	}
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 3
-	}
+	workers := scraper.WorkerCount(opts, 3)
 	scraper.Debugf(1, "rawcitytwinks: resolving cast from %d model pages with %d workers", len(slugs), workers)
 
 	var mu sync.Mutex
@@ -247,6 +249,9 @@ func (s *Scraper) castBySlug(ctx context.Context, slugs []string, opts scraper.L
 		go func() {
 			defer wg.Done()
 			for slug := range work {
+				if !scraper.Pace(ctx, opts.Delay) {
+					return
+				}
 				body, err := s.fetchPage(ctx, fmt.Sprintf("%s/tour/models/%s.html", s.base, slug))
 				if err != nil {
 					if ctx.Err() == nil {

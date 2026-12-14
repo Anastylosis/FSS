@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -405,8 +406,10 @@ func (w *walk) total() int {
 	return perPage * w.lastPage
 }
 
-func (s *Scraper) fetchChunk(ctx context.Context, refs []sceneRef, studioURL string, workers int, delay time.Duration, out chan<- scraper.SceneResult) []models.Scene {
-	scenes := make([]models.Scene, len(refs))
+func (s *Scraper) fetchChunk(ctx context.Context, refs []sceneRef, studioURL string, workers int, delay time.Duration, out chan<- scraper.SceneResult) (scenes []models.Scene) {
+	scenes = make([]models.Scene, len(refs))
+	// Slots never dispatched after a cancel stay zero; they must not be emitted.
+	defer func() { scenes = slices.DeleteFunc(scenes, func(sc models.Scene) bool { return sc.ID == "" }) }()
 	failed := make([]error, len(refs))
 
 	jobs := make(chan int)

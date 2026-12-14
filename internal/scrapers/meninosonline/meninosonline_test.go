@@ -259,3 +259,30 @@ func TestRunKeepsSceneWhenTheDetailPageFails(t *testing.T) {
 		t.Errorf("got %d errors, want the detail failure reported", len(errs))
 	}
 }
+
+// Details never dispatched after a cancel must not come back as empty scenes.
+func TestFetchDetailsDropsSlotsNeverFilled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+		<-r.Context().Done()
+	}))
+	defer ts.Close()
+
+	s := &Scraper{Client: ts.Client(), base: ts.URL}
+	items := make([]listItem, 5)
+	for i := range items {
+		items[i] = listItem{slug: fmt.Sprintf("s%d", i)}
+	}
+	out := make(chan scraper.SceneResult, 16)
+	scenes := s.fetchDetails(ctx, items, "https://www.meninosonline.net/", 1, 0, out)
+	if len(scenes) == len(items) {
+		t.Errorf("got %d scenes, want the undispatched slots dropped", len(scenes))
+	}
+	for _, sc := range scenes {
+		if sc.ID == "" {
+			t.Error("a scene with an empty ID was returned")
+		}
+	}
+}
