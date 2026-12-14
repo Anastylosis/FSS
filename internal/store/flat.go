@@ -118,6 +118,12 @@ func (f *Flat) csvPath(studioURL string) string {
 //
 // Cross-process locking is unchanged: a different process still blocks, which is
 // the point of the lock.
+//
+// Re-entrancy belongs to this Flat value, not to a goroutine: every goroutine
+// using it shares the held lock. Any other handle on the same sidecar in this
+// process (a second Flat on the directory, a SQLite store beside it, LockFile)
+// waits as another process would; under Lock that wait never ends if this
+// process is the holder, so do not reach the same sidecar through two handles.
 func (f *Flat) Lock(key StudioKey) (io.Closer, error) {
 	return f.LockContext(context.Background(), key)
 }
