@@ -38,10 +38,15 @@ downstream.
 
 Commands that only read the database (`list-studios`, `creators`, `export`,
 `doctor` without `--prune` or `--ack`, and the scene-source loader) open it
-read-only: they never create the file, take no `.migrate.lock` and change no
-byte of it. A database older than the running build is the one exception; the
-first read after an upgrade migrates it, as a scrape would. A newer one is
-refused with a message to upgrade fss.
+read-only: they never create the file, take no `.migrate.lock` and change
+none of its data. On a database no scrape is writing, they leave the directory
+and the file as they found them, with no `-wal` or `-shm` file behind, and a
+database in a directory you cannot write to can still be read. A reader that
+closes after a scrape (or after a killed one) may, like any SQLite connection,
+move that scrape's already-committed changes from the `-wal` into the file and
+remove the sidecars. A database older than the
+running build is the one exception; the first read after an upgrade migrates
+it, as a scrape would. A newer one is refused with a message to upgrade fss.
 
 ---
 
@@ -208,8 +213,11 @@ Adds a `detail_missing INTEGER NOT NULL DEFAULT 0` column; no rows are
 rewritten, and existing scenes read back as complete. `content_hash` includes
 the mark only when it is set, so existing hashes stay valid and no scene is
 re-saved; a scene whose mark is later cleared changes hash and is rewritten.
-The migration checks `pragma_table_info` first, so a replay is harmless. An
-older build refuses the migrated database. What the mark means, and when it is
+The migration checks `pragma_table_info` first, so a replay is harmless.
+fss 1.35.0 and newer refuse the migrated database; an older build opens and
+writes it without knowing the column, so do not use one on it. `Save` compares
+the stored mark as well as the hash, so a mark such a build left on a scene it
+rewrote as complete is cleared by the next save. What the mark means, and when it is
 set and cleared, is in [metadata.md](metadata.md#scene-lifetime-fields).
 
 ### Migration 12 adds `scrape_runs`
@@ -273,8 +281,19 @@ Migration 10:
   (`CanonicalStudioURL` was not idempotent for URLs such as `https://x.com/a//`;
   it now is, pinned by `FuzzCanonicalStudioURLIdempotent`).
 
+A database last written by fss 1.28.1 or older (schema 2 or lower) runs
+migration 9 for the first time on upgrade. Since fss 1.37.0 migration 9 itself
+keeps only the winning row's performers, tags, categories and external IDs, as
+above; before that, such a database kept the union, because migration 9 had
+already canonicalised every URL and migration 10 found no collision left to
+repair. Price history is still merged from every variant. Databases that
+already ran migration 9 are not touched again. A database written by each
+released schema (0, 1, 2, 9 and 11) is checked in under
+`internal/store/testdata/migrations/` and migrated by
+`TestMigrationFromReleasedSchemas`.
+
 A database stamped with a schema version newer than the binary knows is refused
-with "upgrade fss", mirroring the flat store's refusal of a newer file: an older
+with "upgrade fss" (by fss 1.35.0 and newer; older builds have no such check), mirroring the flat store's refusal of a newer file: an older
 binary's `Save` would otherwise write rows the newer schema's invariants forbid.
 `fss doctor` checks that the junction tables still carry their cascade keys, so a
 future table rebuild cannot drop them silently.
@@ -467,6 +486,15 @@ keeps whatever mode it has. A save that finds the database busy even after the
 Read-only code opens an existing database with `store.OpenSQLiteExisting`, which
 never creates it, takes no lock file and does not migrate: it refuses a database
 older than the build (run a scrape or `fss import` against it once) or newer.
+Its connection refuses writes but is opened read-write, because only such a
+connection takes part in WAL locking properly and removes the `-wal` and `-shm`
+files when it is the last to close; a `mode=ro` connection creates them and
+cannot remove them. While a scrape writes, a reader sees the last committed
+state and never blocks the writer. In a directory it cannot write, it reads
+through existing sidecars, or with no `-wal` file present opens the file
+`immutable`: safe unless a user who can write there starts a scrape during
+the read. A database file it may not write (mode 0400) is still read, but
+SQLite then leaves `-wal` and `-shm` behind.
 `fss forget --restore` reads the `--all` database copy with `store.OpenSQLiteImmutable`, the same without any `-wal`/`-shm` file; a copy at an older schema version is read through a migrated temporary copy.
 
 ---

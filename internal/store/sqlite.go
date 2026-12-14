@@ -81,9 +81,21 @@ func createPrivate(path string) error {
 // OpenSQLiteExisting opens a database that must already exist and be at this
 // build's schema version. It never creates the file or its directory, takes no
 // lock file and runs no migration, so a read-only command cannot change a
-// database it only reads. The connection is read-only.
+// database it only reads. The connection refuses writes (query_only) but is
+// opened read-write: a mode=ro connection creates -wal and -shm and cannot
+// remove them, while this one takes part in WAL locking like any writer and,
+// if last to close, removes them.
 func OpenSQLiteExisting(path string) (*SQLite, error) {
-	return openExisting(path, false)
+	s, err := openExisting(path, "mode=rw&_pragma=query_only(1)")
+	if err == nil || !isReadOnlyDirectory(err) {
+		return s, err
+	}
+	// We cannot create a -wal here; with none present nothing is writing,
+	// short of a user with more rights starting a scrape mid-read.
+	if _, statErr := os.Stat(path + "-wal"); statErr == nil {
+		return openExisting(path, "mode=ro")
+	}
+	return openExisting(path, "immutable=1")
 }
 
 // OpenSQLiteImmutable is OpenSQLiteExisting for a file nothing else writes,
@@ -91,14 +103,14 @@ func OpenSQLiteExisting(path string) (*SQLite, error) {
 // -shm file, so opening leaves the directory as it was. Do not use it on a
 // database another process may be writing.
 func OpenSQLiteImmutable(path string) (*SQLite, error) {
-	return openExisting(path, true)
+	return openExisting(path, "immutable=1")
 }
 
-func openExisting(path string, immutable bool) (*SQLite, error) {
+func openExisting(path, mode string) (*SQLite, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
-	db, err := sql.Open("sqlite", existingDSN(path, immutable))
+	db, err := sql.Open("sqlite", existingDSN(path, mode))
 	if err != nil {
 		return nil, fmt.Errorf("opening sqlite %s: %w", path, err)
 	}
@@ -111,14 +123,19 @@ func openExisting(path string, immutable bool) (*SQLite, error) {
 	return s, nil
 }
 
-func existingDSN(path string, immutable bool) string {
+// existingDSN leaves out journal_mode and _txlock: a reader neither changes
+// the journal mode nor takes the write lock.
+func existingDSN(path, mode string) string {
 	dsn := sqliteDSN(path)
 	i := strings.Index(dsn, "?")
-	mode := "mode=ro"
-	if immutable {
-		mode = "immutable=1"
-	}
 	return dsn[:i] + "?" + mode + "&_pragma=busy_timeout(" + strconv.Itoa(busyTimeoutMS) + ")&_pragma=foreign_keys(1)"
+}
+
+// isReadOnlyDirectory reports SQLITE_READONLY_DIRECTORY: the -wal or -shm
+// file could not be created.
+func isReadOnlyDirectory(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && se.Code() == 1544
 }
 
 // ErrSchemaOlder and ErrSchemaNewer are what the read-only openers return for
@@ -498,7 +515,7 @@ func saveTx(tx *sql.Tx, studioURL string, scenes []models.Scene) error {
 	// delete, and capturing each row's content hash so unchanged scenes can be
 	// skipped below. Deliberately no joins — this must stay cheap.
 	rows, err := tx.Query(
-		`SELECT id, site_id, COALESCE(content_hash, ''), scraped_at FROM scenes WHERE studio_url = ?`,
+		`SELECT id, site_id, COALESCE(content_hash, ''), scraped_at, COALESCE(detail_missing, 0) FROM scenes WHERE studio_url = ?`,
 		studioURL)
 	if err != nil {
 		return fmt.Errorf("selecting existing scene keys: %w", err)
@@ -508,7 +525,7 @@ func saveTx(tx *sql.Tx, studioURL string, scenes []models.Scene) error {
 	for rows.Next() {
 		var k sceneKey
 		var st storedScene
-		if err := rows.Scan(&k.id, &k.siteID, &st.hash, &st.scrapedAt); err != nil {
+		if err := rows.Scan(&k.id, &k.siteID, &st.hash, &st.scrapedAt, &st.detailMissing); err != nil {
 			_ = rows.Close()
 			return fmt.Errorf("scanning scene key: %w", err)
 		}
@@ -561,7 +578,7 @@ func saveTx(tx *sql.Tx, studioURL string, scenes []models.Scene) error {
 
 	for _, sc := range scenes {
 		hash := sceneContentHash(sc)
-		if prev, ok := stored[sceneKey{id: sc.ID, siteID: sc.SiteID}]; ok && prev.hash == hash {
+		if prev, ok := stored[sceneKey{id: sc.ID, siteID: sc.SiteID}]; ok && prev.hash == hash && prev.detailMissing == sc.DetailMissing {
 			if now := timeStr(sc.ScrapedAt); now != prev.scrapedAt {
 				if _, err := sess.exec(touchSQL, now, sc.ID, sc.SiteID, sc.StudioURL); err != nil {
 					return fmt.Errorf("updating scraped_at for %s: %w", sc.ID, err)
@@ -594,6 +611,9 @@ type sceneKey struct {
 type storedScene struct {
 	hash      string
 	scrapedAt string
+	// Read beside the hash because fss before 1.35.0 opens a newer database
+	// and rewrites a row with the unmarked hash, leaving detail_missing set.
+	detailMissing bool
 }
 
 func (s *SQLite) MarkDeleted(key StudioKey, siteID string, ids []string) error {
