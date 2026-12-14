@@ -259,7 +259,7 @@ func TestRealImportOffer(t *testing.T) {
 	ctx := context.Background()
 	e := newRealEnv(t)
 	e.writeConfig(t, "out_dir: "+filepath.ToSlash(e.outDir)+"\n")
-	for name, body := range map[string]string{"a.json": studioA, "b.json": studioB, "fss-stashbox-changelog.json": "[]"} {
+	for name, body := range map[string]string{"a.json": studioA, "b.json": studioB, "fss-stashbox-changelog.json": "[]", "broken.json": "{"} {
 		if err := os.WriteFile(filepath.Join(e.outDir, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -278,7 +278,7 @@ func TestRealImportOffer(t *testing.T) {
 	sameTree(t, before, treeOf(t, e.tmp))
 
 	got, err := e.svc.ImportLibrary(ctx)
-	if err != nil || got.DryRun || got.Studios != 2 || len(got.Skipped) != 1 || !strings.Contains(got.Skipped[0].File, "changelog") {
+	if err != nil || got.DryRun || got.Studios != 2 || len(got.Skipped) != 1 || !strings.Contains(got.Skipped[0].File, "broken") {
 		t.Fatalf("import: %+v %v", got, err)
 	}
 	res, err := e.svc.ListStudios(ctx, fssrunner.StudiosQuery{Limit: 50})
