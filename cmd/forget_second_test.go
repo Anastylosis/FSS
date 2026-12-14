@@ -651,6 +651,15 @@ func TestForgetRestoreLeavesTheDatabaseCopyUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	cp := res.Database.Copy
+	if entries, err := os.ReadDir(filepath.Dir(cp)); err != nil {
+		t.Fatal(err)
+	} else {
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".lock") || strings.HasSuffix(e.Name(), "-wal") || strings.HasSuffix(e.Name(), "-shm") {
+				t.Errorf("trash holds %s", e.Name())
+			}
+		}
+	}
 	before, err := os.ReadFile(cp)
 	if err != nil {
 		t.Fatal(err)
@@ -676,5 +685,45 @@ func TestForgetRestoreLeavesTheDatabaseCopyUntouched(t *testing.T) {
 	}
 	if listAfter := names(); listAfter != listBefore {
 		t.Errorf("trash directory changed from %s to %s", listBefore, listAfter)
+	}
+}
+
+// A trash written before a schema change must still restore, and its copy must
+// stay as it was.
+func TestForgetRestoreReadsAnOlderDatabaseCopy(t *testing.T) {
+	forgetEnv(t)
+	path := filepath.Join(t.TempDir(), "fss.db")
+	seedForgetDB(t, path)
+	res, err := forgetCore(context.Background(), nil, forgetOpts{db: &path, all: true, apply: true, yes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := res.Database.Copy
+	raw, err := sql.Open("sqlite", cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`UPDATE schema_version SET version = version - 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.OpenSQLiteImmutable(cp); !errors.Is(err, store.ErrSchemaOlder) {
+		t.Fatalf("copy should read as older, got %v", err)
+	}
+	before, err := os.ReadFile(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := doRestore(t, forgetOpts{db: &path, apply: true}); err != nil {
+		t.Fatalf("restore from an older copy: %v", err)
+	}
+	after, err := os.ReadFile(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Error("restore modified the older database copy")
 	}
 }

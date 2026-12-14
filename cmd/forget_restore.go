@@ -134,13 +134,13 @@ func openRestorer(dir string, man trashManifest, apply bool) (*restorer, error) 
 		if err != nil {
 			return nil, err
 		}
-		backup, err := store.OpenSQLiteImmutable(p)
+		backup, closeBackup, err := openDBCopyForRead(p)
 		if err != nil {
 			rs.close()
 			return nil, fmt.Errorf("opening the database copy: %w", err)
 		}
 		rs.backup = backup
-		rs.closers = append(rs.closers, func() { _ = backup.Close() })
+		rs.closers = append(rs.closers, closeBackup)
 		runs, err := backup.Runs()
 		if err != nil {
 			rs.close()

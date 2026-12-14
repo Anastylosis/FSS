@@ -13,7 +13,6 @@ import (
 
 	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/creators"
-	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/output"
 )
@@ -200,7 +199,7 @@ func studioLastScraped(c *config.Config) map[string]time.Time {
 	if path == "" || dbMissing(path) {
 		return out
 	}
-	db, err := store.NewSQLite(path)
+	db, err := openDBForRead(path)
 	if err != nil {
 		return out
 	}

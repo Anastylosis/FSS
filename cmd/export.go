@@ -65,7 +65,7 @@ func runExport(cmd *cobra.Command, args []string) error {
 	if dbMissing(dbPath) {
 		return withCode(codeInvalidArgs, fmt.Errorf("the database %s does not exist; scrape or import with --db first", dbPath))
 	}
-	db, err := store.NewSQLite(dbPath)
+	db, err := openDBForRead(dbPath)
 	if err != nil {
 		return fmt.Errorf("opening database: %w", err)
 	}

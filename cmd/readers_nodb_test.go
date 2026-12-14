@@ -22,6 +22,10 @@ func TestReadersDoNotCreateTheDatabase(t *testing.T) {
 	}
 	dbPath := config.DefaultDBPath()
 	_ = os.RemoveAll(filepath.Dir(dbPath))
+	// Keep doctor's network check off the network: unreachable is only a warning.
+	egress := egressURL
+	t.Cleanup(func() { egressURL = egress })
+	egressURL = "http://127.0.0.1:1/zen"
 	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(dbPath)) })
 
 	cases := []struct {
@@ -37,8 +41,8 @@ func TestReadersDoNotCreateTheDatabase(t *testing.T) {
 		{args: []string{"scenes", "--db"}, wantErr: true},
 		{args: []string{"creators", "--creators-dir", t.TempDir()}},
 		{args: []string{"export", "--db", "--out-dir", t.TempDir()}, wantErr: true, contains: "does not exist"},
-		{args: []string{"doctor"}, wantErr: true, contains: "does not exist yet"},
-		{args: []string{"doctor", "--format", "json"}, wantErr: true, contains: "does not exist yet"},
+		{args: []string{"doctor"}, contains: "does not exist yet"},
+		{args: []string{"doctor", "--format", "json"}, contains: "does not exist yet"},
 	}
 	for _, tc := range cases {
 		out, err := runGolden(t, tc.args...)

@@ -48,7 +48,7 @@ func ackConfigs(t *testing.T) map[string]*config.Config {
 func seedRuns(t *testing.T, c *config.Config, url string, runs []store.RunRecord) {
 	t.Helper()
 	createDB(t, c)
-	st, done, err := runStoreFor(c)
+	st, done, err := runStoreFor(c, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestDoctorAckNothingFlaggedAndUnknown(t *testing.T) {
 			if err == nil || toJSONError(err).Code != codeInvalidArgs || !strings.Contains(err.Error(), "https://nope.example") {
 				t.Fatalf("err = %v", err)
 			}
-			st, done, _ := runStoreFor(c)
+			st, done, _ := runStoreFor(c, false)
 			defer done()
 			if acks, err := st.RunAcks(); err != nil || len(acks) != 0 {
 				t.Errorf("acks = %+v, err %v", acks, err)

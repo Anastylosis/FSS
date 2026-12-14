@@ -101,7 +101,7 @@ func loadScenesFromDB(path string) ([]models.Scene, map[string]string, error) {
 	if dbMissing(path) {
 		return nil, nil, noStudiosTracked(path)
 	}
-	db, err := store.NewSQLite(path)
+	db, err := openDBForRead(path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("opening database: %w", err)
 	}

@@ -52,7 +52,7 @@ func emitAckError(cmd *cobra.Command, err error) error {
 // studio is checked before any is written, so a typo acknowledges nothing.
 func doctorAckCore(c *config.Config, o doctorOpts, now time.Time) (doctorAckResult, error) {
 	res := doctorAckResult{Acknowledged: []doctorAckStudio{}, NothingFlagged: []string{}}
-	st, done, err := runStoreFor(c)
+	st, done, err := runStoreFor(c, true)
 	if err != nil {
 		return res, withCode(codeConfig, err)
 	}
