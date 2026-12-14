@@ -35,8 +35,8 @@ type runStore interface {
 
 // runStoreFor opens the active store's run history: the configured database,
 // or out_dir's run log. The returned func closes it.
-func runStoreFor(c *config.Config) (runStore, func(), error) {
-	db, path, err := openConfiguredDB(c)
+func runStoreFor(c *config.Config, write bool) (runStore, func(), error) {
+	db, path, err := openConfiguredDB(c, write)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -55,7 +55,7 @@ func runStoreFor(c *config.Config) (runStore, func(), error) {
 
 // runHistoryFor reads the active store's run history and acknowledgements.
 func runHistoryFor(c *config.Config) ([]store.RunRecord, []store.RunAck, error) {
-	st, done, err := runStoreFor(c)
+	st, done, err := runStoreFor(c, false)
 	if err != nil {
 		return nil, nil, nil // the SQLite check already reports this
 	}

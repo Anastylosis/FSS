@@ -2,6 +2,7 @@ package scraper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -491,5 +492,32 @@ func TestPaginate_firstPageGapIsPaced(t *testing.T) {
 	}
 	if gap := starts[1].Sub(starts[0]); gap < delay*9/10 {
 		t.Errorf("page 1 to page 2 gap = %v, want >= %v", gap, delay)
+	}
+}
+
+func TestPaginate_detailErrorsSendSceneWithoutDetail(t *testing.T) {
+	out := make(chan SceneResult, 10)
+	detailErr := fmt.Errorf("detail 503")
+	Paginate(context.Background(), ListOpts{}, "test", out, func(_ context.Context, _ int) (PageResult, error) {
+		return PageResult{
+			Scenes:       []models.Scene{scene("a"), scene("b")},
+			DetailErrors: map[string]error{"b": detailErr},
+			Done:         true,
+		}, nil
+	})
+	close(out)
+
+	got := map[string]SceneResult{}
+	for _, r := range collectResults(out) {
+		if r.Kind != KindScene {
+			t.Fatalf("unexpected %v result", r.Kind)
+		}
+		got[r.Scene.ID] = r
+	}
+	if a := got["a"]; a.Err != nil || a.Scene.DetailMissing {
+		t.Errorf("a = err %v, detailMissing %v; want a plain scene", a.Err, a.Scene.DetailMissing)
+	}
+	if b := got["b"]; !errors.Is(b.Err, detailErr) || !b.Scene.DetailMissing {
+		t.Errorf("b = err %v, detailMissing %v; want the detail error and the mark", b.Err, b.Scene.DetailMissing)
 	}
 }

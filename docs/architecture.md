@@ -52,12 +52,12 @@ The `StudioScraper` interface has four methods: `ID()`, `Patterns()`, `MatchesUR
 
 | Kind | Meaning |
 |------|---------|
-| `KindScene` | A scraped scene (`result.Scene`) — the normal case |
+| `KindScene` | A scraped scene (`result.Scene`) — the normal case. Also carries `result.Err` when the scene was built without its detail page |
 | `KindError` | A non-fatal error (`result.Err`) — logged, scraping continues |
 | `KindTotal` | Progress hint (`result.Total`) sent once after the first page |
 | `KindStoppedEarly` | Incremental mode hit a known ID — stop signal |
 
-The consumer (`collectScenes()` in `cmd/scrape.go`) switches on `result.Kind` and drains until the channel closes. Prefer the constructor functions: `scraper.Scene(s)`, `scraper.Error(err)`, `scraper.Progress(n)`, `scraper.StoppedEarly()`.
+The consumer (`collectScenes()` in `cmd/scrape.go`) switches on `result.Kind` and drains until the channel closes. Prefer the constructor functions: `scraper.Scene(s)`, `scraper.SceneWithoutDetail(s, err)`, `scraper.Error(err)`, `scraper.Progress(n)`, `scraper.StoppedEarly()`. `SceneWithoutDetail` sends a scene saved from the listing alone, marked `DetailMissing`, with the error that cost its detail page; `collectScenes` counts that error like a `KindError` one and keeps the scene. `scraper.Paginate` callbacks ask for it through `PageResult.DetailErrors`.
 
 **Critical invariant:** the goroutine must `defer close(out)` as its first line, and every send must be wrapped in `select` with `case <-ctx.Done()` to prevent goroutine leaks on cancellation.
 

@@ -33,6 +33,8 @@ func TestEverySceneFieldReachesCSV(t *testing.T) {
 			f.SetInt(7)
 		case float64:
 			f.SetFloat(7.5)
+		case bool:
+			f.SetBool(true)
 		case time.Time:
 			f.Set(reflect.ValueOf(ts))
 		case *time.Time:

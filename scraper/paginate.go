@@ -44,6 +44,10 @@ type PageResult struct {
 	// the true end, or the loop will not terminate. Leave it false for the
 	// common case where an empty page means the listing is exhausted.
 	Continue bool
+	// DetailErrors holds, by scene ID, why a scene in Scenes was built
+	// without its detail page. Paginate sends each such scene with
+	// [SceneWithoutDetail] instead of [Scene].
+	DetailErrors map[string]error
 }
 
 // Paginate runs a page-numbered pagination loop, handling delay, context
@@ -147,8 +151,12 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 				hitKnown = true
 				continue
 			}
+			res := Scene(sc)
+			if derr, ok := result.DetailErrors[sc.ID]; ok {
+				res = SceneWithoutDetail(sc, derr)
+			}
 			select {
-			case out <- Scene(sc):
+			case out <- res:
 			case <-ctx.Done():
 				return
 			}

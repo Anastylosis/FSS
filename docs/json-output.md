@@ -11,7 +11,7 @@ to `scrape --output json`, which picks the format of the files a scrape writes.
 
 | Command | Shape |
 |---|---|
-| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `creators`, `config path`, `config init`, `config get`, `config set`, `forget` | one envelope |
+| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `identify`, `creators`, `config path`, `config init`, `config get`, `config set`, `forget` | one envelope |
 | `scrape` | JSON Lines: one envelope per finished target, then a summary; `--progress` adds live lines |
 
 For the files a scrape writes, see [schema/studio-file.schema.json](schema/studio-file.schema.json)
@@ -384,6 +384,69 @@ Failures: an unreachable Stash is `error.code: "stash_unreachable"`; a bad
 `invalid_args`. When `--apply` finishes with failed scenes, or is interrupted,
 the exit code is non-zero, `ok` is `false`, and `result` is still filled in.
 
+## identify
+
+`fss identify <video-dir> --format json` prints one envelope on stdout and never
+prompts. The progress lines of the text output are dropped. Without `--apply` it
+is a dry run, and `apply` says so. The example is a dry run over a directory of
+empty files (shortened to three of its eight files):
+
+```json
+{
+  "formatVersion": 1,
+  "command": "identify",
+  "ok": true,
+  "result": {
+    "directory": "/videos",
+    "source": {"kind": "json", "path": "1 file(s)"},
+    "apply": false,
+    "found": 8,
+    "processed": 8,
+    "interrupted": false,
+    "stats": {"total": 8, "matched": 4, "unmatched": 1, "ambiguous": 1, "skipped": 2},
+    "files": [
+      {
+        "file": "Alpha Scene.mp4",
+        "status": "matched",
+        "confidence": "exact",
+        "title": "Alpha Scene",
+        "sources": [
+          {"studioUrl": "https://example.com", "sceneId": "1", "title": "Alpha Scene", "url": "https://example.com/1"}
+        ],
+        "nfoPath": "/videos/Alpha Scene.nfo",
+        "nfoWritten": false
+      },
+      {"file": "Gamma Scene.mp4", "status": "skipped", "skipReason": "nfo exists", "nfoWritten": false},
+      {"file": "Twin Title.mp4", "status": "ambiguous", "nfoWritten": false}
+    ]
+  },
+  "error": null
+}
+```
+
+- `files` has one entry per video examined, in path order, `file` relative to
+  `directory` with `/` separators. `status` is `matched`, `unmatched`,
+  `ambiguous` or `skipped`; `stats` counts the same four. On a dry run `matched`
+  means the file would be written.
+- A `matched` file has `confidence` (`exact` or `substring`), the merged `title`,
+  and `sources`: the stored scenes it merged, by `studioUrl` and `sceneId`
+  (several when the same scene was found on more than one site). `nfoPath` is
+  where the sidecar is, or would be, written; `nfoWritten` is true only when
+  `--apply` wrote it.
+- A `skipped` file has `skipReason`: an existing `.nfo` (without `--force`), a
+  shared `.nfo` name, or a write error.
+- With `--poster --apply`, `posterPath` names a saved poster and `posterError`
+  says why one could not be saved (the `.nfo` is still written), and
+  `result.posters` totals `saved` and `unavailable`. A dry run downloads nothing
+  and reports no poster.
+- `reportPath` appears when `--apply` wrote `fss-report.txt`.
+
+Unmatched, ambiguous and skipped files are results, not failures: the exit code
+is 0. A bad scene source, a directory with no videos or an unreadable directory
+is an error envelope with `result: null`. An interrupted run exits 3 with
+`error.code: "interrupted"`, `result.interrupted: true`, `processed` below
+`found`, and no report file.
+
 ## forget
 
 `fss forget --format json` prints one envelope and never prompts: `--all
@@ -568,6 +631,7 @@ Target result fields:
 | `elapsedSeconds` | Wall time for this target |
 | `refusalReason` | Present when `status` is `refused` |
 | `guardWarnings` | The save guards this run tripped, in the order `coverage_collapse`, `all_new`, `field_churn`; absent when none did. Present on an incremental run too, which only reports them |
+| `detailMissingScenes` | Live scenes stored for this studio after the save that were saved without their own detail page (`detailMissing` in the studio file). Absent when there are none. Each detail page that failed in this run is also counted in `failures`, and makes `complete` false and the status `partial` unless its error was `absent` |
 
 `status` values:
 
@@ -629,6 +693,7 @@ Targets dropped by `--stale` are not reported as lines.
 | `incomplete_traversal` | warn | Fetch errors cost scenes, so `--full`/`--refresh` will not drop or soft-delete |
 | `zero_scenes`, `coverage_collapse`, `all_new`, `field_churn` | warn | A save guard fired; same names as `refusalReason` |
 | `multi_site` | notice | Stored scenes span several sites, so the incremental early stop is off |
+| `detail_retry` | notice | An incremental run is fetching again scenes stored without their detail page (within 30 days of `firstSeenAt`) |
 | `url_fallthrough` | warn | The URL has a path the scraper does not recognise; it scraped the whole catalogue |
 | `pacing` | notice | `--delay` spaces the whole run, not each worker (once per process) |
 | `export_refused`, `studio_record`, `run_history`, `name_ignored` | warn | A side effect of the save did not happen; the scrape itself still counts |

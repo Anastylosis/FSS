@@ -258,6 +258,14 @@ closing tag or a sibling label is fine, because it runs once per block.
   uncollected, and `--full`'s authoritative `Save` would then delete it. Swallowing detail
   errors is the bug to fix, and mapping their 404s to absent would turn a loud one into a
   quiet destructive one.
+- **When a detail fetch fails and the listing card is still worth saving, send it with
+  `scraper.SceneWithoutDetail(scene, err)`** (in a `Paginate` callback, put the error in
+  `PageResult.DetailErrors` under the scene's ID). The result carries both the scene,
+  marked `DetailMissing` so incremental runs fetch it again, and the error, which `fss
+  scrape` reports like any other. Send no second `scraper.Error` for the same failure, and
+  never set `DetailMissing` yourself (`TestScrapersMarkDetailMissingThroughConstructor`).
+  It is only for that one scene's own page; a failed listing page or batch call stays a
+  plain `scraper.Error`.
 - The classification rests on `httpx` importing `scraper`, so `scraper` cannot import
   `httpx` and the check is structural (`interface{ FailureKind() FailureKind }`). Do not
   invert that import.

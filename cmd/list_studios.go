@@ -175,7 +175,7 @@ func openStudioDB(c *config.Config, dbFlag *string) (*store.SQLite, error) {
 	if dbMissing(path) {
 		return nil, nil
 	}
-	db, err := store.NewSQLite(path)
+	db, err := openDBForRead(path)
 	if err != nil {
 		return nil, fmt.Errorf("opening db: %w", err)
 	}

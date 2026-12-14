@@ -1,0 +1,19 @@
+Loading FSS scenes... from 1 file(s)
+Loaded 7 FSS scenes
+Scanning <DIRA> for video files...
+Found 8 video files
+
+  EXACT      Alpha Scene.mp4                                     →  "Alpha Scene" (ex)
+             no poster: rejecting URL: blocked by SSRF policy: host 127.0.0.1 is a private/loopback address
+  SUBSTR     Beta Scene - extra words.mp4                        →  "Beta Scene" (ex)
+             no poster: rejecting URL: blocked by SSRF policy: host 127.0.0.1 is a private/loopback address
+  EXACT      Delta Scene.mkv                                     →  "Delta Scene" (ex)
+             no poster: rejecting URL: blocked by SSRF policy: host 127.0.0.1 is a private/loopback address
+  SKIP       Delta Scene.mp4                                     (same NFO name as Delta Scene.mkv)
+  EXACT      Epsilon Scene.mp4                                   →  "Epsilon Scene" (ex)
+             no poster: rejecting URL: blocked by SSRF policy: host 127.0.0.1 is a private/loopback address
+  EXACT      Gamma Scene.mp4                                     →  "Gamma Scene" (ex)
+             no poster: rejecting URL: blocked by SSRF policy: host 127.0.0.1 is a private/loopback address
+
+0 poster(s) saved, 5 unavailable
+5 matched and written, 1 unmatched, 1 skipped, 1 ambiguous

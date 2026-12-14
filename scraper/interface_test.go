@@ -1,6 +1,33 @@
 package scraper
 
-import "testing"
+import (
+	"errors"
+	"testing"
+
+	"github.com/Anastylosis/FSS/models"
+)
+
+func TestSceneWithoutDetail(t *testing.T) {
+	detailErr := errors.New("detail 404")
+	r := SceneWithoutDetail(models.Scene{ID: "1"}, detailErr)
+	if r.Kind != KindScene || r.Scene.ID != "1" {
+		t.Fatalf("got kind %v id %q, want a KindScene for 1", r.Kind, r.Scene.ID)
+	}
+	if !r.Scene.DetailMissing {
+		t.Error("DetailMissing not set")
+	}
+	if !errors.Is(r.Err, detailErr) {
+		t.Errorf("Err = %v, want %v", r.Err, detailErr)
+	}
+
+	// A nil error still leaves something to report.
+	if r := SceneWithoutDetail(models.Scene{ID: "2"}, nil); r.Err == nil || !r.Scene.DetailMissing {
+		t.Errorf("nil err: got err %v, detailMissing %v", r.Err, r.Scene.DetailMissing)
+	}
+	if Scene(models.Scene{ID: "3"}).Scene.DetailMissing {
+		t.Error("Scene must not set DetailMissing")
+	}
+}
 
 func TestWorkerCount(t *testing.T) {
 	tests := []struct {

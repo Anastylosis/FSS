@@ -121,16 +121,23 @@ func existingDSN(path string, immutable bool) string {
 	return dsn[:i] + "?" + mode + "&_pragma=busy_timeout(" + strconv.Itoa(busyTimeoutMS) + ")&_pragma=foreign_keys(1)"
 }
 
+// ErrSchemaOlder and ErrSchemaNewer are what the read-only openers return for
+// a database this build would have to migrate, or cannot read.
+var (
+	ErrSchemaOlder = errors.New("database schema is older than this fss")
+	ErrSchemaNewer = errors.New("database schema is newer than this fss")
+)
+
 func (s *SQLite) checkSchemaVersion() error {
 	version, err := s.schemaVersion()
 	if err != nil {
 		return err
 	}
 	if version > latestSchemaVersion {
-		return fmt.Errorf("database schema is version %d but this fss only understands up to %d; upgrade fss", version, latestSchemaVersion)
+		return fmt.Errorf("%w: version %d but this fss only understands up to %d; upgrade fss", ErrSchemaNewer, version, latestSchemaVersion)
 	}
 	if version < latestSchemaVersion {
-		return fmt.Errorf("database schema is version %d but this fss expects %d; run a scrape or `fss import` against it once to upgrade it", version, latestSchemaVersion)
+		return fmt.Errorf("%w: version %d but this fss expects %d; run a scrape or `fss import` against it once to upgrade it", ErrSchemaOlder, version, latestSchemaVersion)
 	}
 	return nil
 }
@@ -329,6 +336,11 @@ func (s *SQLite) migrate() error {
 			return fmt.Errorf("migration 12: %w", err)
 		}
 	}
+	if version < 13 {
+		if err := s.applyMigration13(); err != nil {
+			return fmt.Errorf("migration 13: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -375,7 +387,8 @@ func (s *SQLite) loadFrom(ctx context.Context, conn rowQuerier, studioURL string
 		       COALESCE(width, 0), COALESCE(height, 0), COALESCE(format, ''),
 		       COALESCE(views, 0), COALESCE(likes, 0), COALESCE(comments, 0),
 		       COALESCE(lowest_price, 0), lowest_price_date,
-		       COALESCE(first_seen_at, ''), scraped_at, deleted_at
+		       COALESCE(first_seen_at, ''), scraped_at, deleted_at,
+		       COALESCE(detail_missing, 0)
 		FROM scenes WHERE studio_url = ?`, studioURL)
 	if err != nil {
 		return nil, err
@@ -780,8 +793,8 @@ func upsertScene(sess *saveSession, sc models.Scene, contentHash string) error {
 		    duration, resolution, width, height, format,
 		    views, likes, comments,
 		    lowest_price, lowest_price_date, first_seen_at, scraped_at, deleted_at,
-		    content_hash
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		    content_hash, detail_missing
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id, site_id, studio_url) DO UPDATE SET
 		    title             = excluded.title,
 		    url               = excluded.url,
@@ -810,7 +823,8 @@ func upsertScene(sess *saveSession, sc models.Scene, contentHash string) error {
 		    first_seen_at     = COALESCE(NULLIF(scenes.first_seen_at, ''), excluded.first_seen_at),
 		    scraped_at        = excluded.scraped_at,
 		    deleted_at        = excluded.deleted_at,
-		    content_hash      = excluded.content_hash`,
+		    content_hash      = excluded.content_hash,
+		    detail_missing    = excluded.detail_missing`,
 		sc.ID, sc.SiteID, sc.StudioURL, sc.Title, sc.URL,
 		timeStr(sc.Date), sc.Description, sc.Thumbnail, sc.Preview,
 		"[]", sc.Director, sc.Studio,
@@ -820,7 +834,7 @@ func upsertScene(sess *saveSession, sc models.Scene, contentHash string) error {
 		sc.Views, sc.Likes, sc.Comments,
 		sc.LowestPrice, timePtrStr(sc.LowestPriceDate),
 		timeStr(firstSeenFor(sc, nil)), timeStr(sc.ScrapedAt), timePtrStr(sc.DeletedAt),
-		contentHash,
+		contentHash, boolInt(sc.DetailMissing),
 	)
 	if err != nil {
 		return fmt.Errorf("upserting scene %s: %w", sc.ID, err)
@@ -1330,6 +1344,7 @@ func scanScene(rows *sql.Rows) (models.Scene, error) {
 		&sc.Duration, &sc.Resolution, &sc.Width, &sc.Height, &sc.Format,
 		&sc.Views, &sc.Likes, &sc.Comments,
 		&sc.LowestPrice, &lowestPriceDate, &firstSeenAt, &scrapedAt, &deletedAt,
+		&sc.DetailMissing,
 	)
 	if err != nil {
 		return sc, err

@@ -36,6 +36,13 @@ Nothing about a scraper changes when you switch stores.
 Every consumer reads either source, so switching stores changes nothing
 downstream.
 
+Commands that only read the database (`list-studios`, `creators`, `export`,
+`doctor` without `--prune` or `--ack`, and the scene-source loader) open it
+read-only: they never create the file, take no `.migrate.lock` and change no
+byte of it. A database older than the running build is the one exception; the
+first read after an upgrade migrates it, as a scrape would. A newer one is
+refused with a message to upgrade fss.
+
 ---
 
 ## The two stores
@@ -195,6 +202,16 @@ ingest from 54 s to 13 s. Its statements are bound to
 the transaction, so the session is closed before `Commit`. `syncRelationLegacy`
 is deliberately not converted; it is frozen for migration 1.
 
+### Migration 13 adds `scenes.detail_missing`
+
+Adds a `detail_missing INTEGER NOT NULL DEFAULT 0` column; no rows are
+rewritten, and existing scenes read back as complete. `content_hash` includes
+the mark only when it is set, so existing hashes stay valid and no scene is
+re-saved; a scene whose mark is later cleared changes hash and is rewritten.
+The migration checks `pragma_table_info` first, so a replay is harmless. An
+older build refuses the migrated database. What the mark means, and when it is
+set and cleared, is in [metadata.md](metadata.md#scene-lifetime-fields).
+
 ### Migration 12 adds `scrape_runs`
 
 Creates the run-history table and its `(studio_url, id)` index; nothing
@@ -207,7 +224,7 @@ record holds, and how it is bounded, is in
 `fss doctor --ack` stores which flags an operator has seen, per studio: a
 `run_acks` table in SQLite, `fss-run-acks.jsonl` in `out_dir` for the flat store.
 The table is created by the first acknowledgement, not by a numbered migration,
-so the schema version stays 12 and a build without the feature still opens the
+so it adds no schema version and a build without the feature still opens the
 database (it ignores the table, and the `SQLite` check does not require it). An
 acknowledgement keeps the flags' text and the start time of the studio's newest
 run at that moment; doctor treats a flag as acknowledged while it reads the same
@@ -450,7 +467,7 @@ keeps whatever mode it has. A save that finds the database busy even after the
 Read-only code opens an existing database with `store.OpenSQLiteExisting`, which
 never creates it, takes no lock file and does not migrate: it refuses a database
 older than the build (run a scrape or `fss import` against it once) or newer.
-`fss forget --restore` reads the `--all` database copy with `store.OpenSQLiteImmutable`, the same without any `-wal`/`-shm` file.
+`fss forget --restore` reads the `--all` database copy with `store.OpenSQLiteImmutable`, the same without any `-wal`/`-shm` file; a copy at an older schema version is read through a migrated temporary copy.
 
 ---
 
@@ -592,5 +609,5 @@ After `--all`, `VACUUM` is followed by `PRAGMA wal_checkpoint(TRUNCATE)` with a
 checkpointed)` row rather than an error when a reader holds an old snapshot; a
 busy row, or a file that is not smaller than before, is reported as a warning
 (`reclaimError`) and never as reclaimed space. The database copy in the trash is
-opened with the normal opener, which migrates it; a read-only open would break
-when a newer fss restores an older trash, so it was left as it is.
+never changed: it is opened immutable, and when a newer fss restores a trash
+written before a schema change, it migrates a temporary copy of it instead.

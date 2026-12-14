@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Anastylosis/FSS/identify"
+	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/match"
 )
 
@@ -32,6 +34,7 @@ func init() {
 	rootCmd.AddCommand(identifyCmd)
 
 	addSceneSourceFlags(identifyCmd)
+	addFormatFlag(identifyCmd)
 	identifyCmd.Flags().Bool("apply", false, "actually write .nfo files (default is dry-run)")
 	identifyCmd.Flags().Bool("force", false, "overwrite existing .nfo files")
 	identifyCmd.Flags().Bool("no-report", false, "do not write fss-report.txt")
@@ -39,44 +42,29 @@ func init() {
 	identifyCmd.Flags().Bool("poster-allow-private", false, "allow poster URLs that resolve to private/loopback IPs (for local media servers); disabled by default to prevent SSRF")
 }
 
+type identifyOpts struct {
+	src                sourceOpts
+	dir                string
+	apply              bool
+	force              bool
+	noReport           bool
+	poster             bool
+	posterAllowPrivate bool
+	// prose receives the progress lines of the text output; nil discards them.
+	prose io.Writer
+}
+
+func identifyOptsFrom(cmd *cobra.Command, dir string) identifyOpts {
+	o := identifyOpts{src: sourceOptsFrom(cmd), dir: dir}
+	o.apply, _ = cmd.Flags().GetBool("apply")
+	o.force, _ = cmd.Flags().GetBool("force")
+	o.noReport, _ = cmd.Flags().GetBool("no-report")
+	o.poster, _ = cmd.Flags().GetBool("poster")
+	o.posterAllowPrivate, _ = cmd.Flags().GetBool("poster-allow-private")
+	return o
+}
+
 func runIdentify(cmd *cobra.Command, args []string) error {
-	videoDir := args[0]
-
-	absDir, err := filepath.Abs(videoDir)
-	if err != nil {
-		return fmt.Errorf("resolving video directory: %w", err)
-	}
-
-	// --- load FSS scenes ---
-	fmt.Print("Loading FSS scenes...")
-	fssScenes, src, err := loadFSSScenes(cmd)
-	if err != nil {
-		fmt.Println()
-		return err
-	}
-	fmt.Printf(" from %s\n", src)
-	fmt.Printf("Loaded %d FSS scenes\n", len(fssScenes))
-
-	idx := match.BuildIndex(fssScenes)
-
-	// --- find videos ---
-	fmt.Printf("Scanning %s for video files...\n", absDir)
-	videos, err := identify.FindVideos(absDir)
-	if err != nil {
-		return fmt.Errorf("scanning video directory: %w", err)
-	}
-	if len(videos) == 0 {
-		return fmt.Errorf("no video files found in %s", absDir)
-	}
-	fmt.Printf("Found %d video files\n", len(videos))
-
-	// --- match and write ---
-	apply, _ := cmd.Flags().GetBool("apply")
-	force, _ := cmd.Flags().GetBool("force")
-	noReport, _ := cmd.Flags().GetBool("no-report")
-	poster, _ := cmd.Flags().GetBool("poster")
-	posterAllowPrivate, _ := cmd.Flags().GetBool("poster-allow-private")
-
 	parent := cmd.Context()
 	if parent == nil {
 		parent = context.Background()
@@ -84,77 +72,138 @@ func runIdentify(cmd *cobra.Command, args []string) error {
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	o := identifyOptsFrom(cmd, args[0])
+	asJSON := jsonMode(cmd)
+	o.prose = io.Discard
+	if !asJSON {
+		o.prose = cmd.OutOrStdout()
+	}
+	res, err := identifyCore(ctx, cfg, o)
+	if asJSON {
+		if res == nil {
+			return emitJSON(cmd, nil, err)
+		}
+		return emitJSON(cmd, res, err)
+	}
+	if res != nil {
+		renderIdentify(cmd.OutOrStdout(), res, o)
+	}
+	return err
+}
+
+// identifyCore matches the videos under o.dir and, with o.apply, writes the
+// sidecars. It never prompts. An interrupted run returns its partial result
+// with an ExitInterrupted error and writes no report.
+func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*identifyResultJSON, error) {
+	w := o.prose
+	if w == nil {
+		w = io.Discard
+	}
+	absDir, err := filepath.Abs(o.dir)
+	if err != nil {
+		return nil, fmt.Errorf("resolving video directory: %w", err)
+	}
+
+	_, _ = fmt.Fprint(w, "Loading FSS scenes...")
+	fssScenes, src, err := loadScenes(c, o.src)
+	if err != nil {
+		_, _ = fmt.Fprintln(w)
+		return nil, err
+	}
+	_, _ = fmt.Fprintf(w, " from %s\n", src)
+	_, _ = fmt.Fprintf(w, "Loaded %d FSS scenes\n", len(fssScenes))
+
+	idx := match.BuildIndex(fssScenes)
+
+	_, _ = fmt.Fprintf(w, "Scanning %s for video files...\n", absDir)
+	videos, err := identify.FindVideos(absDir)
+	if err != nil {
+		return nil, fmt.Errorf("scanning video directory: %w", err)
+	}
+	if len(videos) == 0 {
+		return nil, fmt.Errorf("no video files found in %s", absDir)
+	}
+	_, _ = fmt.Fprintf(w, "Found %d video files\n", len(videos))
+
 	results := identify.RunContext(ctx, videos, idx, identify.Options{
-		Apply:              apply,
-		Force:              force,
-		Poster:             poster,
-		PosterAllowPrivate: posterAllowPrivate,
+		Apply:              o.apply,
+		Force:              o.force,
+		Poster:             o.poster,
+		PosterAllowPrivate: o.posterAllowPrivate,
 	})
 
-	// --- print results ---
-	if !apply {
-		fmt.Println("\n--- DRY RUN (pass --apply to write .nfo files) ---")
+	res := buildIdentifyResult(absDir, src, o, videos, results)
+	res.raw = results
+	res.absDir = absDir
+
+	if ctx.Err() != nil {
+		// A partial report would read as a complete one.
+		res.Interrupted = true
+		return res, &exitError{code: ExitInterrupted, err: errors.New("interrupted")}
 	}
-	fmt.Println()
+
+	if o.apply && !o.noReport {
+		if err := identify.WriteReport(absDir, results); err != nil {
+			return res, fmt.Errorf("writing report: %w", err)
+		}
+		if n := res.Stats; n.Unmatched+n.Ambiguous+n.Skipped > 0 {
+			res.ReportPath = filepath.Join(absDir, "fss-report.txt")
+		}
+	}
+	return res, nil
+}
+
+func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
+	if !o.apply {
+		_, _ = fmt.Fprintln(w, "\n--- DRY RUN (pass --apply to write .nfo files) ---")
+	}
+	_, _ = fmt.Fprintln(w)
 
 	var postersSaved, posterFailed int
-	for _, r := range results {
-		rel, _ := filepath.Rel(absDir, r.VideoPath)
+	for _, r := range res.raw {
+		rel, _ := filepath.Rel(res.absDir, r.VideoPath)
 		if rel == "" {
 			rel = r.VideoPath
 		}
 
 		if r.Skipped {
-			fmt.Printf("  SKIP       %-50s  (%s)\n", rel, r.SkipReason)
+			_, _ = fmt.Fprintf(w, "  SKIP       %-50s  (%s)\n", rel, r.SkipReason)
 			continue
 		}
-
 		if r.Scene == nil {
 			continue
 		}
 
-		fmt.Printf("  %-10s %-50s  →  %q", r.Confidence, rel, r.Scene.Title)
+		_, _ = fmt.Fprintf(w, "  %-10s %-50s  →  %q", r.Confidence, rel, r.Scene.Title)
 		if len(r.Scene.Sites) > 0 {
-			fmt.Printf(" (%s)", r.Scene.Sites[0])
+			_, _ = fmt.Fprintf(w, " (%s)", r.Scene.Sites[0])
 		}
-		fmt.Println()
+		_, _ = fmt.Fprintln(w)
 
 		switch {
 		case r.PosterError != nil:
 			posterFailed++
-			fmt.Printf("             no poster: %v\n", r.PosterError)
+			_, _ = fmt.Fprintf(w, "             no poster: %v\n", r.PosterError)
 		case r.PosterPath != "":
 			postersSaved++
 		}
 	}
 
-	stats := identify.Summarize(results)
-	fmt.Println()
-	if poster && apply {
-		fmt.Printf("%d poster(s) saved, %d unavailable\n", postersSaved, posterFailed)
-	} else if poster {
-		fmt.Println("(--poster downloads nothing during a dry run)")
+	stats := res.Stats
+	_, _ = fmt.Fprintln(w)
+	if o.poster && o.apply {
+		_, _ = fmt.Fprintf(w, "%d poster(s) saved, %d unavailable\n", postersSaved, posterFailed)
+	} else if o.poster {
+		_, _ = fmt.Fprintln(w, "(--poster downloads nothing during a dry run)")
 	}
-	if apply {
-		fmt.Printf("%d matched and written, %d unmatched, %d skipped, %d ambiguous\n",
+	if o.apply {
+		_, _ = fmt.Fprintf(w, "%d matched and written, %d unmatched, %d skipped, %d ambiguous\n",
 			stats.Matched, stats.Unmatched, stats.Skipped, stats.Ambiguous)
 	} else {
-		fmt.Printf("Dry-run: %d would match, %d unmatched, %d skipped, %d ambiguous\n",
+		_, _ = fmt.Fprintf(w, "Dry-run: %d would match, %d unmatched, %d skipped, %d ambiguous\n",
 			stats.Matched, stats.Unmatched, stats.Skipped, stats.Ambiguous)
 	}
-
-	if ctx.Err() != nil {
-		// A partial report would read as a complete one.
-		fmt.Printf("Interrupted: %d of %d video files processed\n", len(results), len(videos))
-		return &exitError{code: ExitInterrupted, err: errors.New("interrupted")}
+	if res.Interrupted {
+		_, _ = fmt.Fprintf(w, "Interrupted: %d of %d video files processed\n", res.Processed, res.Found)
 	}
-
-	// --- write report ---
-	if apply && !noReport {
-		if err := identify.WriteReport(absDir, results); err != nil {
-			return fmt.Errorf("writing report: %w", err)
-		}
-	}
-
-	return nil
 }

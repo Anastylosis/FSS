@@ -525,3 +525,39 @@ func TestGoldenScrapeGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestGoldenIdentify(t *testing.T) {
+	cases := []struct {
+		name  string
+		thumb string
+		args  []string
+	}{
+		{"dry", "https://example.invalid/", nil},
+		{"dry-poster", "https://example.invalid/", []string{"--poster"}},
+		{"apply", "https://example.invalid/", []string{"--apply"}},
+		{"apply-force", "https://example.invalid/", []string{"--apply", "--force", "--no-report"}},
+		{"apply-poster", "", []string{"--apply", "--poster"}},
+		{"apply-poster-refused", "http://127.0.0.1:1/", []string{"--apply", "--poster", "--force"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			videos, jsonFile := identifyGoldenFixture(t, tc.thumb)
+			args := append([]string{"identify", videos, "--json", jsonFile}, tc.args...)
+			out, err := runGolden(t, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkGolden(t, "identify."+tc.name+".text.golden", normalizeOut(out, videos))
+			if tc.name != "dry" && tc.name != "apply" && tc.name != "apply-poster-refused" {
+				return
+			}
+			videos, jsonFile = identifyGoldenFixture(t, tc.thumb)
+			args = append([]string{"identify", videos, "--json", jsonFile, "--format", "json"}, tc.args...)
+			out, err = runGolden(t, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkGolden(t, "identify."+tc.name+".json.golden", normalizeOut(out, videos))
+		})
+	}
+}

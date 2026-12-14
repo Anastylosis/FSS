@@ -790,6 +790,7 @@ All fields that FSS stores per scene. Fields marked _optional_ are omitted from 
 | `lowestPriceDate` | time | optional | When that lowest price was recorded |
 | `scrapedAt` | time | yes | When this record was last written |
 | `deletedAt` | time | optional | Set when scene is no longer found on re-scrape; never removed |
+| `detailMissing` | bool | optional | `true` when the scene was saved from the listing alone because its own page could not be fetched; omitted otherwise. See [Resume and update behaviour](#resume-and-update-behaviour) and [metadata.md](metadata.md#scene-lifetime-fields) |
 
 ### PriceSnapshot
 
@@ -892,6 +893,9 @@ Multi-value fields (`performers`, `tags`, `categories`) use `|` as a separator �
 | `priceHistory` | JSON string | Array of PriceSnapshot objects |
 | `scrapedAt` | RFC3339 | |
 | `deletedAt` | RFC3339 | Empty if active |
+| `firstSeenAt` | RFC3339 | When the scene first entered the store |
+| `externalIds` | JSON string | Object of IDs other sources use for the scene; empty when none |
+| `detailMissing` | string | `true` when the scene was saved without its own page; empty otherwise |
 
 ---
 
@@ -913,6 +917,10 @@ The fastest option. Suitable for routine daily runs.
 The early stop ends the walk at the end of the page that held a known scene, not at the scene itself: the page is already fetched, and listings often pin a featured scene at the top, so stopping mid-page hid the new scenes behind it.
 
 **Multi-site studios walk in full.** Known IDs are matched on the bare ID, but a scene is identified by `(id, site_id)`. When the stored (non-deleted) scenes of a studio URL span more than one `site_id` (a network or multi-brand scraper such as TeamSkeet's bare domains), incremental mode withholds the known IDs, prints a `note:` on stderr and walks the whole listing, so a new scene on one site is never mistaken for a stored scene of another that shares its ID. The result is the same as `--full` without the deletions, at the cost of the extra requests. The stored set is the only signal: a studio whose stored scenes all belong to one site keeps the early stop.
+
+**Scenes stored without their detail page are retried.** When a scraper could list a scene but not fetch its own page, it can save the scene from the listing card alone, marked `detailMissing` (see [metadata.md](metadata.md#scene-lifetime-fields)). The failed fetch is reported like any other fetch error, so that run is incomplete (`partial` in `--format json`). For **30 days after the scene's `firstSeenAt`**, incremental runs leave it out of the known IDs, print `note: retrying N scene(s) stored without their detail page`, and the scraper sends it, and fetches its page, again if the walk reaches it. A complete scene clears the mark. While a page stays broken, each run that retries it is incomplete again: the studio's last-scraped time is not stamped, so `--stale` keeps selecting it, and the save guards stay off for that run. After 30 days the scene counts as known again and stays marked. When any are stored, the run prints `N scene(s) stored without their detail page`, and `--format json` reports `detailMissingScenes` on the target line.
+
+The limit: an incremental run only re-reaches such a scene while it sits at or above the point where the walk stops. With page-by-page pagination that is the page holding the first complete stored scene; a scraper that stops at the first known ID stops before it. A marked scene older than the newest complete stored scene is therefore not retried by incremental runs. `--refresh` and `--full` walk everything, so they always retry every marked scene.
 
 ### Interrupted scrapes
 
@@ -1086,7 +1094,7 @@ The data directory is created automatically if it doesn't exist. When `--db` is 
 ### Schema
 
 Twelve tables (three core + six junction/lookup + one metadata + the run
-history + `schema_version`), at schema version 12. Inspect with any SQLite client (`sqlite3`, DB Browser for
+history + `schema_version`), at schema version 13. Inspect with any SQLite client (`sqlite3`, DB Browser for
 SQLite, DBeaver, Datasette, …). Migrations run automatically on open.
 
 **`scenes`** — one row per scene. Primary key is **`(id, site_id, studio_url)`**:
@@ -1125,6 +1133,7 @@ studio URL is part of the identity.
 | `scraped_at` | TEXT | RFC3339 — when it was last fetched |
 | `deleted_at` | TEXT | RFC3339, nullable — NULL means active |
 | `content_hash` | TEXT | Internal. Fingerprint of everything above except `scraped_at`/`first_seen_at`, so `Save` can skip unchanged rows. **Do not hand-edit** — a stale value makes a scene invisible to updates. Setting it to `''` forces a rewrite |
+| `detail_missing` | INTEGER | 1 when the scene was saved from the listing alone because its own page could not be fetched (see [Resume and update behaviour](#resume-and-update-behaviour)); 0 otherwise. Added by migration 13. Included in `content_hash` only when 1 |
 
 **`price_history`** — one row per price snapshot per scene:
 

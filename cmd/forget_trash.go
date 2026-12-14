@@ -662,7 +662,7 @@ func (s *forgetSession) apply(ctx context.Context, res *forgetResult, present []
 		if err := s.db.BackupTo(ctx, copyPath); err != nil {
 			return fail(err)
 		}
-		if backup, err = store.NewSQLite(copyPath); err != nil {
+		if backup, err = store.OpenSQLiteImmutable(copyPath); err != nil {
 			return fail(err)
 		}
 		man.Database = trashDatabaseName

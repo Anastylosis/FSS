@@ -194,6 +194,7 @@ func fullScene() Scene {
 		Duration: 1, Resolution: "1080p", Width: 1, Height: 1, Format: "mp4",
 		Views: 1, Likes: 1, Comments: 1,
 		FirstSeenAt: now, ScrapedAt: now, DeletedAt: &now,
+		DetailMissing: true,
 	}
 	s.AddPrice(PriceSnapshot{Date: now, Regular: 10, Discounted: 5, IsOnSale: true, DiscountPercent: 50, Currency: "USD"})
 	return s

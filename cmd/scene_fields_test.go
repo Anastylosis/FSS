@@ -18,6 +18,7 @@ var preserveEnrichmentExcluded = map[string]string{
 	"FirstSeenAt":     "store-owned (firstSeenFor)",
 	"ScrapedAt":       "always the fresh scrape's",
 	"DeletedAt":       "soft-delete state is owned by the refresh path",
+	"DetailMissing":   "set by carryOver from the fresh scene",
 }
 
 func TestPreserveEnrichmentCoversEverySceneField(t *testing.T) {
@@ -33,6 +34,8 @@ func TestPreserveEnrichmentCoversEverySceneField(t *testing.T) {
 			f.SetInt(7)
 		case float64:
 			f.SetFloat(7.5)
+		case bool:
+			f.SetBool(true)
 		case time.Time:
 			f.Set(reflect.ValueOf(ts))
 		case *time.Time:

@@ -193,7 +193,7 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 	})
 	var storeNotes []string
 	check("store contents", func() (string, bool) {
-		db, _, err := openConfiguredDB(c)
+		db, _, err := openConfiguredDB(c, false)
 		if err != nil {
 			return err.Error(), false
 		}
@@ -244,7 +244,7 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 	})
 	checks[len(checks)-1].Notes = storeNotes
 	check("junction foreign keys", func() (string, bool) {
-		db, _, err := openConfiguredDB(c)
+		db, _, err := openConfiguredDB(c, false)
 		if err != nil {
 			return err.Error(), false
 		}
@@ -262,7 +262,7 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 		return "scene_performers, scene_tags, scene_categories, scene_external_ids cascade", true
 	})
 	check("vocabulary", func() (string, bool) {
-		db, _, err := openConfiguredDB(c)
+		db, _, err := openConfiguredDB(c, o.prune)
 		if err != nil {
 			return err.Error(), false
 		}
@@ -367,8 +367,9 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 }
 
 // openConfiguredDB opens the database named in the config, or returns nil when
-// none is configured or the file does not exist (it never creates one). The caller must Close a non-nil result.
-func openConfiguredDB(c *config.Config) (*store.SQLite, string, error) {
+// none is configured or the file does not exist (it never creates one). write
+// is for the paths that change the database. The caller must Close a non-nil result.
+func openConfiguredDB(c *config.Config, write bool) (*store.SQLite, string, error) {
 	path := ""
 	if c != nil {
 		path, _ = c.DBSetting()
@@ -380,7 +381,11 @@ func openConfiguredDB(c *config.Config) (*store.SQLite, string, error) {
 	if dbMissing(path) {
 		return nil, path, nil
 	}
-	db, err := store.NewSQLite(path)
+	open := openDBForRead
+	if write {
+		open = store.NewSQLite
+	}
+	db, err := open(path)
 	if err != nil {
 		return nil, path, err
 	}
@@ -414,7 +419,7 @@ func sqliteCheck(c *config.Config) (string, string) {
 	if dbMissing(dbPath) {
 		return dbPath + " — does not exist yet; `fss scrape` or `fss import` with --db creates it", statusWarn
 	}
-	s, err := store.NewSQLite(dbPath)
+	s, err := openDBForRead(dbPath)
 	if err != nil {
 		return dbPath + " — " + err.Error(), statusFail
 	}

@@ -74,6 +74,10 @@ func sceneContentHash(sc models.Scene) string {
 
 	_, _ = fmt.Fprintf(h, "%.4f|", sc.LowestPrice)
 	w(nullableTime(sc.LowestPriceDate), nullableTime(sc.DeletedAt))
+	if sc.DetailMissing {
+		// Only when set, so hashes of every other scene are unchanged.
+		w("detailMissing")
+	}
 
 	return hex.EncodeToString(h.Sum(nil))
 }

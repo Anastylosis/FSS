@@ -105,6 +105,9 @@ func canaryCore(ctx context.Context, c *config.Config, o canaryOpts) (checkResul
 				firstErr = r.Err
 			}
 		case scraper.KindScene:
+			if r.Err != nil {
+				byKind[scraper.Classify(r.Err)]++
+			}
 			cr.Scenes++
 			countFilled(&filled, r.Scene)
 			if cr.Scenes >= o.scenes {

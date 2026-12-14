@@ -402,6 +402,25 @@ func TestMCPReadToolsDoNotCreateMissingDB(t *testing.T) {
 			t.Errorf("%s reads the JSON files and should not care about the db, got %s", tool, textOf(res))
 		}
 	}
+	prevEgress, prevFetch := egressURL, fetchLatestRelease
+	t.Cleanup(func() { egressURL, fetchLatestRelease = prevEgress, prevFetch })
+	egressURL = "http://127.0.0.1:1/zen"
+	fetchLatestRelease = func(context.Context) (latestRelease, error) { return latestRelease{TagName: "v1"}, nil }
+	tools, err := f.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	called := 0
+	for _, tool := range tools.Tools {
+		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+			continue
+		}
+		f.call(t, tool.Name, nil)
+		called++
+	}
+	if called == 0 {
+		t.Fatal("no read-only tools registered")
+	}
 	if after := snapshotTree(t, root); !slices.Equal(before, after) {
 		t.Errorf("filesystem changed: %v -> %v", before, after)
 	}

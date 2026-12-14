@@ -42,7 +42,7 @@ var CSVHeaders = []string{
 	"scrapedAt", "deletedAt",
 	// New columns are appended, never inserted: readers that index by position
 	// keep working.
-	"firstSeenAt", "externalIds",
+	"firstSeenAt", "externalIds", "detailMissing",
 }
 
 // WriteCSV writes scenes as CSV with a header row, using atomic file replacement.
@@ -271,6 +271,10 @@ func sceneToRow(s models.Scene) ([]string, error) {
 		}
 		extIDs = string(b)
 	}
+	detailMissing := ""
+	if s.DetailMissing {
+		detailMissing = "true"
+	}
 	return []string{
 		s.ID,
 		s.SiteID,
@@ -303,6 +307,7 @@ func sceneToRow(s models.Scene) ([]string, error) {
 		formatTimePtr(s.DeletedAt),
 		formatTime(s.FirstSeenAt),
 		extIDs,
+		detailMissing,
 	}, nil
 }
 

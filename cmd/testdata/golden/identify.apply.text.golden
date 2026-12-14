@@ -1,0 +1,13 @@
+Loading FSS scenes... from 1 file(s)
+Loaded 7 FSS scenes
+Scanning <DIRA> for video files...
+Found 8 video files
+
+  EXACT      Alpha Scene.mp4                                     →  "Alpha Scene" (ex)
+  SUBSTR     Beta Scene - extra words.mp4                        →  "Beta Scene" (ex)
+  EXACT      Delta Scene.mkv                                     →  "Delta Scene" (ex)
+  SKIP       Delta Scene.mp4                                     (same NFO name as Delta Scene.mkv)
+  EXACT      Epsilon Scene.mp4                                   →  "Epsilon Scene" (ex)
+  SKIP       Gamma Scene.mp4                                     (nfo exists)
+
+4 matched and written, 1 unmatched, 2 skipped, 1 ambiguous
