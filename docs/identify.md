@@ -161,6 +161,14 @@ Either way the rule is the same: **`<thumb>` is only written when the image is a
 
 If an `.nfo` file already exists for a video, the default behavior is to **warn and skip** it. The skipped file is logged in the console output and in the report. Pass `--force` to overwrite.
 
+## JSON output
+
+`--format json` prints one machine-readable envelope instead of the text report: per file the status (`matched`, `unmatched`, `ambiguous`, `skipped`), the matched scene's studio URL, scene ID and title, the `.nfo` and poster paths, and the totals. It never prompts, and an interrupted run exits 3 and writes no report. The fields and an example are in [json-output.md](json-output.md#identify).
+
+```bash
+fss identify /path/to/videos --json studio.json --format json
+```
+
 ## Report file
 
 By default, `fss identify --apply` writes `fss-report.txt` in the video directory listing:

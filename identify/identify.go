@@ -18,6 +18,7 @@ import (
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/mediafetch"
 	"github.com/Anastylosis/FSS/match"
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/nfo"
 )
 
@@ -43,6 +44,9 @@ type Result struct {
 	NFOPath    string
 	Confidence match.MatchConfidence
 	Scene      *match.MergedScene
+	// Matched holds the stored scenes merged into Scene, so a caller can name
+	// them by studio URL and ID. Empty unless a scene matched.
+	Matched    []models.Scene
 	Skipped    bool
 	SkipReason string
 
@@ -170,6 +174,7 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 			NFOPath:    nfoPath,
 			Confidence: mr.Confidence,
 			Scene:      &merged,
+			Matched:    mr.Scenes,
 		}
 
 		if opts.Apply {

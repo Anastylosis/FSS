@@ -88,7 +88,8 @@ again with `--apply` only after they say yes. `--fields` limits what is
 touched, and `--top` limits how many scenes.
 
 **Write .nfo files for Kodi or Jellyfin.** `fss identify <video-dir>` is a dry
-run; `--apply` writes the files. It has no JSON output; read its text.
+run; `--apply` writes the files. `--format json` lists each file as `matched`,
+`unmatched`, `ambiguous` or `skipped` with the scene it matched.
 
 **Check the setup.** `fss doctor --format json` checks the config, database,
 output directory, Stash connection and network. Each check has a `status` of
