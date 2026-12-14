@@ -37,6 +37,17 @@ func DefaultSettingsPath() (string, error) {
 	return filepath.Join(dir, "fss-gui", "settings.json"), nil
 }
 
+// WebviewDataPath is where WebView2 keeps its data on Windows. It is set
+// explicitly so the uninstaller's path (build/windows/nsis/project.nsi) is known
+// by construction; it sits beside settings.json, never in the fss config.
+func WebviewDataPath() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "fss-gui", "webview")
+}
+
 type settingsStore struct{ path string }
 
 // load returns defaults for a missing file; a corrupt file also yields

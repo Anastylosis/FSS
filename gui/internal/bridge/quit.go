@@ -1,8 +1,17 @@
 package bridge
 
+import (
+	"sync"
+	"time"
+)
+
 // EventCloseRequested tells the frontend the user tried to close the window
 // while something was running; the window stays open until ConfirmQuit.
 const EventCloseRequested = "app:close-requested"
+
+// EventCloseSeen is the frontend's answer to EventCloseRequested: its dialog
+// is up. Without it the backend falls back to a native dialog.
+const EventCloseSeen = "app:close-seen"
 
 // Activity is what is running now, for the quit guard.
 type Activity struct {
@@ -52,5 +61,65 @@ func (s *Service) ConfirmQuit() {
 	s.mu.Unlock()
 	if quit != nil {
 		go quit()
+	}
+}
+
+// CloseGuard decides what a close attempt does while work runs. The frontend
+// normally asks the user; if it does not answer in time (a dead webview), a
+// native dialog asks instead, and a yes goes through ConfirmQuit, which stops fss.
+type CloseGuard struct {
+	Svc *Service
+	// Emit sends the close request to the frontend.
+	Emit func(Activity)
+	// Confirm asks natively and blocks; true means quit anyway.
+	Confirm func(Activity) bool
+	Timeout time.Duration
+
+	mu   sync.Mutex
+	seen chan struct{}
+}
+
+// Attempt reports whether the window may close now.
+func (g *CloseGuard) Attempt() bool {
+	a, blocked := g.Svc.QuitBlocked()
+	if !blocked {
+		return true
+	}
+	g.mu.Lock()
+	if g.seen == nil {
+		seen := make(chan struct{})
+		g.seen = seen
+		go g.await(a, seen)
+	}
+	g.mu.Unlock()
+	g.Emit(a)
+	return false
+}
+
+// Seen records the frontend's answer to the close request.
+func (g *CloseGuard) Seen() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.seen != nil {
+		close(g.seen)
+		g.seen = nil
+	}
+}
+
+func (g *CloseGuard) await(a Activity, seen chan struct{}) {
+	select {
+	case <-seen:
+		return
+	case <-time.After(g.Timeout):
+	}
+	g.mu.Lock()
+	if g.seen != seen {
+		g.mu.Unlock()
+		return
+	}
+	g.seen = nil
+	g.mu.Unlock()
+	if g.Confirm(a) {
+		g.Svc.ConfirmQuit()
 	}
 }

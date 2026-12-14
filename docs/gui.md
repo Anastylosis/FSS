@@ -297,11 +297,11 @@ Click **More info**, then **Run anyway**. See [Windows](#windows).
 
 ### An update will not stop
 
-Click **Stop** and wait. The panel shows **Stopping…** and the app waits up to 15 seconds for fss to finish cleanly. After that, the app ends fss itself and the panel says so. If the panel does not change after a minute, close the app. Nothing that was saved is lost. Studios that were saved before you stopped stay saved. If an fss process is still running in your task manager, end it there.
+Click **Stop** and wait. The panel shows **Stopping…** and the app waits up to 15 seconds for fss to finish cleanly. After that, the app ends fss itself and the panel says so. If the panel does not change after a minute, close the app. Nothing that was saved is lost. Studios that were saved before you stopped stay saved. If the window stops responding while fss works and you try to close it, a plain system dialog asks after a few seconds whether to quit anyway; fss is stopped when you say yes. If an fss process is still running in your task manager, end it there.
 
 ### The Library is empty
 
-If it says **Your library is not set up yet**, your fss settings do not use a database. Click **Set up the database…**, or open **Settings**, and under **Library settings**, next to **Database**, click **Turn on…**. If you have studio files from the command line, use **Import studio files…** afterwards.
+If it says **Your library is not set up yet**, your fss settings do not turn the library on. Click **Set up the library…**, or open **Settings**, and under **Library settings**, next to **Database**, click **Turn on…**. If you have studio files from the command line, use **Import studio files…** afterwards.
 
 ### Exported files need a folder
 

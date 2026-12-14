@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/json"
 	"log"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -38,14 +39,15 @@ func main() {
 		OpenFile:     func(p string) error { return app.Browser.OpenFile(p) },
 		Quit:         func() { win.Close() },
 	})
-	// Closing while something runs waits for the frontend's confirmation.
-	guardQuit := func() bool {
-		a, blocked := svc.QuitBlocked()
-		if blocked {
-			app.Event.Emit(bridge.EventCloseRequested, a)
-		}
-		return !blocked
+	// Closing while something runs waits for the frontend's confirmation, or a
+	// native one when the frontend does not answer.
+	guard := &bridge.CloseGuard{
+		Svc:     svc,
+		Emit:    func(a bridge.Activity) { app.Event.Emit(bridge.EventCloseRequested, a) },
+		Confirm: func(bridge.Activity) bool { return nativeQuitConfirm(app, win) },
+		Timeout: 3 * time.Second,
 	}
+	guardQuit := guard.Attempt
 
 	app = application.New(application.Options{
 		Name:        "fss-gui",
@@ -57,6 +59,7 @@ func main() {
 			Handler: application.AssetFileServerFS(assets),
 		},
 		ShouldQuit: guardQuit,
+		Windows:    application.WindowsOptions{WebviewUserDataPath: bridge.WebviewDataPath()},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
@@ -77,9 +80,25 @@ func main() {
 		}
 	})
 
+	app.Event.On(bridge.EventCloseSeen, func(*application.CustomEvent) { guard.Seen() })
+
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// nativeQuitConfirm asks without the webview; it blocks until the user answers.
+func nativeQuitConfirm(app *application.App, win *application.WebviewWindow) bool {
+	answer := make(chan bool, 1)
+	d := app.Dialog.Question().SetTitle("FSS is still working").AttachToWindow(win).
+		SetMessage("The app is not responding, and fss is still working. Quit anyway? fss will be stopped; a stopped update or import can be run again.")
+	quit := d.AddButton("Quit anyway")
+	quit.OnClick(func() { answer <- true })
+	keep := d.AddButton("Keep waiting")
+	keep.OnClick(func() { answer <- false })
+	d.SetDefaultButton(keep).SetCancelButton(keep)
+	d.Show()
+	return <-answer
 }
 
 // marshalError makes every error that leaves a service method arrive in the

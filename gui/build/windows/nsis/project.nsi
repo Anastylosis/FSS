@@ -109,7 +109,14 @@ SectionEnd
 Section "uninstall" 
     !insertmacro wails.setShellContext
 
-    RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
+    # WebView2 data lives in the user's roaming profile, but the machine-wide shell
+    # context points $AppData at ProgramData. The first path is the one the app sets
+    # (bridge.WebviewDataPath); the second is where older versions kept it (the Wails
+    # default). settings.json stays.
+    SetShellVarContext current
+    RMDir /r "$AppData\fss-gui\webview"
+    RMDir /r "$AppData\${PRODUCT_EXECUTABLE}"
+    !insertmacro wails.setShellContext
 
     # Only what the installer wrote: the user may have picked a shared folder.
     Delete "$INSTDIR\${PRODUCT_EXECUTABLE}"

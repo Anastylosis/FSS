@@ -162,9 +162,16 @@ export function startScrape(options: Partial<bridge.ScrapeOptions>): Promise<str
 /** The user said yes to closing the window while work runs. */
 export const confirmQuit = () => call(bridge.Service.ConfirmQuit());
 
+// Mirrors EventCloseSeen in internal/bridge/quit.go.
+const CLOSE_SEEN_EVENT = 'app:close-seen';
+
 /** The window was asked to close while something runs; it stays open until confirmQuit. */
 export function onCloseRequested(f: (a: bridge.Activity) => void): () => void {
-  return Events.On(eventNames.AppCloseRequested, (ev) => f(ev.data));
+  return Events.On(eventNames.AppCloseRequested, (ev) => {
+    // Tells the backend this page is alive, so it does not fall back to a native dialog.
+    void Events.Emit(CLOSE_SEEN_EVENT).catch(() => {});
+    f(ev.data);
+  });
 }
 
 export const stopScrape = () => call(bridge.Service.StopScrape());
