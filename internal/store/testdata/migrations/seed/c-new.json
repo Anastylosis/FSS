@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "studioUrl": "https://www.example.com/studio-c//",
+  "scrapedAt": "2024-03-03T10:00:00Z",
+  "sceneCount": 1,
+  "scenes": [
+    {
+      "id": "c1", "siteId": "examplesite", "studioUrl": "https://www.example.com/studio-c//",
+      "title": "Scene C1", "url": "https://www.example.com/studio-c/c1",
+      "date": "2023-12-01T00:00:00Z",
+      "performers": ["Alice"], "studio": "Studio C",
+      "tags": ["good"],
+      "externalIds": {"stashdb": "uuid-new"},
+      "priceHistory": [
+        {"date": "2024-03-03T10:00:00Z", "regular": 10, "isFree": false, "isOnSale": false}
+      ],
+      "lowestPrice": 10, "lowestPriceDate": "2024-03-03T10:00:00Z",
+      "firstSeenAt": "2024-03-03T10:00:00Z", "scrapedAt": "2024-03-03T10:00:00Z"
+    }
+  ]
+}
