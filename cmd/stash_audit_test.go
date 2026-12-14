@@ -168,16 +168,20 @@ func TestFind_rejectsWildcardMatchOfAnotherEntity(t *testing.T) {
 
 func TestRecordAddedIDs(t *testing.T) {
 	changes := map[string]changelogFieldDiff{
-		"tags":       {Added: []string{"a"}},
+		"tags":       {Added: []string{"a", "planned-only"}},
 		"performers": {Added: []string{"p"}},
+		"urls":       {Added: []string{"https://planned"}},
 		"title":      {From: "x", To: "y"},
 	}
-	got := recordAddedIDs(changes, sceneResult{addedTagIDs: []string{"10"}})
-	if !reflect.DeepEqual(got["tags"].AddedIDs, []string{"10"}) {
-		t.Errorf("tags ids = %v", got["tags"].AddedIDs)
+	got := recordAddedIDs(changes, sceneResult{addedTagIDs: []string{"10"}, addedTagNames: []string{"a"}})
+	if !reflect.DeepEqual(got["tags"], changelogFieldDiff{Added: []string{"a"}, AddedIDs: []string{"10"}}) {
+		t.Errorf("tags = %+v, want only what was added, names paired with ids", got["tags"])
 	}
 	if _, ok := got["performers"]; ok {
 		t.Error("performers gained nothing and must not be recorded")
+	}
+	if _, ok := got["urls"]; ok {
+		t.Error("urls gained nothing and must not be recorded")
 	}
 	if _, ok := got["title"]; !ok {
 		t.Error("scalar field dropped")
