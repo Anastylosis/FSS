@@ -40,7 +40,7 @@ func TestMigration12AddsScrapeRuns(t *testing.T) {
 	if missing, err := s.MissingTables(); err != nil || len(missing) != 0 {
 		t.Fatalf("after migration 12: missing = %v, err %v", missing, err)
 	}
-	if v := count(t, s, `SELECT MAX(version) FROM schema_version`); v != 12 {
+	if v := count(t, s, `SELECT MAX(version) FROM schema_version`); v != latestSchemaVersion {
 		t.Errorf("version = %d", v)
 	}
 	// Idempotent: replaying it over an existing table is harmless.

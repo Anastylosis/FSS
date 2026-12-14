@@ -133,6 +133,8 @@ type scrapeTargetResult struct {
 	ElapsedSeconds float64         `json:"elapsedSeconds"`
 	RefusalReason  string          `json:"refusalReason,omitempty"`
 	GuardWarnings  []string        `json:"guardWarnings,omitempty"`
+
+	DetailMissingScenes int `json:"detailMissingScenes,omitempty"`
 }
 
 type scrapeSummaryResult struct {
@@ -187,6 +189,7 @@ func buildTargetResult(r scrapeRun, tgt scrapeTarget, oc *targetOutcome, status 
 		res.Complete = &complete
 		res.StoppedEarly = c.stoppedEarly
 		res.Failures = c.failures
+		res.DetailMissingScenes = c.detailMissing
 	}
 	return res
 }

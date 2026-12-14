@@ -90,7 +90,8 @@
         "lowestPriceDate": { "type": "string", "format": "date-time", "description": "When lowestPrice was recorded." },
         "firstSeenAt": { "type": "string", "format": "date-time", "description": "When FSS first saw the scene. Omitted in files that predate it." },
         "scrapedAt": { "type": "string", "format": "date-time", "description": "When the scene was last scraped." },
-        "deletedAt": { "type": "string", "format": "date-time", "description": "Set when the scene disappeared from the site (soft delete). Omitted while live." }
+        "deletedAt": { "type": "string", "format": "date-time", "description": "Set when the scene disappeared from the site (soft delete). Omitted while live." },
+        "detailMissing": { "type": "boolean", "description": "Saved from the listing alone because the scene's own page could not be fetched; incremental scrapes retry it for 30 days after firstSeenAt. Omitted when false." }
       }
     }
   }

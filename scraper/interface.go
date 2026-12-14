@@ -10,6 +10,7 @@ package scraper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -73,7 +74,9 @@ type ListOpts struct {
 type ResultKind int
 
 const (
-	// KindScene indicates the result carries a valid Scene.
+	// KindScene indicates the result carries a valid Scene. Err is set too
+	// when the scene was built without its detail page (see
+	// [SceneWithoutDetail]); report it, but keep the scene.
 	KindScene ResultKind = iota
 	// KindError indicates a non-fatal error. Log and continue.
 	KindError
@@ -100,7 +103,8 @@ func (k ResultKind) String() string {
 
 // SceneResult is a single item sent on the channel returned by ListScenes.
 // Use the Kind field to determine which other fields are populated.
-// Prefer the constructor functions [Scene], [Error], [Total], [StoppedEarly].
+// Prefer the constructor functions [Scene], [SceneWithoutDetail], [Error],
+// [Progress], [StoppedEarly].
 type SceneResult struct {
 	Kind  ResultKind
 	Scene models.Scene
@@ -111,6 +115,22 @@ type SceneResult struct {
 // Scene constructs a SceneResult carrying a scraped scene.
 func Scene(s models.Scene) SceneResult {
 	return SceneResult{Kind: KindScene, Scene: s}
+}
+
+// SceneWithoutDetail constructs a SceneResult carrying a scene built from the
+// listing alone because fetching its own detail page failed with err. The
+// scene is marked [models.Scene.DetailMissing], so incremental scrapes fetch
+// it again, and the result carries err for the caller to report.
+//
+// Use it only when the failed request was that one scene's own page. A
+// failure that could have produced other scenes (a listing page, a batch API
+// call) is a plain [Error]. Send no second Error for the same failure.
+func SceneWithoutDetail(s models.Scene, err error) SceneResult {
+	if err == nil {
+		err = errors.New("detail page not fetched")
+	}
+	s.DetailMissing = true
+	return SceneResult{Kind: KindScene, Scene: s, Err: err}
 }
 
 // Error constructs a SceneResult carrying a non-fatal error.

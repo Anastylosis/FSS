@@ -696,10 +696,16 @@ func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, s
 	if policy == absentKeep {
 		knownIDs := make(map[string]bool, len(existing))
 		sites := map[string]bool{}
+		now := time.Now().UTC()
+		retry := 0
 		for _, s := range existing {
 			if s.DeletedAt == nil {
-				knownIDs[s.ID] = true
 				sites[s.SiteID] = true
+				if retryDetail(s, now) {
+					retry++
+					continue
+				}
+				knownIDs[s.ID] = true
 			}
 		}
 		// KnownIDs is keyed on the bare ID, so on a studio holding several
@@ -708,6 +714,9 @@ func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, s
 			scrapeWarn(ctx, errOf(ctx), levelNotice, "multi_site", fmt.Sprintf("  note: stored scenes span %d sites; walking the whole listing instead of stopping at stored IDs\n", len(sites)))
 		} else {
 			opts.KnownIDs = knownIDs
+			if retry > 0 {
+				scrapeWarn(ctx, errOf(ctx), levelNotice, "detail_retry", fmt.Sprintf("  note: retrying %d scene(s) stored without their detail page\n", retry))
+			}
 		}
 	}
 
@@ -738,7 +747,23 @@ func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, s
 		}
 		_, _ = fmt.Fprintf(w, "  %d scraped, %d total\n", len(fresh), len(out.scenes))
 	}
+	if out.cov.detailMissing > 0 {
+		_, _ = fmt.Fprintf(w, "  %d scene(s) stored without their detail page\n", out.cov.detailMissing)
+	}
 	return out.scenes, out.cov, nil
+}
+
+// detailRetryWindow bounds how long incremental runs keep fetching a scene
+// stored without its detail page: a page that is still broken after this
+// costs a request and a warning on every run for nothing.
+const detailRetryWindow = 30 * 24 * time.Hour
+
+// retryDetail reports whether an incremental run should leave a stored scene
+// out of KnownIDs so the scraper sends it, and its detail page, again. A
+// scene can only be marked from its first sighting on, so FirstSeenAt dates
+// the mark; a zero FirstSeenAt counts as expired.
+func retryDetail(s models.Scene, now time.Time) bool {
+	return s.DetailMissing && !s.FirstSeenAt.IsZero() && now.Sub(s.FirstSeenAt) < detailRetryWindow
 }
 
 // collectScenes drains the scraper channel, printing a live count and warnings.
@@ -774,6 +799,15 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 	byKind := map[scraper.FailureKind]int{}
 	total := 0
 	stoppedEarly := false
+	countErr := func(err error) {
+		errCount++
+		kind := scraper.Classify(err)
+		byKind[kind]++
+		if kind.MissingData() {
+			missing++
+		}
+		scrapeWarn(ctx, errOf(ctx), levelWarn, "fetch_error", fmt.Sprintf("%swarning: %v\n", warnPre, err))
+	}
 	for result := range ch {
 		switch result.Kind {
 		case scraper.KindTotal:
@@ -784,15 +818,14 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 			stoppedEarly = true
 			continue
 		case scraper.KindError:
-			errCount++
-			kind := scraper.Classify(result.Err)
-			byKind[kind]++
-			if kind.MissingData() {
-				missing++
-			}
-			scrapeWarn(ctx, errOf(ctx), levelWarn, "fetch_error", fmt.Sprintf("%swarning: %v\n", warnPre, result.Err))
+			countErr(result.Err)
 			continue
 		case scraper.KindScene:
+			// A scene sent without its detail page carries the error that
+			// cost it; that is missing data like any other fetch error.
+			if result.Err != nil {
+				countErr(result.Err)
+			}
 		}
 		sc := result.Scene
 		sc.Performers = canon.Apply(sc.Studio, sc.Performers)

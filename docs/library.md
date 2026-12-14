@@ -277,7 +277,8 @@ for r := range ch {
     case scraper.KindError:
         // Non-fatal error (r.Err). Log and continue.
     case scraper.KindScene:
-        // r.Scene is a valid models.Scene.
+        // r.Scene is a valid models.Scene. r.Err is set too when the scene
+        // was built without its detail page: report it, keep the scene.
     }
 }
 ```
@@ -322,6 +323,22 @@ optional sub-listing costs nothing, while a 404 on the detail page of a scene th
 already returned means a known scene went uncollected. Only the call site knows which,
 so downgrade it deliberately with `AbsentError` and never by status alone.
 
+### Scenes without their detail page
+
+A scraper that lists a scene but fails to fetch the scene's own page can still send what
+the listing card gave it: `scraper.SceneWithoutDetail(scene, err)` returns a `KindScene`
+result whose `Scene.DetailMissing` is true and whose `Err` is the failure. Classify that
+`Err` like a `KindError` one: `fss scrape` counts it, and a missing-data kind makes the
+traversal incomplete, but the scene is kept. A consumer that ignores `Err` on a
+`KindScene` result loses only the warning. Scrapers walking pages with `scraper.Paginate`
+set `PageResult.DetailErrors` (scene ID to error) instead, and `Paginate` sends those
+scenes with `SceneWithoutDetail`.
+
+Use it only for a failed fetch of that one scene's page; a failure that could have cost
+other scenes (a listing page, a batch call) is a plain `scraper.Error`. `DetailMissing` is
+never set any other way in a scraper. `fss scrape` retries such scenes on incremental runs
+for 30 days; see [usage.md](usage.md#resume-and-update-behaviour).
+
 ## The Scene Model
 
 `models.Scene` has everything a scraper can extract. Fields vary by site — only `ID`, `SiteID`, `Title`, `URL`, and `ScrapedAt` are guaranteed.
@@ -337,7 +354,7 @@ so downgrade it deliberately with `AbsentError` and never by status alone.
 | Technical | `Duration` (seconds), `Resolution`, `Width`, `Height`, `Format` |
 | Engagement | `Views`, `Likes`, `Comments` |
 | Pricing | `PriceHistory`, `LowestPrice`, `LowestPriceDate` |
-| Housekeeping | `FirstSeenAt`, `ScrapedAt`, `DeletedAt` |
+| Housekeeping | `FirstSeenAt`, `ScrapedAt`, `DeletedAt`, `DetailMissing` |
 
 Scenes serialize cleanly to JSON (all fields have `json` tags with `omitempty` where appropriate).
 
@@ -458,6 +475,9 @@ results := identify.Run(videos, idx, identify.Options{
 stats := identify.Summarize(results)
 fmt.Printf("%d matched, %d unmatched\n", stats.Matched, stats.Unmatched)
 ```
+
+Each `Result` carries `Matched`, the stored scenes merged into `Scene`, so a caller
+can name them by studio URL and scene ID.
 
 `RunContext` is the same with cancellation, which `Options.Poster` needs since it
 performs network fetches:

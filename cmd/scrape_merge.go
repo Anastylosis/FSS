@@ -39,6 +39,8 @@ type coverage struct {
 	softDeleted int // scenes this run stamped deleted
 	churn       fieldChurn
 	filled      store.FieldCounts // fresh scenes with each field filled, before carry-forward
+
+	detailMissing int // live scenes, after the merge, still stored without their detail page
 	traversal
 }
 
@@ -220,6 +222,11 @@ func mergeRun(existing, fresh []models.Scene, tr traversal, policy absentPolicy,
 	out.cov.churn = churn
 	out.cov.filled = filled
 	out.cov.softDeleted = out.newlyDeleted
+	for _, s := range out.scenes {
+		if s.DetailMissing && s.DeletedAt == nil {
+			out.cov.detailMissing++
+		}
+	}
 	return out
 }
 
@@ -268,7 +275,15 @@ func nameSet(names []string) string {
 // carryOver folds a stored scene into the freshly-scraped one that replaces it:
 // price history is always replayed, and unless the operator opted out, fields
 // the fresh scrape returned empty fall back to the stored value.
+//
+// A scene sent without its detail page never blanks a stored one that has its
+// detail, even under --no-preserve, and the merged record is not marked: it
+// has the stored detail fields.
 func carryOver(fresh, existing models.Scene, preserve bool) models.Scene {
+	if fresh.DetailMissing && !existing.DetailMissing {
+		preserve = true
+		fresh.DetailMissing = false
+	}
 	if preserve {
 		fresh = preserveEnrichment(fresh, existing)
 	}

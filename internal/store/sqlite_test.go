@@ -1062,6 +1062,9 @@ func TestSQLiteMigration1(t *testing.T) {
 	if err := s.applyMigration11(); err != nil {
 		t.Fatalf("applyMigration11: %v", err)
 	}
+	if err := s.applyMigration13(); err != nil {
+		t.Fatalf("applyMigration13: %v", err)
+	}
 
 	// Verify junction table data via Load.
 	scenes, err := s.Load(KeyFor(testStudioURL))
@@ -1167,6 +1170,9 @@ func TestSQLiteMigration1NullJSON(t *testing.T) {
 	}
 	if err := s.applyMigration11(); err != nil {
 		t.Fatalf("applyMigration11: %v", err)
+	}
+	if err := s.applyMigration13(); err != nil {
+		t.Fatalf("applyMigration13: %v", err)
 	}
 
 	scenes, err := s.Load(KeyFor(testStudioURL))
@@ -2075,6 +2081,9 @@ func TestSQLiteMigration9MergesURLVariants(t *testing.T) {
 	}
 	if err := s.applyMigration11(); err != nil {
 		t.Fatalf("applyMigration11: %v", err)
+	}
+	if err := s.applyMigration13(); err != nil {
+		t.Fatalf("applyMigration13: %v", err)
 	}
 
 	canonical := "https://www.example.com"

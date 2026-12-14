@@ -109,6 +109,10 @@ type Scene struct {
 	FirstSeenAt time.Time  `json:"firstSeenAt,omitzero"`
 	ScrapedAt   time.Time  `json:"scrapedAt"`
 	DeletedAt   *time.Time `json:"deletedAt,omitempty"`
+	// DetailMissing marks a scene saved without its own detail page; recent
+	// ones are fetched again by incremental scrapes. Scrapers set it only
+	// through scraper.SceneWithoutDetail.
+	DetailMissing bool `json:"detailMissing,omitempty"`
 }
 
 // sameTerms reports whether two snapshots describe identical pricing, ignoring

@@ -144,6 +144,20 @@ func TestDrainSeparatesKinds(t *testing.T) {
 	}
 }
 
+// A scene sent without its detail page is kept, and its error is reported.
+func TestDrainKeepsSceneWithoutDetailAndItsError(t *testing.T) {
+	ch := make(chan scraper.SceneResult, 1)
+	ch <- scraper.SceneWithoutDetail(models.Scene{ID: "1"}, io.ErrUnexpectedEOF)
+	close(ch)
+	scenes, _, errs := drain(ch)
+	if len(scenes) != 1 || !scenes[0].DetailMissing {
+		t.Errorf("scenes = %v, want the one marked scene", scenes)
+	}
+	if len(errs) != 1 || !errors.Is(errs[0], io.ErrUnexpectedEOF) {
+		t.Errorf("errs = %v, want the scene's error", errs)
+	}
+}
+
 func TestDrainEmptyChannel(t *testing.T) {
 	ch := make(chan scraper.SceneResult)
 	close(ch)

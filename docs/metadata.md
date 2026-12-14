@@ -79,6 +79,7 @@ other keys are omitted when empty, so absence means unknown. A test in
 | `firstSeenAt` | when the scene first entered the store | the store, once |
 | `scrapedAt` | when the scene was last fetched | the scraper, every run |
 | `deletedAt` | soft-delete marker set by `--refresh` | the cmd layer |
+| `detailMissing` | the scene was saved from the listing alone, because its own page could not be fetched | the scraper, through `scraper.SceneWithoutDetail`; cleared by the cmd layer |
 
 `Save` writes every field verbatim **except `firstSeenAt`**, which is sticky: an
 existing value is never overwritten, and a scene arriving without one is stamped
@@ -97,6 +98,25 @@ a measurement.
 `deletedAt` is revived, which is how a scene the site brings back returns. A caller
 that wants to keep a soft-delete passes the stored scene with its `deletedAt`
 intact; `--refresh` does.
+
+`detailMissing` is true, and present in the file, only while the stored record
+lacks what the scene's own page would have given it. A scraper sets it only
+through `scraper.SceneWithoutDetail(scene, err)`, which also carries the error
+that cost the detail; the run reports that error like any other fetch error,
+so the run is incomplete (status `partial`). How it changes on later runs:
+
+| Fresh scene | Stored scene | Result |
+|---|---|---|
+| complete | any | the fresh scene, unmarked: the mark is cleared |
+| without detail | complete (live or soft-deleted) | not marked. Every field the card left empty comes from the stored record, even under `--no-preserve`, so a missing detail page never blanks stored detail; the card's non-empty values (title, date, thumbnail) win |
+| without detail | without detail | stays marked; `--no-preserve` is honoured |
+| without detail | none | stored marked |
+
+So a scene can only be marked from its first sighting on, and `firstSeenAt`
+dates the mark. Incremental scrapes leave a marked scene out of the known IDs
+for 30 days after its `firstSeenAt`, so the scraper sends it, and fetches its
+page, again; see [usage.md](usage.md#resume-and-update-behaviour) for what that
+reaches and what it does not.
 
 ## Price history
 
@@ -271,8 +291,15 @@ Changes to the metadata layout are additive. Concretely:
 - **Run history** — SQLite gains `scrape_runs` in migration 12. An older build
   refuses the database (it is newer than it understands); the JSONL file is
   invisible to an older build.
+- **`detailMissing` on scenes** — an optional field (omitted when false), so no
+  `schemaVersion` bump. SQLite gains `scenes.detail_missing` in migration 13;
+  existing rows read as false, and no stored `content_hash` changes, so the
+  first save after the migration rewrites nothing. An older build refuses the
+  migrated database (it is newer than it understands). An older build that
+  rewrites a flat file drops the key and loses only the retry hint.
 - **CSV** — new columns are appended, never inserted, so positional readers keep
-  working. `firstSeenAt` and `externalIds` are the last two columns.
+  working. `firstSeenAt`, `externalIds` and `detailMissing` are the last three
+  columns.
 
 ## Run history
 

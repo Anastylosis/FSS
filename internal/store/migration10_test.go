@@ -194,6 +194,8 @@ func fillScene(t *testing.T) models.Scene {
 			f.SetInt(int64(i + 1))
 		case float64:
 			f.SetFloat(float64(i) + 0.5)
+		case bool:
+			f.SetBool(true)
 		case time.Time:
 			f.Set(reflect.ValueOf(ts))
 		case *time.Time:
@@ -240,6 +242,8 @@ func TestEverySceneFieldFeedsContentHash(t *testing.T) {
 				f.SetInt(f.Int() + 1000)
 			case reflect.Float64:
 				f.SetFloat(f.Float() + 1000)
+			case reflect.Bool:
+				f.SetBool(!f.Bool())
 			case reflect.Struct:
 				f.Set(reflect.ValueOf(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)))
 			case reflect.Slice:

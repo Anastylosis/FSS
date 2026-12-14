@@ -436,6 +436,11 @@ func runOnce(t *testing.T, s scraper.StudioScraper, studioURL string, limit int,
 		case scraper.KindTotal, scraper.KindStoppedEarly:
 			continue
 		case scraper.KindScene:
+			if result.Err != nil {
+				errCount++
+				errs = append(errs, result.Err)
+				t.Logf("scene %s without detail: %v", result.Scene.ID, result.Err)
+			}
 		}
 
 		count++
@@ -545,6 +550,9 @@ func drain(ch <-chan scraper.SceneResult) (scenes []models.Scene, stoppedEarly b
 			errs = append(errs, r.Err)
 			continue
 		case scraper.KindScene:
+			if r.Err != nil {
+				errs = append(errs, r.Err)
+			}
 			scenes = append(scenes, r.Scene)
 		}
 	}
