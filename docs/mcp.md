@@ -78,7 +78,7 @@ and by version. Check the client's own documentation.
 | Tool | What it does | Read-only | Network (`openWorld`) |
 |---|---|---|---|
 | `check_url` | Says whether a scraper handles a studio or store URL, and which one. Makes no request | yes | no |
-| `detect_platform` | Fetches one page and names the platform behind a URL that no scraper handles | yes | yes |
+| `detect_platform` | Fetches one page and names the platform behind a URL that no scraper handles | no | yes |
 | `list_scrapers` | Lists scrapers matching a URL, domain or ID fragment. `match` is required | yes | no |
 | `list_studios` | Lists studios in the configured SQLite database with their last scrape time. Needs `db:` in the config | yes | no |
 | `find_scenes` | Filters and pages through scenes already stored locally. Never scrapes | yes | no |
@@ -108,17 +108,44 @@ The operator's configuration decides all of them:
   needs `db:` in the config.
 - `stash_import_preview` talks only to the Stash in the config, with the API key
   from `FSS_STASH_API_KEY` or the config. A client cannot point it elsewhere.
-- `scrape` writes to the configured output directory and database.
+- `scrape` writes to the configured output directory and database. It refuses to
+  run when no database is configured and `out_dir` is relative or unset, because
+  it would write wherever the client started the server. Set `out_dir` to an
+  absolute path.
 - The read tools never create files. If the configured database does not exist
   yet, `list_studios` returns an `invalid_args` error naming the path, and
   `fss mcp --db` refuses to start. Scrape first, with the database configured.
+
+### Choosing which tools are offered
+
+Every tool is registered by default. To leave some out, list them under `mcp:` in
+the config:
+
+```yaml
+mcp:
+  disabled_tools: [scrape, detect_platform]
+```
+
+A name that is not a tool makes `fss mcp` refuse to start, so a typo cannot leave
+a tool on that you meant to switch off.
+
+### Text from third-party sites
+
+Tool results carry text scraped from third-party sites: titles, descriptions,
+performer names, tags and error messages from remote servers. Treat it as
+untrusted input. A hostile site can put instructions in a title, and a client that
+acts on tool output without asking can be steered by it. Keep `scrape` and
+`detect_platform` behind approval prompts, or disable them as above, when the
+client auto-approves tools.
 
 ### Network access of `detect_platform`
 
 `detect_platform` fetches whatever URL it is given, including addresses on your
 local network, such as `localhost`, `192.168.x.x` and internal hostnames. It
 sends one GET request and reads the page. If you do not want a client to be able
-to probe your network, do not give it this server, or approve each call by hand.
+to probe your network, disable it with `mcp.disabled_tools` or approve each call
+by hand. It is not annotated read-only, so clients that prompt for tools that are
+not read-only will ask first.
 
 ### What it will not do
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -83,8 +84,21 @@ func registerScrapeTool(s *mcp.Server, c *config.Config) {
 	}, guard("scrape", scrapeHandler(c, make(scrapeGate, 1))))
 }
 
+// requireScrapeDestination refuses a scrape that would write relative to
+// wherever the client launched the server: with no database, out_dir must be
+// an absolute path.
+func requireScrapeDestination(c *config.Config) error {
+	if mcpDBPath(c) != "" || filepath.IsAbs(c.OutDir) {
+		return nil
+	}
+	return withCode(codeInvalidArgs, errors.New("scrape needs an absolute out_dir or a configured db: in the fss config; a relative out_dir would write wherever the client started the server"))
+}
+
 func scrapeHandler(c *config.Config, gate scrapeGate) func(context.Context, *mcp.CallToolRequest, scrapeInput) (*mcp.CallToolResult, scrapeOutput, error) {
 	return func(ctx context.Context, req *mcp.CallToolRequest, in scrapeInput) (*mcp.CallToolResult, scrapeOutput, error) {
+		if err := requireScrapeDestination(c); err != nil {
+			return nil, scrapeOutput{}, mcpToolError(err)
+		}
 		if err := gate.acquire(ctx); err != nil {
 			return nil, scrapeOutput{}, mcpToolError(&exitError{code: ExitInterrupted, err: err})
 		}

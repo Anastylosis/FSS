@@ -514,7 +514,8 @@ or naming paths outside the trash folder, is `invalid_args`.
   more than one currency (`mixedCurrency: true`). `currency` is omitted when
   the snapshot carried none, which text mode renders as `$`.
 - `cheapest` counts, per store, the shared titles it is strictly cheapest on;
-  `savingsTotal` is the summed gap to the dearest store. A tie credits no one.
+  `savingsTotal` is the summed gap to the dearest store; for a store pricing in
+  more than one currency it stays 0 and `mixedCurrency` is true. A tie credits no one.
 - `widestGaps` holds at most `--top` entries, widest first. `store` is a store
   URL, as in `stores[].url`.
 - `exclusives` is present only with `--exclusives`, and lists the titles each
@@ -582,7 +583,7 @@ Target result fields:
 `refusalReason` values, also repeated in `error.reason`:
 
 - `zero_scenes`: a `--full`/`--refresh` collected nothing for a studio that already holds scenes; `--force` overrides.
-- `coverage_collapse`: a completed traversal re-saw under half of at least 10 stored scenes and the save was declined. For `--full`/`--refresh` the save is declined without `--force`, since JSON mode never prompts; an incremental run only reports it on stderr.
+- `coverage_collapse`: a completed traversal re-saw under half of at least 10 stored scenes (for `--full`/`--refresh` also fewer than 10 when it would lose at least 2 of them) and the save was declined. For `--full`/`--refresh` the save is declined without `--force`, since JSON mode never prompts; an incremental run only reports it on stderr.
 - `all_new`: a completed traversal collected at least half as many scenes as the studio holds (at least 10) and none was already stored: the scraper probably changed how it derives IDs. It always fires together with `coverage_collapse`, which is then the reason; `guardWarnings` carries both.
 - `field_churn`: more than half of at least 10 re-collected scenes came back with a different title or performer list. Date churn is only reported: it appears in `guardWarnings` but never refuses a save.
 

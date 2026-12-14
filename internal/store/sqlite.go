@@ -4,18 +4,20 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/models"
 
-	// Registers the cgo-free "sqlite" driver with database/sql.
-	_ "modernc.org/sqlite"
+	// Also registers the cgo-free "sqlite" driver with database/sql.
+	sqlite "modernc.org/sqlite"
 )
 
 // SQLite is the optional store backed by a SQLite database.
@@ -40,6 +42,11 @@ func NewSQLite(path string) (*SQLite, error) {
 			return nil, err
 		}
 		defer func() { _ = lock.Close() }()
+		// SQLite gives -wal and -shm the main file's mode, so creating it
+		// private here keeps the sidecars private; an existing file is left as is.
+		if err := createPrivate(path); err != nil {
+			return nil, err
+		}
 	}
 	db, err := sql.Open("sqlite", sqliteDSN(path))
 	if err != nil {
@@ -58,6 +65,92 @@ func NewSQLite(path string) (*SQLite, error) {
 	return s, nil
 }
 
+// createPrivate creates an empty file with mode 0600 unless one exists; an
+// empty file is a valid new database.
+func createPrivate(path string) error {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("creating database %s: %w", path, err)
+	}
+	return f.Close()
+}
+
+// OpenSQLiteExisting opens a database that must already exist and be at this
+// build's schema version. It never creates the file or its directory, takes no
+// lock file and runs no migration, so a read-only command cannot change a
+// database it only reads. The connection is read-only.
+func OpenSQLiteExisting(path string) (*SQLite, error) {
+	return openExisting(path, false)
+}
+
+// OpenSQLiteImmutable is OpenSQLiteExisting for a file nothing else writes,
+// such as the database copy in a forget trash: SQLite then touches no -wal or
+// -shm file, so opening leaves the directory as it was. Do not use it on a
+// database another process may be writing.
+func OpenSQLiteImmutable(path string) (*SQLite, error) {
+	return openExisting(path, true)
+}
+
+func openExisting(path string, immutable bool) (*SQLite, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("opening database: %w", err)
+	}
+	db, err := sql.Open("sqlite", existingDSN(path, immutable))
+	if err != nil {
+		return nil, fmt.Errorf("opening sqlite %s: %w", path, err)
+	}
+	db.SetMaxOpenConns(1)
+	s := &SQLite{db: db, lockDir: filepath.Dir(path)}
+	if err := s.checkSchemaVersion(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func existingDSN(path string, immutable bool) string {
+	dsn := sqliteDSN(path)
+	i := strings.Index(dsn, "?")
+	mode := "mode=ro"
+	if immutable {
+		mode = "immutable=1"
+	}
+	return dsn[:i] + "?" + mode + "&_pragma=busy_timeout(" + strconv.Itoa(busyTimeoutMS) + ")&_pragma=foreign_keys(1)"
+}
+
+func (s *SQLite) checkSchemaVersion() error {
+	version, err := s.schemaVersion()
+	if err != nil {
+		return err
+	}
+	if version > latestSchemaVersion {
+		return fmt.Errorf("database schema is version %d but this fss only understands up to %d; upgrade fss", version, latestSchemaVersion)
+	}
+	if version < latestSchemaVersion {
+		return fmt.Errorf("database schema is version %d but this fss expects %d; run a scrape or `fss import` against it once to upgrade it", version, latestSchemaVersion)
+	}
+	return nil
+}
+
+func (s *SQLite) schemaVersion() (int, error) {
+	var version, haveTable int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_version'`).Scan(&haveTable); err != nil {
+		return 0, fmt.Errorf("reading schema version: %w", err)
+	}
+	if haveTable > 0 {
+		if err := s.db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_version`).Scan(&version); err != nil {
+			return 0, fmt.Errorf("reading schema version: %w", err)
+		}
+	}
+	return version, nil
+}
+
+// busyTimeoutMS is a variable so tests can make a held lock fail quickly.
+var busyTimeoutMS = 60000
+
 // sqliteDSN carries the pragmas in the DSN so every pooled connection gets
 // them, not only the first. _txlock=immediate takes the write lock at BEGIN:
 // a deferred transaction that opens with a read and upgrades after another
@@ -70,7 +163,7 @@ func sqliteDSN(path string) string {
 		prefix = "file://"
 	}
 	esc := strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(path)
-	return prefix + esc + "?_pragma=busy_timeout(60000)&_pragma=foreign_keys(1)" +
+	return prefix + esc + "?_pragma=busy_timeout(" + strconv.Itoa(busyTimeoutMS) + ")&_pragma=foreign_keys(1)" +
 		"&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate"
 }
 
@@ -164,15 +257,9 @@ CREATE INDEX IF NOT EXISTS idx_price_history_scene ON price_history(scene_id, si
 `
 
 func (s *SQLite) migrate() error {
-	var version int
-	var haveTable int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='schema_version'`).Scan(&haveTable); err != nil {
-		return fmt.Errorf("reading schema version: %w", err)
-	}
-	if haveTable > 0 {
-		if err := s.db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_version`).Scan(&version); err != nil {
-			return fmt.Errorf("reading schema version: %w", err)
-		}
+	version, err := s.schemaVersion()
+	if err != nil {
+		return err
 	}
 	if version > latestSchemaVersion {
 		return fmt.Errorf("database schema is version %d but this fss only understands up to %d; upgrade fss", version, latestSchemaVersion)
@@ -351,15 +438,39 @@ func (s *SQLite) Save(key StudioKey, scenes []models.Scene) error {
 	if err := validateScenes(scenes); err != nil {
 		return err
 	}
+	var err error
+	for attempt := 0; ; attempt++ {
+		if err = s.saveOnce(key.url, scenes); err == nil || !isBusy(err) || attempt >= len(saveBackoff) {
+			return err
+		}
+		time.Sleep(saveBackoff[attempt])
+	}
+}
+
+// saveBackoff is the wait before each retry of a Save that found the database
+// busy, on top of the busy_timeout the connection already waited.
+var saveBackoff = []time.Duration{200 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second}
+
+func (s *SQLite) saveOnce(studioURL string, scenes []models.Scene) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := saveTx(tx, key.url, scenes); err != nil {
+	if err := saveTx(tx, studioURL, scenes); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// isBusy reports SQLITE_BUSY or SQLITE_LOCKED, including their extended codes.
+func isBusy(err error) bool {
+	var se *sqlite.Error
+	if errors.As(err, &se) {
+		c := se.Code() & 0xff
+		return c == 5 || c == 6
+	}
+	return false
 }
 
 // saveTx is Save's work on a transaction the caller commits.
@@ -629,10 +740,24 @@ func (s *SQLite) Export(format, path string, key StudioKey) error {
 	}
 	switch format {
 	case "json":
+		if scenes == nil {
+			scenes = []models.Scene{}
+		}
+		var scrapedAt time.Time
+		var last sql.NullString
+		err := s.db.QueryRow(`SELECT last_scraped_at FROM studios WHERE url = ?`, studioURL).Scan(&last)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if t, err := parseStrPtr(last); err != nil {
+			return fmt.Errorf("parsing last_scraped_at for %s: %w", studioURL, err)
+		} else if t != nil {
+			scrapedAt = *t
+		}
 		sf := models.StudioFile{
 			SchemaVersion: models.StoreSchemaVersion,
 			StudioURL:     studioURL,
-			ScrapedAt:     time.Now().UTC(),
+			ScrapedAt:     scrapedAt,
 			SceneCount:    len(scenes),
 			Scenes:        scenes,
 		}
@@ -1237,7 +1362,7 @@ func timeStr(t time.Time) string {
 }
 
 func timePtrStr(t *time.Time) any {
-	if t == nil {
+	if t == nil || t.IsZero() {
 		return nil
 	}
 	return t.UTC().Format(time.RFC3339)
@@ -1257,6 +1382,9 @@ func parseStrPtr(s sql.NullString) (*time.Time, error) {
 	t, err := time.Parse(time.RFC3339, s.String)
 	if err != nil {
 		return nil, err
+	}
+	if t.IsZero() {
+		return nil, nil
 	}
 	return &t, nil
 }

@@ -401,3 +401,88 @@ func TestImportDryRunDoesNotCreateDatabase(t *testing.T) {
 		t.Error("dry run created the database directory")
 	}
 }
+
+func TestDropNonStudioFilesSkipsOnlyDirectoryEntries(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	studio := writeImportStudioFile(t, dir, "studio.json", models.StudioFile{
+		StudioURL: importURL, Scenes: []models.Scene{importScene("a", "A", now)}})
+	changelog := filepath.Join(dir, "fss-stashbox-changelog.json")
+	if err := os.WriteFile(changelog, []byte(`[{"op":"x"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	broken := filepath.Join(dir, "broken.json")
+	if err := os.WriteFile(broken, []byte(`{`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := collectJSONFiles([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var note strings.Builder
+	got := dropNonStudioFiles([]string{dir}, files, &note)
+	if len(got) != 2 || !contains(got, studio) || !contains(got, broken) {
+		t.Fatalf("got %v, want the studio file and the unparseable one", got)
+	}
+	if !strings.Contains(note.String(), "fss-stashbox-changelog.json") || strings.Count(note.String(), "\n") != 1 {
+		t.Errorf("note = %q, want one line naming the changelog", note.String())
+	}
+
+	// Named on the command line, it is kept and importing it still errors.
+	files, _ = collectJSONFiles([]string{changelog})
+	got = dropNonStudioFiles([]string{changelog}, files, &note)
+	if len(got) != 1 {
+		t.Fatalf("explicit file dropped: %v", got)
+	}
+	if _, err := readStudioFile(changelog); err == nil {
+		t.Error("explicit non-studio file should still error")
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func TestImportKeepsLegacyLowestPrice(t *testing.T) {
+	db := newImportDB(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	d := now.Add(-time.Hour)
+	legacy := importScene("a", "A", now)
+	legacy.LowestPrice, legacy.LowestPriceDate = 4.99, &d
+	if err := db.Save(store.KeyFor(importURL), []models.Scene{legacy}); err != nil {
+		t.Fatal(err)
+	}
+
+	fresh := importScene("a", "A", now)
+	path := writeImportStudioFile(t, t.TempDir(), "s.json", models.StudioFile{StudioURL: importURL, Scenes: []models.Scene{fresh}})
+	if _, _, err := importFile(db, path, false, false); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.Load(store.KeyFor(importURL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].LowestPrice != 4.99 || got[0].LowestPriceDate == nil {
+		t.Fatalf("lowest price lost: %+v", got)
+	}
+
+	// The file's own legacy value survives too when the store has none.
+	db2 := newImportDB(t)
+	fileLegacy := importScene("a", "A", now)
+	fileLegacy.LowestPrice, fileLegacy.LowestPriceDate = 3.5, &d
+	_ = db2.Save(store.KeyFor(importURL), []models.Scene{importScene("a", "A", now)})
+	path = writeImportStudioFile(t, t.TempDir(), "s.json", models.StudioFile{StudioURL: importURL, Scenes: []models.Scene{fileLegacy}})
+	if _, _, err := importFile(db2, path, false, false); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = db2.Load(store.KeyFor(importURL))
+	if len(got) != 1 || got[0].LowestPrice != 3.5 {
+		t.Fatalf("file's lowest price lost: %+v", got)
+	}
+}

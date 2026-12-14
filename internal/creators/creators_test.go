@@ -50,11 +50,18 @@ func TestFilename(t *testing.T) {
 		"EmmaWoodhouse": "emmawoodhouse.yaml",
 		"Irene  Adler":  "irene-adler.yaml",
 		"!!!":           "creator.yaml",
+		"Zoë Ångström":  "zoë-ångström.yaml",
+		"ปู":            "ปู.yaml",
+		"ปี":            "ปี.yaml",
+		"Cafe\u0301":    "café.yaml", // decomposed spelling files like the precomposed one
 	}
 	for in, want := range cases {
 		if got := Filename(in); got != want {
 			t.Errorf("Filename(%q) = %q, want %q", in, got, want)
 		}
+	}
+	if Filename("ปู") == Filename("ปี") {
+		t.Error("names differing only by a combining mark share a file name")
 	}
 }
 

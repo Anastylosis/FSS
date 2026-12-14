@@ -87,6 +87,10 @@ type changelogEntry struct {
 	Filename     string                        `json:"filename"`
 	MatchedTo    string                        `json:"matched_to"`
 	Changes      map[string]changelogFieldDiff `json:"changes"`
+	// RevertedAt is set by `stash revert` once the entry has been fully applied.
+	RevertedAt *time.Time `json:"reverted_at,omitempty"`
+
+	index int // position in the file as loaded
 }
 
 type changelogFieldDiff struct {
@@ -322,14 +326,13 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 		d := merged.Date.Format("2006-01-02")
 		input.Date = &d
 	}
+	var addURLs, addTagIDs, addPerfIDs, tagNames, perfNames []string
 	if fieldAllowed(o.allowedFields, "urls") {
-		if len(mergedURLs) > 0 {
-			input.URLs = mergedURLs
-		}
+		addURLs = diffStrings(ss.URLs, mergedURLs)
 	}
 	if fieldAllowed(o.allowedFields, "tags") {
-		tagIDs := ss.TagIDs()
-		tagIDs = append(tagIDs, importTagID)
+		tagIDs := []string{importTagID}
+		tagNames = append(tagNames, o.tagName)
 		if hasStashbox {
 			sbTagID, tagErr := l.ensureTag(o.stashboxTag)
 			if tagErr != nil {
@@ -338,6 +341,7 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 				})
 			} else {
 				tagIDs = append(tagIDs, sbTagID)
+				tagNames = append(tagNames, o.stashboxTag)
 			}
 		}
 		for _, t := range allTags {
@@ -349,14 +353,12 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 				continue
 			}
 			tagIDs = append(tagIDs, tid)
+			tagNames = append(tagNames, t)
 		}
-		if ids := dedup(tagIDs); len(ids) > 0 {
-			input.TagIDs = ids
-		}
-		res.addedTagIDs = subtractIDs(input.TagIDs, ss.TagIDs())
+		addTagIDs = subtractIDs(dedup(tagIDs), ss.TagIDs())
 	}
 	if fieldAllowed(o.allowedFields, "performers") {
-		perfIDs := ss.PerformerIDs()
+		var perfIDs []string
 		for _, p := range merged.Performers {
 			pid, perfErr := l.ensurePerformer(p)
 			if perfErr != nil {
@@ -366,11 +368,9 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 				continue
 			}
 			perfIDs = append(perfIDs, pid)
+			perfNames = append(perfNames, p)
 		}
-		if ids := dedup(perfIDs); len(ids) > 0 {
-			input.PerformerIDs = ids
-		}
-		res.addedPerfIDs = subtractIDs(input.PerformerIDs, ss.PerformerIDs())
+		addPerfIDs = subtractIDs(dedup(perfIDs), ss.PerformerIDs())
 	}
 	if fieldAllowed(o.allowedFields, "studio") && merged.Studio != "" && !keepStashboxStudio(ss) {
 		sid, studioErr := l.ensureStudio(merged.Studio)
@@ -396,12 +396,113 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 		}
 	}
 
-	if err := client.UpdateScene(ctx, input); err != nil {
-		l.rollbackCreated(mark)
-		return sceneResult{}, err
+	if sceneUpdateHasWrites(input) {
+		if err := client.UpdateScene(ctx, input); err != nil {
+			if applied, verr := l.updateOutcome(ss.ID, err, input, mark); !applied {
+				return sceneResult{}, verr
+			}
+		}
+	}
+
+	// Tags, performers and URLs are added, never replaced, so what a user
+	// added in Stash since the scan survives.
+	fail := func(op string, names []string, err error) {
+		for _, n := range names {
+			sceneFailures = append(sceneFailures, importFailure{SceneID: ss.ID, Filename: filename, Op: op, Name: n, Err: err})
+		}
+	}
+	if len(addURLs) > 0 {
+		if err := client.AddSceneURLs(ctx, addURLs, ss.ID); err != nil {
+			fail("urls", addURLs, err)
+		}
+	}
+	if len(addTagIDs) > 0 {
+		if err := client.AddSceneTags(ctx, addTagIDs, ss.ID); err != nil {
+			fail("tag", tagNames, err)
+		} else {
+			res.addedTagIDs = addTagIDs
+		}
+	}
+	if len(addPerfIDs) > 0 {
+		if err := client.AddScenePerformers(ctx, addPerfIDs, ss.ID); err != nil {
+			fail("performer", perfNames, err)
+		} else {
+			res.addedPerfIDs = addPerfIDs
+		}
 	}
 	res.failures = sceneFailures
 	return res, nil
+}
+
+// sceneUpdateHasWrites reports whether the update sets anything besides the
+// ID; tags, performers and URLs go through the additive calls instead.
+func sceneUpdateHasWrites(u stash.SceneUpdate) bool {
+	return u.Title != nil || u.Details != nil || u.Date != nil || u.StudioID != nil ||
+		u.Organized != nil || u.CoverImage != nil
+}
+
+// updateOutcome decides what a failed UpdateScene means. A GraphQL or 4xx
+// answer is a definite refusal: the entities created for this scene are rolled
+// back. Anything else (timeout, reset, 5xx from a proxy) may have been applied,
+// so the scene is read back, and entities are removed only when the update is
+// verifiably absent. It returns applied=true when Stash did apply the update.
+func (l *entityLookup) updateOutcome(sceneID string, updateErr error, in stash.SceneUpdate, mark int) (applied bool, err error) {
+	if definiteStashRefusal(updateErr) {
+		l.rollbackCreated(mark)
+		return false, updateErr
+	}
+	cur, found, ferr := l.client.FindScene(l.ctx, sceneID)
+	if ferr == nil && found {
+		if verified, checked := updateApplied(in, *cur); checked {
+			if verified {
+				fmt.Fprintf(os.Stderr, "warning: updating scene %s reported %v, but Stash applied it\n", sceneID, updateErr)
+				return true, nil
+			}
+			l.rollbackCreated(mark)
+			return false, updateErr
+		}
+	}
+	return false, fmt.Errorf("%w (outcome unknown: not rolled back, so %s created for this scene were left in Stash)", updateErr, l.createdSince(mark))
+}
+
+func (l *entityLookup) createdSince(mark int) string {
+	if len(l.created) <= mark {
+		return "nothing"
+	}
+	parts := make([]string, 0, len(l.created)-mark)
+	for _, e := range l.created[mark:] {
+		parts = append(parts, fmt.Sprintf("%s %q", e.kind, e.name))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// definiteStashRefusal is true when Stash answered and said no.
+func definiteStashRefusal(err error) bool {
+	var api *stash.APIError
+	if errors.As(err, &api) {
+		return true
+	}
+	var httpErr *stash.HTTPError
+	return errors.As(err, &httpErr) && httpErr.StatusCode >= 400 && httpErr.StatusCode < 500
+}
+
+// updateApplied compares the fields the update set with the scene as Stash
+// holds it now. checked is false when none of them can be compared (a cover
+// image alone), in which case applied says nothing.
+func updateApplied(in stash.SceneUpdate, cur stash.Scene) (applied, checked bool) {
+	applied = true
+	check := func(set bool, same bool) {
+		if set {
+			checked = true
+			applied = applied && same
+		}
+	}
+	check(in.Title != nil, in.Title != nil && *in.Title == cur.Title)
+	check(in.Details != nil, in.Details != nil && *in.Details == cur.Details)
+	check(in.Date != nil, in.Date != nil && *in.Date == cur.Date)
+	check(in.Organized != nil, in.Organized != nil && *in.Organized == cur.Organized)
+	check(in.StudioID != nil, in.StudioID != nil && cur.Studio != nil && *in.StudioID == cur.Studio.ID)
+	return applied, checked
 }
 
 func runStashImport(cmd *cobra.Command, _ []string) error {
@@ -867,26 +968,33 @@ func keepStashboxStudio(ss stash.Scene) bool {
 // reconcileChanges returns the changelog diff that reflects what was actually
 // written. Tag/performer names whose Ensure* call failed (captured in failures)
 // are dropped from their Added lists, and a field whose Added list empties is
-// removed entirely. Scalars and URLs are written atomically by UpdateScene, so
-// they pass through unchanged. The input map is not mutated.
+// removed entirely. A failed URL add drops the urls field. Scalars are written
+// by UpdateScene, so they pass through unchanged. The input map is not mutated.
 func reconcileChanges(changes map[string]changelogFieldDiff, failures []importFailure) map[string]changelogFieldDiff {
 	failedTags := map[string]bool{}
 	failedPerfs := map[string]bool{}
+	urlsFailed := false
 	for _, f := range failures {
 		switch {
+		case f.Op == "urls":
+			urlsFailed = true
 		case strings.HasPrefix(f.Op, "tag"): // "tag" and "tag (stashbox)"
 			failedTags[f.Name] = true
 		case f.Op == "performer":
 			failedPerfs[f.Name] = true
 		}
 	}
-	if len(failedTags) == 0 && len(failedPerfs) == 0 {
+	if len(failedTags) == 0 && len(failedPerfs) == 0 && !urlsFailed {
 		return changes
 	}
 
 	out := make(map[string]changelogFieldDiff, len(changes))
 	for field, diff := range changes {
 		switch field {
+		case "urls":
+			if urlsFailed {
+				continue
+			}
 		case "tags":
 			diff.Added = dropNames(diff.Added, failedTags)
 			if len(diff.Added) == 0 {
@@ -985,7 +1093,8 @@ func appendChangelog(dir string, entries []changelogEntry) error {
 	}
 	defer unlock()
 
-	var existing []changelogEntry
+	// Raw entries, so fields written by a newer build survive the rewrite.
+	var existing []json.RawMessage
 	data, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -1003,7 +1112,13 @@ func appendChangelog(dir string, entries []changelogEntry) error {
 		}
 	}
 
-	existing = append(existing, entries...)
+	for _, e := range entries {
+		raw, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+		existing = append(existing, raw)
+	}
 	out, err := json.MarshalIndent(existing, "", "  ")
 	if err != nil {
 		return err

@@ -36,6 +36,9 @@ type compareCheapestJSON struct {
 	Store        string  `json:"store"`
 	Titles       int     `json:"titles"`
 	SavingsTotal float64 `json:"savingsTotal"`
+	// MixedCurrency is set when the store prices in several currencies, where
+	// SavingsTotal is not totalled and stays 0.
+	MixedCurrency bool `json:"mixedCurrency,omitempty"`
 }
 
 type compareOfferJSON struct {
@@ -85,6 +88,9 @@ func creatorJSON(r creatorReport, inferred bool, top int, exclusives bool) compa
 			URL: s.url, Label: r.label(s.url), Scenes: s.scenes, Shared: s.shared,
 			Exclusive: s.exclusive, Currency: s.currency, MixedCurrency: s.mixed,
 		}
+		if s.mixed {
+			js.Currency = ""
+		}
 		if v, ok := s.avgPrice(); ok {
 			js.AvgPrice = &v
 		}
@@ -115,7 +121,7 @@ func cheapestJSON(r creatorReport) []compareCheapestJSON {
 	out := []compareCheapestJSON{}
 	for _, s := range r.stores {
 		if s.cheapest > 0 {
-			out = append(out, compareCheapestJSON{Store: s.url, Titles: s.cheapest, SavingsTotal: s.savings})
+			out = append(out, compareCheapestJSON{Store: s.url, Titles: s.cheapest, SavingsTotal: s.savings, MixedCurrency: s.mixed})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

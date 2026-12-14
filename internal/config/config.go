@@ -57,6 +57,15 @@ type Config struct {
 	// English rather than failing, so a config written for a newer fss still
 	// works on an older binary.
 	Language string `yaml:"language"`
+	// MCP configures `fss mcp`.
+	MCP MCPConfig `yaml:"mcp"`
+}
+
+// MCPConfig holds the settings of the MCP server.
+type MCPConfig struct {
+	// DisabledTools lists tools the server does not register, by tool name.
+	// Empty means every tool is offered.
+	DisabledTools []string `yaml:"disabled_tools"`
 }
 
 type StashboxConfig struct {

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -44,6 +45,7 @@ func init() {
 	stashRevertCmd.Flags().String("dir", "", "directory containing fss-stashbox-changelog.json (default: config out_dir)")
 	stashRevertCmd.Flags().Bool("apply", false, "actually write changes (default is dry-run)")
 	stashRevertCmd.Flags().Bool("all", false, "revert every changelog entry for the scene (default: only the most recent)")
+	stashRevertCmd.Flags().Bool("force", false, "revert even when the scene's files no longer match the filename recorded in the changelog")
 	stashRevertCmd.Flags().StringSlice("fields", nil, "only revert these fields (title,date,urls,tags,performers,studio,organized); default: all revertible")
 }
 
@@ -64,6 +66,7 @@ func runStashRevert(cmd *cobra.Command, args []string) error {
 	}
 	apply, _ := cmd.Flags().GetBool("apply")
 	all, _ := cmd.Flags().GetBool("all")
+	force, _ := cmd.Flags().GetBool("force")
 	fieldsList, _ := cmd.Flags().GetStringSlice("fields")
 	allowed, err := parseRevertFields(fieldsList)
 	if err != nil {
@@ -98,7 +101,7 @@ func runStashRevert(cmd *cobra.Command, args []string) error {
 		}
 		ordered := revertOrder(matches, all)
 
-		applied, failed, matched, err := revertScene(ctx, client, lookup, sceneID, ordered, allowed, apply)
+		applied, failed, matched, err := revertScene(ctx, client, lookup, dir, sceneID, ordered, allowed, apply, force)
 		if err != nil {
 			return err
 		}
@@ -111,7 +114,7 @@ func runStashRevert(cmd *cobra.Command, args []string) error {
 	if apply {
 		fmt.Printf("Done: %d entries matched, %d applied, %d failed\n", anyMatched, anyApplied, anyFailed)
 		if anyFailed > 0 {
-			return fmt.Errorf("%d scene(s) failed to revert", anyFailed)
+			return fmt.Errorf("%d entr(ies) failed or were skipped; not everything was reverted", anyFailed)
 		}
 	} else {
 		fmt.Printf("Dry-run: %d entries would be reverted\n", anyMatched)
@@ -120,10 +123,11 @@ func runStashRevert(cmd *cobra.Command, args []string) error {
 }
 
 // revertScene reverts one scene's entries in order and returns how many were
-// applied, how many scenes failed, and how many entries matched. A scene that
-// cannot be fetched is an error; one that no longer exists is skipped.
-func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup, sceneID string,
-	ordered []changelogEntry, allowed map[string]bool, apply bool,
+// applied, how many failed or were skipped for a filename mismatch, and how
+// many entries are still to be reverted. A scene that cannot be fetched is an
+// error; one that no longer exists is skipped.
+func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup, dir, sceneID string,
+	ordered []changelogEntry, allowed map[string]bool, apply, force bool,
 ) (applied, failed, matched int, err error) {
 	current, found, err := client.FindScene(ctx, sceneID)
 	if err != nil {
@@ -133,13 +137,23 @@ func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup
 		fmt.Fprintf(os.Stderr, "warning: scene %s not found in Stash, skipping\n", sceneID)
 		return 0, 0, 0, nil
 	}
-	matched = len(ordered)
 
 	// revertOrder applies the entries newest-first. Each entry is computed
 	// against the current (possibly already partially reverted) state.
 	for i, entry := range ordered {
-		input, plan, skipped := computeRevert(entry, *current, allowed)
 		fmt.Printf("scene %s (%s) [entry %s]:\n", sceneID, entry.Filename, entry.Timestamp.Format("2006-01-02T15:04:05Z"))
+		if entry.RevertedAt != nil {
+			fmt.Printf("  already reverted at %s, skipping\n", entry.RevertedAt.Format("2006-01-02T15:04:05Z"))
+			continue
+		}
+		if !force && !filenameMatches(entry.Filename, *current) {
+			fmt.Printf("  skipped: the changelog recorded %q but scene %s now has %s (pass --force to revert anyway)\n",
+				entry.Filename, sceneID, quoteList(sceneBasenames(*current)))
+			failed++
+			continue
+		}
+		matched++
+		input, plan, skipped := computeRevert(entry, *current, allowed)
 		if len(plan) == 0 && len(skipped) == 0 {
 			fmt.Println("  nothing to revert")
 			continue
@@ -164,6 +178,11 @@ func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup
 			break
 		}
 		applied++
+		if allowed == nil {
+			if err := markReverted(dir, entry); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: scene %s was reverted but the changelog entry could not be marked: %v (a second revert would apply it again)\n", sceneID, err)
+			}
+		}
 
 		refreshed, ok, err := client.FindScene(ctx, sceneID)
 		if err != nil || !ok {
@@ -176,6 +195,107 @@ func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup
 		current = refreshed
 	}
 	return applied, failed, matched, nil
+}
+
+// sceneBasenames lists the basename of every file the scene has.
+func sceneBasenames(s stash.Scene) []string {
+	var out []string
+	for _, f := range s.Files {
+		name := f.Basename
+		if name == "" {
+			name = f.Path
+			if i := strings.LastIndexAny(name, `/\`); i >= 0 {
+				name = name[i+1:]
+			}
+		}
+		if name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// filenameMatches reports whether the scene still has the file the entry was
+// recorded for. An entry with no recorded filename cannot be checked.
+func filenameMatches(recorded string, s stash.Scene) bool {
+	if recorded == "" {
+		return true
+	}
+	for _, n := range sceneBasenames(s) {
+		if n == recorded {
+			return true
+		}
+	}
+	return false
+}
+
+func quoteList(ss []string) string {
+	if len(ss) == 0 {
+		return "no files"
+	}
+	q := make([]string, len(ss))
+	for i, s := range ss {
+		q[i] = fmt.Sprintf("%q", s)
+	}
+	return strings.Join(q, ", ")
+}
+
+// markReverted stamps the entry in the changelog file. It edits the raw JSON,
+// so fields this build does not know about survive.
+func markReverted(dir string, e changelogEntry) error {
+	path := changelogFile(dir)
+	changelogMu.Lock()
+	defer changelogMu.Unlock()
+	unlock, err := lockChangelog(path + ".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var raws []json.RawMessage
+	if err := json.Unmarshal(data, &raws); err != nil {
+		return err
+	}
+	// The file is append-only, so the position loadChangelog saw still holds
+	// unless another tool rewrote it; fall back to a search by identity.
+	idx := -1
+	for i := range raws {
+		if rawIsEntry(raws[i], e) && (idx < 0 || i == e.index) {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return errors.New("entry no longer in the changelog")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raws[idx], &fields); err != nil {
+		return err
+	}
+	stamp, err := json.Marshal(time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	fields["reverted_at"] = stamp
+	if raws[idx], err = json.Marshal(fields); err != nil {
+		return err
+	}
+	out, err := json.MarshalIndent(raws, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, out, 0o600)
+}
+
+func rawIsEntry(raw json.RawMessage, e changelogEntry) bool {
+	var got changelogEntry
+	if json.Unmarshal(raw, &got) != nil {
+		return false
+	}
+	return got.StashSceneID == e.StashSceneID && got.Timestamp.Equal(e.Timestamp) && got.Filename == e.Filename
 }
 
 // parseRevertFields validates the --fields list against the revertable set.
@@ -218,6 +338,9 @@ func loadChangelog(dir string) ([]changelogEntry, error) {
 	var entries []changelogEntry
 	if err := json.Unmarshal(data, &entries); err != nil {
 		return nil, fmt.Errorf("parsing changelog %s: %w", path, err)
+	}
+	for i := range entries {
+		entries[i].index = i
 	}
 	return entries, nil
 }

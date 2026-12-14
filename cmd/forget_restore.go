@@ -134,7 +134,7 @@ func openRestorer(dir string, man trashManifest, apply bool) (*restorer, error) 
 		if err != nil {
 			return nil, err
 		}
-		backup, err := store.NewSQLite(p)
+		backup, err := store.OpenSQLiteImmutable(p)
 		if err != nil {
 			rs.close()
 			return nil, fmt.Errorf("opening the database copy: %w", err)

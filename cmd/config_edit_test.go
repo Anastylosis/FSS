@@ -215,8 +215,8 @@ func TestGoldenImportText(t *testing.T) {
 			args = append(args, tc.flag)
 		}
 		out, err := runGolden(t, args...)
-		if err == nil {
-			t.Fatal("a folder holding a non-studio file must report it as skipped")
+		if err != nil {
+			t.Fatalf("a non-studio file in a folder is skipped, not a failure: %v", err)
 		}
 		checkGolden(t, tc.name, normalizeOut(out, append([]string{filepath.Dir(db), src}, dirs...)...))
 	}

@@ -367,12 +367,24 @@ func buildReport(name string, storeURLs []string, byStudio map[string][]models.S
 		return creatorReport{}, false
 	}
 
-	for _, g := range groups {
-		for _, o := range g.offers {
-			if o.priced {
-				stats[o.storeURL].addPrice(o)
+	// Map order must not leak into the output: walk groups and offers sorted,
+	// and settle every store's currency before crediting savings against it.
+	keys := make([]string, 0, len(groups))
+	for k := range groups {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		g := groups[k]
+		for _, u := range g.stores() {
+			if o := g.offers[u]; o.priced {
+				stats[u].addPrice(o)
 			}
 		}
+	}
+
+	for _, k := range keys {
+		g := groups[k]
 		urls := g.stores()
 		if len(urls) == 1 {
 			stats[urls[0]].exclusive++
@@ -387,8 +399,10 @@ func buildReport(name string, storeURLs []string, byStudio map[string][]models.S
 		}
 		if low, _, gap, unique := g.spread(); unique {
 			stats[low.storeURL].cheapest++
-			if low.currency == stats[low.storeURL].currency {
-				stats[low.storeURL].savings += gap
+			// A store pricing in several currencies has no single unit to
+			// total its savings in.
+			if st := stats[low.storeURL]; !st.mixed && low.currency == st.currency {
+				st.savings += gap
 			}
 		}
 		r.groups = append(r.groups, *g)
@@ -505,6 +519,11 @@ func printReport(r creatorReport, top int, exclusives bool) {
 	if len(cheapest) > 0 {
 		fmt.Printf("\n  Cheapest source for the %s carried by more than one store:\n", plural(len(r.groups), "title"))
 		for _, s := range cheapest {
+			if s.mixed {
+				fmt.Printf("    %-*s  %5d %s, savings not totalled (mixed currencies)\n",
+					lw, r.label(s.url), s.cheapest, nounFor(s.cheapest, "title"))
+				continue
+			}
 			fmt.Printf("    %-*s  %5d %s, %s below the dearest in total\n",
 				lw, r.label(s.url), s.cheapest, nounFor(s.cheapest, "title"), money(s.savings, s.currency))
 		}

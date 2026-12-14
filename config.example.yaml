@@ -1,7 +1,8 @@
 # FSS configuration file.
 #
 # Copy this file to your XDG config directory:
-#   Linux/macOS:  ~/.config/fss/config.yaml
+#   Linux:        ~/.config/fss/config.yaml
+#   macOS:        ~/Library/Application Support/fss/config.yaml
 #   Windows:      %APPDATA%\fss\config.yaml
 #
 # All keys are optional — missing keys use the defaults shown here.
@@ -36,14 +37,14 @@ delay: 500
 # Useful when a WAF (e.g. Wordfence) blocks the default UA.
 # user_agent: "chrome"
 
-# Per-scraper delay overrides (milliseconds). Overrides the global `delay`
-# for the matching scraper ID. Sites without an entry fall back to `delay`.
-# Run `fss list-scrapers` to see all scraper IDs.
 # Advisory `[notice]` lines - the ones that explain a situation rather than
 # report a result. Set to false (or export FSS_NO_NOTICES=1) to keep scripted
 # runs quiet. Warnings and errors are unaffected.
 notices: true
 
+# Per-scraper delay overrides (milliseconds). Overrides the global `delay`
+# for the matching scraper ID. Sites without an entry fall back to `delay`.
+# Run `fss list-scrapers` to see all scraper IDs.
 site_delays:
   # manyvids: 0
   # pornhub: 2000
@@ -108,3 +109,9 @@ stash:
   # Add resolution tags (4K Available, Full HD Available, HD Available) to
   # matched scenes based on the highest resolution found across FSS sources.
   resolution_tags: true
+
+# MCP server (`fss mcp`). Every tool is offered unless listed here.
+# Valid names: check_url, detect_platform, list_scrapers, list_studios,
+# find_scenes, compare_creator, doctor, version, stash_import_preview, scrape.
+mcp:
+  # disabled_tools: [scrape, detect_platform]

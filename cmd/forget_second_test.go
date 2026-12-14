@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -636,5 +637,44 @@ func TestForgetDoesNotCreateAckStorage(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s exists: %v", name, err)
 		}
+	}
+}
+
+// Restoring from an --all trash only reads the database copy: its bytes are
+// unchanged and no lock or sidecar file appears beside it that was not already there.
+func TestForgetRestoreLeavesTheDatabaseCopyUntouched(t *testing.T) {
+	forgetEnv(t)
+	path := filepath.Join(t.TempDir(), "fss.db")
+	seedForgetDB(t, path)
+	res, err := forgetCore(context.Background(), nil, forgetOpts{db: &path, all: true, apply: true, yes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := res.Database.Copy
+	before, err := os.ReadFile(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := func() string {
+		entries, _ := os.ReadDir(filepath.Dir(cp))
+		var s []string
+		for _, e := range entries {
+			s = append(s, e.Name())
+		}
+		return strings.Join(s, ",")
+	}
+	listBefore := names()
+	if _, err := doRestore(t, forgetOpts{db: &path, apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Error("restore modified the database copy")
+	}
+	if listAfter := names(); listAfter != listBefore {
+		t.Errorf("trash directory changed from %s to %s", listBefore, listAfter)
 	}
 }

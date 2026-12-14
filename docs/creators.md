@@ -46,7 +46,7 @@ never touch the same lines. Point `creators_dir:` at a clone to use someone
 else's set, or symlink individual files out of one into your own directory.
 
 The file name is cosmetic — the `name:` field is authoritative, so renaming a
-file changes nothing. Non-YAML files are skipped, so a shared repository can
+file changes nothing. Generated names keep letters, digits and combining marks (Thai and Indic scripts need them), so names that differ only by a mark get different files. Non-YAML files are skipped, so a shared repository can
 carry a `README.md`, a `LICENSE` and a `.git/` without special handling.
 
 ---
