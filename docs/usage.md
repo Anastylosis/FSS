@@ -216,7 +216,7 @@ Plus the shared [scene-source flags](#scene-sources-fss-stash-import-fss-identif
 
 ### `fss import <file-or-dir> ...`
 
-Loads studio JSON files into the SQLite database. Directories contribute their `*.json` entries (not recursive). Each file's own `studioUrl` decides which studio it belongs to — filenames are never parsed, since `Slugify` is lossy.
+Loads studio JSON files into the SQLite database. Directories contribute their `*.json` entries (not recursive); a JSON file in a directory that has no `studioUrl` (the Stash import changelog, run history) is skipped with a one-line `note:` on stderr, while a file named on the command line must be a studio file or it fails. Each file's own `studioUrl` decides which studio it belongs to — filenames are never parsed, since `Slugify` is lossy.
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
@@ -224,7 +224,7 @@ Loads studio JSON files into the SQLite database. Directories contribute their `
 | `--replace` | bool | false | Make each file authoritative: delete stored scenes it does not contain |
 | `--dry-run` | bool | false | Report what would be imported without writing. Creates nothing, including the database itself |
 
-The database schema is a superset of the JSON layout, so nothing is lost. By default the file is *merged* into the database: scenes present in both take the file's values, price history is carried forward, fields the file omits keep their stored values, and scenes only in the database are left alone.
+The database schema is a superset of the JSON layout, so nothing is lost. By default the file is *merged* into the database: scenes present in both take the file's values, price history is carried forward (a stored lowest price with no history behind it is kept), fields the file omits keep their stored values, and scenes only in the database are left alone.
 
 **Files are processed oldest-first by modification time.** Merging is last-write-wins per field, so processing order decides which version of a re-scraped studio survives — and ordering by *name* made that depend on filenames. A second download saved as `studio (1).json` sorts before `studio.json`, so the newer file would have been overwritten by the older one. When two files in one run describe the same studio, both are named in a warning.
 
@@ -743,6 +743,10 @@ stash:
   tag: "fss_import"               # str   — import marker tag
   stashbox_tag: "fss_stashbox_override"  # str — tag for StashDB override tracking
   resolution_tags: true           # bool  — add 4K/FHD/HD Available tags
+
+mcp:              # `fss mcp` settings (see mcp.md)
+  # disabled_tools: [scrape, detect_platform]   # list — tools the server does not register;
+                                                #        default: all are offered
 ```
 
 CLI flags take precedence over config values. Config values take precedence over built-in defaults.
@@ -963,9 +967,11 @@ small result on its own:
 
 | Case | Why it is exempt |
 |---|---|
-| Fewer than 10 stored scenes | One or two scenes swing the ratio past any threshold |
+| Fewer than 10 stored scenes | One or two scenes swing the ratio past any threshold. **Except** under `--full`/`--refresh`: a run that re-sees under half of them and would lose at least two still asks, since the authoritative save would delete them |
 | Incomplete traversal | Fetch errors already force non-destructive merge semantics |
 | `KnownIDs` early-stop fired | A partial fresh set is the *point* of incremental mode |
+
+So a `--full`/`--refresh` of a studio with fewer than 10 live scenes that comes back with under half of them (and would lose at least two) asks like a larger studio, and without a terminal skips the save with exit 2. Losing a single scene never asks.
 
 A 0-scene `--full`/`--refresh` is handled separately and more strictly — it is
 refused outright rather than prompted, since nothing distinguishes it from a
