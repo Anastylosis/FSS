@@ -341,8 +341,8 @@
         {#snippet empty()}
           {#if notSetUp}
             <EmptyState icon="library" title="Your library is not set up yet">
-              This app lists and searches your studios from a database, and your fss settings do not use one yet.
-              {#snippet action()}<Button variant="primary" onclick={() => setup.open('choose')}>Set up the database…</Button>{/snippet}
+              This app lists and searches your studios from a library, and your fss settings do not turn one on yet.
+              {#snippet action()}<Button variant="primary" onclick={() => setup.open('choose')}>Set up the library…</Button>{/snippet}
             </EmptyState>
           {:else if error}
             <EmptyState icon="warning" title="No studios to show" />

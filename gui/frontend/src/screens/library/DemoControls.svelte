@@ -10,7 +10,7 @@
   const modes: { m: Mode; label: string }[] = [
     { m: 'normal', label: 'Normal' },
     { m: 'empty', label: 'Empty library' },
-    { m: 'nodb', label: 'No database' },
+    { m: 'nodb', label: 'Library not set up' },
     { m: 'error', label: 'Error' },
     { m: 'hang', label: 'Search stalls' }
   ];

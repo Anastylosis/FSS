@@ -127,8 +127,8 @@
 
   {#if setup.notSetUp}
     <Banner kind="info" title="Your library is not set up yet">
-      A studio added now is saved as a file only, and the Library cannot list it until the database is on.
-      {#snippet action()}<Button size="sm" onclick={() => setup.open('choose')}>Set up the database…</Button>{/snippet}
+      A studio added now is saved as a file only, and the Library cannot list it until the library is on.
+      {#snippet action()}<Button size="sm" onclick={() => setup.open('choose')}>Set up the library…</Button>{/snippet}
     </Banner>
   {/if}
 
