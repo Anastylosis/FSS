@@ -451,7 +451,7 @@ tables (`missing table(s): scrape_runs`), which a migration should have created.
 (`read from the database /path/fss.db` or `read from out/fss-runs.jsonl`). With
 a `db:` configured it reads only that database: a `fss-runs.jsonl` left in
 `out_dir` from flat-store scrapes is not read, and a database that does not
-exist yet shows no section. The section has three checks. Each fails and names
+exist yet shows no section. The section has these checks. Each fails and names
 the studios it flags:
 
 | Check | Flags a studio when |
@@ -905,7 +905,7 @@ Multi-value fields (`performers`, `tags`, `categories`) use `|` as a separator �
 
 ## Resume and update behaviour
 
-FSS supports three modes, selected by flags on `fss scrape`.
+FSS supports these modes, selected by flags on `fss scrape`.
 
 ### Default — incremental (no flag)
 
@@ -974,7 +974,7 @@ scenes, `fss` says so:
 - **Incremental (the default)** — reports the same numbers but always
   continues, because incremental merges and cannot lose scenes.
 
-The check deliberately stays quiet in three cases, each of which explains a
+The check deliberately stays quiet in these cases, each of which explains a
 small result on its own:
 
 | Case | Why it is exempt |

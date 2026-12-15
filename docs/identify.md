@@ -91,7 +91,7 @@ winget install FFmpeg
 
 ## Matching
 
-The same three-pass matching engine used by `fss stash import` matches each video filename against FSS scene titles. See [stash.md — Matching strategy](stash.md#matching-strategy) for details.
+The same multi-pass matching engine used by `fss stash import` matches each video filename against FSS scene titles. See [stash.md — Matching strategy](stash.md#matching-strategy) for details.
 
 When multiple JSON files are loaded, **cross-site merging** applies: if the same scene title appears in both ManyVids and Clips4Sale JSON files, the metadata is merged — URLs are unioned, the earliest date is picked, performers and tags are combined. Categories are written as NFO `<tag>`s too, after the tags, the same set `fss stash import` sends.
 
