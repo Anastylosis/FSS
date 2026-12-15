@@ -113,6 +113,7 @@ type Scene struct {
 	FirstSeenAt     *time.Time        `json:"firstSeenAt,omitempty"`
 	ScrapedAt       time.Time         `json:"scrapedAt"`
 	DeletedAt       *time.Time        `json:"deletedAt,omitempty"`
+	DetailMissing   bool              `json:"detailMissing,omitempty"`
 }
 
 type PriceSnapshot struct {

@@ -73,6 +73,8 @@ type TargetResult struct {
 	Written        []string  `json:"written"`
 	ElapsedSeconds float64   `json:"elapsedSeconds"`
 	RefusalReason  string    `json:"refusalReason,omitempty"`
+	// DetailMissingScenes: scenes stored without their detail page.
+	DetailMissingScenes int `json:"detailMissingScenes,omitempty"`
 }
 
 type Coverage struct {
