@@ -169,7 +169,17 @@ func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup
 			continue
 		}
 
-		if err := applyRevert(ctx, lookup, input, *current); err != nil {
+		notReverted, gone, err := verifyRevert(ctx, client, &input)
+		for _, s := range gone {
+			fmt.Printf("  note: %s\n", s)
+		}
+		for _, s := range notReverted {
+			fmt.Printf("  not reverted: %s\n", s)
+		}
+		if err == nil {
+			err = applyRevert(ctx, lookup, input, *current)
+		}
+		if err != nil {
 			// Later entries compose on top of this one, so reverting them
 			// against stale state would undo the wrong thing. Other scenes are
 			// independent.
@@ -178,7 +188,10 @@ func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup
 			break
 		}
 		applied++
-		if allowed == nil {
+		if len(notReverted) > 0 {
+			// Left unstamped: part of the entry is still on the scene.
+			failed++
+		} else if allowed == nil {
 			if err := markReverted(dir, entry); err != nil {
 				fmt.Fprintf(os.Stderr, "warning: scene %s was reverted but the changelog entry could not be marked: %v (a second revert would apply it again)\n", sceneID, err)
 			}
@@ -386,6 +399,7 @@ type revertInput struct {
 	removePerfIDs   []string
 	removeURLs      []string
 	studioName      string
+	studioFromName  string // the recorded name of the studio scene.StudioID restores
 	clearFields     []string
 }
 
@@ -469,6 +483,7 @@ func computeRevert(entry changelogEntry, current stash.Scene, allowed map[string
 			case diff.FromID != "":
 				id := diff.FromID
 				in.scene.StudioID = &id
+				in.studioFromName = from
 			case from != "":
 				in.studioName = from
 			default:
@@ -531,6 +546,100 @@ func subtractStrings(from, remove []string) []string {
 // call sites that work with Stash entity IDs.
 func subtractIDs(from, remove []string) []string {
 	return subtractStrings(from, remove)
+}
+
+// verifyRevert drops from in every recorded tag, performer and studio ID that
+// no longer belongs to an entity of the recorded name: a changelog can outlive
+// its database, and a rebuilt or mirrored Stash reuses IDs for other entities.
+// It returns a line for each one left alone, and one for each recorded tag or
+// performer that no longer exists, which has nothing left to remove.
+func verifyRevert(ctx context.Context, c *stash.Client, in *revertInput) (notReverted, gone []string, err error) {
+	check := func(kind string, ids, names []string, find func(string) (string, []string, bool, error)) ([]string, error) {
+		var keep []string
+		for _, id := range ids {
+			name, aliases, found, err := find(id)
+			if err != nil {
+				return nil, err
+			}
+			switch {
+			case !found:
+				gone = append(gone, fmt.Sprintf("%s %s (recorded as %s) no longer exists in Stash; nothing to remove", kind, id, quoteNames(names)))
+			case namedAs(names, name, aliases):
+				keep = append(keep, id)
+			default:
+				notReverted = append(notReverted, fmt.Sprintf("%s %s is now %q in Stash, not %s as recorded; left on the scene",
+					kind, id, name, quoteNames(names)))
+			}
+		}
+		return keep, nil
+	}
+	if len(in.removeTagIDs) > 0 {
+		if in.removeTagIDs, err = check("tag", in.removeTagIDs, in.removeTagNames, func(id string) (string, []string, bool, error) {
+			t, found, err := c.FindTagByID(ctx, id)
+			if err != nil || !found {
+				return "", nil, found, err
+			}
+			return t.Name, t.Aliases, true, nil
+		}); err != nil {
+			return notReverted, gone, err
+		}
+		// Never fall back to the names: they may now name other tags.
+		in.removeTagNames = nil
+	}
+	if len(in.removePerfIDs) > 0 {
+		if in.removePerfIDs, err = check("performer", in.removePerfIDs, in.removePerfNames, func(id string) (string, []string, bool, error) {
+			p, found, err := c.FindPerformerByID(ctx, id)
+			if err != nil || !found {
+				return "", nil, found, err
+			}
+			return p.Name, p.Aliases, true, nil
+		}); err != nil {
+			return notReverted, gone, err
+		}
+		in.removePerfNames = nil
+	}
+	if in.scene.StudioID != nil {
+		id := *in.scene.StudioID
+		s, found, err := c.FindStudioByID(ctx, id)
+		if err != nil {
+			return notReverted, gone, err
+		}
+		switch {
+		case !found:
+			in.scene.StudioID = nil
+			notReverted = append(notReverted, fmt.Sprintf("studio %s (%q) no longer exists in Stash; studio left as is", id, in.studioFromName))
+		case !namedAs([]string{in.studioFromName}, s.Name, s.Aliases):
+			in.scene.StudioID = nil
+			notReverted = append(notReverted, fmt.Sprintf("studio %s is now %q in Stash, not %q as recorded; studio left as is", id, s.Name, in.studioFromName))
+		}
+	}
+	return notReverted, gone, nil
+}
+
+// namedAs reports whether an entity called name, or carrying one of aliases,
+// is one of the recorded names. Case is folded, as Stash does for names.
+func namedAs(recorded []string, name string, aliases []string) bool {
+	for _, r := range recorded {
+		if r == "" {
+			continue
+		}
+		if strings.EqualFold(r, name) {
+			return true
+		}
+		for _, a := range aliases {
+			if strings.EqualFold(r, a) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func quoteNames(names []string) string {
+	if len(names) == 1 {
+		return fmt.Sprintf("%q", names[0])
+	}
+	return fmt.Sprintf("any of %q", names)
 }
 
 // applyRevert writes one computed revert: scalars through a scene update,

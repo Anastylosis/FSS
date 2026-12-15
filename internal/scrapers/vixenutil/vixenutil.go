@@ -91,6 +91,7 @@ type node struct {
 	Slug          string     `json:"slug"`
 	Site          string     `json:"site"`
 	ReleaseDate   string     `json:"releaseDate"`
+	IsUpcoming    bool       `json:"isUpcoming"`
 	ModelsSlugged []modelRef `json:"modelsSlugged"`
 	Images        nodeImages `json:"images"`
 }
@@ -186,7 +187,7 @@ func (s *Scraper) scrapePerformerPage(ctx context.Context, studioURL string, opt
 
 	for _, v := range videos {
 		id := v.VideoID
-		if id == "" {
+		if id == "" || v.IsUpcoming {
 			continue
 		}
 		if opts.KnownIDs[id] {
@@ -292,7 +293,7 @@ func (s *Scraper) scrapeListingPages(ctx context.Context, studioURL string, opts
 
 		for _, e := range pp.Edges {
 			id := e.Node.VideoID
-			if id == "" {
+			if id == "" || e.Node.IsUpcoming {
 				continue
 			}
 			if opts.KnownIDs[id] {

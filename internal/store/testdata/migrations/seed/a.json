@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "studioUrl": "https://www.example.com/studio-a",
+  "scrapedAt": "2024-03-01T10:00:00Z",
+  "sceneCount": 2,
+  "scenes": [
+    {
+      "id": "a1", "siteId": "examplesite", "studioUrl": "https://www.example.com/studio-a",
+      "title": "Scene A1", "url": "https://www.example.com/studio-a/a1",
+      "date": "2024-01-15T00:00:00Z", "description": "First scene.",
+      "thumbnail": "https://cdn.example.com/a1.jpg", "preview": "https://cdn.example.com/a1.mp4",
+      "performers": ["Alice", "Bob"], "director": "Dee", "studio": "Studio A",
+      "tags": ["tag-one", "tag-two"], "categories": ["cat-one"],
+      "series": "Series A", "seriesPart": 2,
+      "duration": 1800, "resolution": "1080p", "width": 1920, "height": 1080, "format": "mp4",
+      "views": 100, "likes": 10, "comments": 1,
+      "externalIds": {"stashdb": "uuid-a1"},
+      "priceHistory": [
+        {"date": "2024-02-01T10:00:00Z", "regular": 9.99, "isFree": false, "isOnSale": false, "currency": "USD"},
+        {"date": "2024-03-01T10:00:00Z", "regular": 9.99, "discounted": 4.99, "isFree": false, "isOnSale": true, "discountPercent": 50, "currency": "USD"}
+      ],
+      "lowestPrice": 4.99, "lowestPriceDate": "2024-03-01T10:00:00Z",
+      "firstSeenAt": "2024-02-01T10:00:00Z", "scrapedAt": "2024-03-01T10:00:00Z"
+    },
+    {
+      "id": "a2", "siteId": "examplesite", "studioUrl": "https://www.example.com/studio-a",
+      "title": "Scene A2", "url": "https://www.example.com/studio-a/a2",
+      "date": "2024-01-20T00:00:00Z",
+      "performers": ["Bob"], "studio": "Studio A",
+      "tags": ["tag-two"],
+      "firstSeenAt": "2024-02-01T10:00:00Z", "scrapedAt": "2024-02-15T10:00:00Z",
+      "deletedAt": "2024-03-01T10:00:00Z"
+    }
+  ]
+}

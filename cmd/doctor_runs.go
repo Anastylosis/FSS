@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -36,36 +37,44 @@ type runStore interface {
 // runStoreFor opens the active store's run history: the configured database,
 // or out_dir's run log. The returned func closes it.
 func runStoreFor(c *config.Config, write bool) (runStore, func(), error) {
+	st, _, done, err := openRunStore(c, write)
+	return st, done, err
+}
+
+// openRunStore is runStoreFor that also names what it opened, for doctor's
+// history section.
+func openRunStore(c *config.Config, write bool) (runStore, string, func(), error) {
 	db, path, err := openConfiguredDB(c, write)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", nil, err
 	}
 	if db == nil && path != "" {
-		return nil, nil, fmt.Errorf("the database %s does not exist yet", path)
+		return nil, "", nil, fmt.Errorf("the database %s does not exist yet", path)
 	}
 	if db != nil {
-		return db, func() { _ = db.Close() }, nil
+		return db, "the database " + path, func() { _ = db.Close() }, nil
 	}
 	dir := "."
 	if c != nil && c.OutDir != "" {
 		dir = c.OutDir
 	}
-	return store.NewFlat(dir, nil), func() {}, nil
+	return store.NewFlat(dir, nil), filepath.Join(dir, store.RunLogName), func() {}, nil
 }
 
-// runHistoryFor reads the active store's run history and acknowledgements.
-func runHistoryFor(c *config.Config) ([]store.RunRecord, []store.RunAck, error) {
-	st, done, err := runStoreFor(c, false)
+// runHistoryFor reads the active store's run history and acknowledgements,
+// and names where it read them.
+func runHistoryFor(c *config.Config) ([]store.RunRecord, []store.RunAck, string, error) {
+	st, src, done, err := openRunStore(c, false)
 	if err != nil {
-		return nil, nil, nil // the SQLite check already reports this
+		return nil, nil, "", nil // the SQLite check already reports this
 	}
 	defer done()
 	runs, err := st.Runs()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, src, err
 	}
 	acks, err := st.RunAcks()
-	return runs, acks, err
+	return runs, acks, src, err
 }
 
 func badRunStatus(status string) bool {

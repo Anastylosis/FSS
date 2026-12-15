@@ -59,7 +59,15 @@ type Config struct {
 	Language string `yaml:"language"`
 	// MCP configures `fss mcp`.
 	MCP MCPConfig `yaml:"mcp"`
+
+	// stashSet records that the file set stash.url or stash.api_key, which
+	// Stash.URL alone cannot show because it is defaulted.
+	stashSet bool
 }
+
+// StashSetInFile reports whether the config file itself sets stash.url or
+// stash.api_key, as opposed to Stash.URL holding the built-in default.
+func (c *Config) StashSetInFile() bool { return c != nil && c.stashSet }
 
 // MCPConfig holds the settings of the MCP server.
 type MCPConfig struct {
@@ -255,6 +263,15 @@ func decode(raw []byte, path string, warn bool) (*Config, error) {
 
 	if err := yaml.Unmarshal(raw, cfg); err != nil {
 		return nil, fmt.Errorf("parsing config %s: %w", path, err)
+	}
+	var probe struct {
+		Stash struct {
+			URL    *string `yaml:"url"`
+			APIKey *string `yaml:"api_key"`
+		} `yaml:"stash"`
+	}
+	if yaml.Unmarshal(raw, &probe) == nil {
+		cfg.stashSet = probe.Stash.URL != nil || probe.Stash.APIKey != nil
 	}
 	if warn {
 		warnUnknownConfigKeys(raw, path)

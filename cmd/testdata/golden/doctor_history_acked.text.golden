@@ -1,4 +1,5 @@
 Scrape history:
+  read from <out_dir>/fss-runs.jsonl
   fill rates             ok  (2 studio(s), 1 acknowledged
     acknowledged: https://doctor.example: tags 0% (was 76%))
   scene counts           ok  (2 studio(s), 1 acknowledged

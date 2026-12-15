@@ -159,4 +159,124 @@ func TestIdentifyJSONNoVideosIsAnError(t *testing.T) {
 	if err == nil || !strings.Contains(out, `"ok":false`) || !strings.Contains(out, `"result":null`) {
 		t.Fatalf("err = %v, out = %s", err, out)
 	}
+	if got := identifyErrCode(t, out); got != codeError {
+		t.Errorf("code = %q, want %q", got, codeError)
+	}
+}
+
+func identifyErrCode(t *testing.T, out string) string {
+	t.Helper()
+	var env struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatalf("stdout is not one JSON document: %v\n%s", err, out)
+	}
+	return env.Error.Code
+}
+
+func TestIdentifyJSONLocalFailureCodes(t *testing.T) {
+	videos, jsonFile := identifyFixture(t)
+	missing := filepath.Join(t.TempDir(), "absent")
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"missing video dir", []string{missing, "--json", jsonFile}, codeInvalidArgs},
+		{"missing --json file", []string{videos, "--json", missing + ".json"}, codeInvalidArgs},
+		{"--db with --json", []string{videos, "--json", jsonFile, "--db=" + filepath.Join(t.TempDir(), "x.db")}, codeInvalidArgs},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"identify"}, tc.args...)
+			out, err := runGolden(t, append(args, "--format", "json")...)
+			if err == nil {
+				t.Fatalf("no error: %s", out)
+			}
+			if got := identifyErrCode(t, out); got != tc.want {
+				t.Errorf("code = %q, want %q\n%s", got, tc.want, out)
+			}
+		})
+	}
+}
+
+func TestIdentifyJSONReportWriteFailureCode(t *testing.T) {
+	videos, jsonFile := identifyFixture(t)
+	if err := os.Mkdir(filepath.Join(videos, "fss-report.txt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runGolden(t, "identify", videos, "--json", jsonFile, "--apply", "--format", "json")
+	if err == nil {
+		t.Fatalf("no error: %s", out)
+	}
+	if got := identifyErrCode(t, out); got != codeError {
+		t.Errorf("code = %q, want %q\n%s", got, codeError, out)
+	}
+}
+
+func writeFailureFixture(t *testing.T) (videos, jsonFile string) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory the process cannot write to")
+	}
+	videos, jsonFile = identifyFixture(t)
+	if err := os.WriteFile(filepath.Join(videos, "Some Other Scene.mp4"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(videos, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(videos, 0o755) })
+	return videos, jsonFile
+}
+
+func TestIdentifyApplyWriteFailureText(t *testing.T) {
+	videos, jsonFile := writeFailureFixture(t)
+	out, err := runGolden(t, "identify", videos, "--json", jsonFile, "--apply", "--no-report")
+	if err == nil || exitCodeOf(err) != 1 {
+		t.Fatalf("err = %v, exit %d, want exit 1", err, exitCodeOf(err))
+	}
+	if !strings.Contains(out, "FAILED") || !strings.Contains(out, "1 failed") || strings.Contains(out, "SKIP") {
+		t.Errorf("output = %s", out)
+	}
+}
+
+func TestIdentifyApplyWriteFailureJSON(t *testing.T) {
+	videos, jsonFile := writeFailureFixture(t)
+	out, err := runGolden(t, "identify", videos, "--json", jsonFile, "--apply", "--no-report", "--format", "json")
+	if exitCodeOf(err) != 1 {
+		t.Fatalf("exit = %d (err %v), want 1", exitCodeOf(err), err)
+	}
+	var env struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Stats struct {
+				Failed  int `json:"failed"`
+				Skipped int `json:"skipped"`
+			} `json:"stats"`
+			Files []struct {
+				File       string `json:"file"`
+				Status     string `json:"status"`
+				NFOWritten bool   `json:"nfoWritten"`
+				WriteError string `json:"writeError"`
+			} `json:"files"`
+		} `json:"result"`
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if jerr := json.Unmarshal([]byte(out), &env); jerr != nil {
+		t.Fatalf("not JSON: %v\n%s", jerr, out)
+	}
+	if env.OK || env.Error.Code != codeError || env.Result.Stats.Failed != 1 || env.Result.Stats.Skipped != 0 {
+		t.Fatalf("envelope = %+v", env)
+	}
+	for _, f := range env.Result.Files {
+		if f.File == "Some Other Scene.mp4" && (f.Status != "failed" || f.NFOWritten || f.WriteError == "") {
+			t.Errorf("file = %+v", f)
+		}
+	}
 }

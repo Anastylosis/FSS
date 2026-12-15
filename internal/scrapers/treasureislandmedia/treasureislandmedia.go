@@ -114,6 +114,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	now := time.Now().UTC()
 	seen := make(map[string]bool)
+	// Sub-brands share this studio URL and their scenes are told apart only
+	// by SiteID, so known scenes are matched here rather than by Paginate's
+	// bare-ID check.
+	known := opts
+	if opts.KnownScenes != nil {
+		opts.KnownIDs = nil
+	}
 	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		pageURL := fmt.Sprintf("%s/scenes?channel=All&page=%d", baseURL, page)
 		urls, err := s.fetchListing(ctx, pageURL)
@@ -135,7 +142,24 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{Done: true}, nil
 		}
 		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay, out)
-		return scraper.PageResult{Scenes: scenes}, nil
+		if known.KnownScenes == nil {
+			return scraper.PageResult{Scenes: scenes}, nil
+		}
+		kept := scenes[:0]
+		for _, sc := range scenes {
+			if !known.Known(sc.SiteID, sc.ID) {
+				kept = append(kept, sc)
+			}
+		}
+		if len(kept) == len(scenes) {
+			return scraper.PageResult{Scenes: scenes}, nil
+		}
+		scraper.Debugf(1, "treasureislandmedia: page %d reached stored scenes, stopping", page)
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+		return scraper.PageResult{Scenes: kept, Done: true}, nil
 	})
 }
 

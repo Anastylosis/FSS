@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -572,5 +573,80 @@ func TestUnescapeTextDoubleEscaped(t *testing.T) {
 		if got := unescapeText(in); got != want {
 			t.Errorf("unescapeText(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// runPages serves pages[n-1] for page n (LastPage = len(pages)) and returns the
+// scene IDs, whether StoppedEarly came, and how many listing pages were fetched.
+func runPages(t *testing.T, pages [][]APIVideo, known map[string]bool) ([]string, bool, int) {
+	t.Helper()
+	var fetched atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != apiPath {
+			_, _ = w.Write([]byte(detailHTML))
+			return
+		}
+		fetched.Add(1)
+		var data []APIVideo
+		for p := range pages {
+			expected, _ := json.Marshal([]any{[]string{fmt.Sprintf("page=%d", p+1)}})
+			if r.URL.Query().Get("args") == string(expected) {
+				data = pages[p]
+			}
+		}
+		outer := apiResponse{OK: true}
+		outer.Data, _ = json.Marshal(VideosPage{LastPage: len(pages), Total: 10, PerPage: 3, Data: data})
+		_ = json.NewEncoder(w).Encode(outer)
+	}))
+	defer ts.Close()
+
+	s := New(testConfig())
+	s.Client = ts.Client()
+	s.SiteBase = ts.URL
+	out := make(chan scraper.SceneResult)
+	go func() {
+		defer close(out)
+		s.Run(context.Background(), ts.URL, scraper.ListOpts{Workers: 1, KnownIDs: known}, out)
+	}()
+	scenes, stopped := testutil.CollectScenesWithStop(t, out)
+	var ids []string
+	for _, sc := range scenes {
+		ids = append(ids, sc.ID)
+	}
+	return ids, stopped, int(fetched.Load())
+}
+
+func pubVideo(id int) APIVideo {
+	return APIVideo{ID: id, Title: fmt.Sprintf("Scene %d", id), IsPublished: true, PublishDate: "2026-04-01T00:00:00.000000Z", ContentMappingID: id}
+}
+
+func TestRunKnownPinnedFirstItemDoesNotHideNewScenes(t *testing.T) {
+	pages := [][]APIVideo{
+		{pubVideo(166), pubVideo(875), pubVideo(873)},
+		{pubVideo(870)},
+	}
+	ids, stopped, fetched := runPages(t, pages, map[string]bool{"166": true})
+	if len(ids) != 3 {
+		t.Errorf("got %v, want 875, 873 and 870", ids)
+	}
+	if fetched != 2 {
+		t.Errorf("fetched %d pages, want 2", fetched)
+	}
+	if !stopped {
+		t.Error("expected StoppedEarly")
+	}
+}
+
+func TestRunPageOfOnlyKnownScenesEndsWalk(t *testing.T) {
+	pages := [][]APIVideo{
+		{pubVideo(1), pubVideo(2), {ID: 3, IsPublished: false}},
+		{pubVideo(10)},
+	}
+	ids, stopped, fetched := runPages(t, pages, map[string]bool{"1": true, "2": true})
+	if len(ids) != 0 || !stopped {
+		t.Errorf("scenes=%v stopped=%v, want none and true", ids, stopped)
+	}
+	if fetched != 1 {
+		t.Errorf("fetched %d pages, want 1", fetched)
 	}
 }

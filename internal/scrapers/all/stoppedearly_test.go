@@ -43,8 +43,15 @@ func TestScrapersSkippingKnownIDsReportStoppedEarly(t *testing.T) {
 						usesKnown = true
 					}
 				case *ast.CallExpr:
-					if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "StoppedEarly" || ok && sel.Sel.Name == "Paginate" {
+					sel, ok := x.Fun.(*ast.SelectorExpr)
+					if !ok {
+						break
+					}
+					switch sel.Sel.Name {
+					case "StoppedEarly", "Paginate":
 						reports = true
+					case "Known":
+						usesKnown = true
 					}
 				}
 				return true

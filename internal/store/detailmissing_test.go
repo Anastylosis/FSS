@@ -133,3 +133,32 @@ func TestHashUnchangedForUnmarkedScene(t *testing.T) {
 		t.Error("the mark does not change the hash")
 	}
 }
+
+// fss before 1.35.0 opens a newer database and rewrites a marked scene as
+// complete with the unmarked hash, but knows nothing of detail_missing.
+func TestSaveClearsAMarkLeftUnderAMatchingHash(t *testing.T) {
+	s, err := NewSQLite(filepath.Join(t.TempDir(), "fss.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	key := KeyFor("https://www.example.com")
+	sc := models.Scene{ID: "1", SiteID: "x", Title: "T", ScrapedAt: time.Unix(1700000000, 0).UTC()}
+	if err := s.Save(key, []models.Scene{sc}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE scenes SET detail_missing = 1`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Save(key, []models.Scene{sc}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Load(key)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("Load = %d scenes, %v", len(got), err)
+	}
+	if got[0].DetailMissing {
+		t.Error("a complete scene saved over a stale mark is still marked")
+	}
+}

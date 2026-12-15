@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "studioUrl": "http://www.example.com/studio-c",
+  "scrapedAt": "2024-01-01T10:00:00Z",
+  "sceneCount": 1,
+  "scenes": [
+    {
+      "id": "c1", "siteId": "examplesite", "studioUrl": "http://www.example.com/studio-c",
+      "title": "Scene C1 (old)", "url": "http://www.example.com/studio-c/c1",
+      "date": "2023-12-01T00:00:00Z",
+      "performers": ["Mangled Alice"], "studio": "Studio C",
+      "tags": ["stale", "good"],
+      "externalIds": {"stashdb": "uuid-old"},
+      "priceHistory": [
+        {"date": "2024-01-01T10:00:00Z", "regular": 12.5, "isFree": false, "isOnSale": false}
+      ],
+      "lowestPrice": 12.5, "lowestPriceDate": "2024-01-01T10:00:00Z",
+      "firstSeenAt": "2024-01-01T10:00:00Z", "scrapedAt": "2024-01-01T10:00:00Z"
+    }
+  ]
+}

@@ -255,7 +255,7 @@ func TestDoctorRunHistory(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	doctorCore(ctx, c, doctorOpts{w: &text})
-	checkGolden(t, "doctor_history.text.golden", sectionText(text.String(), "Scrape history:"))
+	checkGolden(t, "doctor_history.text.golden", scrubRunLog(sectionText(text.String(), "Scrape history:"), dir))
 }
 
 func dropTable(t *testing.T, path, table string) {

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Anastylosis/FSS/scraper"
@@ -461,5 +463,50 @@ func TestMatchesURL(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("MatchesURL(%q) = %v, want %v", tc.url, got, tc.want)
 		}
+	}
+}
+
+func TestListScenesStopsWhenPagesRepeat(t *testing.T) {
+	var ts *httptest.Server
+	var listingHits atomic.Int32
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/categories/hubstudio_"):
+			if listingHits.Add(1) > 20 {
+				http.Error(w, "runaway walk", http.StatusInternalServerError)
+				return
+			}
+			_, _ = fmt.Fprint(w, hubListingHTML(ts.URL))
+		case r.URL.Path == "/trailers/Hub-Scene-One.html":
+			_, _ = fmt.Fprint(w, fixtureDetail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{
+		client: ts.Client(),
+		base:   ts.URL,
+		cfg:    SiteConfig{SiteID: "tmw-hubstudio", Slug: "hubstudio", Domain: "hubstudio.com", StudioName: "Hub Studio", Hub: true},
+	}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/categories/hubstudio_1_d.html", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			t.Errorf("unexpected error: %v", r.Err)
+		}
+	}
+	if scenes != 1 {
+		t.Errorf("got %d scenes, want 1", scenes)
+	}
+	if n := listingHits.Load(); n != 2 {
+		t.Errorf("listing requests = %d, want 2", n)
 	}
 }

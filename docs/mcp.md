@@ -92,8 +92,8 @@ and by version. Check the client's own documentation.
 reduced to 16), `content_language` and `site_languages`, which match the flags of
 `fss scrape`. The other tools take the same filters as their commands, for
 example `find_scenes` takes `title`, `tags`, `site`, `since`, `until`, `sort`
-and `limit`. `compare_creator` lists 10 titles per section unless `top` says
-otherwise, up to 100. The input schema of each tool is listed to the client when
+and `limit`. `compare_creator` lists a default number of titles per section
+unless `top` says otherwise, up to a cap; both are in its input schema. The input schema of each tool is listed to the client when
 it connects.
 
 ### What the client cannot choose

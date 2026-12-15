@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/output"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -118,21 +119,22 @@ type coverageResult struct {
 }
 
 type scrapeTargetResult struct {
-	URL            string          `json:"url"`
-	SiteID         string          `json:"siteId,omitempty"`
-	Creator        string          `json:"creator,omitempty"`
-	Mode           string          `json:"mode"`
-	Language       string          `json:"language,omitempty"`
-	Status         string          `json:"status"`
-	ScenesSaved    int             `json:"scenesSaved"`
-	Coverage       *coverageResult `json:"coverage,omitempty"`
-	Complete       *bool           `json:"complete,omitempty"`
-	StoppedEarly   bool            `json:"stoppedEarly"`
-	Failures       failureCounts   `json:"failures"`
-	Written        []string        `json:"written"`
-	ElapsedSeconds float64         `json:"elapsedSeconds"`
-	RefusalReason  string          `json:"refusalReason,omitempty"`
-	GuardWarnings  []string        `json:"guardWarnings,omitempty"`
+	URL            string             `json:"url"`
+	SiteID         string             `json:"siteId,omitempty"`
+	Creator        string             `json:"creator,omitempty"`
+	Mode           string             `json:"mode"`
+	Language       string             `json:"language,omitempty"`
+	Status         string             `json:"status"`
+	ScenesSaved    int                `json:"scenesSaved"`
+	Coverage       *coverageResult    `json:"coverage,omitempty"`
+	Filled         *store.FieldCounts `json:"filled,omitempty"`
+	Complete       *bool              `json:"complete,omitempty"`
+	StoppedEarly   bool               `json:"stoppedEarly"`
+	Failures       failureCounts      `json:"failures"`
+	Written        []string           `json:"written"`
+	ElapsedSeconds float64            `json:"elapsedSeconds"`
+	RefusalReason  string             `json:"refusalReason,omitempty"`
+	GuardWarnings  []string           `json:"guardWarnings,omitempty"`
 
 	DetailMissingScenes int `json:"detailMissingScenes,omitempty"`
 }
@@ -186,6 +188,7 @@ func buildTargetResult(r scrapeRun, tgt scrapeTarget, oc *targetOutcome, status 
 		c := oc.cov
 		complete := !c.incomplete
 		res.Coverage = &coverageResult{Stored: c.stored, Seen: c.seen, Dropped: c.dropped, Fresh: c.fresh}
+		res.Filled = &c.filled
 		res.Complete = &complete
 		res.StoppedEarly = c.stoppedEarly
 		res.Failures = c.failures

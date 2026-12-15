@@ -181,7 +181,9 @@ func collectJSONFiles(args []string) ([]string, error) {
 // dropNonStudioFiles removes files found by expanding a directory argument that
 // are not studio files (the stash import changelog, run records), noting each
 // on w. A file named on the command line is kept so a wrong one still errors.
-// Unparseable files are kept too: importing them reports the parse error.
+// Only JSON that is not an object, or an object without a studioUrl key, is
+// skipped; anything else, including unreadable or malformed files, is kept so
+// the import reports the real error.
 func dropNonStudioFiles(args, files []string, w io.Writer) []string {
 	explicit := map[string]bool{}
 	for _, a := range args {
@@ -189,46 +191,29 @@ func dropNonStudioFiles(args, files []string, w io.Writer) []string {
 			explicit[a] = true
 		}
 	}
-	studio := map[string]map[string]bool{} // dir -> studio or unreadable file names; nil if unscannable
 	var out []string
 	for _, p := range files {
-		if explicit[p] {
+		if explicit[p] || !notStudioFile(p) {
 			out = append(out, p)
 			continue
 		}
-		dir := filepath.Dir(p)
-		set, ok := studio[dir]
-		if !ok {
-			if _, broken, names, err := scanFlat(dir); err == nil {
-				set = map[string]bool{}
-				for _, list := range names {
-					for _, n := range list {
-						set[n] = true
-					}
-				}
-				for _, n := range broken {
-					// scanFlat also lists valid JSON that is not an object
-					// (the changelog is an array); that is not a studio file.
-					var v any
-					if data, err := os.ReadFile(filepath.Join(dir, n)); err == nil && json.Unmarshal(data, &v) == nil {
-						continue
-					}
-					set[n] = true
-				}
-			}
-			studio[dir] = set
-		}
-		if set == nil { // unscannable: let the import report the real error
-			out = append(out, p)
-			continue
-		}
-		if !set[filepath.Base(p)] {
-			_, _ = fmt.Fprintf(w, "note: skipping %s: not a studio file (no studioUrl)\n", p)
-			continue
-		}
-		out = append(out, p)
+		_, _ = fmt.Fprintf(w, "note: skipping %s: not a studio file (no studioUrl)\n", p)
 	}
 	return out
+}
+
+// notStudioFile reports whether path is valid JSON that cannot be a studio file.
+func notStudioFile(path string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil || !json.Valid(data) {
+		return false
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return true // valid JSON, not an object
+	}
+	_, has := obj["studioUrl"]
+	return !has
 }
 
 // importFile loads one studio file into db and returns how many scenes the
@@ -396,6 +381,10 @@ func studioFromFile(sf models.StudioFile, scenes []models.Scene) models.Studio {
 // are merged as sets rather than replayed one after the other, which would
 // duplicate every snapshot on each re-import.
 func importCarryOver(fresh, existing models.Scene) models.Scene {
+	// A file's detailMissing must not mark a stored scene that is complete.
+	if fresh.DetailMissing && !existing.DetailMissing {
+		fresh.DetailMissing = false
+	}
 	fresh = preserveEnrichment(fresh, existing)
 	return mergePriceHistories(fresh, existing)
 }

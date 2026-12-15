@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -235,5 +237,88 @@ func TestFailedModelPagesAndEmptyListingAreReported(t *testing.T) {
 	})
 	if scenes != 0 || len(kinds) != 1 || kinds[0] != scraper.FailureParse {
 		t.Errorf("empty listing: scenes = %d, errors = %v, want a parse error", scenes, kinds)
+	}
+}
+
+func TestCastBySlugPacesModelPages(t *testing.T) {
+	const delay = 80 * time.Millisecond
+	var mu sync.Mutex
+	var stamps []time.Time
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		stamps = append(stamps, time.Now())
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, `<h2>About Clark Tatum</h2>`)
+	}))
+	defer srv.Close()
+
+	s := New()
+	s.client = srv.Client()
+	s.base = srv.URL
+	if _, errs := s.castBySlug(context.Background(), []string{"a", "b"}, scraper.ListOpts{Workers: 1, Delay: delay}); len(errs) != 0 {
+		t.Fatalf("errors: %v", errs)
+	}
+	if len(stamps) != 2 {
+		t.Fatalf("model requests = %d, want 2", len(stamps))
+	}
+	if gap := stamps[1].Sub(stamps[0]); gap < delay/2 {
+		t.Errorf("model requests %v apart, want them paced by ~%v", gap, delay)
+	}
+}
+
+// Cancelling mid-run must not leave the feeder blocked on returned workers.
+func TestCastBySlugReturnsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, `<html></html>`)
+	}))
+	defer srv.Close()
+
+	s := New()
+	s.client = srv.Client()
+	s.base = srv.URL
+	done := make(chan struct{})
+	go func() {
+		s.castBySlug(ctx, []string{"a", "b", "c"}, scraper.ListOpts{Workers: 1, Delay: time.Hour})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("castBySlug did not return after cancel")
+	}
+}
+
+func TestWalkListingStatusPastFirstPage(t *testing.T) {
+	walk := func(second int) ([]card, error) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/tour/categories/movies/1/") {
+				_, _ = fmt.Fprint(w, cardHTML("scene-a", "Scene A", "2025-03-22", "19:01"))
+				return
+			}
+			w.WriteHeader(second)
+		}))
+		defer srv.Close()
+		s := New()
+		s.client = srv.Client()
+		s.base = srv.URL
+		return s.walkListing(context.Background(), scraper.ListOpts{})
+	}
+
+	if cards, err := walk(http.StatusNotFound); err != nil || len(cards) != 1 {
+		t.Errorf("404 past page 1: cards = %d, err = %v, want 1 card and no error", len(cards), err)
+	}
+	if _, err := walk(http.StatusInternalServerError); err == nil {
+		t.Error("500 past page 1 must stay an error")
+	}
+
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	s := New()
+	s.client = srv.Client()
+	s.base = srv.URL
+	if _, err := s.walkListing(context.Background(), scraper.ListOpts{}); err == nil {
+		t.Error("404 on page 1 must stay an error")
 	}
 }

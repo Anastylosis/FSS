@@ -46,7 +46,7 @@ Branch on `code`. The `message` is for people and its wording can change.
 
 | `code` | Meaning | Usual next step |
 |---|---|---|
-| `invalid_args` | Bad flag, argument or flag combination | Fix the invocation |
+| `invalid_args` | Bad flag, argument or flag combination; also an input path that does not exist (`identify`'s video directory, or the `--json` file of `identify`, `compare`, `stash import` and `creators suggest`) | Fix the invocation |
 | `config` | The config file could not be loaded; for `creators`, also an unreadable `creators.d` | Check `fss config path`, or the files in `creators.d` |
 | `unsupported_url` | No scraper handles the URL | `fss check` / `fss detect` |
 | `transport` | A page never arrived (network failure or any HTTP error status, 404 included). See `httpStatus` | Retry later, raise `--delay` |
@@ -362,21 +362,24 @@ carries the same facts); warnings still go to stderr. It never prompts. Without
   and `upToDate` scenes are counted but not listed in `scenes`.
 - `scenes` lists each matched scene that has changes, plus ambiguous ones. In a
   dry run `status` is `wouldUpdate`; with `--apply` it is `updated`, `partial`
-  (the update landed but a tag, performer, studio or cover call failed) or
-  `failed`. An ambiguous scene has `status: "ambiguous"` and `candidates` (how
+  (the update landed but a tag, performer, studio or cover call failed, or
+  adding the tags, performers or URLs to the scene failed) or `failed`. An ambiguous scene has `status: "ambiguous"` and `candidates` (how
   many distinct titles matched) and no `changes`.
 - `changes` is keyed by field (`title`, `details`, `date`, `urls`, `tags`,
   `performers`, `studio`, `cover`, `organized`). Scalars carry `from` and `to`
   (`details` and `cover` are shortened to 60 characters); list fields carry
   `added`. For a `partial` scene, `changes` leaves out the tags and performers
-  that failed. These are the planned changes, whether or not the scene is linked
+  that failed, the URLs if adding them failed, and the studio if it could not
+  be looked up or created. These are the planned changes, whether or not the scene is linked
   to a StashDB entry; the changelog `fss stash revert` reads is unaffected.
 - `conflicts` lists scalar fields where the contributing sites disagreed. `kept`
   is the site whose value was used, or empty when the existing Stash value was
   kept; `dropped` holds `"site: value"` strings.
 - `wouldCreate` appears only on a dry run, and lists what `--apply` would create.
 - `failures` is `[{sceneId, filename, op, name, error}]`, and is empty rather
-  than null when nothing failed. `name` is omitted for `op: "update"`.
+  than null when nothing failed. `name` is omitted for `op: "update"`. A failed
+  add (`op` `tag`, `performer` or `urls`) has one entry per tag, performer or
+  URL that call was adding, and none for what the scene already had.
 - `changelogPath` appears when `--apply` wrote the StashDB changelog.
 
 Failures: an unreachable Stash is `error.code: "stash_unreachable"`; a bad
@@ -426,15 +429,21 @@ empty files (shortened to three of its eight files):
 
 - `files` has one entry per video examined, in path order, `file` relative to
   `directory` with `/` separators. `status` is `matched`, `unmatched`,
-  `ambiguous` or `skipped`; `stats` counts the same four. On a dry run `matched`
+  `ambiguous`, `skipped` or `failed`; `stats` counts the same, except that
+  `stats.failed` appears only when it is above zero. On a dry run `matched`
   means the file would be written.
 - A `matched` file has `confidence` (`exact` or `substring`), the merged `title`,
   and `sources`: the stored scenes it merged, by `studioUrl` and `sceneId`
   (several when the same scene was found on more than one site). `nfoPath` is
   where the sidecar is, or would be, written; `nfoWritten` is true only when
   `--apply` wrote it.
-- A `skipped` file has `skipReason`: an existing `.nfo` (without `--force`), a
-  shared `.nfo` name, or a write error.
+- A `skipped` file has `skipReason`: an existing `.nfo` (without `--force`) or a
+  shared `.nfo` name.
+- A `failed` file matched but its `.nfo` could not be written (a read-only
+  directory, say). It carries `confidence`, `title`, `sources` and `nfoPath` like
+  a matched file, `nfoWritten: false`, and `writeError` (string, present only on
+  this status) with the cause. A `posterPath` saved before the failure is still
+  reported.
 - With `--poster --apply`, `posterPath` names a saved poster and `posterError`
   says why one could not be saved (the `.nfo` is still written), and
   `result.posters` totals `saved` and `unavailable`. A dry run downloads nothing
@@ -442,8 +451,14 @@ empty files (shortened to three of its eight files):
 - `reportPath` appears when `--apply` wrote `fss-report.txt`.
 
 Unmatched, ambiguous and skipped files are results, not failures: the exit code
-is 0. A bad scene source, a directory with no videos or an unreadable directory
-is an error envelope with `result: null`. An interrupted run exits 3 with
+is 0. A `failed` file is a failure: every file is still processed and the report
+is still written, then the run exits 1 with `ok: false`, `error.code: "error"`
+and `result` filled in. A bad scene source, a directory with no videos or an unreadable directory
+is an error envelope with `result: null`. `--db` together with `--json`/`--dir`,
+a video directory that does not exist and a `--json` file that does not exist
+are `invalid_args`; a directory with no videos, any other unreadable source or
+directory, and a failed write of `fss-report.txt` are `error`. None of them is
+`transport`, which is for pages that never arrived. An interrupted run exits 3 with
 `error.code: "interrupted"`, `result.interrupted: true`, `processed` below
 `found`, and no report file.
 
@@ -598,7 +613,7 @@ The run never prompts. A `--full`/`--refresh` that trips a save guard (coverage 
 Target line, written when a target finishes:
 
 ```json
-{"formatVersion":1,"command":"scrape","type":"target","ok":true,"result":{"url":"https://example.com/studio/42","siteId":"example","creator":"Jane Eyre","mode":"incremental","language":"de","status":"saved","scenesSaved":412,"coverage":{"stored":410,"seen":380,"dropped":30,"fresh":382},"complete":true,"stoppedEarly":false,"failures":{"transport":0,"parse":0,"absent":0,"unknown":0},"written":["/data/fss.db","/data/example-com-studio-42-1a2b3c4d.json"],"elapsedSeconds":41.2},"error":null}
+{"formatVersion":1,"command":"scrape","type":"target","ok":true,"result":{"url":"https://example.com/studio/42","siteId":"example","creator":"Jane Eyre","mode":"incremental","language":"de","status":"saved","scenesSaved":412,"coverage":{"stored":410,"seen":380,"dropped":30,"fresh":382},"filled":{"title":382,"date":380,"performers":301,"tags":250,"duration":382,"thumbnail":382,"description":120,"price":0},"complete":true,"stoppedEarly":false,"failures":{"transport":0,"parse":0,"absent":0,"unknown":0},"written":["/data/fss.db","/data/example-com-studio-42-1a2b3c4d.json"],"elapsedSeconds":41.2},"error":null}
 ```
 
 Summary line, always the last line:
@@ -624,6 +639,7 @@ Target result fields:
 | `status` | See below |
 | `scenesSaved` | Scenes in the store for this studio after the save, not only the new ones |
 | `coverage` | `stored` live scenes before, `seen` of them re-collected, `dropped` stored scenes not re-collected, `fresh` distinct scenes collected. Absent when the scrape never ran (see `complete`) |
+| `filled` | How many of the `coverage.fresh` scenes had each field: an object of integers `title`, `date`, `performers`, `tags`, `duration`, `thumbnail`, `description`, `price` (the same names and counts as the run record's `filled`, see [metadata.md](metadata.md#run-history)). The fill rate is a count over `coverage.fresh`. Present exactly when `coverage` is |
 | `complete` | False when fetch errors cost scenes or the run was cancelled; such a run never drops or soft-deletes. Absent, like `coverage`, when the target ended before its scraper started collecting: an unsupported URL, a studio lock or store that could not be taken or opened, a content language the scraper cannot serve, or a `skipped` target. Treat absent as "unknown", not as `true` |
 | `stoppedEarly` | The incremental early stop fired |
 | `failures` | Fetch errors by kind: `transport`, `parse`, `absent`, `unknown` |
@@ -692,7 +708,7 @@ Targets dropped by `--stale` are not reported as lines.
 | `fetch_error` | warn | A page failed during the traversal; one line per failure |
 | `incomplete_traversal` | warn | Fetch errors cost scenes, so `--full`/`--refresh` will not drop or soft-delete |
 | `zero_scenes`, `coverage_collapse`, `all_new`, `field_churn` | warn | A save guard fired; same names as `refusalReason` |
-| `multi_site` | notice | Stored scenes span several sites, so the incremental early stop is off |
+| `multi_site` | notice | Stored scenes span several sites, so the incremental early stop is off unless the scraper tells sites apart |
 | `detail_retry` | notice | An incremental run is fetching again scenes stored without their detail page (within 30 days of `firstSeenAt`) |
 | `url_fallthrough` | warn | The URL has a path the scraper does not recognise; it scraped the whole catalogue |
 | `pacing` | notice | `--delay` spaces the whole run, not each worker (once per process) |

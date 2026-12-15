@@ -652,7 +652,23 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	} else {
 		_, _ = fmt.Fprintf(out, "Done: %d scenes saved (%s elapsed).\n", len(scenes), elapsed)
 	}
+	if line := fillRateLine(cov); line != "" {
+		_, _ = fmt.Fprintln(out, line)
+	}
 	return nil
+}
+
+// fillRateLine summarises how many of the run's fresh scenes had each field,
+// or "" when nothing was collected.
+func fillRateLine(c coverage) string {
+	if c.fresh == 0 {
+		return ""
+	}
+	parts := make([]string, 0, 8)
+	for _, f := range c.filled.Fields() {
+		parts = append(parts, fmt.Sprintf("%s %d%%", f.Name, f.N*100/c.fresh))
+	}
+	return fmt.Sprintf("  fill rates of %d fresh: %s", c.fresh, strings.Join(parts, ", "))
 }
 
 // derivedStudioName is the scene-derived name to store, or "" when the studio
@@ -694,29 +710,15 @@ func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, s
 	}
 
 	if policy == absentKeep {
-		knownIDs := make(map[string]bool, len(existing))
-		sites := map[string]bool{}
-		now := time.Now().UTC()
-		retry := 0
-		for _, s := range existing {
-			if s.DeletedAt == nil {
-				sites[s.SiteID] = true
-				if retryDetail(s, now) {
-					retry++
-					continue
-				}
-				knownIDs[s.ID] = true
-			}
-		}
+		var sites, retry int
+		opts.KnownIDs, opts.KnownScenes, sites, retry = knownLookups(existing, time.Now().UTC())
 		// KnownIDs is keyed on the bare ID, so on a studio holding several
 		// SiteIDs a new scene could be taken for a stored one from another site.
-		if len(sites) > 1 {
-			scrapeWarn(ctx, errOf(ctx), levelNotice, "multi_site", fmt.Sprintf("  note: stored scenes span %d sites; walking the whole listing instead of stopping at stored IDs\n", len(sites)))
-		} else {
-			opts.KnownIDs = knownIDs
-			if retry > 0 {
-				scrapeWarn(ctx, errOf(ctx), levelNotice, "detail_retry", fmt.Sprintf("  note: retrying %d scene(s) stored without their detail page\n", retry))
-			}
+		if sites > 1 {
+			opts.KnownIDs = nil
+			scrapeWarn(ctx, errOf(ctx), levelNotice, "multi_site", fmt.Sprintf("  note: stored scenes span %d sites; unless the scraper tells sites apart, walking the whole listing instead of stopping at stored IDs\n", sites))
+		} else if retry > 0 {
+			scrapeWarn(ctx, errOf(ctx), levelNotice, "detail_retry", fmt.Sprintf("  note: retrying %d scene(s) stored without their detail page\n", retry))
 		}
 	}
 
@@ -751,6 +753,29 @@ func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, s
 		_, _ = fmt.Fprintf(w, "  %d scene(s) stored without their detail page\n", out.cov.detailMissing)
 	}
 	return out.scenes, out.cov, nil
+}
+
+// knownLookups builds an incremental run's known scenes from the live stored
+// ones, by bare ID and by (SiteID, ID), leaving out scenes whose detail page is
+// to be retried. It also counts the distinct site IDs and the retried scenes.
+func knownLookups(existing []models.Scene, now time.Time) (map[string]bool, map[scraper.SceneKey]bool, int, int) {
+	ids := make(map[string]bool, len(existing))
+	keys := make(map[scraper.SceneKey]bool, len(existing))
+	sites := map[string]bool{}
+	retry := 0
+	for _, s := range existing {
+		if s.DeletedAt != nil {
+			continue
+		}
+		sites[s.SiteID] = true
+		if retryDetail(s, now) {
+			retry++
+			continue
+		}
+		ids[s.ID] = true
+		keys[scraper.SceneKey{SiteID: s.SiteID, ID: s.ID}] = true
+	}
+	return ids, keys, len(sites), retry
 }
 
 // detailRetryWindow bounds how long incremental runs keep fetching a scene

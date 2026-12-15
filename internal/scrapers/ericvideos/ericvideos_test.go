@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -186,5 +188,66 @@ func TestFailedActorPageIsReported(t *testing.T) {
 	}
 	if scenes != 1 || errs != 1 {
 		t.Errorf("scenes = %d, errors = %d, want 1 and 1", scenes, errs)
+	}
+}
+
+func TestCastByVideoPacesActorPages(t *testing.T) {
+	const delay = 80 * time.Millisecond
+	var mu sync.Mutex
+	var stamps []time.Time
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/EN/acteurs/":
+			_, _ = fmt.Fprint(w, `<a href="/EN/acteurs/11/Tiago">Tiago</a><a href="/EN/acteurs/12/Luca">Luca</a>`)
+		case strings.HasPrefix(r.URL.Path, "/EN/acteurs/1"):
+			mu.Lock()
+			stamps = append(stamps, time.Now())
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, `<html></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	s := New()
+	s.client.Transport = srv.Client().Transport
+	s.base = srv.URL
+	if _, errs := s.castByVideo(context.Background(), scraper.ListOpts{Workers: 1, Delay: delay}); len(errs) != 0 {
+		t.Fatalf("errors: %v", errs)
+	}
+	if len(stamps) != 2 {
+		t.Fatalf("actor requests = %d, want 2", len(stamps))
+	}
+	if gap := stamps[1].Sub(stamps[0]); gap < delay/2 {
+		t.Errorf("actor requests %v apart, want them paced by ~%v", gap, delay)
+	}
+}
+
+// Cancelling mid-run must not leave the feeder blocked on returned workers.
+func TestCastByVideoReturnsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/EN/acteurs/" {
+			_, _ = fmt.Fprint(w, `<a href="/EN/acteurs/11/Tiago">Tiago</a><a href="/EN/acteurs/12/Luca">Luca</a><a href="/EN/acteurs/13/Max">Max</a>`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `<html></html>`)
+	}))
+	defer srv.Close()
+
+	s := New()
+	s.client.Transport = srv.Client().Transport
+	s.base = srv.URL
+	done := make(chan struct{})
+	go func() {
+		s.castByVideo(ctx, scraper.ListOpts{Workers: 1, Delay: time.Hour})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("castByVideo did not return after cancel")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/config"
@@ -26,6 +27,9 @@ func TestReadCommandsLeaveACurrentDatabaseAlone(t *testing.T) {
 	want, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := dirListing(t, dir); !slices.Equal(got, []string{"fss.db"}) {
+		t.Fatalf("setup left %v", got)
 	}
 	c := &config.Config{DB: &path, OutDir: t.TempDir()}
 
@@ -54,6 +58,9 @@ func TestReadCommandsLeaveACurrentDatabaseAlone(t *testing.T) {
 			}
 			if !bytes.Equal(got, want) {
 				t.Error("the database file changed")
+			}
+			if names := dirListing(t, dir); !slices.Equal(names, []string{"fss.db"}) {
+				t.Errorf("directory after a read = %v, want only fss.db", names)
 			}
 		})
 	}
@@ -88,4 +95,50 @@ func TestOpenDBForReadMigratesOnlyAnOlderSchema(t *testing.T) {
 	if _, err := store.OpenSQLiteExisting(path); !schemaIsOlder(err) {
 		t.Fatalf("older schema not recognised: %v", err)
 	}
+}
+
+func dirListing(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// The first read after an upgrade migrates the database rather than failing.
+func TestOpenDBForReadMigratesAnOlderSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fss.db")
+	seedForgetDB(t, path)
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var latest int
+	if err := raw.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&latest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`UPDATE schema_version SET version = ?`, latest-1); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+
+	db, err := openDBForRead(path)
+	if err != nil {
+		t.Fatalf("openDBForRead on an older schema: %v", err)
+	}
+	studios, err := db.ListStudios()
+	_ = db.Close()
+	if err != nil || len(studios) != 2 {
+		t.Fatalf("ListStudios = %d studios, %v; want 2", len(studios), err)
+	}
+	ro, err := store.OpenSQLiteExisting(path)
+	if err != nil {
+		t.Fatalf("the database was not migrated to the current schema: %v", err)
+	}
+	_ = ro.Close()
 }

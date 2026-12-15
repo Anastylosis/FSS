@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Anastylosis/FSS/internal/config"
+	"github.com/Anastylosis/FSS/internal/store"
 )
 
 var configCmd = &cobra.Command{
@@ -142,17 +144,21 @@ func withOutDirSet(body, dir string) (string, error) {
 // createConfigFile writes a new file without ever replacing one: an
 // interrupted write leaves no partial config behind.
 func createConfigFile(path string, body []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("creating config directory: %w", err)
+	}
+	// Removing an empty config is only safe while no other init can be
+	// between its own check and write; without the lock an empty file stays.
+	unlock, locked := lockConfigInit(path + ".lock")
+	defer unlock()
 	if empty, err := emptyFile(path); err == nil {
-		if !empty {
+		if !empty || !locked {
 			return withReason(codeConfig, "exists", fmt.Errorf("config already exists at %s", path))
 		}
 		if err := os.Remove(path); err != nil {
 			return fmt.Errorf("replacing the empty config: %w", err)
 		}
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("creating config directory: %w", err)
 	}
 	if err := writeDurableNew(path, body, time.Time{}); err != nil {
 		if errors.Is(err, fs.ErrExist) {
@@ -161,4 +167,14 @@ func createConfigFile(path string, body []byte) error {
 		return fmt.Errorf("writing config: %w", err)
 	}
 	return nil
+}
+
+// lockConfigInit is a seam: tests make it fail as on a filesystem without
+// locks.
+var lockConfigInit = func(path string) (func(), bool) {
+	l, err := store.LockFile(context.Background(), path, "")
+	if err != nil {
+		return func() {}, false
+	}
+	return func() { _ = l.Close() }, true
 }

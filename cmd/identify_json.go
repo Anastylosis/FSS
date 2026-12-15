@@ -31,6 +31,8 @@ type identifyStatsJSON struct {
 	Unmatched int `json:"unmatched"`
 	Ambiguous int `json:"ambiguous"`
 	Skipped   int `json:"skipped"`
+	// Failed is omitted when zero so runs without a write failure are unchanged.
+	Failed int `json:"failed,omitempty"`
 }
 
 type identifyPostersJSON struct {
@@ -40,8 +42,9 @@ type identifyPostersJSON struct {
 
 type identifyFileJSON struct {
 	File string `json:"file"`
-	// Status is matched, unmatched, ambiguous or skipped. On a dry run
-	// matched means "would be written".
+	// Status is matched, unmatched, ambiguous, skipped or failed (matched,
+	// but the .nfo could not be written). On a dry run matched means
+	// "would be written".
 	Status      string               `json:"status"`
 	Confidence  string               `json:"confidence,omitempty"`
 	SkipReason  string               `json:"skipReason,omitempty"`
@@ -51,6 +54,7 @@ type identifyFileJSON struct {
 	NFOWritten  bool                 `json:"nfoWritten"`
 	PosterPath  string               `json:"posterPath,omitempty"`
 	PosterError string               `json:"posterError,omitempty"`
+	WriteError  string               `json:"writeError,omitempty"`
 }
 
 type identifySourceJSON struct {
@@ -68,7 +72,7 @@ func buildIdentifyResult(absDir string, src sceneSource, o identifyOpts, videos 
 		Apply:     o.apply,
 		Found:     len(videos),
 		Processed: len(results),
-		Stats:     identifyStatsJSON{Total: s.Total, Matched: s.Matched, Unmatched: s.Unmatched, Ambiguous: s.Ambiguous, Skipped: s.Skipped},
+		Stats:     identifyStatsJSON{Total: s.Total, Matched: s.Matched, Unmatched: s.Unmatched, Ambiguous: s.Ambiguous, Skipped: s.Skipped, Failed: s.Failed},
 		Files:     []identifyFileJSON{},
 	}
 	var saved, failed int
@@ -87,10 +91,14 @@ func buildIdentifyResult(absDir string, src sceneSource, o identifyOpts, videos 
 			f.Status = "unmatched"
 		default:
 			f.Status = "matched"
+			if r.Failed {
+				f.Status = "failed"
+				f.WriteError = r.WriteError.Error()
+			}
 			f.Confidence = lowerConfidence(r.Confidence)
 			f.Title = r.Scene.Title
 			f.NFOPath = r.NFOPath
-			f.NFOWritten = o.apply
+			f.NFOWritten = o.apply && !r.Failed
 			f.PosterPath = r.PosterPath
 			for _, sc := range r.Matched {
 				f.Sources = append(f.Sources, identifySourceJSON{StudioURL: sc.StudioURL, SceneID: sc.ID, Title: sc.Title, URL: sc.URL})

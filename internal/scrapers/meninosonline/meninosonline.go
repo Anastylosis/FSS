@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -205,8 +206,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	})
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, studioURL string, workers int, delay time.Duration, out chan<- scraper.SceneResult) []models.Scene {
-	scenes := make([]models.Scene, len(items))
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, studioURL string, workers int, delay time.Duration, out chan<- scraper.SceneResult) (scenes []models.Scene) {
+	scenes = make([]models.Scene, len(items))
+	// Slots never dispatched after a cancel stay zero; they must not be emitted.
+	defer func() { scenes = slices.DeleteFunc(scenes, func(sc models.Scene) bool { return sc.ID == "" }) }()
 	failed := make([]error, len(items))
 
 	jobs := make(chan int)

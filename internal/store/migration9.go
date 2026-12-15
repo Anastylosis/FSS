@@ -20,8 +20,8 @@ import (
 // can produce two rows with the same (id, site_id, studio_url), which the
 // primary key forbids. Rather than fail, the migration merges: for each clashing
 // scene it keeps the most recently scraped row, breaking ties on rowid so the
-// choice is deterministic. Child rows follow their surviving parent and are
-// deduplicated on their own keys.
+// choice is deterministic. The losing rows' performers, tags, categories and
+// external IDs are dropped first; price history is merged.
 //
 // Foreign keys are off for the rebuild, matching applyMigration2.
 func (s *SQLite) applyMigration9() (err error) {
@@ -66,10 +66,20 @@ func (s *SQLite) applyMigration9() (err error) {
 		return err
 	}
 
+	// Without this a colliding scene keeps the union of every variant's
+	// relations, and migration 10 then finds nothing left to re-canonicalise.
+	for _, stmt := range migration10WinnerOnly {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("migration 9 step: %w", err)
+		}
+	}
 	for _, stmt := range migration9Statements {
 		if _, err := tx.Exec(stmt); err != nil {
 			return fmt.Errorf("migration 9 step: %w", err)
 		}
+	}
+	if _, err := tx.Exec(`DROP TABLE win`); err != nil {
+		return err
 	}
 
 	if _, err := tx.Exec(`DELETE FROM schema_version`); err != nil {

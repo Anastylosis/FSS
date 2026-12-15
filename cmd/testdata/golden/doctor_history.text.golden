@@ -1,4 +1,5 @@
 Scrape history:
+  read from <out_dir>/fss-runs.jsonl
   fill rates             FAIL  (1 of 1 studio(s)
     https://doctor.example: tags 0% (was 76%))
   scene counts           FAIL  (1 of 1 studio(s)

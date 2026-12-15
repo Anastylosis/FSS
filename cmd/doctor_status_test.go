@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -216,5 +219,109 @@ func TestDoctorUnreachable(t *testing.T) {
 func TestDoctorKnowsTheDefaultStashURL(t *testing.T) {
 	if c := config.Defaults(); c.Stash.URL != defaultStashURL {
 		t.Fatalf("config default Stash URL is %q, doctor assumes %q", c.Stash.URL, defaultStashURL)
+	}
+}
+
+func stashConfigFrom(t *testing.T, yml string) *config.Config {
+	t.Helper()
+	c, err := config.Parse([]byte(yml), "test.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestStashIsBuiltInDefault(t *testing.T) {
+	cases := []struct {
+		name string
+		yml  string
+		want bool
+	}{
+		{"nothing set", "", true},
+		{"url explicitly the default", "stash:\n  url: " + defaultStashURL + "\n", false},
+		{"api key without url", "stash:\n  api_key: k\n", false},
+		{"only a tag", "stash:\n  tag: x\n", true},
+	}
+	for _, tc := range cases {
+		c := stashConfigFrom(t, tc.yml)
+		if got := stashIsBuiltInDefault(c, stashOpts{}, c.Stash.URL); got != tc.want {
+			t.Errorf("%s: = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestStashCheckUnreachableConfiguredURLFails(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	dead := srv.URL
+	srv.Close()
+	c := stashConfigFrom(t, "stash:\n  url: "+dead+"\n")
+	if _, got := stashCheck(context.Background(), c, stashOpts{}); got != statusFail {
+		t.Errorf("status = %s, want fail", got)
+	}
+}
+
+func TestDoctorConfigFileFoundInConfigDirs(t *testing.T) {
+	t.Cleanup(xdg.Reload)
+	dirs := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dirs, "fss"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dirs, "fss", "config.yaml")
+	if err := os.WriteFile(want, []byte("workers: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_DIRS", dirs)
+	xdg.Reload()
+	closed := egressURL
+	t.Cleanup(func() { egressURL = closed })
+	egressURL = "http://127.0.0.1:1/zen"
+
+	res := doctorCore(context.Background(), &config.Config{OutDir: t.TempDir()}, doctorOpts{})
+	for _, c := range res.Checks {
+		if c.Name == "config file" && (c.Detail != want || c.Status != statusOK) {
+			t.Errorf("config file = %+v, want %s ok", c, want)
+		}
+	}
+}
+
+func outDirCheck(t *testing.T, c *config.Config) doctorCheck {
+	t.Helper()
+	res := doctorCore(context.Background(), c, doctorOpts{})
+	for _, ck := range res.Checks {
+		if ck.Name == "output directory" {
+			return ck
+		}
+	}
+	t.Fatal("no output directory check")
+	return doctorCheck{}
+}
+
+func TestDoctorOutDirWithDatabase(t *testing.T) {
+	closed := egressURL
+	t.Cleanup(func() { egressURL = closed })
+	egressURL = "http://127.0.0.1:1/zen"
+	db := config.DBRef(filepath.Join(t.TempDir(), "fss.db"))
+	tmp := t.TempDir()
+
+	if ck := outDirCheck(t, &config.Config{DB: db, OutDir: filepath.Join(tmp, "absent")}); ck.Status != statusWarn {
+		t.Errorf("missing: %s, want warn", ck.Status)
+	}
+	file := filepath.Join(tmp, "afile")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ck := outDirCheck(t, &config.Config{DB: db, OutDir: file}); ck.Status != statusFail {
+		t.Errorf("not a directory: %s, want fail", ck.Status)
+	}
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		return
+	}
+	ro := filepath.Join(tmp, "ro")
+	if err := os.Mkdir(ro, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if ck := outDirCheck(t, &config.Config{DB: db, OutDir: ro}); ck.Status != statusFail {
+		t.Errorf("unwritable: %s, want fail", ck.Status)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Anastylosis/FSS/parseutil"
@@ -17,6 +18,7 @@ const fixtureListing = `<!DOCTYPE html>
 var params = {"total":50,"pageSize":24,"niche":"","year":"","sort":"","q":"","website":"TestStudio","type":"","page":%d}
 </script>
 </head><body>
+<div class=" thumb-view static-thumb-view">
 <div class="model-wrapper portal-video-wrapper">
     <div class="overlay-wrapper">
         <div class="overlay inline-preview" data-id="1001">
@@ -37,6 +39,7 @@ var params = {"total":50,"pageSize":24,"niche":"","year":"","sort":"","q":"","we
         </div>
     </div>
 </div>
+<div class=" thumb-view static-thumb-view">
 <div class="model-wrapper portal-video-wrapper">
     <div class="overlay-wrapper">
         <div class="overlay inline-preview" data-id="1002">
@@ -367,5 +370,48 @@ func TestMatchesURL(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("MatchesURL(%q) = %v, want %v", tc.url, got, tc.want)
 		}
+	}
+}
+
+const carouselCard = `<li class="zoomable-item zoom-left">
+<div class=" scrollable-row-item thumb-view">
+<div class="model-wrapper portal-video-wrapper">
+    <div class="overlay-wrapper">
+        <div class="overlay inline-preview" data-id="%[1]s">
+            <a href="/studios/video/%[1]s?site=otherstudio" style="display:block;"></a>
+        </div>
+    </div>
+    <div class="video-description video-description-front">
+        <div class="description-wrapper">
+            <div class="video-description-front-text-container">
+                <span class="description-title ellipsis">Other Studio %[1]s </span>
+                <span class="description-releasedate"><i class="fa fa-calendar"></i> Dec 07, 2026</span>
+                <span class="description-duration"><i class="fa fa-clock-o"></i> 20:00</span>
+            </div>
+        </div>
+    </div>
+</div>
+</div>
+</li>
+`
+
+func carouselBlock() string {
+	return `<h3 class='category-title '>adultprime network updates</h3>
+<div class="portal-grid" id="generic-scrollable-row"><ul id='latest-videos-container'>
+` + fmt.Sprintf(carouselCard, "9001") + fmt.Sprintf(carouselCard, "9002") + `</ul></div>`
+}
+
+func TestParseListingPageIgnoresNetworkCarousel(t *testing.T) {
+	own := fmt.Sprintf(fixtureListing, 1)
+	body := []byte(strings.Replace(own, "</body></html>", carouselBlock()+"</body></html>", 1))
+
+	items := parseListingPage(body)
+	if len(items) != 2 || items[0].id != "1001" || items[1].id != "1002" {
+		t.Fatalf("got %+v, want only own cards 1001 and 1002", items)
+	}
+
+	onlyCarousel := []byte("<html><body>" + carouselBlock() + "</body></html>")
+	if got := parseListingPage(onlyCarousel); len(got) != 0 {
+		t.Errorf("carousel-only page produced %d items, want 0", len(got))
 	}
 }

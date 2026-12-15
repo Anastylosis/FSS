@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -101,7 +102,7 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 	}
 	absDir, err := filepath.Abs(o.dir)
 	if err != nil {
-		return nil, fmt.Errorf("resolving video directory: %w", err)
+		return nil, withCode(codeError, fmt.Errorf("resolving video directory: %w", err))
 	}
 
 	_, _ = fmt.Fprint(w, "Loading FSS scenes...")
@@ -118,10 +119,14 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 	_, _ = fmt.Fprintf(w, "Scanning %s for video files...\n", absDir)
 	videos, err := identify.FindVideos(absDir)
 	if err != nil {
-		return nil, fmt.Errorf("scanning video directory: %w", err)
+		code := codeError
+		if errors.Is(err, fs.ErrNotExist) {
+			code = codeInvalidArgs
+		}
+		return nil, withCode(code, fmt.Errorf("scanning video directory: %w", err))
 	}
 	if len(videos) == 0 {
-		return nil, fmt.Errorf("no video files found in %s", absDir)
+		return nil, withCode(codeError, fmt.Errorf("no video files found in %s", absDir))
 	}
 	_, _ = fmt.Fprintf(w, "Found %d video files\n", len(videos))
 
@@ -144,11 +149,14 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 
 	if o.apply && !o.noReport {
 		if err := identify.WriteReport(absDir, results); err != nil {
-			return res, fmt.Errorf("writing report: %w", err)
+			return res, withCode(codeError, fmt.Errorf("writing report: %w", err))
 		}
-		if n := res.Stats; n.Unmatched+n.Ambiguous+n.Skipped > 0 {
+		if n := res.Stats; n.Unmatched+n.Ambiguous+n.Skipped+n.Failed > 0 {
 			res.ReportPath = filepath.Join(absDir, "fss-report.txt")
 		}
+	}
+	if n := res.Stats.Failed; n > 0 {
+		return res, withCode(codeError, fmt.Errorf("%d .nfo file(s) could not be written", n))
 	}
 	return res, nil
 }
@@ -166,19 +174,21 @@ func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
 			rel = r.VideoPath
 		}
 
-		if r.Skipped {
+		switch {
+		case r.Failed:
+			_, _ = fmt.Fprintf(w, "  FAILED     %-50s  (write error: %v)\n", rel, r.WriteError)
+		case r.Skipped:
 			_, _ = fmt.Fprintf(w, "  SKIP       %-50s  (%s)\n", rel, r.SkipReason)
 			continue
-		}
-		if r.Scene == nil {
+		case r.Scene == nil:
 			continue
+		default:
+			_, _ = fmt.Fprintf(w, "  %-10s %-50s  →  %q", r.Confidence, rel, r.Scene.Title)
+			if len(r.Scene.Sites) > 0 {
+				_, _ = fmt.Fprintf(w, " (%s)", r.Scene.Sites[0])
+			}
+			_, _ = fmt.Fprintln(w)
 		}
-
-		_, _ = fmt.Fprintf(w, "  %-10s %-50s  →  %q", r.Confidence, rel, r.Scene.Title)
-		if len(r.Scene.Sites) > 0 {
-			_, _ = fmt.Fprintf(w, " (%s)", r.Scene.Sites[0])
-		}
-		_, _ = fmt.Fprintln(w)
 
 		switch {
 		case r.PosterError != nil:
@@ -197,8 +207,12 @@ func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
 		_, _ = fmt.Fprintln(w, "(--poster downloads nothing during a dry run)")
 	}
 	if o.apply {
-		_, _ = fmt.Fprintf(w, "%d matched and written, %d unmatched, %d skipped, %d ambiguous\n",
+		_, _ = fmt.Fprintf(w, "%d matched and written, %d unmatched, %d skipped, %d ambiguous",
 			stats.Matched, stats.Unmatched, stats.Skipped, stats.Ambiguous)
+		if stats.Failed > 0 {
+			_, _ = fmt.Fprintf(w, ", %d failed", stats.Failed)
+		}
+		_, _ = fmt.Fprintln(w)
 	} else {
 		_, _ = fmt.Fprintf(w, "Dry-run: %d would match, %d unmatched, %d skipped, %d ambiguous\n",
 			stats.Matched, stats.Unmatched, stats.Skipped, stats.Ambiguous)

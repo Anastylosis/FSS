@@ -745,6 +745,12 @@ type fakeStash struct {
 	failBulk   bool             // bulkSceneUpdate answers with a GraphQL error
 	noApply    bool             // with applyDelay: stall without applying
 	failFind   bool             // findScene answers with a GraphQL error
+	// bulkDelay makes bulkSceneUpdate stall after applying (unless
+	// bulkNoApply), so a client with a short timeout gives up on it.
+	bulkDelay   time.Duration
+	bulkNoApply bool
+	bulkHook    func() // runs before a bulkSceneUpdate answers
+	finds       int    // findScene requests
 }
 
 func newFakeStash(t *testing.T) *fakeStash {
@@ -795,15 +801,31 @@ func newFakeStash(t *testing.T) *fakeStash {
 			f.mu.Lock()
 			in, _ := req.Variables["input"].(map[string]any)
 			f.bulk = append(f.bulk, in)
+			if !f.bulkNoApply {
+				f.applyBulk(in)
+			}
+			delay, hook := f.bulkDelay, f.bulkHook
 			f.mu.Unlock()
+			if hook != nil {
+				hook()
+			}
+			if delay > 0 {
+				f.mu.Lock()
+				f.ops = append(f.ops, op)
+				f.mu.Unlock()
+				time.Sleep(delay)
+				return
+			}
 		case strings.Contains(q, "findScene("):
-			op, resp = "findScene", `{"findScene":null}`
+			op, resp = "findScene", `{"findScene":{"id":"1"}}`
+			f.mu.Lock()
+			f.finds++
 			if f.failFind {
+				f.mu.Unlock()
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = fmt.Fprint(w, `{"errors":[{"message":"down"}]}`)
 				return
 			}
-			f.mu.Lock()
 			if f.scene != nil {
 				b, _ := json.Marshal(map[string]any{"findScene": f.scene})
 				resp = string(b)
@@ -847,6 +869,33 @@ func newFakeStash(t *testing.T) *fakeStash {
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// applyBulk applies an ADD bulkSceneUpdate to the scene findScene serves.
+// The caller holds f.mu.
+func (f *fakeStash) applyBulk(in map[string]any) {
+	if f.scene == nil {
+		f.scene = map[string]any{"id": "1"}
+	}
+	add := func(key, field, item string) {
+		spec, _ := in[field].(map[string]any)
+		if spec == nil || spec["mode"] != "ADD" {
+			return
+		}
+		list, _ := f.scene[key].([]any)
+		vals, _ := spec[item].([]any)
+		for _, v := range vals {
+			if key == "urls" {
+				list = append(list, v)
+			} else {
+				list = append(list, map[string]any{"id": v, "name": ""})
+			}
+		}
+		f.scene[key] = list
+	}
+	add("urls", "urls", "values")
+	add("tags", "tag_ids", "ids")
+	add("performers", "performer_ids", "ids")
 }
 
 func (f *fakeStash) client() *stash.Client { return stash.NewClient(f.srv.URL) }
@@ -1009,6 +1058,12 @@ func TestApplyScene_timedOutAndNotAppliedRollsBack(t *testing.T) {
 	}
 	if !f.sawOp("destroy") {
 		t.Error("created entities were not rolled back though the update is verifiably absent")
+	}
+	f.mu.Lock()
+	finds := f.finds
+	f.mu.Unlock()
+	if finds == 0 {
+		t.Error("rolled back without reading the scene back: a timeout is not a refusal")
 	}
 }
 

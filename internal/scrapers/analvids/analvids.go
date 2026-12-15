@@ -268,6 +268,10 @@ func (s *Scraper) fetchDetails(ctx context.Context, entries []listEntry, workers
 	sem := make(chan struct{}, workers)
 	for i, e := range entries {
 		if ctx.Err() != nil {
+			// Unlaunched slots would read as successful empty scenes.
+			for j := i; j < len(entries); j++ {
+				results[j] = sceneOrErr{Err: ctx.Err()}
+			}
 			break
 		}
 		wg.Add(1)
@@ -277,6 +281,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, entries []listEntry, workers
 			defer func() { <-sem }()
 
 			if !scraper.Pace(ctx, delay) {
+				results[idx] = sceneOrErr{Err: ctx.Err()}
 				return
 			}
 
