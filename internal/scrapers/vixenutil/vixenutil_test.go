@@ -401,3 +401,45 @@ func TestGoldenNextDataIsRawCapture(t *testing.T) {
 		t.Error("fixture lost __typename; unknown-field tolerance is no longer covered")
 	}
 }
+
+func TestUpcomingScenesAreSkipped(t *testing.T) {
+	up := testNode("500", "Not Out Yet", "not-out-yet", "2099-01-01T00:00:00.000Z", nil)
+	up.IsUpcoming = true
+	out := testNode("501", "Released", "released", "2026-03-01T00:00:00.000Z", nil)
+	listHTML := makeListingJSON([]node{up, out}, 2, 1)
+	detailHTML := makeDetailJSON(video{VideoID: "501", Title: "Released", Slug: "released"})
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/videos/released") {
+			_, _ = fmt.Fprint(w, detailHTML)
+			return
+		}
+		_, _ = fmt.Fprint(w, listHTML)
+	}))
+	defer ts.Close()
+
+	run := func(known map[string]bool) (ids []string, stopped bool) {
+		s := New(SiteConfig{SiteID: "testsite", Domain: "example.com", StudioName: "Test"})
+		s.base = ts.URL
+		ch, err := s.ListScenes(context.Background(), ts.URL+"/videos", scraper.ListOpts{KnownIDs: known})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for r := range ch {
+			switch r.Kind {
+			case scraper.KindScene:
+				ids = append(ids, r.Scene.ID)
+			case scraper.KindStoppedEarly:
+				stopped = true
+			}
+		}
+		return ids, stopped
+	}
+
+	if ids, _ := run(nil); len(ids) != 1 || ids[0] != "501" {
+		t.Errorf("scenes = %v, want only [501]", ids)
+	}
+	if ids, stopped := run(map[string]bool{"501": true}); len(ids) != 0 || !stopped {
+		t.Errorf("known run: scenes = %v, stopped = %v, want none and stopped", ids, stopped)
+	}
+}

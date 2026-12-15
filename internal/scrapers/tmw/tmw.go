@@ -6,7 +6,7 @@ import (
 )
 
 var sites = []tmwutil.SiteConfig{
-	{SiteID: "tmw-18firstsex", Slug: "18firstsex", Domain: "18firstsex.com", StudioName: "18 First Sex"},
+	{SiteID: "tmw-18firstsex", Slug: "18firstsex", Domain: "18firstsex.com", StudioName: "18 First Sex", Hub: true},
 	{SiteID: "tmw-aboutgirlslove", Slug: "aboutgirlslove", Domain: "aboutgirlslove.com", StudioName: "About Girls Love", Hub: true},
 	{SiteID: "tmw-anal-angels", Slug: "anal-angels", Domain: "anal-angels.com", StudioName: "Anal Angels"},
 	{SiteID: "tmw-anal-beauty", Slug: "anal-beauty", Domain: "anal-beauty.com", StudioName: "Anal-Beauty"},

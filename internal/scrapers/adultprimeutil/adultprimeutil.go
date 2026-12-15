@@ -218,7 +218,7 @@ func parseParams(body []byte) pageParams {
 }
 
 var (
-	blockRe     = lazyre.New(`(?s)<div class="model-wrapper portal-video-wrapper">(.*?)</div>\s*</div>\s*</div>`)
+	blockRe     = lazyre.New(`(?s)static-thumb-view[^"]*">\s*<div class="model-wrapper portal-video-wrapper">(.*?)</div>\s*</div>\s*</div>`)
 	videoLinkRe = lazyre.New(`href="/studios/video/(\d+)\?site=([^"]*)"`)
 	titleListRe = lazyre.New(`class="description-title[^"]*">([^<]+)</span>`)
 	dateListRe  = lazyre.New(`class="description-releasedate"><i class="fa fa-calendar"></i>\s*([^<]+)</span>`)
@@ -226,6 +226,8 @@ var (
 	thumbListRe = lazyre.New(`background-image:\s*url\(([^)]+)\)`)
 )
 
+// Only the studio's own grid uses static-thumb-view; the network carousel below it
+// uses scrollable-row-item and lists other studios' scenes.
 func parseListingPage(body []byte) []listingItem {
 	blocks := blockRe.FindAllSubmatch(body, -1)
 	seen := map[string]bool{}

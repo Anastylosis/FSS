@@ -1,5 +1,5 @@
 // Package extrememoviepass registers scrapers for the Extreme Movie Pass
-// affiliate network — 19 sister sites running the NATS modelfeature template
+// affiliate network — 20 sister sites running the NATS modelfeature template
 // rooted at /tour/. Parser logic lives in extrememoviepassutil.
 //
 // Out-of-scope:

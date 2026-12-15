@@ -166,6 +166,7 @@ func (s *Scraper) scrapeListing(ctx context.Context, studioURL string, opts scra
 		defer wg.Done()
 		defer close(work)
 
+		walked := map[string]bool{}
 		for page := 1; ; page++ {
 			if ctx.Err() != nil {
 				return
@@ -191,6 +192,19 @@ func (s *Scraper) scrapeListing(ctx context.Context, studioURL string, opts scra
 			if len(items) == 0 {
 				return
 			}
+
+			// Hub pages past the end repeat the last page instead of coming back empty.
+			fresh := items[:0:0]
+			for _, item := range items {
+				if !walked[item.id] {
+					walked[item.id] = true
+					fresh = append(fresh, item)
+				}
+			}
+			if len(fresh) == 0 {
+				return
+			}
+			items = fresh
 
 			if page == 1 {
 				total := parseTotal(body)

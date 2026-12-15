@@ -127,6 +127,15 @@ func (s *Scraper) enqueuePages(ctx context.Context, _ string, opts scraper.ListO
 	// yielding no id the walk has not already emitted is that echo; maxPages
 	// is the backstop.
 	seen := map[string]bool{}
+	skipped := 0
+	defer func() {
+		if skipped > 0 && ctx.Err() == nil {
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+		}
+	}()
 	for page := 1; page <= maxPages; page++ {
 		if ctx.Err() != nil {
 			return
@@ -164,7 +173,10 @@ func (s *Scraper) enqueuePages(ctx context.Context, _ string, opts scraper.ListO
 			}
 		}
 
-		fresh := 0
+		// A pinned or "UPDATED" old scene can sit anywhere on the page, so a
+		// known ID skips that scene only; the walk ends after a page with
+		// nothing new on it.
+		fresh, known := 0, 0
 		for _, ls := range scenes {
 			if seen[ls.id] {
 				continue
@@ -172,12 +184,9 @@ func (s *Scraper) enqueuePages(ctx context.Context, _ string, opts scraper.ListO
 			seen[ls.id] = true
 			fresh++
 			if opts.KnownIDs != nil && opts.KnownIDs[ls.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, ls.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+				known++
+				skipped++
+				continue
 			}
 			select {
 			case work <- ls:
@@ -186,6 +195,10 @@ func (s *Scraper) enqueuePages(ctx context.Context, _ string, opts scraper.ListO
 			}
 		}
 
+		if fresh > 0 && known == fresh {
+			scraper.Debugf(1, "%s: page %d held only stored scenes, stopping early", siteID, page)
+			return
+		}
 		if len(scenes) > 0 && fresh == 0 {
 			scraper.Debugf(1, "%s: page %d repeated scenes already seen, stopping", siteID, page)
 			return
@@ -333,8 +346,8 @@ type listingScene struct {
 
 var (
 	dayTitleRe   = lazyre.New(`(?s)<div class="(?:even|odd) day_title">\s*(.*?)\s*</div>`)
-	elementRe    = lazyre.New(`(?s)<div class="element">(.*?)<div class="clear">`)
-	sceneHrefRe  = lazyre.New(`<a class="item scene\s*" href="([^"]+)" title="([^"]*)"`)
+	elementRe    = lazyre.New(`(?s)<div class="element(?:\s[^"]*)?">(.*?)<div class="clear">`)
+	sceneHrefRe  = lazyre.New(`<a class="item scene(?:\s[^"]*)?" href="([^"]+)" title="([^"]*)"`)
 	thumbRe      = lazyre.New(`<img class="thumb" src="([^"]+)"`)
 	detailsRe    = lazyre.New(`<p class="details">([^<]+)</p>`)
 	nameRe       = lazyre.New(`(?s)<p class="name"><a[^>]*>(.*?)</a></p>`)

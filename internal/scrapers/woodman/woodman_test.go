@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -599,5 +601,132 @@ func TestRunListingContinuesPastPageWithFilteredCards(t *testing.T) {
 	}
 	if want := pageSize; n != want {
 		t.Errorf("got %d scenes, want %d (page 2 must be fetched)", n, want)
+	}
+}
+
+// listingCards renders one card per id; the card at index evenAt carries a
+// second class, as the live page does for the last card of a day group.
+func listingCards(ids []int, evenAt int) string {
+	var sb strings.Builder
+	sb.WriteString(`<html><body><div id="updates" class="scenes_list">`)
+	for i, id := range ids {
+		class, itemClass := "element", "item scene "
+		if i == evenAt {
+			class, itemClass = "element even", "item scene featured"
+		}
+		fmt.Fprintf(&sb, `<div class="day items container_1"><div class="even day_title">June 6th, 2026</div>
+<div class="%s">
+<a class="%s" href="/casting-x/m-%d_%d.html" title="M %d"><img class="thumb" src="https://cdn.example.com/%d.jpg" /></a>
+<p class="name"><a href="/casting-x/m-%d_%d.html">M %d</a></p>
+<p class="details">31 mn</p>
+<div class="clear"></div></div></div>`, class, itemClass, id, id, id, id, id, id, id)
+	}
+	sb.WriteString(`</div></body></html>`)
+	return sb.String()
+}
+
+func idRange(from, n int) []int {
+	ids := make([]int, n)
+	for i := range ids {
+		ids[i] = from + i
+	}
+	return ids
+}
+
+// runListingPages serves pages[n-1] for /new?page=n, an empty page past the
+// end, and returns the scene IDs, whether StoppedEarly came, and the pages hit.
+func runListingPages(t *testing.T, pages []string, known map[string]bool) ([]string, bool, []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var hit []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path != "/new" {
+			_, _ = fmt.Fprint(w, testDetailHTML)
+			return
+		}
+		p := r.URL.Query().Get("page")
+		mu.Lock()
+		hit = append(hit, p)
+		mu.Unlock()
+		n, _ := strconv.Atoi(p)
+		if n >= 1 && n <= len(pages) {
+			_, _ = fmt.Fprint(w, pages[n-1])
+			return
+		}
+		_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{Client: ts.Client(), base: ts.URL}
+	out := make(chan scraper.SceneResult, 8*pageSize)
+	go func() {
+		s.runListing(context.Background(), ts.URL+"/", scraper.ListOpts{KnownIDs: known}, out)
+		close(out)
+	}()
+	var ids []string
+	stopped := false
+	for r := range out {
+		switch r.Kind {
+		case scraper.KindScene:
+			ids = append(ids, r.Scene.ID)
+		case scraper.KindStoppedEarly:
+			stopped = true
+		case scraper.KindError:
+			t.Errorf("error: %v", r.Err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return ids, stopped, hit
+}
+
+func TestParseListingCountsCardsWithExtraClasses(t *testing.T) {
+	scenes, cards := parseListing([]byte(listingCards(idRange(100, pageSize), 7)), "https://x")
+	if cards != pageSize || len(scenes) != pageSize {
+		t.Fatalf("cards=%d scenes=%d, want %d of each", cards, len(scenes), pageSize)
+	}
+}
+
+func TestRunListingContinuesPastPageWithEvenCard(t *testing.T) {
+	pages := []string{listingCards(idRange(100, pageSize), 19), listingCards(idRange(500, 1), -1)}
+	ids, _, hit := runListingPages(t, pages, nil)
+	if len(ids) != pageSize+1 {
+		t.Errorf("got %d scenes, want %d", len(ids), pageSize+1)
+	}
+	if len(hit) < 2 {
+		t.Errorf("pages requested = %v, want page 2 too", hit)
+	}
+}
+
+func TestRunListingKnownPinnedCardSkipsThatSceneOnly(t *testing.T) {
+	first := append([]int{9427}, idRange(100, pageSize-1)...)
+	pages := []string{listingCards(first, -1), listingCards(idRange(500, 3), -1)}
+	ids, stopped, _ := runListingPages(t, pages, map[string]bool{"9427": true})
+	if len(ids) != pageSize-1+3 {
+		t.Errorf("got %d scenes, want %d (the new ones behind the known card)", len(ids), pageSize-1+3)
+	}
+	for _, id := range ids {
+		if id == "9427" {
+			t.Error("known scene was emitted")
+		}
+	}
+	if !stopped {
+		t.Error("expected StoppedEarly")
+	}
+}
+
+func TestRunListingAllKnownPageEndsWalk(t *testing.T) {
+	pages := []string{listingCards(idRange(100, pageSize), -1), listingCards(idRange(500, pageSize), -1)}
+	known := map[string]bool{}
+	for _, id := range idRange(100, pageSize) {
+		known[strconv.Itoa(id)] = true
+	}
+	ids, stopped, hit := runListingPages(t, pages, known)
+	if len(ids) != 0 || !stopped {
+		t.Errorf("scenes=%d stopped=%v, want 0 and true", len(ids), stopped)
+	}
+	if len(hit) != 1 {
+		t.Errorf("pages requested = %v, want only page 1", hit)
 	}
 }

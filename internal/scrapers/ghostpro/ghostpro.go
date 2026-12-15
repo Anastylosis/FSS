@@ -18,7 +18,7 @@
 //
 //   - creampiethais.com, analjesse.com, mongerinasia.com, tailynn.com run an
 //     older Elevated-X-Classic HTML template (`latestUpdateB` cards,
-//     `data-setid`). They will get a separate package.
+//     `data-setid`); package ghostproclassic registers them.
 //   - tittiporn.com, hennessie.com are landing-only with no catalogue.
 //
 // Sort: the default `/videos` listing is `order_by=publish_date, sort_by=desc`,

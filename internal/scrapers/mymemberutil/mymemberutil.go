@@ -144,6 +144,7 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}()
 	}
 
+	skipped := 0
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
 			break
@@ -173,16 +174,19 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 			break
 		}
 
+		// A pinned old scene can head page 1, so a known ID skips that scene
+		// only; the walk ends after a page with nothing new on it.
 		cancelled := false
-		hitKnown := false
+		published, known := 0, 0
 		for _, vid := range vp.Data {
 			if !vid.IsPublished {
 				continue
 			}
-			id := strconv.Itoa(vid.ID)
-			if opts.KnownIDs[id] {
-				hitKnown = true
-				break
+			published++
+			if opts.KnownIDs[strconv.Itoa(vid.ID)] {
+				known++
+				skipped++
+				continue
 			}
 			select {
 			case work <- vid:
@@ -193,19 +197,23 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 				break
 			}
 		}
-		if cancelled || hitKnown {
-			if hitKnown {
-				scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-			}
+		if cancelled {
+			break
+		}
+		if published > 0 && known == published {
+			scraper.Debugf(1, "%s: page %d held only stored scenes, stopping early", s.cfg.SiteID, page)
 			break
 		}
 
 		if page >= vp.LastPage {
 			break
+		}
+	}
+
+	if skipped > 0 && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 
