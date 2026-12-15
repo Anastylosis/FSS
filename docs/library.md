@@ -221,6 +221,15 @@ opts := scraper.ListOpts{
         "existing-scene-id": true,
     },
 
+    // The same, keyed on (SiteID, ID). A scraper whose one studio URL lists
+    // several sites' scenes (teamskeetutil, treasureislandmedia) checks this
+    // through opts.Known(siteID, id) and ignores KnownIDs when it is set; fss
+    // passes it on every incremental run, also where it withholds KnownIDs.
+    // Other scrapers ignore it.
+    KnownScenes: map[scraper.SceneKey]bool{
+        {SiteID: "site-a", ID: "existing-scene-id"}: true,
+    },
+
     // Content language, for the few sites that publish the same catalogue in
     // several. Empty means the scraper's default; a site with one language
     // ignores it.
@@ -477,7 +486,9 @@ fmt.Printf("%d matched, %d unmatched\n", stats.Matched, stats.Unmatched)
 ```
 
 Each `Result` carries `Matched`, the stored scenes merged into `Scene`, so a caller
-can name them by studio URL and scene ID.
+can name them by studio URL and scene ID. A `.nfo` that could not be written
+sets `Failed` and `WriteError` (it is not `Skipped`), `Stats.Failed` counts
+those files, and `WriteReport` lists them.
 
 `RunContext` is the same with cancellation, which `Options.Poster` needs since it
 performs network fetches:

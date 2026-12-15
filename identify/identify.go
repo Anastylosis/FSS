@@ -50,6 +50,11 @@ type Result struct {
 	Skipped    bool
 	SkipReason string
 
+	// Failed is set when the scene matched but writing the NFO failed;
+	// WriteError holds the cause. A failed result is not Skipped.
+	Failed     bool
+	WriteError error
+
 	// PosterPath is the downloaded poster file, set only with Options.Poster.
 	PosterPath string
 	// PosterError records why a poster could not be saved. The NFO is still
@@ -196,8 +201,8 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 				}
 			}
 			if err := writeNFO(nfoPath, merged, posterRef, opts.Poster); err != nil {
-				r.Skipped = true
-				r.SkipReason = fmt.Sprintf("write error: %v", err)
+				r.Failed = true
+				r.WriteError = err
 			}
 		}
 
@@ -214,6 +219,8 @@ type Stats struct {
 	Unmatched int
 	Ambiguous int
 	Skipped   int
+	// Failed counts matched files whose NFO could not be written.
+	Failed int
 }
 
 // Summarize tallies results into matched/unmatched/ambiguous/skipped counts.
@@ -222,6 +229,8 @@ func Summarize(results []Result) Stats {
 	s.Total = len(results)
 	for _, r := range results {
 		switch {
+		case r.Failed:
+			s.Failed++
 		case r.Skipped:
 			s.Skipped++
 		case r.Confidence == match.MatchNone:
@@ -241,13 +250,15 @@ func WriteReport(dir string, results []Result) error {
 	sb.WriteString("# FSS Identify Report\n")
 	fmt.Fprintf(&sb, "# Generated: %s\n\n", time.Now().UTC().Format(time.RFC3339))
 
-	var unmatched, ambiguous, skipped []string
+	var unmatched, ambiguous, skipped, failed []string
 	for _, r := range results {
 		rel, _ := filepath.Rel(dir, r.VideoPath)
 		if rel == "" {
 			rel = r.VideoPath
 		}
-		if r.Skipped {
+		if r.Failed {
+			failed = append(failed, fmt.Sprintf("%s (%v)", rel, r.WriteError))
+		} else if r.Skipped {
 			skipped = append(skipped, fmt.Sprintf("%s (%s)", rel, r.SkipReason))
 		} else if r.Confidence == match.MatchAmbiguous {
 			ambiguous = append(ambiguous, rel)
@@ -269,8 +280,9 @@ func WriteReport(dir string, results []Result) error {
 	section("Unmatched", unmatched)
 	section("Ambiguous", ambiguous)
 	section("Skipped", skipped)
+	section("Failed", failed)
 
-	if len(unmatched)+len(ambiguous)+len(skipped) == 0 {
+	if len(unmatched)+len(ambiguous)+len(skipped)+len(failed) == 0 {
 		return nil
 	}
 

@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 
 	stash "github.com/Anastylosis/stash-go"
@@ -114,7 +116,7 @@ func creatorURLsFor(c *config.Config, names []string, dir string) ([]string, err
 // (studio URL to display name) is filled only for a database source.
 func loadRawScenes(c *config.Config, o sourceOpts) ([]models.Scene, sceneSource, map[string]string, error) {
 	if o.db != nil && (len(o.jsonFiles) > 0 || o.dir != "") {
-		return nil, sceneSource{}, nil, fmt.Errorf("--db cannot be combined with --json or --dir — pick one source")
+		return nil, sceneSource{}, nil, withCode(codeInvalidArgs, errors.New("--db cannot be combined with --json or --dir — pick one source"))
 	}
 
 	var (
@@ -142,7 +144,7 @@ func loadRawScenes(c *config.Config, o sourceOpts) ([]models.Scene, sceneSource,
 		scenes, err = match.LoadJSONDir(dir)
 	}
 	if err != nil {
-		return nil, src, nil, fmt.Errorf("loading FSS data: %w", err)
+		return nil, src, nil, codeSourceError(fmt.Errorf("loading FSS data: %w", err))
 	}
 	return scenes, src, studioNames, nil
 }
@@ -176,6 +178,25 @@ func matchScenes(scenes []models.Scene, studios, performers []string, names map[
 // loadScenes is loadFSSScenes without cobra: load, drop deleted scenes unless
 // asked, then filter, erroring where an empty set would mislead.
 func loadScenes(c *config.Config, o sourceOpts) ([]models.Scene, sceneSource, error) {
+	scenes, src, err := loadScenesUncoded(c, o)
+	return scenes, src, codeSourceError(err)
+}
+
+// codeSourceError codes a scene-source failure that would otherwise read as a
+// transport error: a missing path is invalid_args, anything else error. An
+// error that already carries a code keeps it.
+func codeSourceError(err error) error {
+	var ce *codedError
+	switch {
+	case err == nil, errors.As(err, &ce):
+		return err
+	case errors.Is(err, fs.ErrNotExist):
+		return withCode(codeInvalidArgs, err)
+	}
+	return withCode(codeError, err)
+}
+
+func loadScenesUncoded(c *config.Config, o sourceOpts) ([]models.Scene, sceneSource, error) {
 	scenes, src, studioNames, err := loadRawScenes(c, o)
 	if err != nil {
 		return nil, src, err
