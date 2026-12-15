@@ -107,9 +107,9 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		for _, hit := range result.Hits.Hits {
-			id := strconv.Itoa(hit.Source.ItemID)
-
-			if opts.KnownIDs[id] {
+			scene := hitToScene(hit.Source, studioURL, s.cfg, now)
+			// One studio URL can list several sites' scenes, so match on the site too.
+			if opts.Known(scene.SiteID, scene.ID) {
 				scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
 				select {
 				case out <- scraper.StoppedEarly():
@@ -118,7 +118,6 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 				return
 			}
 
-			scene := hitToScene(hit.Source, studioURL, s.cfg, now)
 			select {
 			case out <- scraper.Scene(scene):
 			case <-ctx.Done():

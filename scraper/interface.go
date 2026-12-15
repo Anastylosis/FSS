@@ -50,6 +50,12 @@ type ListOpts struct {
 	// and trailing pages are already stored. Keyed on the bare ID, so the cmd
 	// layer withholds it for studios whose stored scenes span several site IDs.
 	KnownIDs map[string]bool
+	// KnownScenes is KnownIDs keyed on site ID and ID, the pair a stored scene
+	// is identified by. The cmd layer sets it on every incremental run, also
+	// for a studio whose stored scenes span several site IDs, where KnownIDs is
+	// withheld. Only a scraper that knows each scene's SiteID when it decides
+	// consults it, through [ListOpts.Known]; the others read KnownIDs.
+	KnownScenes map[SceneKey]bool
 	// Delay is the duration to sleep between page fetches (and between detail
 	// fetches for scrapers that use a worker pool). Zero means no delay.
 	Delay time.Duration
@@ -68,6 +74,22 @@ type ListOpts struct {
 	// MultiLingual before the run starts, so a scraper receives either one of
 	// its own languages or "".
 	Language string
+}
+
+// SceneKey identifies a scene within a studio: the scraper's site ID and the
+// scene ID.
+type SceneKey struct {
+	SiteID string
+	ID     string
+}
+
+// Known reports whether the scene is already stored. It matches on site ID and
+// ID when KnownScenes is set, and on the bare ID in KnownIDs otherwise.
+func (o ListOpts) Known(siteID, id string) bool {
+	if o.KnownScenes != nil {
+		return o.KnownScenes[SceneKey{SiteID: siteID, ID: id}]
+	}
+	return o.KnownIDs[id]
 }
 
 // ResultKind identifies what a SceneResult carries.

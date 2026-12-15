@@ -168,7 +168,8 @@ func TestScrapeTextOutputUnchanged(t *testing.T) {
 	want := "Incremental scrape: " + url + "\n" +
 		"\r  fetching: 1 scenes (0s elapsed)\n" +
 		"  1 new, 0 existing → 1 total\n" +
-		"Done: 1 scenes saved (0s elapsed).\n"
+		"Done: 1 scenes saved (0s elapsed).\n" +
+		"  fill rates of 1 fresh: title 100%, date 0%, performers 0%, tags 0%, duration 0%, thumbnail 0%, description 0%, price 0%\n"
 	if stdout != want {
 		t.Errorf("text output changed:\n got %q\nwant %q", stdout, want)
 	}
@@ -226,5 +227,40 @@ func TestPreRunEnvelopeForScrapeIsASummary(t *testing.T) {
 	writePreRunEnvelope(&buf, "check", errors.New("x"))
 	if l := jsonLines(t, buf.String())[0]; l["type"] != nil || l["result"] != nil {
 		t.Errorf("non-scrape envelope gained scrape fields: %s", buf.String())
+	}
+}
+
+func TestScrapeJSONTargetReportsFilledCounts(t *testing.T) {
+	const url = "https://example.com/sj-filled"
+	scraper.Register(&urlStampScraper{id: "sjfilled", matchURL: url, stampURL: url, sceneID: "1", siteID: "sjfsite"})
+	stdout, _, err := runScrapeCLI(t, "--format", "json", "--out-dir", t.TempDir(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := jsonLines(t, stdout)
+	res := lines[0]["result"].(map[string]any)
+	filled, ok := res["filled"].(map[string]any)
+	if !ok {
+		t.Fatalf("target has no filled object: %v", res)
+	}
+	for _, k := range []string{"title", "date", "performers", "tags", "duration", "thumbnail", "description", "price"} {
+		if _, ok := filled[k].(float64); !ok {
+			t.Errorf("filled.%s missing or not a number: %v", k, filled)
+		}
+	}
+	if filled["title"] != float64(1) {
+		t.Errorf("filled.title = %v, want 1", filled["title"])
+	}
+}
+
+func TestFillRateLine(t *testing.T) {
+	if got := fillRateLine(coverage{}); got != "" {
+		t.Errorf("no fresh scenes: %q", got)
+	}
+	c := coverage{fresh: 4}
+	c.filled.Title, c.filled.Date, c.filled.Tags = 4, 1, 3
+	want := "  fill rates of 4 fresh: title 100%, date 25%, performers 0%, tags 75%, duration 0%, thumbnail 0%, description 0%, price 0%"
+	if got := fillRateLine(c); got != want {
+		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
