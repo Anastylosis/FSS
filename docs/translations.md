@@ -276,8 +276,8 @@ These are the rules that keep it correct, for anyone changing `internal/i18n`,
   precedence is meaningless. Only the three explicit sources warn about an unknown
   language; an ambient `LANG=fr_FR` must not nag a user who never asked for this.
 - **The walk covers `Short`, `Long`, flag usages and the usage-template chrome**,
-  rewritten just before `rootCmd.Execute()`, instead of wrapping the roughly 113
-  strings spread over the command files. Only `cmd/root.go` calls it.
+  rewritten just before `rootCmd.Execute()`, instead of wrapping each
+  string spread over the command files. Only `cmd/root.go` calls it.
 - **`TestEveryCatalogRendersHelp`** renders every command in every language, so a
   stray `{{` fails in CI rather than panicking a user's `--help`.
 

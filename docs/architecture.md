@@ -61,7 +61,7 @@ The consumer (`collectScenes()` in `cmd/scrape.go`) switches on `result.Kind` an
 
 **Critical invariant:** the goroutine must `defer close(out)` as its first line, and every send must be wrapped in `select` with `case <-ctx.Done()` to prevent goroutine leaks on cancellation.
 
-That invariant is enforced, not merely stated, by three checks — worth knowing because
+That invariant is enforced, not merely stated, by the checks below — worth knowing because
 they fail in places you may not expect:
 
 | Check | What it proves | Scope |
@@ -186,7 +186,7 @@ Two things make it more than a swap-in:
 
 - **`Save` is diff-aware.** Each scene is fingerprinted into `content_hash`
   (everything except `scraped_at`/`first_seen_at`), and a scene whose stored
-  fingerprint matches skips the row upsert, all three relation syncs and the
+  fingerprint matches skips the row upsert, every relation sync and the
   price-history diff. When only `scraped_at` moved it issues one narrow `UPDATE`.
   Anything writing scene state outside `upsertScene` must clear `content_hash` —
   `MarkDeleted` does, or a soft-delete would never lift.
@@ -240,7 +240,7 @@ instead of failing and losing the scrape, as long as the holder commits within
 database also takes a `<db>.migrate.lock` sidecar lock, so two processes opening
 a fresh database cannot both run the migrations. Migrations that need foreign keys off
 toggle the pragma on the single pooled connection and now report a failure to
-turn it back on. `Load` runs its five queries inside one deferred read
+turn it back on. `Load` runs its queries inside one deferred read
 transaction, so a concurrent `Save` cannot yield scenes from one state and
 relations from another.
 

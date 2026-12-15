@@ -626,7 +626,7 @@ The classification has a few more cases, each added after a real site needed it:
 **The probe must ask the way a scraper does**, through `httpx` with `BrowserHeaders`. A bare
 client sending only a User-Agent is not the request the site answered a moment earlier, and
 the difference decides verdicts: Score Group's CDN resets the HTTP/2 stream for a header set
-that thin, so 36 of its 93 sites reported "the site could not be reached" and skipped, while
+that thin, so most of its sites reported "the site could not be reached" and skipped, while
 every one of them returned 200 to the same probe with browser headers and was in fact failing
 for a reason of our own (see [docs/platform-detection.md](docs/platform-detection.md)). A
 probe that fails for its own reasons excuses the scraper from a verdict it should have faced.
@@ -731,7 +731,7 @@ network catch-all, pasting a sub-studio URL scraped the entire network.
 | `mofos` | Simple | Thin wrapper around `ayloutil` for an Aylo/Juan site |
 | `realitykings` | Simple | Thin wrapper around `ayloutil` for an Aylo/Juan site |
 | `tabooheat` | Simple | Thin wrapper around `gammautil` for a Gamma Entertainment site |
-| `naughtyamerica` | Medium | Open JSON API, paginated, multi-domain (6 sister sites), VR support, thumbnail URL construction from trailer paths |
+| `naughtyamerica` | Medium | Open JSON API, paginated, multi-domain (several sister sites), VR support, thumbnail URL construction from trailer paths |
 | `nubiles` | Medium | EdgeCms HTML scraping, 20+ network domains, detail page worker pool, model/category URL filtering |
 | `bangbros` | Medium | Aylo/Juan REST API with slug-to-ID resolution for `/websites/` and `/category/` URLs, uses `ayloutil` |
 | `brazzers` | Medium | Aylo/Juan REST API, instance token auth, multi-filter URL parsing, series support, uses `ayloutil` |
