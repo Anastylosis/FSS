@@ -486,3 +486,56 @@ func TestImportKeepsLegacyLowestPrice(t *testing.T) {
 		t.Fatalf("file's lowest price lost: %+v", got)
 	}
 }
+
+func TestDropNonStudioFilesKeepsStudioFilesTheProbeRejects(t *testing.T) {
+	dir := t.TempDir()
+	cases := map[string]string{
+		"badtime.json":   `{"studioUrl":"https://a.example/x","scenes":[{"id":"1","deletedAt":"garbage"}]}`,
+		"numurl.json":    `{"studioUrl":5,"scenes":[{"id":"1"}]}`,
+		"emptyurl.json":  `{"studioUrl":"","scenes":[{"id":"1"}]}`,
+		"UPPER.JSON":     `{"studioUrl":"https://a.example/y","scenes":[{"id":"1"}]}`,
+		"array.json":     `[{"op":"x"}]`,
+		"nostudio.json":  `{"runs":[]}`,
+		"scalar.json":    `7`,
+		"malformed.json": `{`,
+	}
+	var files []string
+	for name, body := range cases {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, p)
+	}
+	var note strings.Builder
+	got := dropNonStudioFiles([]string{dir}, files, &note)
+	for _, keep := range []string{"badtime.json", "numurl.json", "emptyurl.json", "UPPER.JSON", "malformed.json"} {
+		if !contains(got, filepath.Join(dir, keep)) {
+			t.Errorf("%s was dropped, want kept so the import reports its error", keep)
+		}
+	}
+	for _, drop := range []string{"array.json", "nostudio.json", "scalar.json"} {
+		if contains(got, filepath.Join(dir, drop)) {
+			t.Errorf("%s kept, want skipped", drop)
+		}
+	}
+}
+
+func TestImportCarryOverDetailMissing(t *testing.T) {
+	now := time.Now()
+	complete := importScene("a", "A", now)
+	complete.Description = "stored description"
+	complete.Tags = []string{"stored"}
+	marked := models.Scene{ID: "a", Title: "A", DetailMissing: true}
+
+	got := importCarryOver(marked, complete)
+	if got.DetailMissing || got.Description != "stored description" || len(got.Tags) != 1 {
+		t.Errorf("marked over complete: %+v, want enrichment kept and unmarked", got)
+	}
+
+	stillMarked := complete
+	stillMarked.DetailMissing = true
+	if got := importCarryOver(marked, stillMarked); !got.DetailMissing {
+		t.Error("marked over marked should stay marked")
+	}
+}

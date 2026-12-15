@@ -216,7 +216,7 @@ Plus the shared [scene-source flags](#scene-sources-fss-stash-import-fss-identif
 
 ### `fss import <file-or-dir> ...`
 
-Loads studio JSON files into the SQLite database. Directories contribute their `*.json` entries (not recursive); a JSON file in a directory that has no `studioUrl` (the Stash import changelog, run history) is skipped with a one-line `note:` on stderr, while a file named on the command line must be a studio file or it fails. Each file's own `studioUrl` decides which studio it belongs to — filenames are never parsed, since `Slugify` is lossy.
+Loads studio JSON files into the SQLite database. Directories contribute their `*.json` entries (not recursive); a JSON file in a directory that is not an object or has no `studioUrl` key (the Stash import changelog, run history) is skipped with a one-line `note:` on stderr, while a file named on the command line must be a studio file or it fails. Each file's own `studioUrl` decides which studio it belongs to — filenames are never parsed, since `Slugify` is lossy.
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
@@ -430,12 +430,12 @@ Checks environment health: config file, scraper registry, database writability, 
 
 Each check is `ok`, `warn` or `FAIL`. Only a failure makes the exit code 1; the last line reads `All checks passed.`, `Passed with warnings — see above.` or `Some checks failed — see above.`. These are warnings, not failures, because a healthy install meets them:
 
-- no config file (defaults apply);
+- no config file in any location `fss` searches (`$XDG_CONFIG_HOME`, then `$XDG_CONFIG_DIRS`; the check names the file in use);
 - no network: `HTTP egress` cannot reach GitHub (no route, DNS failure, timeout). A reply with an HTTP error status or a certificate error is still a failure;
-- a configured `db:` and an `out_dir` that is missing or unwritable, since scenes are stored in the database;
+- a configured `db:` and an `out_dir` that does not exist, since the export after a scrape creates it. An `out_dir` that exists but is not a directory or not writable is a failure, because that export would fail;
 - a configured database that does not exist yet (`scrape` or `import` creates it).
 
-A Stash URL you set that does not answer stays a failure (the built-in default `http://localhost:9999` not answering is only a warning), as does a database that exists but cannot be opened (`store contents`, `junction foreign keys` and `vocabulary` report the error).
+A Stash you configured (`stash.url` or `stash.api_key` in the config file) that does not answer stays a failure; only the built-in default `http://localhost:9999` with nothing set not answering is a warning, as does a database that exists but cannot be opened (`store contents`, `junction foreign keys` and `vocabulary` report the error).
 
 The `vocabulary` check counts entity rows nothing links to. `Save` deletes a scene's junction rows but never the shared `performers`/`tags`/`categories` rows they pointed at — the entity may still belong to another studio, and proving otherwise costs a full scan of the junction table, which is exactly what `Save`'s content-hash short-circuit exists to avoid (recording one new scene in a 59k-scene studio once issued about 296,000 statements). So they accumulate, and this is where they get cleared.
 
@@ -447,8 +447,12 @@ tables (`missing table(s): scrape_runs`), which a migration should have created.
 **Scrape history.** Once `fss scrape` has recorded runs (see
 [metadata.md](metadata.md#run-history)), doctor reads them from the active store
 — the configured database, or `fss-runs.jsonl` in `out_dir` — and adds a
-`Scrape history` section with three checks. Each fails and names the studios it
-flags:
+`Scrape history` section whose first line names what it read
+(`read from the database /path/fss.db` or `read from out/fss-runs.jsonl`). With
+a `db:` configured it reads only that database: a `fss-runs.jsonl` left in
+`out_dir` from flat-store scrapes is not read, and a database that does not
+exist yet shows no section. The section has three checks. Each fails and names
+the studios it flags:
 
 | Check | Flags a studio when |
 |---|---|
@@ -511,7 +515,7 @@ With `--format json` the codes are the same, the JSON `ok` field is true exactly
 
 ### `fss config init`
 
-Creates a default config file at the XDG config path (e.g. `~/.config/fss/config.yaml`). Fails if the file already exists. The file is written to a temporary name and renamed into place, so an interrupted run leaves no partial file.
+Creates a default config file at the XDG config path (e.g. `~/.config/fss/config.yaml`). Fails if the file already exists; an empty file counts as no config and is replaced. The file is written to a temporary name and renamed into place, so an interrupted run leaves no partial file. Two `config init` runs started at once create the file once: the other reports that the config already exists. They take turns through a lock file next to the config (`config.yaml.lock`, left in place). Where the filesystem has no hard links (FAT, exFAT, some network shares) the name is empty for an instant before the full file appears, which fss reads the same as no config. On a filesystem that cannot lock, an existing empty file is not replaced: delete it and run `config init` again.
 
 `--db` turns the database on in the new file: `--db` alone writes `db: 'default'` (the standard location, e.g. `~/.local/share/fss/fss.db`), `--db=/path/to/fss.db` writes that path. It also writes `out_dir:` as the absolute path of an `export` folder in the data directory that holds the default database (e.g. `~/.local/share/fss/export`, `%LOCALAPPDATA%\fss\export` on Windows), so studio files do not depend on the folder fss is started from. Nothing else in the file differs from the plain default, and an `out_dir` already in the file is never changed. The folder is created when fss first writes there. `--format json` prints the path, whether it was created, the `db:` value and the `out_dir:` value written ([json-output.md](json-output.md#config-init)).
 
@@ -852,7 +856,7 @@ jq -c 'select(.status != "saved") | {studioUrl, status, reason}' out/fss-runs.js
 
 JSON is **always written** by the flat store — it is the backing format for incremental updates. Even if you request `--output csv` only, a JSON file is also created alongside it.
 
-**Important:** all scenes are collected in memory first, then the store is written at the end of the scrape. If you cancel mid-scrape (Ctrl+C), the scenes collected so far are still saved (`Partial save complete: N scenes`) and the run exits with code 3 (a second Ctrl+C aborts at once, without saving; fss says so on stderr after the first), but no page cursor is kept: the next run starts again at page 1 (see [Interrupted scrapes](#interrupted-scrapes)). For large sites (e.g. ~1750 pages), a scrape can take several minutes — use `--delay` to throttle requests and avoid being blocked. The progress line (`fetching: N / total scenes`) and the final `Done:` / `Partial save complete:` line both include elapsed wall-clock time. **`--delay` is the whole run's request spacing, not each worker's.** One shared limiter hands out one slot per delay to whichever goroutine asks next, so `--delay 500` means two requests a second no matter what `--workers` is set to. It used to be per worker, which meant eight workers at the 500ms default hit a site ~16 times a second — the shape of traffic a rate limit exists to stop. Raising `--workers` therefore no longer raises the request rate; it only decides how many requests may be in flight while the limiter allows them. If a site is slow rather than rate-limited, lower `--delay`.
+**Important:** all scenes are collected in memory first, then the store is written at the end of the scrape. If you cancel mid-scrape (Ctrl+C), the scenes collected so far are still saved (`Partial save complete: N scenes`) and the run exits with code 3 (a second Ctrl+C aborts at once, without saving; fss says so on stderr after the first), but no page cursor is kept: the next run starts again at page 1 (see [Interrupted scrapes](#interrupted-scrapes)). For large sites (e.g. ~1750 pages), a scrape can take several minutes — use `--delay` to throttle requests and avoid being blocked. The progress line (`fetching: N / total scenes`) and the final `Done:` / `Partial save complete:` line both include elapsed wall-clock time. After that line, a finished target prints `  fill rates of N fresh: title 100%, date 98%, …` (share of the freshly scraped scenes with each field filled: title, date, performers, tags, duration, thumbnail, description, price); it is left out when nothing was collected. A silent site change that stores hundreds of undated or thumbnail-less scenes shows up here. With `--format json` the same counts are the target's `filled` object and the line goes to stderr. **`--delay` is the whole run's request spacing, not each worker's.** One shared limiter hands out one slot per delay to whichever goroutine asks next, so `--delay 500` means two requests a second no matter what `--workers` is set to. It used to be per worker, which meant eight workers at the 500ms default hit a site ~16 times a second — the shape of traffic a rate limit exists to stop. Raising `--workers` therefore no longer raises the request rate; it only decides how many requests may be in flight while the limiter allows them. If a site is slow rather than rate-limited, lower `--delay`.
 
 ### CSV
 
@@ -916,7 +920,7 @@ The fastest option. Suitable for routine daily runs.
 
 The early stop ends the walk at the end of the page that held a known scene, not at the scene itself: the page is already fetched, and listings often pin a featured scene at the top, so stopping mid-page hid the new scenes behind it.
 
-**Multi-site studios walk in full.** Known IDs are matched on the bare ID, but a scene is identified by `(id, site_id)`. When the stored (non-deleted) scenes of a studio URL span more than one `site_id` (a network or multi-brand scraper such as TeamSkeet's bare domains), incremental mode withholds the known IDs, prints a `note:` on stderr and walks the whole listing, so a new scene on one site is never mistaken for a stored scene of another that shares its ID. The result is the same as `--full` without the deletions, at the cost of the extra requests. The stored set is the only signal: a studio whose stored scenes all belong to one site keeps the early stop.
+**Multi-site studios walk in full, except on TeamSkeet and Treasure Island Media.** Most scrapers match known IDs on the bare ID, but a scene is identified by `(id, site_id)`. When the stored (non-deleted) scenes of a studio URL span more than one `site_id` (a network or multi-brand scraper), incremental mode withholds the bare known IDs, prints a `note:` on stderr, and those scrapers walk the whole listing, so a new scene on one site is never mistaken for a stored scene of another that shares its ID. The result is the same as `--full` without the deletions, at the cost of the extra requests. The stored set is the only signal: a studio whose stored scenes all belong to one site keeps the early stop. The TeamSkeet network scrapers (`teamskeetutil`: model, category and network listings mix series) and Treasure Island Media (one listing for all its sub-brands) match stored scenes on `(id, site_id)` instead, so they keep the early stop on such studios, and a new scene is never skipped because a stored scene of another site has its ID, whether the stored scenes span one site or several. Scenes being retried for their detail page are left out of that match too.
 
 **Scenes stored without their detail page are retried.** When a scraper could list a scene but not fetch its own page, it can save the scene from the listing card alone, marked `detailMissing` (see [metadata.md](metadata.md#scene-lifetime-fields)). The failed fetch is reported like any other fetch error, so that run is incomplete (`partial` in `--format json`). For **30 days after the scene's `firstSeenAt`**, incremental runs leave it out of the known IDs, print `note: retrying N scene(s) stored without their detail page`, and the scraper sends it, and fetches its page, again if the walk reaches it. A complete scene clears the mark. While a page stays broken, each run that retries it is incomplete again: the studio's last-scraped time is not stamped, so `--stale` keeps selecting it, and the save guards stay off for that run. After 30 days the scene counts as known again and stays marked. When any are stored, the run prints `N scene(s) stored without their detail page`, and `--format json` reports `detailMissingScenes` on the target line.
 

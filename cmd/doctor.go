@@ -160,11 +160,13 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 
 	section("Config")
 	checkS("config file", func() (string, string) {
-		path := config.DefaultPath()
-		if _, err := os.Stat(path); err != nil {
-			return path + " — not found", statusWarn
+		// Load's own search order, so a file found only in XDG_CONFIG_DIRS counts.
+		for _, path := range config.SearchPaths() {
+			if _, err := os.Stat(path); err == nil {
+				return path, statusOK
+			}
 		}
-		return path, statusOK
+		return config.DefaultPath() + " — not found", statusWarn
 	})
 	check("scrapers registered", func() (string, bool) {
 		all := scraper.All()
@@ -299,23 +301,24 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 		if c != nil && c.OutDir != "" {
 			dir = c.OutDir
 		}
-		// Scenes live in the database, so a missing out_dir only matters for JSON.
-		bad := statusFail
+		// With a database the export creates it on demand; one that exists
+		// but is unusable still fails the export after each scrape.
+		missing := statusFail
 		if c != nil {
 			if p, set := c.DBSetting(); set && p != "" {
-				bad = statusWarn
+				missing = statusWarn
 			}
 		}
 		info, err := os.Stat(dir)
 		if err != nil {
-			return dir + " — not found", bad
+			return dir + " — not found", missing
 		}
 		if !info.IsDir() {
-			return dir + " — not a directory", bad
+			return dir + " — not a directory", statusFail
 		}
 		f, err := os.CreateTemp(dir, ".fss-doctor-*")
 		if err != nil {
-			return dir + " — not writable", bad
+			return dir + " — not writable", statusFail
 		}
 		name := f.Name()
 		_ = f.Close()
@@ -325,9 +328,10 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 
 	// Shown only once there is a history, so a store that never ran a scrape
 	// since this landed reads exactly as before.
-	runs, acks, histErr := runHistoryFor(c)
+	runs, acks, histSrc, histErr := runHistoryFor(c)
 	if histErr != nil || len(runs) > 0 {
 		section("Scrape history")
+		_, _ = fmt.Fprintf(w, "  read from %s\n", histSrc)
 		if histErr != nil {
 			check("run history", func() (string, bool) { return histErr.Error(), false })
 		} else {
@@ -468,6 +472,12 @@ func unreachable(err error) bool {
 // operator has no Stash.
 const defaultStashURL = "http://localhost:9999"
 
+// stashIsBuiltInDefault is true only when nothing named the Stash URL: a
+// config that sets stash.url or stash.api_key says the operator uses Stash.
+func stashIsBuiltInDefault(c *config.Config, o stashOpts, u string) bool {
+	return o.url == "" && u == defaultStashURL && !c.StashSetInFile()
+}
+
 func stashCheck(ctx context.Context, c *config.Config, o stashOpts) (string, string) {
 	u := stashURLFor(c, o)
 	if u == "" {
@@ -477,7 +487,7 @@ func stashCheck(ctx context.Context, c *config.Config, o stashOpts) (string, str
 	defer cancel()
 	if err := stashClientFor(c, o).Ping(pctx); err != nil {
 		// The built-in default answers only for operators who run Stash.
-		if o.url == "" && u == defaultStashURL {
+		if stashIsBuiltInDefault(c, o, u) {
 			return u + " — not reachable (the default; set stash.url if you use Stash)", statusWarn
 		}
 		return u + " — not reachable", statusFail

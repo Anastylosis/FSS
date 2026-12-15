@@ -235,7 +235,7 @@ func TestGoldenDoctorAck(t *testing.T) {
 	}
 	b, _ := json.MarshalIndent(historySection(env.Result), "", "  ")
 	checkGolden(t, "doctor_history_acked.json.golden", string(b)+"\n")
-	checkGolden(t, "doctor_history_acked.text.golden", sectionText(doctorText(t, c), "Scrape history:"))
+	checkGolden(t, "doctor_history_acked.text.golden", scrubRunLog(sectionText(doctorText(t, c), "Scrape history:"), c.OutDir))
 
 	if out, err := runGolden(t, "doctor", "--ack", ackStudio, "--prune", "--format", "json"); err == nil || !strings.Contains(out, `"code":"invalid_args"`) {
 		t.Errorf("--ack with --prune: %v\n%s", err, out)
