@@ -56,7 +56,7 @@ const (
 	RefusalCoverageCollapse = "coverage_collapse"
 )
 
-// TargetResult is the result of a "target" line. Coverage and Complete are
+// TargetResult is the result of a "target" line. Coverage, Filled and Complete are
 // absent when the scrape never ran.
 type TargetResult struct {
 	URL            string    `json:"url"`
@@ -67,6 +67,7 @@ type TargetResult struct {
 	Status         string    `json:"status"`
 	ScenesSaved    int       `json:"scenesSaved"`
 	Coverage       *Coverage `json:"coverage,omitempty"`
+	Filled         *Filled   `json:"filled,omitempty"`
 	Complete       *bool     `json:"complete,omitempty"`
 	StoppedEarly   bool      `json:"stoppedEarly"`
 	Failures       Failures  `json:"failures"`
@@ -82,6 +83,18 @@ type Coverage struct {
 	Seen    int `json:"seen"`
 	Dropped int `json:"dropped"`
 	Fresh   int `json:"fresh"`
+}
+
+// Filled counts the saved scenes that have each field populated.
+type Filled struct {
+	Title       int `json:"title"`
+	Date        int `json:"date"`
+	Performers  int `json:"performers"`
+	Tags        int `json:"tags"`
+	Duration    int `json:"duration"`
+	Thumbnail   int `json:"thumbnail"`
+	Description int `json:"description"`
+	Price       int `json:"price"`
 }
 
 type Failures struct {
