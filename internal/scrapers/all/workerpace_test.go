@@ -27,7 +27,7 @@ type pkgFuncs map[string][]*ast.BlockStmt
 // or follows a `.Add(` call in the same function and does not close a channel
 // (a producer feeding the pool); a lone `go s.run(...)` or
 // `scraper.Go(...)` is the listing walk and is skipped. A goroutine is paced
-// when Pace (or a paced helper: scraper.Paginate, any call into another
+// when Pace (or a paced helper: scraper.Paginate, scraper.Crawl, any call into another
 // internal/scrapers package) appears in its body or in a same-package callee
 // between it and the fetch, to a depth of paceChainDepth. Functions and
 // methods are keyed by bare name, so same-named methods share one entry.
@@ -228,7 +228,7 @@ func unpaced(body *ast.BlockStmt, funcs pkgFuncs, helpers map[string]bool, depth
 			name := f.Sel.Name
 			if id, ok := f.X.(*ast.Ident); ok {
 				switch {
-				case id.Name == "scraper" && (name == "Pace" || name == "Paginate"):
+				case id.Name == "scraper" && (name == "Pace" || name == "Paginate" || name == "Crawl"):
 					paced = true
 				case helpers[id.Name]:
 					paced = true
