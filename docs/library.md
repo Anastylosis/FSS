@@ -237,6 +237,13 @@ opts := scraper.ListOpts{
 }
 ```
 
+`KnownScenes` is `KnownIDs` keyed on `scraper.SceneKey` (site ID and scene ID).
+`opts.Known(siteID, id)` reports whether a scene is stored: it looks up
+`KnownScenes` when that is set and `KnownIDs` otherwise. A scraper that knows
+each scene's site ID uses `Known`, so it can still stop early on a studio whose
+stored scenes span several sites, where fss withholds `KnownIDs`. Any other
+scraper reads `KnownIDs`.
+
 Pass a language the site can actually serve — resolve it first rather than
 guessing:
 
@@ -294,6 +301,24 @@ for r := range ch {
 
 The channel is always closed when the scraper finishes (or is cancelled via context).
 
+### Surviving panics
+
+A panic in a scraper goroutine terminates the whole process, not just that scrape. `scraper.Go(ctx, out, fn)`
+runs `fn` in a goroutine, closes `out` when it returns, and turns a panic into a `KindError` result
+(`scraper panicked: <value>`, classified `FailureUnknown`, so the traversal counts as incomplete). The send
+respects `ctx`, so a cancelled consumer cannot strand the goroutine. The stack trace is not in the error text;
+it is logged at debug level 1 (`-d`).
+
+```go
+out := make(chan scraper.SceneResult)
+scraper.Go(ctx, out, func() { s.run(ctx, url, opts, out) }) // run must not close out
+return out, nil
+```
+
+`fn` must not close `out` and must have joined any worker goroutines it started before returning, because
+those are not covered. `scraper.Paginate` applies the same recovery to its page callback: a panic there is
+reported as `page N: scraper panicked: ...` and ends the walk like any other callback error.
+
 ### Classifying errors
 
 A `KindError` result is non-fatal, but not every one of them means data went missing.
@@ -347,6 +372,92 @@ Use it only for a failed fetch of that one scene's page; a failure that could ha
 other scenes (a listing page, a batch call) is a plain `scraper.Error`. `DetailMissing` is
 never set any other way in a scraper. `fss scrape` retries such scenes on incremental runs
 for 30 days; see [usage.md](usage.md#resume-and-update-behaviour).
+
+### An empty first page
+
+By default an empty page 1 ends a `scraper.Paginate` walk quietly with no scenes, because
+`Paginate` cannot tell an empty listing from a parser that stopped matching the markup. A
+callback walking a listing that is never empty, such as a studio's full catalogue, sets
+`PageResult.ExpectScenes`. Then a page 1 that returns no `Scenes`, with neither `Done` nor
+`Continue` set, is sent as `page 1: parse: ...` (a `ParseError`, so the traversal is
+incomplete) and the walk ends. Page 1 counts as empty only when the callback returned no
+scenes at all: a page of scenes that are all in `KnownIDs` is not empty. Only page 1 reads
+the field.
+
+The signal is the callback's, not something `Paginate` works out from the URL: a model, tag,
+DVD or storefront page can be empty, and so can a listing the operator filtered. Leave the field
+unset there, and when the site itself reports zero scenes. A field on `ListOpts` was rejected
+because `ListOpts` comes from the caller, which does not know the mode, and a scraper that reuses
+its `opts` for a second walk would carry the flag into it. The `pornhub` scraper is the worked
+example: it sets the field for an unfiltered `/channels/{slug}` listing only.
+
+In `fss scrape` the error makes the run fail with `scrape failed with 1 error(s) and 0 scenes`,
+and nothing is saved. That holds in every mode: on a first scrape the studio is not created with
+no scenes, an incremental run leaves the store as it was, and `--full`/`--refresh` fail before the
+0-scene refusal, so `--force` cannot empty the studio this way.
+
+### Listing walks with a detail pool (`Crawl`)
+
+`scraper.Paginate` suits a walk whose page callback returns finished scenes. When each
+listing card needs its own detail page, use `scraper.Crawl`: it walks the listing and feeds
+each card to a pool of detail workers, streaming page by page. It is generic over the
+scraper's card type:
+
+```go
+scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[card]{
+    SiteID:  s.cfg.SiteID,
+    Workers: 4, // default pool; --workers overrides it via WorkerCount
+    CardID:  func(c card) string { return c.id },
+    ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[card], error) {
+        body, err := s.fetchPage(ctx, listingURL(page))
+        if err != nil {
+            return scraper.CrawlPage[card]{}, err
+        }
+        return scraper.CrawlPage[card]{
+            Cards: parseCards(body),     // after filtering
+            Raw:   countCardBlocks(body), // before parsing and filtering
+            Total: parseTotal(body),
+            Done:  isLastPage(body, page),
+        }, nil
+    },
+    Detail: func(ctx context.Context, c card) (models.Scene, error) {
+        sc := c.listingScene()
+        body, err := s.fetchPage(ctx, c.url)
+        if err != nil {
+            return sc, err // the card's scene is kept, marked, with the error
+        }
+        return enrich(sc, body), nil
+    },
+})
+```
+
+What `Crawl` does, so the callbacks need not:
+
+- **Pacing and pool size.** `scraper.Pace` runs before every listing and detail request
+  (page 1 reserves its slot without waiting, as in `Paginate`); the pool is
+  `WorkerCount(opts, Workers)`. Do not pace inside the callbacks.
+- **Known scenes.** A card for which `opts.Known(SiteID, id)` is true is skipped before
+  any detail request. By default the page is finished and the walk ends there, the
+  `Paginate` rule. `EndOnAllKnownPage` instead ends the walk only after a page whose cards
+  were all known, for listings that pin or bump old scenes onto early pages. Either way,
+  `StoppedEarly` is sent last whenever a card was skipped.
+- **Detail failures.** The error is always reported. When `Detail` returns a scene with
+  an ID alongside the error, it is sent with `SceneWithoutDetail`; with no ID, or with
+  `DropOnDetailError`, the error goes alone. Nothing is sent for a detail that failed
+  because the context ended.
+- **The end of the walk.** A page with no raw cards ends it (`Raw` counts the cards before
+  parsing and filtering, so a page that filtered to nothing does not), as do `Done`, a page
+  whose cards were all seen earlier in the walk (a CMS clamping past-the-end pages; a
+  `[warn]` line names it, as in `Paginate`), `MaxPages`, and a listing error.
+  `CrawlPage.ExpectScenes` works as `PageResult.ExpectScenes` does: an empty page 1 is
+  then a parse error.
+- **Progress, panics, cancellation.** `Progress` is sent once, from the first page with a
+  `Total`. A panic in a callback becomes an `Error` result. On cancel `Crawl` returns
+  once its workers have stopped, and every send selects on `ctx`.
+
+Scenes are sent as their detail fetch completes, so with more than one worker they are not
+in listing order. `Crawl` blocks until the walk and every worker are done, and does not close
+`out`; run it under `scraper.Go`, or `defer close(out)` in the scraper's `run`.
 
 ## The Scene Model
 

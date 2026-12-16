@@ -109,6 +109,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 ```
 
+In a mode whose listing is never empty (a studio's full catalogue, not a model, tag, DVD or storefront page), set `PageResult.ExpectScenes: true` and do not set `Done` on an empty page 1, so a parser that stops matching the markup is reported as a parse error instead of an empty studio; see [An empty first page](docs/library.md#an-empty-first-page).
+
 `Paginate`'s known-ID stop ends the walk at the end of the page, never mid-page, and a scraper that skips known IDs without using it must send `scraper.StoppedEarly()` itself (`TestScrapersSkippingKnownIDsReportStoppedEarly`); see [Stopping early on known scenes](docs/architecture.md#stopping-early-on-known-scenes).
 
 For scrapers that can't use `Paginate` (worker pools, cursor-based pagination), use the manual loop pattern — every channel send must be wrapped in `select` with `case <-ctx.Done(): return` to prevent goroutine leaks. See `manyvids` or `kink` for examples.
@@ -192,6 +194,13 @@ This only bites when iterating *blocks*. A field extractor whose terminator is a
 closing tag or a sibling label is fine, because it runs once per block.
 
 ### 4d. Concurrency, pacing and timeouts
+
+A new scraper that walks listing pages and fetches each card's detail page in a worker
+pool should use `scraper.Crawl` rather than hand-roll the pool. It applies the rules below
+(pacing every request, `WorkerCount`, known scenes skipped before any detail fetch,
+`StoppedEarly`, `SceneWithoutDetail` for a failed detail, the end of the walk judged on raw
+cards with a repeat guard and a page cap, panic recovery, cancellation) in one tested place;
+the callbacks only fetch and parse. See [Listing walks with a detail pool](docs/library.md#listing-walks-with-a-detail-pool-crawl).
 
 - **Size the detail pool with `scraper.WorkerCount(opts, <default>)`.** It returns the
   operator's `--workers` when one was set and the scraper's own default otherwise. A
@@ -626,7 +635,7 @@ The classification has a few more cases, each added after a real site needed it:
 **The probe must ask the way a scraper does**, through `httpx` with `BrowserHeaders`. A bare
 client sending only a User-Agent is not the request the site answered a moment earlier, and
 the difference decides verdicts: Score Group's CDN resets the HTTP/2 stream for a header set
-that thin, so most of its sites reported "the site could not be reached" and skipped, while
+that thin, so many of its sites reported "the site could not be reached" and skipped, while
 every one of them returned 200 to the same probe with browser headers and was in fact failing
 for a reason of our own (see [docs/platform-detection.md](docs/platform-detection.md)). A
 probe that fails for its own reasons excuses the scraper from a verdict it should have faced.
