@@ -258,3 +258,113 @@ func TestApplyScene_timedOutUpdateOfUnchangedFieldsIsUnknown(t *testing.T) {
 		t.Errorf("err = %v, want the outcome reported unknown", err)
 	}
 }
+
+func performersOnly() importOpts {
+	return importOpts{apply: true, allowedFields: map[string]bool{"performers": true}}
+}
+
+func urlsOnly() importOpts {
+	return importOpts{apply: true, allowedFields: map[string]bool{"urls": true}}
+}
+
+func applyPerformerP(t *testing.T, f *fakeStash) (res sceneResult, stderr string) {
+	t.Helper()
+	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
+	stderr = captureStderr(t, func() {
+		var err error
+		res, err = applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ss,
+			match.MergedScene{Performers: []string{"P"}}, nil, nil, "imp1", performersOnly())
+		if err != nil {
+			t.Errorf("applyScene: %v", err)
+		}
+	})
+	return res, stderr
+}
+
+func applyURL(t *testing.T, f *fakeStash) (res sceneResult, stderr string) {
+	t.Helper()
+	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
+	stderr = captureStderr(t, func() {
+		var err error
+		res, err = applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ss,
+			match.MergedScene{}, nil, []string{"https://a"}, "imp1", urlsOnly())
+		if err != nil {
+			t.Errorf("applyScene: %v", err)
+		}
+	})
+	return res, stderr
+}
+
+func TestApplyScene_performerAddTimedOutButLandedIsRecorded(t *testing.T) {
+	f := newFakeStash(t)
+	f.bulkDelay = 400 * time.Millisecond
+	res, stderr := applyPerformerP(t, f)
+	if len(res.failures) != 0 {
+		t.Errorf("failures = %v, want none: the add landed", res.failures)
+	}
+	if !reflect.DeepEqual(res.addedPerfIDs, []string{"p1"}) || !reflect.DeepEqual(res.addedPerfNames, []string{"P"}) {
+		t.Errorf("added = %v %v, want the performer that landed recorded", res.addedPerfIDs, res.addedPerfNames)
+	}
+	if !strings.Contains(stderr, "Stash applied it") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestApplyScene_performerAddTimedOutAndAbsentIsAFailure(t *testing.T) {
+	f := newFakeStash(t)
+	f.bulkDelay, f.bulkNoApply = 400*time.Millisecond, true
+	res, _ := applyPerformerP(t, f)
+	if len(res.addedPerfIDs) != 0 || !reflect.DeepEqual(failureNames(res.failures, "performer"), []string{"P"}) {
+		t.Errorf("added=%v failures=%v, want nothing recorded and the performer failed", res.addedPerfIDs, res.failures)
+	}
+}
+
+func TestApplyScene_urlAddTimedOutButLandedIsRecorded(t *testing.T) {
+	f := newFakeStash(t)
+	f.bulkDelay = 400 * time.Millisecond
+	res, stderr := applyURL(t, f)
+	if len(res.failures) != 0 {
+		t.Errorf("failures = %v, want none: the add landed", res.failures)
+	}
+	if !reflect.DeepEqual(res.addedURLs, []string{"https://a"}) {
+		t.Errorf("addedURLs = %v, want the URL that landed recorded", res.addedURLs)
+	}
+	if !strings.Contains(stderr, "Stash applied it") {
+		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+// URLs have no ID-to-name map, so the failure is named by the URL itself.
+func TestApplyScene_urlAddTimedOutAndAbsentIsAFailure(t *testing.T) {
+	f := newFakeStash(t)
+	f.bulkDelay, f.bulkNoApply = 400*time.Millisecond, true
+	res, _ := applyURL(t, f)
+	if len(res.addedURLs) != 0 || !reflect.DeepEqual(failureNames(res.failures, "urls"), []string{"https://a"}) {
+		t.Errorf("added=%v failures=%v, want nothing recorded and the URL failed", res.addedURLs, res.failures)
+	}
+	if err := res.failures[0].Err.Error(); err == "" || strings.Contains(err, "outcome unknown") {
+		t.Errorf("err = %q, want the timeout itself, not an unknown outcome", err)
+	}
+}
+
+// Known limitation: a mutation Stash is still committing when the client
+// times out lands after the read-back, so it is reported failed and unrecorded.
+func TestApplyScene_knownLimitation_addLandingAfterReadBackIsNotRecorded(t *testing.T) {
+	f := newFakeStash(t)
+	f.bulkDelay, f.bulkLate = 400*time.Millisecond, true
+	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
+
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ss, match.MergedScene{}, nil, nil, "imp1", tagsOnly())
+	if err != nil {
+		t.Fatalf("applyScene: %v", err)
+	}
+	if len(res.addedTagIDs) != 0 || !reflect.DeepEqual(failureNames(res.failures, "tag"), []string{"fss"}) {
+		t.Errorf("added=%v failures=%v, want the tag failed and unrecorded", res.addedTagIDs, res.failures)
+	}
+	time.Sleep(500 * time.Millisecond)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if tags, _ := f.scene["tags"].([]any); len(tags) != 1 {
+		t.Errorf("scene tags = %v, want the late add to have landed", f.scene["tags"])
+	}
+}

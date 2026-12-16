@@ -728,13 +728,25 @@ func stashImportCore(ctx context.Context, c *config.Config, in stashImportOpts) 
 		}
 		printImportSummary(w, o.apply, stats)
 	}
-	if o.apply && stats.failed > 0 {
-		return run.result(), &exitError{code: ExitFailure, err: fmt.Errorf("%d scene(s) failed to import", stats.failed), reported: true}
+	if o.apply && stats.failed+stats.partial > 0 {
+		return run.result(), &exitError{code: ExitFailure, err: withCode(codeError, applyFailureError(stats)), reported: true}
 	}
 	if o.apply && ctx.Err() != nil {
 		return run.result(), &exitError{code: ExitInterrupted, err: errors.New("interrupted"), reported: true}
 	}
 	return run.result(), nil
+}
+
+// applyFailureError says why an --apply run exits 1. The Done line has
+// already printed, so the message only names the counts.
+func applyFailureError(stats importStats) error {
+	switch {
+	case stats.failed > 0 && stats.partial > 0:
+		return fmt.Errorf("%d scene(s) failed to import and %d only partly", stats.failed, stats.partial)
+	case stats.failed > 0:
+		return fmt.Errorf("%d scene(s) failed to import", stats.failed)
+	}
+	return fmt.Errorf("%d scene(s) only partly imported", stats.partial)
 }
 
 func printImportSummary(w io.Writer, apply bool, stats importStats) {

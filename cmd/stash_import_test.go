@@ -749,8 +749,11 @@ type fakeStash struct {
 	// bulkNoApply), so a client with a short timeout gives up on it.
 	bulkDelay   time.Duration
 	bulkNoApply bool
-	bulkHook    func() // runs before a bulkSceneUpdate answers
-	finds       int    // findScene requests
+	// bulkLate applies the mutation after the stall, once a timed-out client
+	// has already read the scene back.
+	bulkLate bool
+	bulkHook func() // runs before a bulkSceneUpdate answers
+	finds    int    // findScene requests
 }
 
 func newFakeStash(t *testing.T) *fakeStash {
@@ -801,7 +804,7 @@ func newFakeStash(t *testing.T) *fakeStash {
 			f.mu.Lock()
 			in, _ := req.Variables["input"].(map[string]any)
 			f.bulk = append(f.bulk, in)
-			if !f.bulkNoApply {
+			if !f.bulkNoApply && !f.bulkLate {
 				f.applyBulk(in)
 			}
 			delay, hook := f.bulkDelay, f.bulkHook
@@ -814,6 +817,11 @@ func newFakeStash(t *testing.T) *fakeStash {
 				f.ops = append(f.ops, op)
 				f.mu.Unlock()
 				time.Sleep(delay)
+				if f.bulkLate {
+					f.mu.Lock()
+					f.applyBulk(in)
+					f.mu.Unlock()
+				}
 				return
 			}
 		case strings.Contains(q, "findScene("):
@@ -1266,11 +1274,8 @@ func TestEntityLookupPerformerAndStudio(t *testing.T) {
 	}
 }
 
-// Import must never drop a performer Stash already has: the update seeds its
-// PerformerIDs from the scene's existing cast and only appends. This matters
-// most with `fss scrape --performer`, which replaces the performer list on the
-// FSS side — if import were authoritative, relabelling a solo performer would
-// strip her co-stars out of Stash rather than merely stop adding them.
+// Import must never drop a performer Stash already has: performers go through
+// an add-only call and performer_ids is never sent in the scene update.
 func TestApplyScene_keepsPerformersAlreadyOnTheStashScene(t *testing.T) {
 	f := newFakeStash(t)
 	f.existingPerf = map[string]string{"Becky Sharp": "p-becky"}
