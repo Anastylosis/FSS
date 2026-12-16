@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -74,226 +73,73 @@ var modelSlugRe = lazyre.New(`/models/([^_/.]+?)(?:\.html)?$`)
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	if modelSlugRe.MatchString(studioURL) {
+	model := modelSlugRe.MatchString(studioURL)
+	if model {
 		scraper.Debugf(1, "%s: detected model page", s.cfg.SiteID)
-		s.scrapeModelPage(ctx, studioURL, opts, out)
-		return
 	}
 
-	s.scrapeListing(ctx, studioURL, opts, out)
-}
-
-func (s *Scraper) scrapeModelPage(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	pageURL := studioURL
-	if !strings.HasPrefix(pageURL, "http") {
-		pageURL = s.base + pageURL
-	}
-
-	body, err := s.fetchPage(ctx, pageURL)
-	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
-		return
-	}
-
-	items := parseListingPage(body, s.base)
-	if len(items) == 0 {
-		return
-	}
-	scraper.Debugf(1, "%s: found %d scenes on model page", s.cfg.SiteID, len(items))
-
-	select {
-	case out <- scraper.Progress(len(items)):
-	case <-ctx.Done():
-		return
-	}
-
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-	s.fetchDetails(ctx, studioURL, items, opts, out, workers)
-}
-
-func (s *Scraper) scrapeListing(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-
-	type detailWork struct {
-		listing listingItem
-	}
-
-	work := make(chan detailWork)
-	var wg sync.WaitGroup
-
-	scraper.Debugf(1, "%s: fetching detail pages with %d workers", s.cfg.SiteID, workers)
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for dw := range work {
-				scene, err := s.fetchDetail(ctx, studioURL, dw.listing, opts.Delay)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
+	var total, seen int
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingItem]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 4,
+		CardID:  func(it listingItem) string { return it.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listingItem], error) {
+			res, pageTotal, err := s.listPage(ctx, studioURL, page, model)
+			if err != nil || model {
+				return res, err
 			}
-		}()
-	}
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer close(work)
-
-		walked := map[string]bool{}
-		for page := 1; ; page++ {
-			if ctx.Err() != nil {
-				return
-			}
-
-			scraper.Debugf(1, "%s: fetching page %d", s.cfg.SiteID, page)
-			var url string
-			if s.cfg.Hub {
-				url = fmt.Sprintf("%s/categories/%s_%d_d.html", s.base, s.cfg.Slug, page)
-			} else {
-				url = fmt.Sprintf("%s/categories/movies_%d_d.html", s.base, page)
-			}
-			body, err := s.fetchPage(ctx, url)
-			if err != nil {
-				select {
-				case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-				case <-ctx.Done():
-				}
-				return
-			}
-
-			items := parseListingPage(body, s.base)
-			if len(items) == 0 {
-				return
-			}
-
-			// Hub pages past the end repeat the last page instead of coming back empty.
-			fresh := items[:0:0]
-			for _, item := range items {
-				if !walked[item.id] {
-					walked[item.id] = true
-					fresh = append(fresh, item)
-				}
-			}
-			if len(fresh) == 0 {
-				return
-			}
-			items = fresh
-
+			// Hub pages clamp past the end, so the walk must stop on the
+			// listing's own total; the repeat guard is the fallback when no
+			// total parses or the cards never add up to it.
 			if page == 1 {
-				total := parseTotal(body)
-				if total == 0 {
-					total = len(items)
-				}
-				scraper.Debugf(1, "%s: %d total scenes", s.cfg.SiteID, total)
-				select {
-				case out <- scraper.Progress(total):
-				case <-ctx.Done():
-					return
-				}
+				total = pageTotal
 			}
-
-			for _, item := range items {
-				if opts.KnownIDs[item.id] {
-					scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, item.id)
-					select {
-					case out <- scraper.StoppedEarly():
-					case <-ctx.Done():
-					}
-					return
-				}
-				select {
-				case work <- detailWork{listing: item}:
-				case <-ctx.Done():
-					return
-				}
-			}
-
-			if !scraper.Pace(ctx, opts.Delay) {
-				return
-			}
-		}
-	}()
-
-	wg.Wait()
+			seen += len(res.Cards)
+			res.Done = total > 0 && seen >= total
+			return res, nil
+		},
+		Detail: func(ctx context.Context, it listingItem) (models.Scene, error) {
+			return s.fetchDetail(ctx, studioURL, it)
+		},
+	})
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []listingItem, opts scraper.ListOpts, out chan<- scraper.SceneResult, workers int) {
-	type detailWork struct {
-		listing listingItem
-	}
-	work := make(chan detailWork)
-	var wg sync.WaitGroup
-
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for dw := range work {
-				scene, err := s.fetchDetail(ctx, studioURL, dw.listing, opts.Delay)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	go func() {
-		defer close(work)
-		for _, item := range items {
-			if opts.KnownIDs[item.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, item.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
-			}
-			select {
-			case work <- detailWork{listing: item}:
-			case <-ctx.Done():
-				return
-			}
+// listPage fetches one listing page. A model page is a single page. The
+// second result is the total the page states, zero when it states none.
+func (s *Scraper) listPage(ctx context.Context, studioURL string, page int, model bool) (scraper.CrawlPage[listingItem], int, error) {
+	var url string
+	switch {
+	case model:
+		url = studioURL
+		if !strings.HasPrefix(url, "http") {
+			url = s.base + url
 		}
-	}()
+	case s.cfg.Hub:
+		url = fmt.Sprintf("%s/categories/%s_%d_d.html", s.base, s.cfg.Slug, page)
+	default:
+		url = fmt.Sprintf("%s/categories/movies_%d_d.html", s.base, page)
+	}
+	body, err := s.fetchPage(ctx, url)
+	if err != nil {
+		return scraper.CrawlPage[listingItem]{}, 0, err
+	}
 
-	wg.Wait()
+	items, raw := parseListing(body, s.base)
+	res := scraper.CrawlPage[listingItem]{Cards: items, Raw: raw, Done: model}
+	stated := 0
+	if page == 1 {
+		stated = parseTotal(body)
+		res.Total = stated
+		if res.Total == 0 {
+			res.Total = len(items)
+		}
+	}
+	return res, stated, nil
 }
 
 type listingItem struct {
@@ -316,6 +162,13 @@ var (
 )
 
 func parseListingPage(body []byte, base string) []listingItem {
+	items, _ := parseListing(body, base)
+	return items
+}
+
+// parseListing also returns how many cards the page held, photo sets and
+// repeats included.
+func parseListing(body []byte, base string) ([]listingItem, int) {
 	cards := cardRe.FindAllSubmatch(body, -1)
 	seen := map[string]bool{}
 	var items []listingItem
@@ -367,7 +220,7 @@ func parseListingPage(body []byte, base string) []listingItem {
 
 		items = append(items, item)
 	}
-	return items
+	return items, len(cards)
 }
 
 func parseTotal(body []byte) int {
@@ -387,16 +240,7 @@ var (
 	detailPerfRe = lazyre.New(`class="video-actor-link[^"]*"[^>]*title="([^"]+)"`)
 )
 
-func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem, delay time.Duration) (models.Scene, error) {
-	if !scraper.Pace(ctx, delay) {
-		return models.Scene{}, ctx.Err()
-	}
-
-	body, err := s.fetchPage(ctx, item.url)
-	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", item.id, err)
-	}
-
+func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem) (models.Scene, error) {
 	scene := models.Scene{
 		ID:         item.id,
 		SiteID:     s.cfg.SiteID,
@@ -408,6 +252,11 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listin
 		Date:       item.date,
 		Performers: item.performers,
 		ScrapedAt:  time.Now().UTC(),
+	}
+
+	body, err := s.fetchPage(ctx, item.url)
+	if err != nil {
+		return scene, fmt.Errorf("detail %s: %w", item.id, err)
 	}
 
 	if m := detailDescRe.FindSubmatch(body); m != nil {
