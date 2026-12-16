@@ -779,3 +779,44 @@ func TestFirstPage404IsStillAnError(t *testing.T) {
 		t.Errorf("classified as %v, which does not count as missing data", k)
 	}
 }
+
+// A channel's unfiltered listing is never empty, so an empty page 1 there is a
+// broken parser; a model, a pornstar or a filtered listing may be empty.
+func TestEmptyFirstPageIsAnErrorOnlyForAWholeChannel(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`<html><body><ul id="somethingRenamed"></ul></body></html>`))
+	}))
+	defer ts.Close()
+
+	for path, wantErr := range map[string]bool{
+		"/channels/mylf":         true,
+		"/channels/mylf?hd=1":    false,
+		"/model/dee-williams":    false,
+		"/pornstar/dee-williams": false,
+	} {
+		t.Run(path, func(t *testing.T) {
+			s := &Scraper{client: ts.Client()}
+			ch, err := s.ListScenes(context.Background(), ts.URL+path, scraper.ListOpts{})
+			if err != nil {
+				t.Fatalf("ListScenes error: %v", err)
+			}
+			var errs []error
+			for r := range ch {
+				if r.Err != nil {
+					errs = append(errs, r.Err)
+				} else if r.Kind == scraper.KindScene {
+					t.Errorf("unexpected scene %s", r.Scene.ID)
+				}
+			}
+			if !wantErr {
+				if len(errs) != 0 {
+					t.Errorf("unexpected errors: %v", errs)
+				}
+				return
+			}
+			if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+				t.Errorf("got %v, want one parse error", errs)
+			}
+		})
+	}
+}

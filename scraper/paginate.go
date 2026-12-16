@@ -2,6 +2,7 @@ package scraper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -30,6 +31,8 @@ const paginateSafetyCap = 100000
 // enough to catch a CMS that cycles A,B,A,B or echoes its last few pages.
 const repeatWindow = 8
 
+var errEmptyFirstPage = errors.New("listing returned no scenes, but this listing is never empty; the site's markup may have changed")
+
 // PageResult is returned by a FetchPage callback to the pagination loop.
 type PageResult struct {
 	Scenes []models.Scene
@@ -48,6 +51,14 @@ type PageResult struct {
 	// without its detail page. Paginate sends each such scene with
 	// [SceneWithoutDetail] instead of [Scene].
 	DetailErrors map[string]error
+	// ExpectScenes marks a listing that cannot legitimately be empty, such as
+	// a studio's full catalogue. When page 1 returns no Scenes with
+	// ExpectScenes set and neither Done nor Continue, Paginate sends a
+	// [ParseError] for page 1 instead of ending the walk quietly: the parser
+	// most likely stopped matching the markup. Only page 1 reads it. Leave it
+	// unset for listings that may be empty (a model, tag, DVD or storefront
+	// page), and when the site itself reports zero scenes.
+	ExpectScenes bool
 }
 
 // Paginate runs a page-numbered pagination loop, handling delay, context
@@ -60,7 +71,8 @@ type PageResult struct {
 // PageResult.Done to true when there are no more pages (e.g. items <
 // pageSize, page >= totalPages). An empty Scenes slice also stops the
 // loop, unless PageResult.Continue is set — see PageResult.Continue for
-// pages that yield zero scenes but are not the end of the listing.
+// pages that yield zero scenes but are not the end of the listing. An empty
+// page 1 is an error only when the callback sets PageResult.ExpectScenes.
 //
 // The siteID string is used only for debug log messages.
 //
@@ -93,7 +105,7 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 		}
 		Debugf(1, "%s: fetching page %d", siteID, page)
 
-		result, err := fetchPage(ctx, page)
+		result, err := callFetch(ctx, page, fetchPage)
 		if err != nil {
 			select {
 			case out <- Error(fmt.Errorf("page %d: %w", page, err)):
@@ -106,6 +118,12 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 		// going (a page that filtered to zero, or a fixed-list walk with an
 		// empty element). Such callbacks signal the true end via Done.
 		if len(result.Scenes) == 0 && !result.Continue {
+			if page == 1 && result.ExpectScenes && !result.Done {
+				select {
+				case out <- Error(fmt.Errorf("page %d: %w", page, ParseError("", errEmptyFirstPage))):
+				case <-ctx.Done():
+				}
+			}
 			return
 		}
 
