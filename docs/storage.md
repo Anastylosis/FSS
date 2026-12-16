@@ -288,7 +288,7 @@ above; before that, such a database kept the union, because migration 9 had
 already canonicalised every URL and migration 10 found no collision left to
 repair. Price history is still merged from every variant. Databases that
 already ran migration 9 are not touched again. A database written by each
-released schema (0, 1, 2, 9 and 11) is checked in under
+released schema is checked in under
 `internal/store/testdata/migrations/` and migrated by
 `TestMigrationFromReleasedSchemas`.
 
@@ -437,7 +437,7 @@ commands that read through `loadFSSScenes`.
 
 ### Choosing where the database lives
 
-`db:` accepts three kinds of value:
+`db:` accepts these values:
 
 | Value | Meaning |
 |---|---|

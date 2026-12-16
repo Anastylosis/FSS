@@ -367,7 +367,7 @@ carries the same facts); warnings still go to stderr. It never prompts. Without
   many distinct titles matched) and no `changes`.
 - `changes` is keyed by field (`title`, `details`, `date`, `urls`, `tags`,
   `performers`, `studio`, `cover`, `organized`). Scalars carry `from` and `to`
-  (`details` and `cover` are shortened to 60 characters); list fields carry
+  (`details` and `cover` are shortened to a preview); list fields carry
   `added`. For a `partial` scene, `changes` leaves out the tags and performers
   that failed, the URLs if adding them failed, and the studio if it could not
   be looked up or created. These are the planned changes, whether or not the scene is linked
@@ -675,7 +675,7 @@ Targets dropped by `--stale` are not reported as lines.
 
 ### Live progress: `--progress`
 
-`fss scrape --format json --progress` adds four line types to the same stream, for a caller that draws a progress bar. They are opt-in because a reader written for the stream above was promised target lines and a summary only; without `--progress` the stream is unchanged, byte for byte.
+`fss scrape --format json --progress` adds more line types to the same stream, for a caller that draws a progress bar. They are opt-in because a reader written for the stream above was promised target lines and a summary only; without `--progress` the stream is unchanged, byte for byte.
 
 **Telling lines apart.** Every scrape line, old and new, carries `type`, and that is the one field to branch on: `start`, `total`, `progress`, `warning`, `target` or `summary`. Ignore a `type` you do not know. The new lines use the same envelope; their `ok` is always `true` and `error` always `null`, so `ok` means "exit 0" only on the summary line.
 

@@ -33,3 +33,19 @@ func TestSecurityDocNumbers(t *testing.T) {
 		}
 	}
 }
+
+// TestStashDocCoverCap fails when docs/stash.md quotes a cover size cap that
+// differs from MaxBytes.
+func TestStashDocCoverCap(t *testing.T) {
+	b, err := os.ReadFile("../../docs/stash.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`capped at (\d+) MiB`).FindStringSubmatch(string(b))
+	if m == nil {
+		t.Fatal(`docs/stash.md no longer contains "capped at <N> MiB"; update this test with the doc`)
+	}
+	if n, _ := strconv.Atoi(m[1]); n != MaxBytes>>20 {
+		t.Errorf("docs/stash.md says the cover cap is %d MiB; MaxBytes is %d MiB. Update the number in docs/stash.md", n, MaxBytes>>20)
+	}
+}

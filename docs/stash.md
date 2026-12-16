@@ -157,7 +157,7 @@ scenes and exits 0.
 
 FSS matches Stash scenes to FSS scenes by comparing each Stash scene's filename (minus extension) against FSS scene titles. Both sides are normalized: camelCase boundaries split into words (e.g. `SunnyDayAtTheBeach` → `sunny day at the beach`), format suffixes stripped (e.g. `(FULL HD)`, `(mp4)`, `(mov)`), lowercased, accents on Latin letters folded (`é` → `e`), non-alphanumeric characters replaced with spaces, trimmed. Letters and combining marks of other scripts are kept as they are (Japanese voiced kana, Cyrillic `й`, Thai and Indic vowel signs).
 
-**Three-pass matching** — returns the first hit:
+**Multi-pass matching** — returns the first hit:
 
 1. **Primary index** — match normalized filename against normalized titles:
    - Exact match (filename == title)
@@ -260,7 +260,7 @@ All tags are **additive** — existing Stash tags are never removed. Tag names a
 
 ## Failure handling in apply mode
 
-When `--apply` runs, per-scene operations can fail in two distinct ways:
+When `--apply` runs, per-scene operations can fail in these ways:
 
 - **Update failed:** the underlying `sceneUpdate` GraphQL mutation errored — nothing was written for that scene. Counted as `failed` in the summary.
 - **Partial:** the scene was updated, but one or more `EnsureTag` / `EnsurePerformer` / `EnsureStudio` calls, the cover image download, or adding the tags, performers or URLs to the scene failed. The scene has the fields that did succeed; missing pieces are reported, each failed add naming only the tags, performers or URLs that call was adding. A tag or performer created for the scene and then not attached stays in Stash, and its failure line says so. Counted as `partial`.
@@ -363,7 +363,7 @@ fss stash revert 42 --fields tags,urls --apply
 | `performers` | ✓ | Performers added by the import are removed by recorded ID, checked the same way (older changelogs without IDs: by name) |
 | `studio` | ✓ | The previous studio is restored by recorded ID, once the ID is checked to still name it. A scene that had no studio has its studio cleared |
 | `organized` | ✓ | Set back to unorganized |
-| `details` | ✗ | The changelog only records a 60-char preview, so the full original can't be restored. Skipped with a warning. |
+| `details` | ✗ | The changelog only records a shortened preview, so the full original can't be restored. Skipped with a warning. |
 | `cover` | ✗ | The original cover URL was never recorded. Skipped with a warning. |
 
 A list or field that the revert empties (the last URL, tag or performer; a title or date that was empty before) is genuinely emptied. If a recorded tag or performer was deleted in Stash since the import, there is nothing to remove. With `--all`, if re-reading the scene after one entry fails, the remaining older entries for that scene are not applied against stale state and the run exits non-zero. A revert never adds anything — only sets/restores values and removes additions.
