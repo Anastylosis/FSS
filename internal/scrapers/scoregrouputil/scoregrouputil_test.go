@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -368,5 +369,143 @@ func TestParseListingPageToleratesTheCMSsClassChurn(t *testing.T) {
 	}
 	if scenes[0].duration != 26*60+1 {
 		t.Errorf("duration = %d", scenes[0].duration)
+	}
+}
+
+func crawlServer(t *testing.T, listing string, failDetail string) (*httptest.Server, *Scraper, *[]string) {
+	t.Helper()
+	var mu sync.Mutex
+	var details []string
+	var tsURL string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, id := range []string{"10001", "10002"} {
+			if strings.Contains(r.URL.Path, "/"+id+"/") {
+				mu.Lock()
+				details = append(details, id)
+				mu.Unlock()
+				if id == failDetail {
+					http.Error(w, "boom", http.StatusNotFound)
+					return
+				}
+				_, _ = fmt.Fprint(w, detailHTML)
+				return
+			}
+		}
+		_, _ = fmt.Fprint(w, strings.ReplaceAll(listing, "https://www.example.com", tsURL))
+	}))
+	t.Cleanup(ts.Close)
+	tsURL = ts.URL
+	s := &Scraper{
+		Client: ts.Client(),
+		cfg:    SiteConfig{SiteID: "test", SiteBase: ts.URL, StudioName: "Test", VideosPath: "/videos/", ModelsPath: "/models/"},
+	}
+	return ts, s, &details
+}
+
+func TestKnownCardCostsNoDetailRequest(t *testing.T) {
+	singlePage := strings.ReplaceAll(listingHTML, "\n<a href=\"?page=2\">2</a>\n<a href=\"?page=3\">3</a>", "")
+	ts, s, details := crawlServer(t, singlePage, "")
+
+	out := make(chan scraper.SceneResult)
+	go s.Run(context.Background(), ts.URL, scraper.ListOpts{
+		Workers:  1,
+		KnownIDs: map[string]bool{"10001": true},
+	}, out)
+
+	scenes, stopped := testutil.CollectScenesWithStop(t, out)
+	if !stopped {
+		t.Error("expected StoppedEarly")
+	}
+	if len(scenes) != 1 || scenes[0].ID != "10002" {
+		t.Errorf("scenes = %v, want the unknown rest of the page", scenes)
+	}
+	for _, id := range *details {
+		if id == "10001" {
+			t.Error("known card 10001 had its detail page fetched")
+		}
+	}
+}
+
+func TestFailedDetailKeepsListingScene(t *testing.T) {
+	singlePage := strings.ReplaceAll(listingHTML, "\n<a href=\"?page=2\">2</a>\n<a href=\"?page=3\">3</a>", "")
+	ts, s, _ := crawlServer(t, singlePage, "10001")
+
+	out := make(chan scraper.SceneResult)
+	go s.Run(context.Background(), ts.URL, scraper.ListOpts{Workers: 1}, out)
+
+	var failed *scraper.SceneResult
+	good := 0
+	for r := range out {
+		if r.Kind != scraper.KindScene {
+			continue
+		}
+		if r.Err != nil {
+			r := r
+			failed = &r
+			continue
+		}
+		good++
+	}
+	if failed == nil {
+		t.Fatal("no scene reported with a detail error")
+	}
+	sc := failed.Scene
+	if !sc.DetailMissing || sc.ID != "10001" || sc.Title != "Scene Title One" || sc.Duration != 988 ||
+		len(sc.Performers) != 2 || sc.Thumbnail == "" || sc.URL == "" || sc.StudioURL != ts.URL {
+		t.Errorf("listing fields lost: %+v", sc)
+	}
+	if good != 1 {
+		t.Errorf("good scenes = %d, want 1", good)
+	}
+}
+
+func TestModelPageIsSinglePage(t *testing.T) {
+	pageTwoLinked := listingHTML // pager links to pages 2 and 3
+	var mu sync.Mutex
+	var listingHits int
+	var tsURL string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/videos/") {
+			_, _ = fmt.Fprint(w, detailHTML)
+			return
+		}
+		mu.Lock()
+		listingHits++
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, strings.ReplaceAll(pageTwoLinked, "https://www.example.com", tsURL))
+	}))
+	defer ts.Close()
+	tsURL = ts.URL
+	s := &Scraper{
+		Client: ts.Client(),
+		cfg:    SiteConfig{SiteID: "test", SiteBase: ts.URL, StudioName: "Test", VideosPath: "/videos/", ModelsPath: "/models/"},
+	}
+
+	out := make(chan scraper.SceneResult)
+	go s.Run(context.Background(), ts.URL+"/models/Performer-A/123/", scraper.ListOpts{Workers: 1}, out)
+	scenes := testutil.CollectScenes(t, out)
+	if len(scenes) != 2 {
+		t.Errorf("scenes = %d, want 2", len(scenes))
+	}
+	if listingHits != 1 {
+		t.Errorf("listing fetched %d times, want 1", listingHits)
+	}
+}
+
+func TestMainListingWithoutCardsIsAParseError(t *testing.T) {
+	layoutChanged := "<html><body><p>nothing</p>\n<a href=\"?page=2\">2</a></body></html>"
+	ts, s, _ := crawlServer(t, layoutChanged, "")
+
+	out := make(chan scraper.SceneResult)
+	go s.Run(context.Background(), ts.URL, scraper.ListOpts{Workers: 1}, out)
+
+	var errs int
+	for r := range out {
+		if r.Err != nil {
+			errs++
+		}
+	}
+	if errs != 1 {
+		t.Errorf("errors = %d, want 1", errs)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -35,116 +34,39 @@ func New(cfg SiteConfig) *Scraper {
 }
 func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
-
-	type detailWork struct {
-		listing listingScene
-	}
-
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-
-	work := make(chan detailWork)
-	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for dw := range work {
-				scene, err := s.fetchDetail(ctx, studioURL, dw.listing, opts.Delay)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
 	singlePage := s.isModelURL(studioURL)
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer close(work)
-		for page := 1; ; page++ {
-			var url string
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingScene]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 4,
+		CardID:  func(ls listingScene) string { return ls.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listingScene], error) {
+			url := fmt.Sprintf("%s%s?page=%d", s.cfg.SiteBase, s.cfg.VideosPath, page)
 			if singlePage {
-				scraper.Debugf(1, "%s: fetching page %d", s.cfg.SiteID, page)
 				url = stripNATS(studioURL)
-			} else {
-				url = fmt.Sprintf("%s%s?page=%d", s.cfg.SiteBase, s.cfg.VideosPath, page)
 			}
-
 			body, err := s.fetchPage(ctx, url)
 			if err != nil {
-				select {
-				case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-				case <-ctx.Done():
-				}
-				return
+				return scraper.CrawlPage[listingScene]{}, err
 			}
-
 			scenes := parseListingPage(body, s.cfg.SiteBase)
-			if page == 1 {
-				if singlePage {
-					select {
-					case out <- scraper.Progress(len(scenes)):
-					case <-ctx.Done():
-						return
-					}
-				} else {
-					totalPages := extractMaxPage(body)
-					total := len(scenes) * totalPages
-					scraper.Debugf(1, "%s: %d total scenes", s.cfg.SiteID, total)
-					select {
-					case out <- scraper.Progress(total):
-					case <-ctx.Done():
-						return
-					}
-				}
+			total := len(scenes)
+			if !singlePage {
+				total *= extractMaxPage(body)
 			}
-
-			if len(scenes) == 0 {
-				return
-			}
-
-			for _, sc := range scenes {
-				if opts.KnownIDs[sc.id] {
-					scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-					select {
-					case out <- scraper.StoppedEarly():
-					case <-ctx.Done():
-					}
-					return
-				}
-				select {
-				case work <- detailWork{listing: sc}:
-				case <-ctx.Done():
-					return
-				}
-			}
-
-			if singlePage || !hasNextPage(body, page) {
-				return
-			}
-
-			if !scraper.Pace(ctx, opts.Delay) {
-				return
-			}
-		}
-	}()
-
-	wg.Wait()
+			raw := len(sceneStartRe.FindAllIndex(body, -1))
+			return scraper.CrawlPage[listingScene]{
+				Cards: scenes,
+				Raw:   raw,
+				Total: total,
+				// A card-less page is never Done, so ExpectScenes can flag a changed layout.
+				Done:         singlePage || (raw > 0 && !hasNextPage(body, page)),
+				ExpectScenes: !singlePage,
+			}, nil
+		},
+		Detail: func(ctx context.Context, ls listingScene) (models.Scene, error) {
+			return s.fetchDetail(ctx, studioURL, ls, 0)
+		},
+	})
 }
 
 func (s *Scraper) isModelURL(u string) bool {
@@ -314,70 +236,52 @@ var (
 	tagRe         = lazyre.New(`href="[^"]*updates-tag/([^/]+)/\d+/[^"]*"[^>]*class="btn btn-ol-2[^"]*"[^>]*>\s*([^<]+)`)
 )
 
-func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, ls listingScene, delay time.Duration) (models.Scene, error) {
-	if !scraper.Pace(ctx, delay) {
-		return models.Scene{}, ctx.Err()
+func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, ls listingScene, _ time.Duration) (models.Scene, error) {
+	scene := models.Scene{
+		ID:         ls.id,
+		SiteID:     s.cfg.SiteID,
+		StudioURL:  studioURL,
+		Title:      ls.title,
+		URL:        ls.url,
+		Duration:   ls.duration,
+		Performers: ls.performers,
+		Thumbnail:  ls.thumb,
+		Studio:     s.cfg.StudioName,
+		ScrapedAt:  time.Now().UTC(),
 	}
-
 	body, err := s.fetchPage(ctx, ls.url)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", ls.id, err)
+		return scene, fmt.Errorf("detail %s: %w", ls.id, err)
 	}
-
-	var date time.Time
 	if m := metaDateRe.FindSubmatch(body); m != nil {
 		if t, err := time.Parse(time.RFC3339, string(m[1])); err == nil {
-			date = t.UTC()
+			scene.Date = t.UTC()
 		} else if t, err := time.Parse("2006-01-02T15:04:05+00:00", string(m[1])); err == nil {
-			date = t.UTC()
+			scene.Date = t.UTC()
 		}
 	}
-	if date.IsZero() {
+	if scene.Date.IsZero() {
 		if m := visibleDateRe.FindSubmatch(body); m != nil {
-			date = parseVisibleDate(string(m[1]))
+			scene.Date = parseVisibleDate(string(m[1]))
 		}
 	}
-
-	desc := ""
 	if v := parseutil.OpenGraph(body)["og:description"]; v != "" {
-		desc = html.UnescapeString(v)
-		desc = strings.TrimSuffix(desc, "…")
-		desc = strings.TrimSpace(desc)
+		scene.Description = strings.TrimSpace(strings.TrimSuffix(html.UnescapeString(v), "…"))
 	}
-
-	var tags []string
-	tagMatches := tagRe.FindAllSubmatch(body, -1)
 	seen := map[string]bool{}
-	for _, m := range tagMatches {
+	for _, m := range tagRe.FindAllSubmatch(body, -1) {
 		name := strings.TrimSpace(string(m[2]))
 		if name != "" && !seen[name] {
 			seen[name] = true
-			tags = append(tags, name)
+			scene.Tags = append(scene.Tags, name)
 		}
 	}
-
-	title := ls.title
-	if title == "" {
+	if scene.Title == "" {
 		if m := titleRe.FindSubmatch(body); m != nil {
-			title = strings.TrimSpace(string(m[1]))
+			scene.Title = strings.TrimSpace(string(m[1]))
 		}
 	}
-
-	return models.Scene{
-		ID:          ls.id,
-		SiteID:      s.cfg.SiteID,
-		StudioURL:   studioURL,
-		Title:       title,
-		URL:         ls.url,
-		Date:        date,
-		Description: desc,
-		Duration:    ls.duration,
-		Performers:  ls.performers,
-		Tags:        tags,
-		Thumbnail:   ls.thumb,
-		Studio:      s.cfg.StudioName,
-		ScrapedAt:   time.Now().UTC(),
-	}, nil
+	return scene, nil
 }
 
 func parseVisibleDate(s string) time.Time {
