@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -66,128 +65,53 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 var nicheRe = lazyre.New(`[?&]niche=([^&#]+)`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	niche := ""
 	if m := nicheRe.FindStringSubmatch(studioURL); m != nil {
 		niche = m[1]
 		scraper.Debugf(1, "%s: detected niche filter: %s", s.cfg.SiteID, niche)
 	}
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-
-	type detailWork struct {
-		listing listingItem
-	}
-
-	work := make(chan detailWork)
-	var wg sync.WaitGroup
-
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for dw := range work {
-				scene, err := s.fetchDetail(ctx, studioURL, dw.listing, opts.Delay)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer close(work)
-
-		for page := 1; ; page++ {
-			if ctx.Err() != nil {
-				return
-			}
-			scraper.Debugf(1, "%s: fetching page %d", s.cfg.SiteID, page)
-
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingItem]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 4,
+		CardID:  func(it listingItem) string { return it.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listingItem], error) {
 			url := fmt.Sprintf("%s/studios/videos?website=%s&page=%d", s.base, s.cfg.Slug, page)
 			if niche != "" {
 				url += "&niche=" + niche
 			}
-
 			body, err := s.fetchPage(ctx, url)
 			if err != nil {
-				select {
-				case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-				case <-ctx.Done():
-				}
-				return
+				return scraper.CrawlPage[listingItem]{}, err
 			}
-
 			items := parseListingPage(body)
-			if len(items) == 0 {
-				return
-			}
-
-			if page == 1 {
-				p := parseParams(body)
-				total := p.Total
-				if total == 0 {
-					total = len(items)
-				}
-				scraper.Debugf(1, "%s: %d total scenes", s.cfg.SiteID, total)
-				select {
-				case out <- scraper.Progress(total):
-				case <-ctx.Done():
-					return
-				}
-			}
-
-			for _, item := range items {
-				if opts.KnownIDs[item.id] {
-					scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-					select {
-					case out <- scraper.StoppedEarly():
-					case <-ctx.Done():
-					}
-					return
-				}
-				select {
-				case work <- detailWork{listing: item}:
-				case <-ctx.Done():
-					return
-				}
-			}
-
 			p := parseParams(body)
-			if page*p.PageSize >= p.Total {
-				return
+			total := p.Total
+			if total == 0 {
+				total = len(items)
 			}
-
-			if !scraper.Pace(ctx, opts.Delay) {
-				return
-			}
-		}
-	}()
-
-	wg.Wait()
+			raw := len(blockRe.FindAllIndex(body, -1))
+			return scraper.CrawlPage[listingItem]{
+				Cards: items,
+				Raw:   raw,
+				Total: total,
+				// A page with no cards is never "the last page": that would hide an empty page 1.
+				Done: raw > 0 && page*p.PageSize >= p.Total,
+				// Without a niche filter the walk is the whole catalogue.
+				ExpectScenes: niche == "",
+			}, nil
+		},
+		Detail: func(ctx context.Context, it listingItem) (models.Scene, error) {
+			return s.fetchDetail(ctx, studioURL, it)
+		},
+	})
 }
 
 type listingItem struct {
@@ -275,17 +199,7 @@ var (
 	detailDurRe   = lazyre.New(`class="description-duration[^"]*"><i class="fa fa-clock-o"></i>\s*(\d+)\s*min`)
 )
 
-func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem, delay time.Duration) (models.Scene, error) {
-	if !scraper.Pace(ctx, delay) {
-		return models.Scene{}, ctx.Err()
-	}
-
-	url := fmt.Sprintf("%s/studios/video/%s?site=%s", s.base, item.id, s.cfg.Slug)
-	body, err := s.fetchPage(ctx, url)
-	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", item.id, err)
-	}
-
+func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem) (models.Scene, error) {
 	scene := models.Scene{
 		ID:        item.id,
 		SiteID:    s.cfg.SiteID,
@@ -294,7 +208,15 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listin
 		URL:       fmt.Sprintf("%s/studios/video/%s?site=%s", s.base, item.id, strings.ToLower(s.cfg.Slug)),
 		Thumbnail: item.thumb,
 		Studio:    s.cfg.StudioName,
+		Date:      listingDate(item.date),
+		Duration:  parseutil.ParseDurationColon(item.duration),
 		ScrapedAt: time.Now().UTC(),
+	}
+
+	url := fmt.Sprintf("%s/studios/video/%s?site=%s", s.base, item.id, s.cfg.Slug)
+	body, err := s.fetchPage(ctx, url)
+	if err != nil {
+		return scene, fmt.Errorf("detail %s: %w", item.id, err)
 	}
 
 	if m := detailTitleRe.FindSubmatch(body); m != nil {
@@ -333,21 +255,22 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listin
 			scene.Date = t.UTC()
 		}
 	}
-	if scene.Date.IsZero() && item.date != "" {
-		if t, err := time.Parse("Jan 2, 2006", item.date); err == nil {
-			scene.Date = t.UTC()
+
+	if m := detailDurRe.FindSubmatch(body); m != nil {
+		if mins, _ := strconv.Atoi(string(m[1])); mins > 0 {
+			scene.Duration = mins * 60
 		}
 	}
 
-	if m := detailDurRe.FindSubmatch(body); m != nil {
-		mins, _ := strconv.Atoi(string(m[1]))
-		scene.Duration = mins * 60
-	}
-	if scene.Duration == 0 {
-		scene.Duration = parseutil.ParseDurationColon(item.duration)
-	}
-
 	return scene, nil
+}
+
+func listingDate(s string) time.Time {
+	t, err := time.Parse("Jan 2, 2006", s)
+	if err != nil {
+		return time.Time{}
+	}
+	return t.UTC()
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {

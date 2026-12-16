@@ -113,7 +113,7 @@ In a mode whose listing is never empty (a studio's full catalogue, not a model, 
 
 `Paginate`'s known-ID stop ends the walk at the end of the page, never mid-page, and a scraper that skips known IDs without using it must send `scraper.StoppedEarly()` itself (`TestScrapersSkippingKnownIDsReportStoppedEarly`); see [Stopping early on known scenes](docs/architecture.md#stopping-early-on-known-scenes).
 
-For scrapers that can't use `Paginate` (worker pools, cursor-based pagination), use the manual loop pattern — every channel send must be wrapped in `select` with `case <-ctx.Done(): return` to prevent goroutine leaks. See `manyvids` or `kink` for examples.
+A listing walk that feeds a detail pool uses `scraper.Crawl` (§ 4d). For scrapers that can use neither (cursor-based pagination), use the manual loop pattern — every channel send must be wrapped in `select` with `case <-ctx.Done(): return` to prevent goroutine leaks. See `manyvids` or `kink` for examples.
 
 **Critical rules:**
 

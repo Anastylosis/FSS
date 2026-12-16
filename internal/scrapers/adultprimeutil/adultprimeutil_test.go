@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -215,10 +217,14 @@ func TestListScenes(t *testing.T) {
 }
 
 func TestListScenesKnownIDs(t *testing.T) {
+	var knownRequests atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/studios/videos":
 			_, _ = fmt.Fprintf(w, fixtureListing, 1)
+		case "/studios/video/1001":
+			knownRequests.Add(1)
+			_, _ = fmt.Fprint(w, fixtureDetail)
 		case "/studios/video/1002":
 			_, _ = fmt.Fprint(w, fixtureDetail)
 		default:
@@ -235,19 +241,102 @@ func TestListScenesKnownIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var ids []string
 	var gotStoppedEarly bool
 	for r := range ch {
 		switch r.Kind {
 		case scraper.KindScene:
-			t.Error("should not have received a scene")
+			ids = append(ids, r.Scene.ID)
 		case scraper.KindStoppedEarly:
 			gotStoppedEarly = true
 		case scraper.KindError:
 			t.Errorf("unexpected error: %v", r.Err)
 		}
 	}
+	if len(ids) != 1 || ids[0] != "1002" {
+		t.Errorf("scenes = %v, want only 1002", ids)
+	}
 	if !gotStoppedEarly {
 		t.Error("expected StoppedEarly")
+	}
+	if n := knownRequests.Load(); n != 0 {
+		t.Errorf("%d detail requests for known scene 1001, want 0", n)
+	}
+}
+
+func TestListScenesDetailFailureKeepsListingScene(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/studios/videos":
+			_, _ = fmt.Fprintf(w, fixtureListing, 1)
+		case "/studios/video/1001":
+			_, _ = fmt.Fprint(w, fixtureDetail)
+		case "/studios/video/1002":
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	s := newTestScraper(ts)
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/studios/studio/TestStudio", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	scenes := map[string]models.Scene{}
+	var errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes[r.Scene.ID] = r.Scene
+			if r.Err != nil {
+				errs++
+			}
+		case scraper.KindError:
+			t.Errorf("failed detail sent as a separate error: %v", r.Err)
+		}
+	}
+	if errs != 1 {
+		t.Errorf("got %d errors, want 1", errs)
+	}
+	if len(scenes) != 2 {
+		t.Fatalf("got %d scenes, want 2", len(scenes))
+	}
+	if scenes["1001"].DetailMissing {
+		t.Error("scene 1001 fetched fine but is marked detailMissing")
+	}
+	sc := scenes["1002"]
+	if !sc.DetailMissing {
+		t.Error("scene 1002 should be marked detailMissing")
+	}
+	if sc.Title != "Second Scene & More" || sc.Duration != 1110 || sc.Date.IsZero() || sc.Thumbnail == "" {
+		t.Errorf("listing fields lost: title=%q duration=%d date=%v thumb=%q", sc.Title, sc.Duration, sc.Date, sc.Thumbnail)
+	}
+}
+
+func TestListScenesEmptyFirstPage(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+	}))
+	defer ts.Close()
+
+	run := func(studioURL string) (errs int) {
+		ch, err := newTestScraper(ts).ListScenes(context.Background(), studioURL, scraper.ListOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for r := range ch {
+			if r.Kind == scraper.KindError {
+				errs++
+			}
+		}
+		return errs
+	}
+	if n := run(ts.URL + "/studios/studio/TestStudio"); n != 1 {
+		t.Errorf("empty catalogue page 1: %d errors, want 1", n)
+	}
+	if n := run(ts.URL + "/studios/videos?website=TestStudio&niche=Blowjob"); n != 0 {
+		t.Errorf("empty niche page 1: %d errors, want 0", n)
 	}
 }
 

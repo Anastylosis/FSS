@@ -241,13 +241,25 @@ func TestScrapersDocCoversEveryScraper(t *testing.T) {
 		}
 	}
 	doc := strings.ToLower(strings.Join(live, "\n"))
+	// One pass over the table instead of a regexp per scraper: under -race the
+	// per-ID regexps took minutes.
+	isWord := func(r rune) bool { return r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' }
+	words := map[string]bool{}
+	for _, w := range strings.FieldsFunc(doc, func(r rune) bool { return !isWord(r) }) {
+		words[w] = true
+	}
+	plain := func(id string) bool { return strings.IndexFunc(id, func(r rune) bool { return !isWord(r) }) < 0 }
 	var missing []string
 	for _, s := range scraper.All() {
 		id := s.ID()
 		if _, ok := docsCoverageAllowed[id]; ok {
 			continue
 		}
-		if regexp.MustCompile(`(?:^|[^a-z0-9-])` + regexp.QuoteMeta(strings.ToLower(id)) + `(?:$|[^a-z0-9-])`).MatchString(doc) {
+		if lid := strings.ToLower(id); plain(lid) {
+			if words[lid] {
+				continue
+			}
+		} else if regexp.MustCompile(`(?:^|[^a-z0-9-])` + regexp.QuoteMeta(lid) + `(?:$|[^a-z0-9-])`).MatchString(doc) {
 			continue
 		}
 		var hostHit bool
