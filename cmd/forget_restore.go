@@ -111,12 +111,14 @@ func openRestorer(dir string, man trashManifest, apply bool) (*restorer, error) 
 	rs := &restorer{dir: dir, man: man, removed: readRemoving(dir), restoring: map[string]bool{}, backupRuns: map[string][]store.RunRecord{}}
 	if man.Store.Kind == "sqlite" {
 		if _, err := os.Stat(man.Store.Path); err == nil || apply {
-			if err := os.MkdirAll(filepath.Dir(man.Store.Path), 0o700); err != nil {
-				return nil, err
+			if apply {
+				if err := os.MkdirAll(filepath.Dir(man.Store.Path), 0o700); err != nil {
+					return nil, err
+				}
 			}
-			db, err := store.NewSQLite(man.Store.Path)
+			db, err := openForgetDB(man.Store.Path, apply)
 			if err != nil {
-				return nil, fmt.Errorf("opening database: %w", err)
+				return nil, err
 			}
 			rs.db, rs.st = db, db
 			rs.closers = append(rs.closers, func() { _ = db.Close() })

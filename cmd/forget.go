@@ -112,8 +112,11 @@ type forgetOpts struct {
 	yes         bool
 	restore     bool
 	restoreName string
-	db          *string
-	outDir      string
+	// forApply: the dry run is the preview of an --apply run, so it opens the
+	// database as that run will.
+	forApply bool
+	db       *string
+	outDir   string
 	// argErr is a command-line mistake found while reading the flags.
 	argErr error
 }
@@ -285,7 +288,7 @@ func runForget(cmd *cobra.Command, args []string) error {
 	// The prompt lives here, not in the core: a core never reads stdin.
 	if o.all && o.apply && !o.yes && !o.restore && !machine {
 		preview := o
-		preview.apply = false
+		preview.apply, preview.forApply = false, true
 		res, err := forgetCore(ctx, cfg, preview)
 		res.confirming = true
 		renderForget(os.Stdout, res)
@@ -478,9 +481,9 @@ func openForgetStore(c *config.Config, o forgetOpts) (*forgetSession, error) {
 		if _, err := os.Stat(abs); err != nil {
 			return nil, withCode(codeInvalidArgs, fmt.Errorf("no database at %s; nothing to forget", abs))
 		}
-		db, err := store.NewSQLite(abs)
+		db, err := openForgetDB(abs, o.apply || o.forApply)
 		if err != nil {
-			return nil, fmt.Errorf("opening database: %w", err)
+			return nil, err
 		}
 		s.db, s.st = db, db
 		s.ref = forgetStoreRef{Kind: "sqlite", Path: abs}
@@ -508,6 +511,27 @@ func openForgetStore(c *config.Config, o forgetOpts) (*forgetSession, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// openForgetDB opens an existing database: migrated for a run that writes, and
+// read-only for a dry run, which must not change it. An older schema stops a
+// dry run, since its queries need the current one.
+func openForgetDB(path string, write bool) (*store.SQLite, error) {
+	if write {
+		db, err := store.NewSQLite(path)
+		if err != nil {
+			return nil, fmt.Errorf("opening database: %w", err)
+		}
+		return db, nil
+	}
+	db, err := store.OpenSQLiteExisting(path)
+	if schemaIsOlder(err) {
+		return nil, fmt.Errorf("%s: %w. A dry run only reads the database, so it was left as it is; --apply upgrades it before forgetting or restoring", path, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("opening database: %w", err)
+	}
+	return db, nil
 }
 
 func (s *forgetSession) close() {
