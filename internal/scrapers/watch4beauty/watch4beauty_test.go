@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -529,5 +531,83 @@ func TestListingCursorIsQueryEscaped(t *testing.T) {
 	}
 	if got[1] != "before=2026-06-09T02%3A00%3A00.000Z" {
 		t.Errorf("query = %q", got[1])
+	}
+}
+
+func TestListingPacesModelFetches(t *testing.T) {
+	const delay = 80 * time.Millisecond
+	issues := []issue{
+		{ID: 1, Title: "A", SimpleTitle: "a", Datetime: "2026-06-09T02:00:00.000Z", VideoPresent: 1},
+		{ID: 2, Title: "B", SimpleTitle: "b", Datetime: "2026-06-08T02:00:00.000Z", VideoPresent: 1},
+		{ID: 3, Title: "C", SimpleTitle: "c", Datetime: "2026-06-07T02:00:00.000Z", VideoPresent: 1},
+	}
+	var mu sync.Mutex
+	var stamps []time.Time
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/issues" {
+			_ = json.NewEncoder(w).Encode(issues)
+			return
+		}
+		mu.Lock()
+		stamps = append(stamps, time.Now())
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, "[]")
+	}))
+	defer ts.Close()
+
+	s := &Scraper{Client: ts.Client(), apiBase: ts.URL}
+	out := make(chan scraper.SceneResult, 10)
+	ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
+	s.runListingFrom(ctx, ts.URL+"/", scraper.ListOpts{Workers: 3, Delay: delay}, out, ts.URL+"/api")
+	close(out)
+
+	if len(stamps) != 3 {
+		t.Fatalf("model requests = %d, want 3", len(stamps))
+	}
+	sort.Slice(stamps, func(i, j int) bool { return stamps[i].Before(stamps[j]) })
+	for i := 1; i < len(stamps); i++ {
+		if gap := stamps[i].Sub(stamps[i-1]); gap < delay/2 {
+			t.Errorf("model requests %d and %d are %v apart, want them paced by ~%v", i-1, i, gap, delay)
+		}
+	}
+}
+
+// A cancelled run must return promptly and emit no performer-less scene.
+func TestListingPaceCancelEmitsNothing(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	issues := []issue{
+		{ID: 1, Title: "A", SimpleTitle: "a", Datetime: "2026-06-09T02:00:00.000Z", VideoPresent: 1},
+		{ID: 2, Title: "B", SimpleTitle: "b", Datetime: "2026-06-08T02:00:00.000Z", VideoPresent: 1},
+		{ID: 3, Title: "C", SimpleTitle: "c", Datetime: "2026-06-07T02:00:00.000Z", VideoPresent: 1},
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/issues" {
+			_ = json.NewEncoder(w).Encode(issues)
+			return
+		}
+		_, _ = fmt.Fprint(w, `[{"issue_id":1,"models":[{"model_id":1,"model_nickname":"X"}]}]`)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{Client: ts.Client(), apiBase: ts.URL}
+	out := make(chan scraper.SceneResult, 10)
+	done := make(chan struct{})
+	go func() {
+		s.runListingFrom(ctx, ts.URL+"/", scraper.ListOpts{Workers: 2, Delay: time.Hour}, out, ts.URL+"/api")
+		close(out)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("runListingFrom did not return after cancel")
+	}
+	for r := range out {
+		if r.Kind == scraper.KindScene && len(r.Scene.Performers) == 0 {
+			t.Errorf("emitted performer-less scene %q on cancel", r.Scene.Title)
+		}
 	}
 }

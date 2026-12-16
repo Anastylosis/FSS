@@ -254,7 +254,7 @@ A JSON → database → JSON round trip is lossless except for sub-second timest
 
 ### `fss forget [studio-url ...]`
 
-Removes studios from the store `fss scrape` writes to: the database when `db:` is configured or `--db` is passed, otherwise the JSON files in `out_dir`. **Nothing is removed without `--apply`**: the default is a dry run listing each studio with its scene, price-snapshot and run-record counts.
+Removes studios from the store `fss scrape` writes to: the database when `db:` is configured or `--db` is passed, otherwise the JSON files in `out_dir`. **Nothing is removed without `--apply`**: the default is a dry run listing each studio with its scene, price-snapshot and run-record counts. A dry run, `--restore` included, only reads: it never creates or upgrades the database. On a database written by an older fss it stops with an error instead; `--apply` upgrades the database first and then goes ahead (see [storage.md](storage.md#a-dry-run-only-reads)).
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
@@ -435,7 +435,7 @@ Each check is `ok`, `warn` or `FAIL`. Only a failure makes the exit code 1; the 
 - a configured `db:` and an `out_dir` that does not exist, since the export after a scrape creates it. An `out_dir` that exists but is not a directory or not writable is a failure, because that export would fail;
 - a configured database that does not exist yet (`scrape` or `import` creates it).
 
-A Stash you configured (`stash.url` or `stash.api_key` in the config file) that does not answer stays a failure; only the built-in default `http://localhost:9999` with nothing set not answering is a warning, as does a database that exists but cannot be opened (`store contents`, `junction foreign keys` and `vocabulary` report the error).
+A Stash you configured (`stash.url` or `stash.api_key` in the config file) that does not answer stays a failure; only the built-in default `http://localhost:9999` with nothing set not answering is a warning. A database that exists but cannot be opened is a failure too (`store contents`, `junction foreign keys` and `vocabulary` report the error).
 
 The `vocabulary` check counts entity rows nothing links to. `Save` deletes a scene's junction rows but never the shared `performers`/`tags`/`categories` rows they pointed at — the entity may still belong to another studio, and proving otherwise costs a full scan of the junction table, which is exactly what `Save`'s content-hash short-circuit exists to avoid (recording one new scene in a 59k-scene studio once issued about 296,000 statements). So they accumulate, and this is where they get cleared.
 
@@ -856,7 +856,7 @@ jq -c 'select(.status != "saved") | {studioUrl, status, reason}' out/fss-runs.js
 
 JSON is **always written** by the flat store — it is the backing format for incremental updates. Even if you request `--output csv` only, a JSON file is also created alongside it.
 
-**Important:** all scenes are collected in memory first, then the store is written at the end of the scrape. If you cancel mid-scrape (Ctrl+C), the scenes collected so far are still saved (`Partial save complete: N scenes`) and the run exits with code 3 (a second Ctrl+C aborts at once, without saving; fss says so on stderr after the first), but no page cursor is kept: the next run starts again at page 1 (see [Interrupted scrapes](#interrupted-scrapes)). For large sites (e.g. ~1750 pages), a scrape can take several minutes — use `--delay` to throttle requests and avoid being blocked. The progress line (`fetching: N / total scenes`) and the final `Done:` / `Partial save complete:` line both include elapsed wall-clock time. After that line, a finished target prints `  fill rates of N fresh: title 100%, date 98%, …` (share of the freshly scraped scenes with each field filled: title, date, performers, tags, duration, thumbnail, description, price); it is left out when nothing was collected. A silent site change that stores hundreds of undated or thumbnail-less scenes shows up here. With `--format json` the same counts are the target's `filled` object and the line goes to stderr. **`--delay` is the whole run's request spacing, not each worker's.** One shared limiter hands out one slot per delay to whichever goroutine asks next, so `--delay 500` means two requests a second no matter what `--workers` is set to. It used to be per worker, which meant eight workers at the 500ms default hit a site ~16 times a second — the shape of traffic a rate limit exists to stop. Raising `--workers` therefore no longer raises the request rate; it only decides how many requests may be in flight while the limiter allows them. If a site is slow rather than rate-limited, lower `--delay`.
+**Important:** all scenes are collected in memory first, then the store is written at the end of the scrape. If you cancel mid-scrape (Ctrl+C), the scenes collected so far are still saved (`Partial save complete: N scenes`) and the run exits with code 3 (a second Ctrl+C aborts at once, without saving; fss says so on stderr after the first), but no page cursor is kept: the next run starts again at page 1 (see [Interrupted scrapes](#interrupted-scrapes)). For large sites (e.g. ~1750 pages), a scrape can take several minutes — use `--delay` to throttle requests and avoid being blocked. The progress line (`fetching: N / total scenes`) and the final `Done:` / `Partial save complete:` line both include elapsed wall-clock time. After that line, a finished target prints `  fill rates of N fresh: title 100%, date 98%, …` (share of the freshly scraped scenes with each field filled, rounded down: title, date, performers, tags, duration, thumbnail, description, price); it is left out when nothing was collected. A silent site change that stores hundreds of undated or thumbnail-less scenes shows up here. With `--format json` the same counts are the target's `filled` object and the line goes to stderr. **`--delay` is the whole run's request spacing, not each worker's.** One shared limiter hands out one slot per delay to whichever goroutine asks next, so `--delay 500` means two requests a second no matter what `--workers` is set to. It used to be per worker, which meant eight workers at the 500ms default hit a site ~16 times a second — the shape of traffic a rate limit exists to stop. Raising `--workers` therefore no longer raises the request rate; it only decides how many requests may be in flight while the limiter allows them. If a site is slow rather than rate-limited, lower `--delay`.
 
 ### CSV
 
@@ -1097,8 +1097,9 @@ The data directory is created automatically if it doesn't exist. When `--db` is 
 
 ### Schema
 
-Twelve tables (three core + six junction/lookup + one metadata + the run
-history + `schema_version`), at schema version 13. Inspect with any SQLite client (`sqlite3`, DB Browser for
+Twelve tables in a new database (three core + six junction/lookup + one metadata + the run
+history + `schema_version`), at schema version 13; `run_acks` and `forgotten_studios` are added
+the first time they are used. Inspect with any SQLite client (`sqlite3`, DB Browser for
 SQLite, DBeaver, Datasette, …). Migrations run automatically on open.
 
 **`scenes`** — one row per scene. Primary key is **`(id, site_id, studio_url)`**:

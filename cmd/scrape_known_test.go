@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,4 +79,48 @@ func TestKnownLookups(t *testing.T) {
 			t.Errorf("ids=%v keys=%v retry=%d", ids, keys, retry)
 		}
 	})
+}
+
+// Only an incremental run may hand the scraper stored IDs: a full or refresh
+// walk that stopped early would drop every scene it did not reach, with the
+// collapse guards off.
+func TestScrapeFullAndRefreshPassNoKnownLookups(t *testing.T) {
+	now := time.Now().UTC()
+	marked := models.Scene{ID: "7", SiteID: "a", Title: "M", URL: "u3", ScrapedAt: now, FirstSeenAt: now, DetailMissing: true}
+	cases := map[string][]models.Scene{
+		"single site": {{ID: "5", SiteID: "a", Title: "A", URL: "u1", ScrapedAt: now}, marked},
+		"multi site":  {{ID: "5", SiteID: "a", Title: "A", URL: "u1", ScrapedAt: now}, {ID: "6", SiteID: "b", Title: "B", URL: "u2", ScrapedAt: now}, marked},
+	}
+	modes := map[string]func(context.Context, scraper.StudioScraper, store.Store, string, scraper.ListOpts, bool, sceneOverrides) ([]models.Scene, coverage, error){
+		"full": scrapeAll, "refresh": scrapeRefresh,
+	}
+	for cname, scenes := range cases {
+		for mname, run := range modes {
+			t.Run(cname+"/"+mname, func(t *testing.T) {
+				url := "https://example.com/no-known/" + strings.ReplaceAll(cname, " ", "-") + "/" + mname
+				st := store.NewFlat(t.TempDir(), []string{"json"})
+				if err := st.Save(store.KeyFor(url), scenes); err != nil {
+					t.Fatal(err)
+				}
+				var codes []string
+				ev := newRunEvents(func(typ string, _ bool, r any, _ *jsonError) {
+					if w, ok := r.(scrapeWarningResult); ok && typ == lineWarning {
+						codes = append(codes, w.Code)
+					}
+				}, nil)
+				sc := &optsScraper{}
+				var buf bytes.Buffer
+				ctx := withRunIO(context.Background(), &buf, &buf, false, ev)
+				if _, _, err := run(ctx, sc, st, url, scraper.ListOpts{}, true, sceneOverrides{}); err != nil {
+					t.Fatal(err)
+				}
+				if sc.opts.KnownIDs != nil || sc.opts.KnownScenes != nil {
+					t.Errorf("KnownIDs = %v, KnownScenes = %v, want both nil", sc.opts.KnownIDs, sc.opts.KnownScenes)
+				}
+				if strings.Contains(buf.String(), "stored scenes span") || strings.Contains(buf.String(), "retrying") || len(codes) != 0 {
+					t.Errorf("output %q, warning codes %v: want no multi_site or detail_retry notice", buf.String(), codes)
+				}
+			})
+		}
+	}
 }

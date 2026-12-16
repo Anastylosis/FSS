@@ -410,7 +410,7 @@ func (idx *SceneIndex) Match(filename string, fileDurationSec float64) MatchResu
 	}
 
 	// Pass 1: match against original titles.
-	if r := matchAgainst(idx.byTitle, idx.titleSubstrIdx, norm, fileDurationSec, 0.5, false); r.Confidence != MatchNone {
+	if r := matchAgainst(idx.byTitle, idx.titleSubstrIdx, norm, fileDurationSec, titleWordMinRatio, false); r.Confidence != MatchNone {
 		return r
 	}
 
@@ -419,7 +419,7 @@ func (idx *SceneIndex) Match(filename string, fileDurationSec float64) MatchResu
 	// sanitized title index might match.
 	sanitized := stripNoise(norm)
 	if sanitized != "" {
-		if r := matchAgainst(idx.byTitleSanitized, idx.sanitizedSubstrIdx, sanitized, fileDurationSec, 0.5, false); r.Confidence != MatchNone {
+		if r := matchAgainst(idx.byTitleSanitized, idx.sanitizedSubstrIdx, sanitized, fileDurationSec, titleWordMinRatio, false); r.Confidence != MatchNone {
 			return r
 		}
 	}
@@ -578,6 +578,9 @@ func scenesCompatible(a, b models.Scene) bool {
 	}
 	return true
 }
+
+// titleWordMinRatio is the share of filename words a title must cover in passes 1 and 2.
+const titleWordMinRatio = 0.5
 
 const durationTolerancePct = 0.10
 const durationToleranceMin = 30.0

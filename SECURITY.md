@@ -61,6 +61,8 @@ The implementation is `internal/mediafetch`: `ValidateURL` enforces the scheme a
 
 **Stash-box.** The stashbox scraper sends the `api_key` of each `stashbox:` entry in `config.yaml` as an `ApiKey` header, and only to that entry's configured GraphQL endpoint: a URL is handled only when its host matches a configured entry. The key is replaced with `[redacted]` in GraphQL error messages. Like the Stash key, it sits in the config file in plain text.
 
+**Error output.** The final `Error:` line on stderr masks the query string of any URL carried by a `*url.Error` in the error chain, as JSON mode does for `error.message`; the path is kept. The per-scene `warning:` lines and `error scraping` lines of `fss scrape` are masked the same way. Debug output (`-d`, `-dd`, `-ddd`) is opt-in diagnostics and is not redacted: do not paste it into a public issue unreviewed.
+
 **Site cookies.** `site_cookies` (or `--site-cookie`) supplies a `Cookie` header that you copied from your own browser, for the few hosts that refuse an anonymous request; fss neither obtains nor refreshes one. It is sent only on requests of the scraper whose ID it is set for, and a value containing a newline is rejected so it cannot inject a second header. A session cookie is a credential: treat the config file as you would one holding `api_key`. Recorded exchanges (`FSS_RECORD_DIR`) scrub cookies before writing to disk.
 
 ## Release signing

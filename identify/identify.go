@@ -289,6 +289,9 @@ func WriteReport(dir string, results []Result) error {
 	return writeShared(filepath.Join(dir, "fss-report.txt"), []byte(sb.String()))
 }
 
+// sharedFileMode is the sidecar mode before the umask.
+const sharedFileMode = 0o644
+
 // writeShared writes atomically with mode 0644 less the umask: a media server
 // reading the sidecars usually runs as another user.
 func writeShared(path string, data []byte) error {
@@ -296,7 +299,7 @@ func writeShared(path string, data []byte) error {
 	var err error
 	for i := 0; i < 100; i++ {
 		tmp := fmt.Sprintf("%s.%d.tmp", path, time.Now().UnixNano()+int64(i))
-		f, err = os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		f, err = os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, sharedFileMode)
 		if !os.IsExist(err) {
 			break
 		}

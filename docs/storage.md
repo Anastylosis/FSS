@@ -545,6 +545,28 @@ the run history, so a kill between them leaves a studio that restore still sees
 as present and whose runs are still there to merge; the other order lost the
 runs of a studio restore then skipped.
 
+### A dry run only reads
+
+A dry run, of a forget, `--all` or `--restore`, opens the database the way
+read-only commands do (`store.OpenSQLiteExisting`, see Moving between stores):
+no migration, no lock file, no `-wal`/`-shm` left behind, and a database that
+does not exist is an error, not a new file. It creates no trash folder, writes
+no `removed.log`, and probes free space with a filesystem query that creates
+nothing. A dry run of the JSON store only reads `out_dir`.
+
+Unlike the read-only commands, a dry run does not fall back to migrating a
+database older than this fss. It stops with an error that says `--apply`
+upgrades it first. Reading the old schema as it is would be wrong: before
+migration 12 there is no `scrape_runs` table, and until migrations 9 and 10
+have run some studio URLs are not canonical, so the counts would fail or name
+the wrong studios.
+Migrating a temporary copy would write a file as large as the database, and a
+copy of a database another fss is writing can be torn. The one exception is
+the preview `--all --apply` shows before asking for `DELETE`: it belongs to a
+run that writes, so it opens the database as that run will, migration
+included. `TestForgetDryRunLeavesAnOldSchemaAlone` and the other tests in
+`cmd/forget_dryrun_test.go` pin this.
+
 ### Restore
 
 Restore is not an import merge. Merging a trashed studio over one that was

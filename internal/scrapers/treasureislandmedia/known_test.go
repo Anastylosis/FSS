@@ -87,3 +87,52 @@ func TestKnownScenesNoNews(t *testing.T) {
 		t.Errorf("scenes = %v, stopped = %v, page 2 fetched = %v; want none, true, false", got, stopped, page2)
 	}
 }
+
+func TestKnownScenesMidPageKeepsNewOnes(t *testing.T) {
+	// Page order [known, new, known]: the listing has only two scenes, so the
+	// known pair brackets the new one via a three-card page.
+	orig := baseURL
+	defer func() { baseURL = orig }()
+	var page2 atomic.Bool
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/scenes":
+			if r.URL.Query().Get("page") == "1" {
+				_, _ = fmt.Fprint(w, `<html><body><div class="view-content">
+<a href="/scenes/a">a</a><a href="/scenes/b">b</a><a href="/scenes/c">c</a></div></body></html>`)
+			} else {
+				page2.Store(true)
+				_, _ = fmt.Fprint(w, listingHTML())
+			}
+		case "/scenes/a":
+			_, _ = fmt.Fprint(w, detailHTML("TIMFUCK", "a", "A", "1", "2026-06-20T07:00:00.000Z", "x"))
+		case "/scenes/b":
+			_, _ = fmt.Fprint(w, detailHTML("TIMFUCK", "b", "B", "2", "2026-06-21T07:00:00.000Z", "x"))
+		case "/scenes/c":
+			_, _ = fmt.Fprint(w, detailHTML("TIMFUCK", "c", "C", "3", "2026-06-22T07:00:00.000Z", "x"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+	baseURL = ts.URL
+	ch, err := (&Scraper{Client: ts.Client()}).ListScenes(context.Background(), "studioURL", scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "timfuck", ID: "1"}: true, {SiteID: "timfuck", ID: "3"}: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	stops := 0
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			got = append(got, r.Scene.ID)
+		case scraper.KindStoppedEarly:
+			stops++
+		}
+	}
+	if len(got) != 1 || got[0] != "2" || stops != 1 || page2.Load() {
+		t.Errorf("scenes = %v, stops = %d, page 2 fetched = %v; want [2], 1, false", got, stops, page2.Load())
+	}
+}

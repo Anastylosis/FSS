@@ -106,16 +106,15 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return
 		}
 
+		// The stop is page-complete, like scraper.Paginate: a pinned or re-dated
+		// known scene can sit ahead of new ones on the same page.
+		hitKnown := false
 		for _, hit := range result.Hits.Hits {
 			scene := hitToScene(hit.Source, studioURL, s.cfg, now)
 			// One studio URL can list several sites' scenes, so match on the site too.
 			if opts.Known(scene.SiteID, scene.ID) {
-				scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+				hitKnown = true
+				continue
 			}
 
 			select {
@@ -123,6 +122,14 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 			case <-ctx.Done():
 				return
 			}
+		}
+		if hitKnown {
+			scraper.Debugf(1, "%s: page %d reached stored scenes, stopping", s.cfg.SiteID, page)
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 
 		lastHit := result.Hits.Hits[len(result.Hits.Hits)-1]

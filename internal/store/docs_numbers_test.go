@@ -44,9 +44,9 @@ func TestDocsNumbersMatchCode(t *testing.T) {
 		{"docs/storage.md", "after the <N> s busy timeout", `after the\s+(\d+) s busy timeout`, func() int { return busyTimeoutMS / 1000 }},
 		{"docs/storage.md", "with a <N> ms busy timeout", `with a\s+(\d+) ms busy timeout`, func() int { return int(checkpointWait.Milliseconds()) }},
 		{"docs/metadata.md", "The newest <N> runs per studio are kept", `newest (\d+) runs per studio are kept`, func() int { return RunsKeptPerStudio }},
-		{"docs/metadata.md", "a few more than <N>", `more\s+than (\d+)\.`, func() int { return RunsKeptPerStudio }},
+		{"docs/metadata.md", "a few more than <N>", `a few more\s+than (\d+)\.`, func() int { return RunsKeptPerStudio }},
 		{"docs/usage.md", "the newest <N> rows per studio are kept", `newest (\d+) rows per studio are kept`, func() int { return RunsKeptPerStudio }},
-		{"docs/usage.md", "<Twelve> tables (three core", `(\w+) tables \(three core`, freshTables},
+		{"docs/usage.md", "<Twelve> tables in a new database (three core", `(\w+) tables in a new database \(three core`, freshTables},
 	}
 	for _, c := range cases {
 		b, err := os.ReadFile(filepath.Join("..", "..", c.file))

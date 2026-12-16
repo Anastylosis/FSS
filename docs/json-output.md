@@ -46,7 +46,7 @@ Branch on `code`. The `message` is for people and its wording can change.
 
 | `code` | Meaning | Usual next step |
 |---|---|---|
-| `invalid_args` | Bad flag, argument or flag combination; also an input path that does not exist (`identify`'s video directory, or the `--json` file of `identify`, `compare`, `stash import` and `creators suggest`) | Fix the invocation |
+| `invalid_args` | Bad flag, argument or flag combination; also an input path that does not exist (`identify`'s video directory, or a scene source of `identify`, `compare`, `stash import`, `creators suggest` and `scenes`: a missing `--json` file, `--dir`, `--db` file or default `out_dir`) | Fix the invocation |
 | `config` | The config file could not be loaded; for `creators`, also an unreadable `creators.d` | Check `fss config path`, or the files in `creators.d` |
 | `unsupported_url` | No scraper handles the URL | `fss check` / `fss detect` |
 | `transport` | A page never arrived (network failure or any HTTP error status, 404 included). See `httpStatus` | Retry later, raise `--delay` |
@@ -384,8 +384,9 @@ carries the same facts); warnings still go to stderr. It never prompts. Without
 
 Failures: an unreachable Stash is `error.code: "stash_unreachable"`; a bad
 `--fields` value or a `--performer`/`--studio` Stash does not have is
-`invalid_args`. When `--apply` finishes with failed scenes, or is interrupted,
-the exit code is non-zero, `ok` is `false`, and `result` is still filled in.
+`invalid_args`. When `--apply` finishes with failed or `partial` scenes (error
+code `error`), or is interrupted, the exit code is non-zero, `ok` is `false`,
+and `result` is still filled in; each scene keeps its own `status`.
 
 ## identify
 
@@ -452,11 +453,14 @@ empty files (shortened to three of its eight files):
 
 Unmatched, ambiguous and skipped files are results, not failures: the exit code
 is 0. A `failed` file is a failure: every file is still processed and the report
-is still written, then the run exits 1 with `ok: false`, `error.code: "error"`
-and `result` filled in. A bad scene source, a directory with no videos or an unreadable directory
+is written when the directory allows it, then the run exits 1 with `ok: false`,
+`error.code: "error"` and `result` filled in. When the report cannot be written
+either, the error message names the `.nfo` failures first and the report failure
+after them. A bad scene source, a directory with no videos or an unreadable directory
 is an error envelope with `result: null`. `--db` together with `--json`/`--dir`,
-a video directory that does not exist and a `--json` file that does not exist
-are `invalid_args`; a directory with no videos, any other unreadable source or
+a video directory that does not exist and a scene source that does not exist
+(a `--json` file, `--dir`, `--db` file or default `out_dir`; the same for `compare`,
+`stash import`, `creators suggest` and `scenes`) are `invalid_args`; a directory with no videos, any other unreadable source or
 directory, and a failed write of `fss-report.txt` are `error`. None of them is
 `transport`, which is for pages that never arrived. An interrupted run exits 3 with
 `error.code: "interrupted"`, `result.interrupted: true`, `processed` below

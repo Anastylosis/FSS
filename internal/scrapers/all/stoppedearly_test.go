@@ -13,7 +13,7 @@ import (
 // A scraper that skips scenes found in opts.KnownIDs must send
 // scraper.StoppedEarly(), or `fss scrape` reads the small incremental result as
 // a coverage collapse and warns on every run (cmd/scrape_merge.go). Packages
-// using scraper.Paginate get the signal from it.
+// using scraper.Paginate or scraper.Crawl get the signal from it.
 func TestScrapersSkippingKnownIDsReportStoppedEarly(t *testing.T) {
 	root := filepath.Join("..")
 	dirs, err := os.ReadDir(root)
@@ -48,7 +48,7 @@ func TestScrapersSkippingKnownIDsReportStoppedEarly(t *testing.T) {
 						break
 					}
 					switch sel.Sel.Name {
-					case "StoppedEarly", "Paginate":
+					case "StoppedEarly", "Paginate", "Crawl":
 						reports = true
 					case "Known":
 						usesKnown = true
@@ -58,7 +58,7 @@ func TestScrapersSkippingKnownIDsReportStoppedEarly(t *testing.T) {
 			})
 		}
 		if usesKnown && !reports {
-			t.Errorf("%s reads opts.KnownIDs but never sends scraper.StoppedEarly() (and does not use scraper.Paginate)", d.Name())
+			t.Errorf("%s reads opts.KnownIDs but never sends scraper.StoppedEarly() (and does not use scraper.Paginate or scraper.Crawl)", d.Name())
 		}
 	}
 }

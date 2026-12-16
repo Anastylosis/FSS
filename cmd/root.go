@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -83,6 +84,12 @@ func warnsUnknownLanguage(tag string, explicit bool, resolved string) bool {
 	return base != i18n.SourceLanguage
 }
 
+// writeRootError prints the final error line with URL query strings masked,
+// the rule JSON mode applies through toJSONError.
+func writeRootError(w io.Writer, err error) {
+	_, _ = fmt.Fprintf(w, "Error: %v\n", httpx.RedactError(err))
+}
+
 // Execute runs the root command and exits non-zero on failure.
 func Execute() {
 	tag, explicit := resolveLanguage()
@@ -97,7 +104,7 @@ func Execute() {
 			if jsonFromArgs(os.Args[1:]) {
 				writePreRunEnvelope(os.Stdout, errorCommandName(rootCmd, os.Args[1:]), classifyPreRun(err))
 			}
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			writeRootError(os.Stderr, err)
 		}
 		os.Exit(exitCodeOf(err))
 	}

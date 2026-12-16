@@ -80,6 +80,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	now := time.Now().UTC()
 	base := studioURL
+	expect := isWholeChannel(studioURL)
 	scraper.Paginate(ctx, opts, "pornhub", out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		pageURL, err := buildPageURL(base, page)
 		if err != nil {
@@ -118,8 +119,20 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		for i, item := range items {
 			scenes[i] = toScene(studioURL, item, now)
 		}
-		return scraper.PageResult{Scenes: scenes, Total: total}, nil
+		return scraper.PageResult{Scenes: scenes, Total: total, ExpectScenes: expect}, nil
 	})
+}
+
+// isWholeChannel reports whether studioURL is a channel's unfiltered listing,
+// the one mode that is never empty. A model or pornstar may have no videos,
+// and an operator's filter may match none.
+func isWholeChannel(studioURL string) bool {
+	u, err := url.Parse(studioURL)
+	if err != nil || u.RawQuery != "" {
+		return false
+	}
+	m := listingRe.FindStringSubmatch(u.Path)
+	return m != nil && m[1] == "channels"
 }
 
 // isNotFound reports whether err is the listing answering 404.

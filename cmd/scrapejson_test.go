@@ -263,4 +263,16 @@ func TestFillRateLine(t *testing.T) {
 	if got := fillRateLine(c); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
+
+	// Percentages round down, and the denominator is the fresh count, not stored.
+	c = coverage{fresh: 3, stored: 10}
+	c.filled.Title = 2
+	if got := fillRateLine(c); !strings.Contains(got, "title 66%") {
+		t.Errorf("2 of 3: %q, want title 66%%", got)
+	}
+	c = coverage{fresh: 1000, stored: 7}
+	c.filled.Title = 999
+	if got := fillRateLine(c); !strings.Contains(got, "title 99%") {
+		t.Errorf("999 of 1000: %q, want title 99%%", got)
+	}
 }

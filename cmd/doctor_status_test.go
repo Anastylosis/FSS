@@ -260,6 +260,33 @@ func TestStashCheckUnreachableConfiguredURLFails(t *testing.T) {
 	}
 }
 
+// A cancelled context fails the probe without a request, so the result does
+// not depend on whether anything listens on the default port.
+func TestStashCheckDefaultURLRule(t *testing.T) {
+	cases := []struct {
+		name string
+		yml  string
+		want string
+	}{
+		{"nothing set", "", statusWarn},
+		{"api key only, url left at the default", "stash:\n  api_key: k\n", statusFail},
+		{"url explicitly the default", "stash:\n  url: http://localhost:9999\n", statusFail},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := stashConfigFrom(t, tc.yml)
+			if c.Stash.URL != defaultStashURL {
+				t.Fatalf("url = %q, want the default", c.Stash.URL)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			if _, got := stashCheck(ctx, c, stashOpts{}); got != tc.want {
+				t.Errorf("status = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestDoctorConfigFileFoundInConfigDirs(t *testing.T) {
 	t.Cleanup(xdg.Reload)
 	dirs := t.TempDir()
