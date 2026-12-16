@@ -21,6 +21,8 @@ const (
 	siteBase = "https://www.watch4beauty.com"
 	apiBase  = siteBase + "/api"
 	pageSize = 50
+
+	defaultWorkers = 4
 )
 
 var (
@@ -80,10 +82,7 @@ func (s *Scraper) runListing(ctx context.Context, studioURL string, opts scraper
 
 func (s *Scraper) runListingFrom(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, base string) {
 	now := time.Now().UTC()
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+	workers := scraper.WorkerCount(opts, defaultWorkers)
 
 	var before string
 
@@ -131,7 +130,7 @@ func (s *Scraper) runListingFrom(ctx context.Context, studioURL string, opts scr
 				sem <- struct{}{}
 				defer func() { <-sem }()
 
-				if ctx.Err() != nil {
+				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
 
@@ -145,6 +144,10 @@ func (s *Scraper) runListingFrom(ctx context.Context, studioURL string, opts scr
 		}
 
 		wg.Wait()
+		// Cancelled workers leave scenes without performers; do not emit them.
+		if ctx.Err() != nil {
+			return
+		}
 
 		for _, r := range results {
 			if opts.KnownIDs != nil && opts.KnownIDs[r.scene.ID] {

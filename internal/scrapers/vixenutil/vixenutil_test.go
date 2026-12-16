@@ -443,3 +443,40 @@ func TestUpcomingScenesAreSkipped(t *testing.T) {
 		t.Errorf("known run: scenes = %v, stopped = %v, want none and stopped", ids, stopped)
 	}
 }
+
+func TestUpcomingScenesAreSkippedOnPerformerPage(t *testing.T) {
+	up := testNode("600", "Not Out Yet", "not-out-yet", "2099-01-01T00:00:00.000Z", []string{"Star"})
+	up.IsUpcoming = true
+	out := testNode("601", "Released", "released", "2026-03-01T00:00:00.000Z", []string{"Star"})
+	perfHTML := makePerformerJSON([]node{up, out}, 2)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, perfHTML)
+	}))
+	defer ts.Close()
+
+	run := func(known map[string]bool) (ids []string, stopped bool) {
+		s := New(SiteConfig{SiteID: "testsite", Domain: "example.com", StudioName: "Test"})
+		s.base = ts.URL
+		ch, err := s.ListScenes(context.Background(), ts.URL+"/performers/star", scraper.ListOpts{KnownIDs: known})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for r := range ch {
+			switch r.Kind {
+			case scraper.KindScene:
+				ids = append(ids, r.Scene.ID)
+			case scraper.KindStoppedEarly:
+				stopped = true
+			}
+		}
+		return ids, stopped
+	}
+
+	if ids, _ := run(nil); len(ids) != 1 || ids[0] != "601" {
+		t.Errorf("scenes = %v, want only [601]", ids)
+	}
+	if ids, stopped := run(map[string]bool{"601": true}); len(ids) != 0 || !stopped {
+		t.Errorf("known run: scenes = %v, stopped = %v, want none and stopped", ids, stopped)
+	}
+}
