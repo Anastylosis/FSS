@@ -18,7 +18,25 @@ func pageKey(scenes []models.Scene) string {
 	for i, sc := range scenes {
 		ids[i] = sc.ID
 	}
-	return strings.Join(ids, "\x00")
+	return idsKey(ids)
+}
+
+func idsKey(ids []string) string { return strings.Join(ids, "\x00") }
+
+// recentPages holds the keys of the last repeatWindow pages, for the repeat
+// guard Paginate and Crawl share.
+type recentPages []string
+
+// repeats reports whether key matches a remembered page, and remembers it if not.
+func (r *recentPages) repeats(key string) bool {
+	if key != "" && slices.Contains(*r, key) {
+		return true
+	}
+	*r = append(*r, key)
+	if len(*r) > repeatWindow {
+		*r = (*r)[1:]
+	}
+	return false
 }
 
 // paginateSafetyCap is the maximum number of pages Paginate will fetch before
@@ -89,7 +107,7 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 	fetchPage func(ctx context.Context, page int) (PageResult, error),
 ) {
 	progressSent := false
-	var recentKeys []string
+	var recentKeys recentPages
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
 			return
@@ -134,16 +152,11 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 		// one scene at the top of every page. (Skipped for empty Continue
 		// pages, which carry no IDs to compare.)
 		if len(result.Scenes) > 0 {
-			key := pageKey(result.Scenes)
-			if key != "" && slices.Contains(recentKeys, key) {
+			if recentKeys.repeats(pageKey(result.Scenes)) {
 				Debugf(1, "%s: page %d repeats a recent page's scenes, stopping", siteID, page)
 				_, _ = fmt.Fprintf(warnWriter, "[warn] %s: page %d repeats the scenes of an earlier page, so the walk stopped there; "+
 					"the site may be ignoring the page number, and scenes past this page were not fetched.\n", siteID, page)
 				return
-			}
-			recentKeys = append(recentKeys, key)
-			if len(recentKeys) > repeatWindow {
-				recentKeys = recentKeys[1:]
 			}
 		}
 

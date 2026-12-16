@@ -407,6 +407,24 @@ func TestCrawl_expectScenesOnEmptyFirstPage(t *testing.T) {
 	}
 }
 
+func TestCrawl_onlyPageOneReadsExpectScenes(t *testing.T) {
+	cfg := CrawlConfig[tcard]{
+		SiteID: "site", Workers: 1,
+		CardID: func(c tcard) string { return c.id },
+		ListPage: func(_ context.Context, page int) (CrawlPage[tcard], error) {
+			if page == 1 {
+				return CrawlPage[tcard]{Cards: cards("1")}, nil
+			}
+			return CrawlPage[tcard]{ExpectScenes: true}, nil
+		},
+		Detail: func(_ context.Context, c tcard) (models.Scene, error) { return models.Scene{ID: c.id}, nil },
+	}
+	got := runCrawl(context.Background(), ListOpts{}, cfg)
+	if countKind(got, KindError) != 0 || len(sceneIDs(got)) != 1 {
+		t.Errorf("results %+v, want scene 1 and no error", got)
+	}
+}
+
 func TestCrawl_progressOnceFirst(t *testing.T) {
 	cfg := CrawlConfig[tcard]{
 		SiteID: "site", Workers: 1,
@@ -437,6 +455,11 @@ func TestCrawl_listingErrorEndsWalk(t *testing.T) {
 	got := runCrawl(context.Background(), ListOpts{}, cfg)
 	if countKind(got, KindError) != 1 || len(sceneIDs(got)) != 1 {
 		t.Errorf("results %+v", got)
+	}
+	for _, r := range got {
+		if r.Kind == KindError && !strings.HasPrefix(r.Err.Error(), "page 2: ") {
+			t.Errorf("listing error %q, want it wrapped as page 2", r.Err)
+		}
 	}
 }
 
@@ -499,13 +522,17 @@ func TestCrawl_cancelMidDetail(t *testing.T) {
 	before := runtime.NumGoroutine()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ids := make([]string, 10)
+	// Every worker is inside Detail before the cancel, so each one then
+	// races its send against ctx.Done: a worker that skips the ctx check
+	// wins that race about half the time, and all of them losing is 1 in 2^16.
+	const workers = 16
+	ids := make([]string, workers)
 	for i := range ids {
 		ids[i] = fmt.Sprint(i)
 	}
-	inDetail := make(chan struct{}, 10)
+	inDetail := make(chan struct{}, workers)
 	cfg := CrawlConfig[tcard]{
-		SiteID: "site", Workers: 3,
+		SiteID: "site", Workers: workers,
 		CardID: func(c tcard) string { return c.id },
 		ListPage: func(_ context.Context, page int) (CrawlPage[tcard], error) {
 			return CrawlPage[tcard]{Cards: cards(ids...), Done: true}, nil
@@ -523,7 +550,9 @@ func TestCrawl_cancelMidDetail(t *testing.T) {
 		defer close(out)
 		Crawl(ctx, ListOpts{}, out, cfg)
 	}()
-	<-inDetail
+	for range workers {
+		<-inDetail
+	}
 	cancel()
 	var got []SceneResult
 	for r := range out {
@@ -538,4 +567,175 @@ func TestCrawl_cancelMidDetail(t *testing.T) {
 		t.Errorf("scenes sent after cancel: %+v", got)
 	}
 	waitGoroutines(t, before)
+}
+
+func captureWarn(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var warned bytes.Buffer
+	warnWriter = &warned
+	t.Cleanup(func() { warnWriter = os.Stderr })
+	return &warned
+}
+
+// pagedConfig serves pages[n-1] for page n; past the end it serves an empty page.
+func pagedConfig(calls *atomic.Int32, pages ...CrawlPage[tcard]) CrawlConfig[tcard] {
+	return CrawlConfig[tcard]{
+		SiteID: "site", Workers: 1,
+		CardID: func(c tcard) string { return c.id },
+		ListPage: func(_ context.Context, page int) (CrawlPage[tcard], error) {
+			calls.Add(1)
+			if page > len(pages) {
+				return CrawlPage[tcard]{}, nil
+			}
+			return pages[page-1], nil
+		},
+		Detail: func(_ context.Context, c tcard) (models.Scene, error) { return models.Scene{ID: c.id}, nil },
+	}
+}
+
+// A pinned scene that is a page's only surviving card is not a repeat: only a
+// page whose ordered IDs match a recent page's is.
+func TestCrawl_repeatIsAnExactPageMatch(t *testing.T) {
+	pages := []CrawlPage[tcard]{
+		{Cards: cards("pin", "1"), Raw: 3},
+		{Cards: cards("pin"), Raw: 3},
+		{Cards: cards("pin", "3"), Raw: 3, Done: true},
+	}
+	warned := captureWarn(t)
+	var calls atomic.Int32
+	got := runCrawl(context.Background(), ListOpts{}, pagedConfig(&calls, pages...))
+	if ids := sceneIDs(got); !slices.Equal(ids, []string{"1", "3", "pin"}) || warned.Len() != 0 {
+		t.Errorf("full walk: scenes = %v, warn = %q", ids, warned.String())
+	}
+
+	cfg := pagedConfig(&calls, pages...)
+	cfg.EndOnAllKnownPage = true
+	got = runCrawl(context.Background(), ListOpts{KnownIDs: map[string]bool{"pin": true}}, cfg)
+	if ids := sceneIDs(got); !slices.Equal(ids, []string{"1", "3"}) || warned.Len() != 0 {
+		t.Errorf("pinned known scene: scenes = %v, warn = %q", ids, warned.String())
+	}
+
+	// An A,B,A cycle is still a repeat.
+	calls.Store(0)
+	got = runCrawl(context.Background(), ListOpts{}, pagedConfig(&calls,
+		CrawlPage[tcard]{Cards: cards("1", "2")}, CrawlPage[tcard]{Cards: cards("3")}, CrawlPage[tcard]{Cards: cards("1", "2")}))
+	if calls.Load() != 3 || !strings.Contains(warned.String(), "page 3 repeats") || len(sceneIDs(got)) != 3 {
+		t.Errorf("cycle: calls = %d, warn = %q, scenes %v", calls.Load(), warned.String(), sceneIDs(got))
+	}
+}
+
+func TestCrawl_cardsSeenInWalkAreSkipped(t *testing.T) {
+	f := &crawlFixture{pages: [][]tcard{cards("1", "1", "2"), cards("2", "1"), cards("3", "2")}}
+	warned := captureWarn(t)
+	got := runCrawl(context.Background(), ListOpts{}, f.config())
+	slices.Sort(f.details)
+	if !slices.Equal(f.details, []string{"1", "2", "3"}) || len(got) != 3 {
+		t.Errorf("details = %v, results %+v, want each card once", f.details, got)
+	}
+	// Page 2 holds only seen cards but is no repeat, so the walk goes on.
+	if f.listCalls.Load() != 3 || warned.Len() != 0 {
+		t.Errorf("listing calls = %d, warn = %q", f.listCalls.Load(), warned.String())
+	}
+
+	// Seen cards are not known: a page of them does not stop the walk...
+	f = &crawlFixture{pages: [][]tcard{cards("1", "2"), cards("2", "1", "3")}}
+	got = runCrawl(context.Background(), ListOpts{KnownIDs: map[string]bool{"x": true}}, f.config())
+	if countKind(got, KindStoppedEarly) != 0 || len(sceneIDs(got)) != 3 {
+		t.Errorf("results %+v", got)
+	}
+
+	// ...but with a newly known card they count toward an all-known page.
+	f = &crawlFixture{pages: [][]tcard{cards("9", "1"), cards("1", "8"), cards("2")}}
+	cfg := f.config()
+	cfg.EndOnAllKnownPage = true
+	got = runCrawl(context.Background(), ListOpts{KnownIDs: map[string]bool{"9": true, "8": true}}, cfg)
+	if f.listCalls.Load() != 2 || countKind(got, KindStoppedEarly) != 1 || !slices.Equal(sceneIDs(got), []string{"1"}) {
+		t.Errorf("listing calls = %d, results %+v", f.listCalls.Load(), got)
+	}
+}
+
+func TestCrawl_repeatPastTotalIsQuiet(t *testing.T) {
+	for _, tc := range []struct {
+		total int
+		warn  bool
+	}{{4, false}, {10, true}, {0, true}} {
+		warned := captureWarn(t)
+		var calls atomic.Int32
+		got := runCrawl(context.Background(), ListOpts{}, pagedConfig(&calls,
+			CrawlPage[tcard]{Cards: cards("1", "2"), Total: tc.total},
+			CrawlPage[tcard]{Cards: cards("3", "4")},
+			CrawlPage[tcard]{Cards: cards("3", "4")}))
+		if len(sceneIDs(got)) != 4 || countKind(got, KindError) != 0 || calls.Load() != 3 {
+			t.Errorf("total %d: calls %d, results %+v", tc.total, calls.Load(), got)
+		}
+		if (warned.Len() > 0) != tc.warn {
+			t.Errorf("total %d: warn = %q, want warning %v", tc.total, warned.String(), tc.warn)
+		}
+	}
+}
+
+func TestCrawl_pagesWithNoUsableCardEndTheWalk(t *testing.T) {
+	var calls atomic.Int32
+	cfg := pagedConfig(&calls)
+	cfg.ListPage = func(context.Context, int) (CrawlPage[tcard], error) {
+		calls.Add(1)
+		return CrawlPage[tcard]{Raw: 5}, nil
+	}
+	got := runCrawl(context.Background(), ListOpts{}, cfg)
+	if calls.Load() != 3 || len(got) != 1 || got[0].Kind != KindError ||
+		Classify(got[0].Err) != FailureParse || !strings.HasPrefix(got[0].Err.Error(), "page 3: ") {
+		t.Errorf("listing calls = %d, results %+v, want 3 calls and one page-3 parse error", calls.Load(), got)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		pages   []CrawlPage[tcard]
+		wantErr bool
+	}{
+		{"two empty pages then cards", []CrawlPage[tcard]{{Cards: cards("1")}, {Raw: 2}, {Raw: 2}, {Cards: cards("2"), Done: true}}, false},
+		{"empty Done page after cards", []CrawlPage[tcard]{{Cards: cards("1")}, {Raw: 2, Done: true}}, false},
+		{"third empty page in a row is Done", []CrawlPage[tcard]{{Cards: cards("1")}, {Raw: 2}, {Raw: 2}, {Raw: 2, Done: true}}, true},
+		{"page 1 Done, ExpectScenes", []CrawlPage[tcard]{{Raw: 2, Done: true, ExpectScenes: true}}, true},
+		{"page 1 Done, no ExpectScenes", []CrawlPage[tcard]{{Raw: 2, Done: true}}, false},
+		{"two-page catalogue, none parsed", []CrawlPage[tcard]{{Raw: 2, ExpectScenes: true}, {Raw: 2, Done: true}}, true},
+		{"catalogue ends on an empty page, none parsed", []CrawlPage[tcard]{{Raw: 2, ExpectScenes: true}, {}}, true},
+	} {
+		calls.Store(0)
+		got := runCrawl(context.Background(), ListOpts{}, pagedConfig(&calls, tc.pages...))
+		if gotErr := countKind(got, KindError) == 1; gotErr != tc.wantErr {
+			t.Errorf("%s: results %+v, want error %v", tc.name, got, tc.wantErr)
+			continue
+		}
+		if tc.wantErr && Classify(got[len(got)-1].Err) != FailureParse {
+			t.Errorf("%s: error %v, want a parse error", tc.name, got[len(got)-1].Err)
+		}
+	}
+}
+
+func TestCrawl_noStoppedEarlyAfterAnError(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		page2 func() (CrawlPage[tcard], error)
+		want  int
+	}{
+		{"listing error", func() (CrawlPage[tcard], error) { return CrawlPage[tcard]{}, errors.New("503") }, 0},
+		{"no usable card", func() (CrawlPage[tcard], error) { return CrawlPage[tcard]{Raw: 4}, nil }, 0},
+		{"absent sub-listing", func() (CrawlPage[tcard], error) { return CrawlPage[tcard]{}, AbsentError("", errors.New("gone")) }, 1},
+	} {
+		cfg := CrawlConfig[tcard]{
+			SiteID: "site", Workers: 1, EndOnAllKnownPage: true,
+			CardID: func(c tcard) string { return c.id },
+			ListPage: func(_ context.Context, page int) (CrawlPage[tcard], error) {
+				if page == 1 {
+					return CrawlPage[tcard]{Cards: cards("9", "1")}, nil
+				}
+				return tc.page2()
+			},
+			Detail: func(_ context.Context, c tcard) (models.Scene, error) { return models.Scene{ID: c.id}, nil },
+		}
+		got := runCrawl(context.Background(), ListOpts{KnownIDs: map[string]bool{"9": true}}, cfg)
+		if countKind(got, KindStoppedEarly) != tc.want || countKind(got, KindError) != 1 {
+			t.Errorf("%s: results %+v, want %d StoppedEarly and one error", tc.name, got, tc.want)
+		}
+	}
 }

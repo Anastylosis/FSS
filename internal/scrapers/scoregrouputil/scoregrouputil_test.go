@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -507,5 +508,40 @@ func TestMainListingWithoutCardsIsAParseError(t *testing.T) {
 	}
 	if errs != 1 {
 		t.Errorf("errors = %d, want 1", errs)
+	}
+}
+
+// Cards whose links changed shape still match the card wrapper but parse to
+// nothing; the walk must end with a parse error instead of paging on silently.
+func TestCardsThatNoLongerParseEndTheWalk(t *testing.T) {
+	listing := strings.ReplaceAll(listingHTML, "/10001/?nats=abc123", "-10001.html")
+	listing = strings.ReplaceAll(listing, "/10002/?nats=abc123", "-10002.html")
+	listing = strings.ReplaceAll(listing, `<a href="?page=3">3</a>`, `<a href="?page=999">999</a>`)
+	var listings atomic.Int32
+	var tsURL string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		listings.Add(1)
+		_, _ = fmt.Fprint(w, strings.ReplaceAll(listing, "https://www.example.com", tsURL))
+	}))
+	defer ts.Close()
+	tsURL = ts.URL
+	s := &Scraper{
+		Client: ts.Client(),
+		cfg:    SiteConfig{SiteID: "test", SiteBase: ts.URL, StudioName: "Test", VideosPath: "/videos/"},
+	}
+
+	out := make(chan scraper.SceneResult)
+	go s.Run(context.Background(), ts.URL, scraper.ListOpts{Workers: 1}, out)
+	var scenes, parseErrs int
+	for r := range out {
+		switch {
+		case r.Kind == scraper.KindScene:
+			scenes++
+		case r.Kind == scraper.KindError && scraper.Classify(r.Err) == scraper.FailureParse:
+			parseErrs++
+		}
+	}
+	if n := listings.Load(); n != 3 || scenes != 0 || parseErrs != 1 {
+		t.Errorf("listing requests = %d, scenes = %d, parse errors = %d; want 3, 0, 1", n, scenes, parseErrs)
 	}
 }
