@@ -20,6 +20,7 @@ import (
 
 	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/creators"
+	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/output"
@@ -426,7 +427,7 @@ func (r scrapeRun) all(ctx context.Context, st store.Store, targets []scrapeTarg
 		err := r.one(ctx, st, tgt, &oc, func(err error) { r.record(ctx, st, tgt, &oc, err, start, time.Since(start)) })
 		if err != nil {
 			if !isReported(err) {
-				_, _ = fmt.Fprintf(errOf(ctx), "error scraping %s: %v\n", tgt.url, err)
+				_, _ = fmt.Fprintf(errOf(ctx), "error scraping %s: %v\n", tgt.url, httpx.RedactError(err))
 			}
 			if oc.refusal != "" {
 				note(withReason(codeRefused, oc.refusal, err))
@@ -717,7 +718,8 @@ func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, s
 		if sites > 1 {
 			opts.KnownIDs = nil
 			scrapeWarn(ctx, errOf(ctx), levelNotice, "multi_site", fmt.Sprintf("  note: stored scenes span %d sites; unless the scraper tells sites apart, walking the whole listing instead of stopping at stored IDs\n", sites))
-		} else if retry > 0 {
+		}
+		if retry > 0 {
 			scrapeWarn(ctx, errOf(ctx), levelNotice, "detail_retry", fmt.Sprintf("  note: retrying %d scene(s) stored without their detail page\n", retry))
 		}
 	}
@@ -831,7 +833,7 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 		if kind.MissingData() {
 			missing++
 		}
-		scrapeWarn(ctx, errOf(ctx), levelWarn, "fetch_error", fmt.Sprintf("%swarning: %v\n", warnPre, err))
+		scrapeWarn(ctx, errOf(ctx), levelWarn, "fetch_error", fmt.Sprintf("%swarning: %v\n", warnPre, httpx.RedactError(err)))
 	}
 	for result := range ch {
 		switch result.Kind {

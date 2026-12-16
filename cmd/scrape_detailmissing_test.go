@@ -151,8 +151,9 @@ func TestScrapeIncremental_detailMissingNotKnown(t *testing.T) {
 		}
 	}
 
-	// A studio spanning several sites still withholds KnownIDs entirely, and
-	// says nothing about retries.
+	// A studio spanning several sites still withholds KnownIDs entirely, but
+	// the marked scene is still retried, so the retry notice prints after the
+	// multi-site note.
 	if err := st.Save(store.KeyFor(url), []models.Scene{
 		{ID: "recent", SiteID: "dmk", Title: "R", URL: "u2", ScrapedAt: now, FirstSeenAt: now, DetailMissing: true},
 		{ID: "other", SiteID: "dmk2", Title: "X", URL: "u4", ScrapedAt: now},
@@ -163,7 +164,8 @@ func TestScrapeIncremental_detailMissingNotKnown(t *testing.T) {
 	if _, _, err := scrapeIncremental(ctx, sc, st, url, scraper.ListOpts{}, true, sceneOverrides{}); err != nil {
 		t.Fatal(err)
 	}
-	if sc.known != nil || strings.Contains(buf.String(), "retrying") {
+	span, retry := strings.Index(buf.String(), "stored scenes span 2 sites"), strings.Index(buf.String(), "note: retrying 1 scene(s) stored without their detail page")
+	if sc.known != nil || span < 0 || retry < span {
 		t.Errorf("multi-site: KnownIDs = %v, output %q", sc.known, buf.String())
 	}
 }
