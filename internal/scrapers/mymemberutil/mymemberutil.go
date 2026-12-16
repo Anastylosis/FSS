@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 
@@ -108,117 +107,28 @@ func (v APIVideo) Price() (float64, bool) {
 // Run is the main scraping goroutine. It must be called with go; out must be
 // closed by the caller after Run returns.
 func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 3
-	}
-
-	work := make(chan APIVideo, workers)
-	var wg sync.WaitGroup
-
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for vid := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, err := s.BuildScene(ctx, studioURL, vid)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					if scene.ID == "" {
-						continue
-					}
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[APIVideo]{
+		SiteID:            s.cfg.SiteID,
+		Workers:           3,
+		EndOnAllKnownPage: true,
+		CardID:            func(v APIVideo) string { return strconv.Itoa(v.ID) },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[APIVideo], error) {
+			vp, err := s.FetchPage(ctx, page)
+			if err != nil {
+				return scraper.CrawlPage[APIVideo]{}, err
+			}
+			var cards []APIVideo
+			for _, v := range vp.Data {
+				if v.IsPublished {
+					cards = append(cards, v)
 				}
 			}
-		}()
-	}
-
-	skipped := 0
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			break
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			break
-		}
-		scraper.Debugf(1, "%s: fetching page %d", s.cfg.SiteID, page)
-
-		vp, err := s.FetchPage(ctx, page)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			break
-		}
-
-		if page == 1 {
-			select {
-			case out <- scraper.Progress(vp.Total):
-			case <-ctx.Done():
-			}
-		}
-
-		if len(vp.Data) == 0 {
-			break
-		}
-
-		// A pinned old scene can head page 1, so a known ID skips that scene
-		// only; the walk ends after a page with nothing new on it.
-		cancelled := false
-		published, known := 0, 0
-		for _, vid := range vp.Data {
-			if !vid.IsPublished {
-				continue
-			}
-			published++
-			if opts.KnownIDs[strconv.Itoa(vid.ID)] {
-				known++
-				skipped++
-				continue
-			}
-			select {
-			case work <- vid:
-			case <-ctx.Done():
-				cancelled = true
-			}
-			if cancelled {
-				break
-			}
-		}
-		if cancelled {
-			break
-		}
-		if published > 0 && known == published {
-			scraper.Debugf(1, "%s: page %d held only stored scenes, stopping early", s.cfg.SiteID, page)
-			break
-		}
-
-		if page >= vp.LastPage {
-			break
-		}
-	}
-
-	if skipped > 0 && ctx.Err() == nil {
-		select {
-		case out <- scraper.StoppedEarly():
-		case <-ctx.Done():
-		}
-	}
-
-	close(work)
-	wg.Wait()
+			return scraper.CrawlPage[APIVideo]{Cards: cards, Raw: len(vp.Data), Total: vp.Total, Done: page >= vp.LastPage}, nil
+		},
+		Detail: func(ctx context.Context, v APIVideo) (models.Scene, error) {
+			return s.BuildScene(ctx, studioURL, v)
+		},
+	})
 }
 
 // apiHeaders shapes the request as the XHR it actually is. The platform's WAF
