@@ -80,11 +80,12 @@ func createPrivate(path string) error {
 
 // OpenSQLiteExisting opens a database that must already exist and be at this
 // build's schema version. It never creates the file or its directory, takes no
-// lock file and runs no migration, so a read-only command cannot change a
-// database it only reads. The connection refuses writes (query_only) but is
-// opened read-write: a mode=ro connection creates -wal and -shm and cannot
-// remove them, while this one takes part in WAL locking like any writer and,
-// if last to close, removes them.
+// lock file and runs no migration, so a read-only command never changes what a
+// database holds (closing last may checkpoint its WAL into the file). The
+// connection refuses writes (query_only) but is opened read-write: a mode=ro
+// connection creates -wal and -shm and cannot remove them, while
+// this one takes part in WAL locking like any writer and, if last to close,
+// removes them.
 func OpenSQLiteExisting(path string) (*SQLite, error) {
 	s, err := openExisting(path, "mode=rw&_pragma=query_only(1)")
 	if err == nil || !isReadOnlyDirectory(err) {

@@ -99,7 +99,10 @@ type Store interface {
 	// preventing concurrent scrapes of the same URL from racing on
 	// Load+Save. The caller must defer Close on the returned value to
 	// release the lock. It is an exclusive lock on a `.lock` sidecar:
-	// flock(2) on Unix, LockFileEx on Windows.
+	// flock(2) on Unix, LockFileEx on Windows. Hold it for the whole
+	// Load→scrape→Save cycle. Flat's lock is re-entrant per Flat value (a
+	// second Lock on it shares the held lock); SQLite's is NOT, and a second
+	// Lock on the same studio blocks against the first.
 	Lock(key StudioKey) (io.Closer, error)
 
 	// LockContext is Lock with a wait that ctx can cancel. A wait of a second

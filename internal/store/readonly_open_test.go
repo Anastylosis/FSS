@@ -282,3 +282,78 @@ func TestOpenSQLiteExistingInReadOnlyDirectory(t *testing.T) {
 		t.Errorf("directory after a read = %v", got)
 	}
 }
+
+// walInReadOnlyDir returns a read-only directory holding a database whose 5
+// scenes are only in the -wal, as a killed writer leaves it.
+func walInReadOnlyDir(t *testing.T) (dir, path string, key StudioKey) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permissions do not stop file creation on Windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	_, live, key := cleanDB(t)
+	w, err := NewSQLite(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.Close() })
+	if err := w.Save(key, roScenes(5, "b")); err != nil {
+		t.Fatal(err)
+	}
+	dir = t.TempDir()
+	path = filepath.Join(dir, "fss.db")
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		b, err := os.ReadFile(live + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path+suffix, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	return dir, path, key
+}
+
+// With -wal and -shm present in an unwritable directory, the reader sees the
+// commits that exist only in the WAL. The first, read-write open already
+// succeeds here, so this does not reach OpenSQLiteExisting's mode=ro fallback.
+func TestOpenSQLiteExistingReadsWALInReadOnlyDirectory(t *testing.T) {
+	_, path, key := walInReadOnlyDir(t)
+	r, err := OpenSQLiteExisting(path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer func() { _ = r.Close() }()
+	if got, err := r.Load(key); err != nil || len(got) != 5 || got[0].Title != "b" {
+		t.Fatalf("Load = %d scenes, %v; want the 5 scenes only in the WAL", len(got), err)
+	}
+}
+
+// Pins today's behaviour: with a -wal but no -shm, an unwritable directory
+// cannot be opened (SQLITE_CANTOPEN from the first open). It must fail loudly; returning the 3 checkpointed scenes would be a
+// silent stale read.
+func TestOpenSQLiteExistingWALWithoutSHMInReadOnlyDirectoryErrors(t *testing.T) {
+	dir, path, key := walInReadOnlyDir(t)
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path + "-shm"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	r, err := OpenSQLiteExisting(path)
+	if err == nil {
+		got, _ := r.Load(key)
+		_ = r.Close()
+		t.Fatalf("open succeeded (Load saw %d scenes); want an error, never a stale read", len(got))
+	}
+	t.Logf("open error: %v", err)
+}

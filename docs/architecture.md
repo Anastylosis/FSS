@@ -97,6 +97,14 @@ that signal; `TestScrapersSkippingKnownIDsReportStoppedEarly` enforces it.
 studio's stored scenes span more than one `SiteID` (see
 [usage.md](usage.md#default--incremental-no-flag)).
 
+`ListOpts.KnownScenes`, keyed by `scraper.SceneKey` (site ID and scene ID), is
+set on every incremental run, including for a multi-site studio where
+`KnownIDs` is withheld. A scraper that knows each scene's `SiteID` asks
+`opts.Known(siteID, id)`, which uses `KnownScenes` when set, so it keeps the
+early stop on such a studio; `teamskeetutil` and `treasureislandmedia` do. The
+`StoppedEarly` duty above applies to a scraper that skips through `Known` as
+well.
+
 ## Store Abstraction
 
 **Files:** `internal/store/interface.go`, `internal/store/flat.go`, `internal/store/sqlite.go`
