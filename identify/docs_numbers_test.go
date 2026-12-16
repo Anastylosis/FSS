@@ -1,6 +1,7 @@
 package identify
 
 import (
+	"io/fs"
 	"os"
 	"regexp"
 	"strconv"
@@ -21,5 +22,25 @@ func TestIdentifyDocProbeTimeout(t *testing.T) {
 	}
 	if n, _ := strconv.Atoi(m[1]); time.Duration(n)*time.Second != probeTimeout {
 		t.Errorf("docs/identify.md says ffprobe gives up after %d seconds; probeTimeout is %v. Update the number in docs/identify.md", n, probeTimeout)
+	}
+}
+
+// TestIdentifyDocSharedFileMode fails when docs/identify.md quotes a sidecar
+// file mode that differs from sharedFileMode.
+func TestIdentifyDocSharedFileMode(t *testing.T) {
+	b, err := os.ReadFile("../docs/identify.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile("written atomically with mode `(0[0-7]+)`").FindStringSubmatch(string(b))
+	if m == nil {
+		t.Fatal(`docs/identify.md no longer contains "written atomically with mode <octal>"; update this test with the doc`)
+	}
+	n, err := strconv.ParseUint(m[1], 8, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fs.FileMode(n) != sharedFileMode {
+		t.Errorf("docs/identify.md says sidecars are written with mode %s; sharedFileMode is %#o. Update the number in docs/identify.md", m[1], sharedFileMode)
 	}
 }

@@ -174,7 +174,7 @@ fss identify /path/to/videos --json studio.json --format json
 By default, `fss identify --apply` writes `fss-report.txt` in the video directory listing:
 - **Unmatched** — video files with no FSS match
 - **Ambiguous** — video files matching several scenes equally well
-- **Failed** — matched files whose `.nfo` could not be written (for example a read-only directory), with the error. Every file is still processed and the report still written, then the command exits 1. The text summary adds `, N failed` only when there are any.
+- **Failed** — matched files whose `.nfo` could not be written (for example a read-only directory), with the error. Every file is still processed and the report written when the directory allows it (a read-only directory fails both, and the error names the `.nfo` failures first), then the command exits 1. The text summary adds `, N failed` only when there are any.
 - **Skipped** — video files where an `.nfo` already existed, or whose NFO name is shared with an earlier video in the run (`scene.mp4` and `scene.mkv` both map to `scene.nfo`; only the first is written and the other is skipped as "same NFO name as ...", even with `--force`)
 
 The report is not written if all files matched successfully, nor on a dry run. Pass `--no-report` to disable.

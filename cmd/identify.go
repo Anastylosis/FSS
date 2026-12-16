@@ -149,6 +149,10 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 
 	if o.apply && !o.noReport {
 		if err := identify.WriteReport(absDir, results); err != nil {
+			// A read-only directory fails both writes; name the .nfo failures first.
+			if n := res.Stats.Failed; n > 0 {
+				return res, withCode(codeError, fmt.Errorf("%d .nfo file(s) could not be written; writing report: %w", n, err))
+			}
 			return res, withCode(codeError, fmt.Errorf("writing report: %w", err))
 		}
 		if n := res.Stats; n.Unmatched+n.Ambiguous+n.Skipped+n.Failed > 0 {

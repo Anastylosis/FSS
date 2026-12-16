@@ -274,9 +274,97 @@ func TestIdentifyApplyWriteFailureJSON(t *testing.T) {
 	if env.OK || env.Error.Code != codeError || env.Result.Stats.Failed != 1 || env.Result.Stats.Skipped != 0 {
 		t.Fatalf("envelope = %+v", env)
 	}
+	found := false
 	for _, f := range env.Result.Files {
-		if f.File == "Some Other Scene.mp4" && (f.Status != "failed" || f.NFOWritten || f.WriteError == "") {
-			t.Errorf("file = %+v", f)
+		if f.File == "Some Other Scene.mp4" {
+			found = true
+			if f.Status != "failed" || f.NFOWritten || f.WriteError == "" {
+				t.Errorf("file = %+v", f)
+			}
 		}
+	}
+	if !found {
+		t.Errorf("no entry for Some Other Scene.mp4: %s", out)
+	}
+}
+
+func TestIdentifyApplyBothWritesFailNamesNFOFirst(t *testing.T) {
+	videos, jsonFile := writeFailureFixture(t)
+	_, err := runGolden(t, "identify", videos, "--json", jsonFile, "--apply")
+	if exitCodeOf(err) != 1 || err == nil {
+		t.Fatalf("err = %v, exit %d", err, exitCodeOf(err))
+	}
+	msg := err.Error()
+	i, j := strings.Index(msg, ".nfo file(s) could not be written"), strings.Index(msg, "writing report")
+	if i < 0 || j < 0 || i > j {
+		t.Errorf("error = %q, want .nfo failures named before the report failure", msg)
+	}
+}
+
+// subdirFailureFixture makes the .nfo target unwritable while the report
+// directory (the root) stays writable.
+func subdirFailureFixture(t *testing.T) (videos, jsonFile string) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory the process cannot write to")
+	}
+	videos, jsonFile = identifyFixture(t)
+	sub := filepath.Join(videos, "locked")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "Some Other Scene.mp4"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sub, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(sub, 0o755) })
+	return videos, jsonFile
+}
+
+func TestIdentifyApplyFailedOnlyWritesReportAndReportPath(t *testing.T) {
+	videos, jsonFile := subdirFailureFixture(t)
+	out, err := runGolden(t, "identify", videos, "--json", jsonFile, "--apply", "--format", "json")
+	if exitCodeOf(err) != 1 {
+		t.Fatalf("exit = %d (err %v), want 1", exitCodeOf(err), err)
+	}
+	var env struct {
+		Result struct {
+			ReportPath string `json:"reportPath"`
+			Stats      struct {
+				Failed int `json:"failed"`
+			} `json:"stats"`
+		} `json:"result"`
+	}
+	if jerr := json.Unmarshal([]byte(out), &env); jerr != nil {
+		t.Fatalf("not JSON: %v\n%s", jerr, out)
+	}
+	if env.Result.Stats.Failed != 1 || env.Result.ReportPath != filepath.Join(videos, "fss-report.txt") {
+		t.Errorf("result = %+v", env.Result)
+	}
+	data, rerr := os.ReadFile(filepath.Join(videos, "fss-report.txt"))
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if !strings.Contains(string(data), "## Failed (1)") || !strings.Contains(string(data), "locked") {
+		t.Errorf("report = %s", data)
+	}
+	if code := identifyErrCode(t, out); code != codeError {
+		t.Errorf("code = %q", code)
+	}
+}
+
+func TestIdentifyDryRunOverUnwritableFixtureSucceeds(t *testing.T) {
+	videos, jsonFile := subdirFailureFixture(t)
+	out, err := runGolden(t, "identify", videos, "--json", jsonFile, "--format", "json")
+	if err != nil {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	if strings.Contains(out, `"failed"`) && !strings.Contains(out, `"failed":0`) {
+		t.Errorf("dry run reported a failure: %s", out)
+	}
+	if _, serr := os.Stat(filepath.Join(videos, "fss-report.txt")); !os.IsNotExist(serr) {
+		t.Errorf("dry run wrote a report: %v", serr)
 	}
 }

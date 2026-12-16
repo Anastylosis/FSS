@@ -10,8 +10,11 @@ import (
 	"github.com/Anastylosis/FSS/models"
 )
 
+// mergeSpaceRun is the shortest run of blanks that becomes a newline.
+const mergeSpaceRun = 3
+
 var (
-	mergeMultiSpaceRe = regexp.MustCompile(`[ \t]{3,}`)
+	mergeMultiSpaceRe = regexp.MustCompile(`[ \t]{` + strconv.Itoa(mergeSpaceRun) + `,}`)
 	mergeBlankLinesRe = regexp.MustCompile(`\n{3,}`)
 )
 
