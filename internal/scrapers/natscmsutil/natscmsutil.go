@@ -47,6 +47,7 @@ package natscmsutil
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -66,6 +67,8 @@ import (
 // httpx.MaxPageBytes — LadyboyGold's 5006 sets are ~11.5 MB — and a truncated
 // read yields zero scenes rather than a partial list.
 const maxSetsBytes = 64 * 1024 * 1024
+
+var errEmptyCatalogue = errors.New("sets endpoint returned no scenes, but a site's catalogue is never empty; the API may have changed")
 
 // SiteConfig describes one NATS-CMS site.
 type SiteConfig struct {
@@ -116,7 +119,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -303,7 +306,6 @@ func (s *Scraper) fetchAPI(ctx context.Context, url string) ([]byte, error) {
 // ---- run loop ----
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
 	scraper.Debugf(1, "natscms/%s: discovering set_list block via NATS CMS", s.cfg.ID)
 
 	page, err := s.fetchPageConfig(ctx)
@@ -324,6 +326,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	scraper.Debugf(1, "natscms/%s: set_list block_id=%s", s.cfg.ID, blockID)
 
+	if !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	servers, err := s.fetchServers(ctx)
 	if err != nil {
 		// Don't bail — without servers we just skip thumbnails. Log and
@@ -335,10 +340,22 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		scraper.Debugf(1, "natscms/%s: %d CDN server(s)", s.cfg.ID, len(servers))
 	}
 
+	if !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	sets, err := s.fetchSets(ctx, blockID)
 	if err != nil {
 		select {
 		case out <- scraper.Error(fmt.Errorf("fetch sets: %w", err)):
+		case <-ctx.Done():
+		}
+		return
+	}
+
+	// The block is the whole catalogue, so an empty one means the API changed.
+	if len(sets.Sets) == 0 {
+		select {
+		case out <- scraper.Error(scraper.ParseError(s.cfg.NatsAPIBase, errEmptyCatalogue)):
 		case <-ctx.Done():
 		}
 		return
@@ -358,24 +375,27 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 
 	now := time.Now().UTC()
-	skipped := 0
+	skipped, known := 0, 0
 	for _, entry := range sets.Sets {
 		if s.cfg.SkipPathRe != nil && s.cfg.SkipPathRe.MatchString(entry.Path) {
 			skipped++
 			continue
 		}
-		if opts.KnownIDs[entry.CMSSetID] {
-			scraper.Debugf(1, "natscms/%s: hit known ID %s, stopping early", s.cfg.ID, entry.CMSSetID)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(s.cfg.ID, entry.CMSSetID) {
+			known++
+			continue
 		}
 		select {
 		case out <- scraper.Scene(s.toScene(entry, studioURL, servers, now)):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if known > 0 {
+		scraper.Debugf(1, "natscms/%s: skipped %d stored scenes", s.cfg.ID, known)
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 	if skipped > 0 {

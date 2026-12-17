@@ -439,18 +439,37 @@ What `Crawl` does, so the callbacks need not:
 - **Known scenes.** A card for which `opts.Known(SiteID, id)` is true is skipped before
   any detail request. By default the page is finished and the walk ends there, the
   `Paginate` rule. `EndOnAllKnownPage` instead ends the walk only after a page whose cards
-  were all known, for listings that pin or bump old scenes onto early pages. Either way,
-  `StoppedEarly` is sent last whenever a card was skipped.
+  were all known, for listings that pin or bump old scenes onto early pages; cards already
+  seen earlier in the walk count toward "all", but at least one card on the page must be
+  newly known, so a page holding only a pinned scene seen before does not end the walk.
+  Either way, `StoppedEarly` is sent last whenever a card was skipped, unless the walk
+  ended on an error that cost scenes (a listing error, or the parse error below): the run
+  is then incomplete for another reason.
+- **Duplicates.** A card already seen in this walk, on an earlier page or earlier on the
+  same page, is skipped silently: no second detail request, no second scene, and it does
+  not count as known. The callbacks need not dedupe.
 - **Detail failures.** The error is always reported. When `Detail` returns a scene with
   an ID alongside the error, it is sent with `SceneWithoutDetail`; with no ID, or with
   `DropOnDetailError`, the error goes alone. Nothing is sent for a detail that failed
   because the context ended.
 - **The end of the walk.** A page with no raw cards ends it (`Raw` counts the cards before
-  parsing and filtering, so a page that filtered to nothing does not), as do `Done`, a page
-  whose cards were all seen earlier in the walk (a CMS clamping past-the-end pages; a
-  `[warn]` line names it, as in `Paginate`), `MaxPages`, and a listing error.
-  `CrawlPage.ExpectScenes` works as `PageResult.ExpectScenes` does: an empty page 1 is
-  then a parse error.
+  parsing and filtering, so a page that filtered to nothing does not), as do `Done`,
+  `MaxPages` and a listing error. So does a repeat, with `Paginate`'s rule: a page whose
+  ordered card IDs equal those of one of the last few pages, a CMS clamping past-the-end
+  pages or ignoring the page number. A page of only cards seen before, in another order or
+  mixed differently, is no repeat and the walk goes on. A repeat after the walk has handled
+  at least `Total` distinct cards (the first `Total` given) ends quietly; otherwise a
+  `[warn]` line names it, as in `Paginate`.
+- **Cards that stop parsing.** A page with raw cards but no usable card is walked past, but
+  several such pages in a row end the walk with a `ParseError` ("pages in a row held cards
+  but none could be parsed"): the card wrapper still matches and the card parser no longer
+  does. Without this a broken parser walked the whole pager and reported 0 scenes and no
+  error. A filter that can legitimately drop every card on several consecutive pages needs
+  its own handling.
+- **Empty catalogues.** `CrawlPage.ExpectScenes` works as `PageResult.ExpectScenes` does,
+  and only page 1's value counts: an empty page 1 without `Done` is then a parse error, and
+  so is a walk that reaches `Done` or an empty page without a single usable card. Without
+  `ExpectScenes`, `Done` on a page with raw cards but none usable ends the walk quietly.
 - **Progress, panics, cancellation.** `Progress` is sent once, from the first page with a
   `Total`. A panic in a callback becomes an `Error` result. On cancel `Crawl` returns
   once its workers have stopped, and every send selects on `ctx`.

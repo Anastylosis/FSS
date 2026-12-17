@@ -88,7 +88,7 @@ The `ListScenes` method launches a goroutine that sends `SceneResult` values on 
 
 ```go
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-    defer close(out) // MUST be the first line
+    // No close(out) here: ListScenes launches run through scraper.Go, which owns it.
     now := time.Now().UTC()
 
     scraper.Paginate(ctx, opts, "mysite", out, func(ctx context.Context, page int) (scraper.PageResult, error) {
@@ -113,11 +113,11 @@ In a mode whose listing is never empty (a studio's full catalogue, not a model, 
 
 `Paginate`'s known-ID stop ends the walk at the end of the page, never mid-page, and a scraper that skips known IDs without using it must send `scraper.StoppedEarly()` itself (`TestScrapersSkippingKnownIDsReportStoppedEarly`); see [Stopping early on known scenes](docs/architecture.md#stopping-early-on-known-scenes).
 
-A listing walk that feeds a detail pool uses `scraper.Crawl` (§ 4d). For scrapers that can use neither (cursor-based pagination), use the manual loop pattern — every channel send must be wrapped in `select` with `case <-ctx.Done(): return` to prevent goroutine leaks. See `manyvids` or `kink` for examples.
+A listing walk that feeds a detail pool uses `scraper.Crawl` (§ 4d). For scrapers that can use neither (cursor-based pagination), use the manual loop pattern — every channel send must be wrapped in `select` with `case <-ctx.Done(): return` to prevent goroutine leaks. See `loyalfans` (cursor pagination) for an example. Older pool scrapers such as `manyvids`, `kink` and `nubiles` hand-roll their pool and predate `Crawl`; do not copy that for a new scraper.
 
 **Critical rules:**
 
-- `defer close(out)` must be the first line in `run()` — the consumer blocks on this channel
+- Close `out` exactly once — the consumer blocks on this channel. Launch `run` one of two ways: `scraper.Go(ctx, out, func() { s.run(...) })`, where the helper closes `out` and `run` must not; or `go s.run(...)` with `defer close(out)` as the first line of `run`. Never both. Prefer `scraper.Go` for new scrapers: it also turns a panic into an error result (see [Surviving panics](docs/library.md#surviving-panics)).
 - `Paginate` handles ctx cancellation, delay, and progress internally — no manual select needed in the callback
 
 ### 4a. Add debug logging
@@ -128,7 +128,7 @@ All scrapers must include level-1 debug logging with `scraper.Debugf(1, ...)`. `
 // URL mode detection (if your scraper supports multiple URL types):
 scraper.Debugf(1, "mysite: scraping model page")
 
-// Worker pool launch (if applicable):
+// Worker pool launch (if applicable; scraper.Crawl logs this itself):
 scraper.Debugf(1, "mysite: fetching %d details with %d workers", n, workers)
 ```
 
@@ -741,20 +741,23 @@ network catch-all, pasting a sub-studio URL scraped the entire network.
 | `realitykings` | Simple | Thin wrapper around `ayloutil` for an Aylo/Juan site |
 | `tabooheat` | Simple | Thin wrapper around `gammautil` for a Gamma Entertainment site |
 | `naughtyamerica` | Medium | Open JSON API, paginated, multi-domain (several sister sites), VR support, thumbnail URL construction from trailer paths |
-| `nubiles` | Medium | EdgeCms HTML scraping, 20+ network domains, detail page worker pool, model/category URL filtering |
+| `nubiles` | Medium | EdgeCms HTML scraping, 20+ network domains, hand-rolled detail page worker pool (predates `Crawl`), model/category URL filtering |
 | `bangbros` | Medium | Aylo/Juan REST API with slug-to-ID resolution for `/websites/` and `/category/` URLs, uses `ayloutil` |
 | `brazzers` | Medium | Aylo/Juan REST API, instance token auth, multi-filter URL parsing, series support, uses `ayloutil` |
 | `loyalfans` | Medium | POST-based JSON API, cursor pagination (`page_token`), session init, owner filtering |
 | `apclips` | Medium | HTML scraping, listing + detail pages for dates/tags, price tracking |
 | `faphouse` | Medium | HTML listing + detail pages with embedded JSON (`view-state-data`), model/studio URL types, price tracking |
 | `apovstory` | Medium | PHP tour site, HTML listing + detail pages, category extraction |
-| `manyvids` | Medium | JSON API, pricing, detail-page worker pool |
+| `manyvids` | Medium | JSON API, pricing, hand-rolled detail-page worker pool (predates `Crawl`) |
 | `clips4sale` | Medium | Multi-page HTML, categories, pricing |
 | `iwantclips` | Medium | JSON API, double HTML-unescaping |
 | `mydirtyhobby` | Medium | JSON API with auth headers |
-| `taratainton` | Medium | WordPress/sitemap-driven discovery, HTML meta parsing, worker pool, uses `wputil` |
-| `missax` | Medium | HTML scraping, listing + detail page worker pool, no API |
+| `taratainton` | Medium | WordPress/sitemap-driven discovery, HTML meta parsing, hand-rolled worker pool (predates `Crawl`), uses `wputil` |
+| `missax` | Medium | HTML scraping, hand-rolled listing + detail page worker pool (predates `Crawl`), no API |
 | `puretaboo` | Medium | Algolia search API, session API key extraction, rich structured JSON, uses `gammautil` |
+| `adultprimeutil` | Medium | `scraper.Crawl` worked example: launched with `scraper.Go`, `ExpectScenes` on an unfiltered walk, listing fields set before the detail fetch |
+| `scoregrouputil` | Medium | `scraper.Crawl` worked example with `ExpectScenes` and a single-page model URL; `Run` closes `out` itself |
+| `mymemberutil` | Medium | `scraper.Crawl` worked example: `EndOnAllKnownPage`, synchronous `Run` the caller launches and closes |
 | `rachelsteele` | Medium | MyMember.site SaaS platform, JSON list API + HTML detail pages, JSON-LD keywords parsing |
 
 ---

@@ -220,10 +220,16 @@ func TestListScenes(t *testing.T) {
 
 func TestListScenesKnownIDs(t *testing.T) {
 	var ts *httptest.Server
+	var firstDetailHits atomic.Int32
 	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/categories/movies_1_d.html":
 			_, _ = fmt.Fprint(w, listingHTML(ts.URL))
+		case "/trailers/First-Test-Scene.html":
+			firstDetailHits.Add(1)
+			_, _ = fmt.Fprint(w, fixtureDetail)
+		case "/trailers/Second-Scene-Here.html":
+			_, _ = fmt.Fprint(w, fixtureDetail)
 		default:
 			http.NotFound(w, r)
 		}
@@ -239,10 +245,11 @@ func TestListScenesKnownIDs(t *testing.T) {
 	}
 
 	var gotStoppedEarly bool
+	var ids []string
 	for r := range ch {
 		switch r.Kind {
 		case scraper.KindScene:
-			t.Error("should not have received a scene")
+			ids = append(ids, r.Scene.ID)
 		case scraper.KindStoppedEarly:
 			gotStoppedEarly = true
 		case scraper.KindError:
@@ -251,6 +258,158 @@ func TestListScenesKnownIDs(t *testing.T) {
 	}
 	if !gotStoppedEarly {
 		t.Error("expected StoppedEarly")
+	}
+	if len(ids) != 1 || ids[0] != "Second-Scene-Here" {
+		t.Errorf("scenes = %v, want the rest of the page after the known one", ids)
+	}
+	if n := firstDetailHits.Load(); n != 0 {
+		t.Errorf("known scene's detail fetched %d times, want 0", n)
+	}
+}
+
+func TestListScenesKnownScenesKeyedBySiteID(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/categories/movies_1_d.html":
+			_, _ = fmt.Fprint(w, listingHTML(ts.URL))
+		case "/trailers/Second-Scene-Here.html":
+			_, _ = fmt.Fprint(w, fixtureDetail)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := newTestScraper(ts)
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/categories/movies.html", scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "tmw-test-studio", ID: "First-Test-Scene"}: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes int
+	for r := range ch {
+		if r.Kind == scraper.KindScene {
+			scenes++
+		}
+	}
+	if scenes != 1 {
+		t.Errorf("got %d scenes, want 1", scenes)
+	}
+}
+
+func TestListScenesKeepsSceneWhenDetailFails(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/categories/movies_1_d.html":
+			_, _ = fmt.Fprint(w, listingHTML(ts.URL))
+		case "/categories/movies_2_d.html":
+			_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+		case "/trailers/First-Test-Scene.html":
+			http.Error(w, "boom", http.StatusNotFound)
+		case "/trailers/Second-Scene-Here.html":
+			_, _ = fmt.Fprint(w, fixtureDetail)
+		}
+	}))
+	defer ts.Close()
+
+	ch, err := newTestScraper(ts).ListScenes(context.Background(), ts.URL+"/categories/movies.html", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]scraper.SceneResult{}
+	for r := range ch {
+		if r.Kind == scraper.KindScene {
+			got[r.Scene.ID] = r
+		}
+	}
+	first, ok := got["First-Test-Scene"]
+	if !ok {
+		t.Fatalf("scene with a failed detail was dropped; got %v", got)
+	}
+	if first.Err == nil || !first.Scene.DetailMissing {
+		t.Errorf("want detailMissing and an error, got missing=%v err=%v", first.Scene.DetailMissing, first.Err)
+	}
+	if first.Scene.Title != "First Test Scene" || len(first.Scene.Performers) != 2 {
+		t.Errorf("listing fields lost: %+v", first.Scene)
+	}
+	if second := got["Second-Scene-Here"]; second.Err != nil || second.Scene.DetailMissing {
+		t.Errorf("healthy scene marked: %+v", second)
+	}
+}
+
+const fixturePhotoOnlyListing = `<html><body><div class="thumb-list">
+<a class="thumb thumb-photo" href="%s/galleries/Some-Set.html"><span class="thumb__title-link" title="Set">Set</span></a>
+</div></body></html>`
+
+func TestListScenesContinuesPastPageOfOnlyPhotoSets(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/categories/movies_1_d.html":
+			_, _ = fmt.Fprintf(w, fixturePhotoOnlyListing, ts.URL)
+		case "/categories/movies_2_d.html":
+			_, _ = fmt.Fprint(w, listingHTML(ts.URL))
+		case "/categories/movies_3_d.html":
+			_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+		case "/trailers/First-Test-Scene.html", "/trailers/Second-Scene-Here.html":
+			_, _ = fmt.Fprint(w, fixtureDetail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	ch, err := newTestScraper(ts).ListScenes(context.Background(), ts.URL+"/categories/movies.html", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			t.Errorf("unexpected error: %v", r.Err)
+		}
+	}
+	if scenes != 2 {
+		t.Errorf("got %d scenes, want 2", scenes)
+	}
+}
+
+func TestListScenesReportsFailedListingPage(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/categories/movies_1_d.html":
+			_, _ = fmt.Fprint(w, listingHTML(ts.URL))
+		case "/trailers/First-Test-Scene.html", "/trailers/Second-Scene-Here.html":
+			_, _ = fmt.Fprint(w, fixtureDetail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	ch, err := newTestScraper(ts).ListScenes(context.Background(), ts.URL+"/categories/movies.html", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != 2 || errs != 1 {
+		t.Errorf("scenes=%d errors=%d, want 2 and 1", scenes, errs)
 	}
 }
 
@@ -508,5 +667,69 @@ func TestListScenesStopsWhenPagesRepeat(t *testing.T) {
 	}
 	if n := listingHits.Load(); n != 2 {
 		t.Errorf("listing requests = %d, want 2", n)
+	}
+}
+
+// A hub clamps past the last page, so the walk must end on the stated total
+// rather than on the repeat guard.
+func TestListScenesEndsOnTotalWithoutRepeatingPage(t *testing.T) {
+	const pages = 3
+	var ts *httptest.Server
+	var listingHits atomic.Int32
+	card := func(n int) string {
+		return fmt.Sprintf(`<a class="thumb thumb-video" href="%s/trailers/Scene-%d.html"><span class="thumb__title-link" title="Scene %d">x</span></a>`, ts.URL, n, n)
+	}
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/categories/hubstudio_"):
+			var page int
+			if _, err := fmt.Sscanf(r.URL.Path, "/categories/hubstudio_%d_d.html", &page); err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			if listingHits.Add(1) > 20 {
+				http.Error(w, "runaway walk", http.StatusInternalServerError)
+				return
+			}
+			page = min(page, pages)
+			_, _ = fmt.Fprintf(w, `<span class="list-page-heading__count clr-main">%d</span>%s%s`, pages*2, card(page*2-1), card(page*2))
+		case strings.HasPrefix(r.URL.Path, "/trailers/"):
+			_, _ = fmt.Fprint(w, fixtureDetail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{
+		client: ts.Client(),
+		base:   ts.URL,
+		cfg:    SiteConfig{SiteID: "tmw-hubstudio", Slug: "hubstudio", Domain: "hubstudio.com", StudioName: "Hub Studio", Hub: true},
+	}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/categories/hubstudio_1_d.html", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]int{}
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			ids[r.Scene.ID]++
+		case scraper.KindError:
+			t.Errorf("unexpected error: %v", r.Err)
+		}
+	}
+	if len(ids) != pages*2 {
+		t.Errorf("got %d distinct scenes, want %d", len(ids), pages*2)
+	}
+	for id, n := range ids {
+		if n != 1 {
+			t.Errorf("scene %s emitted %d times", id, n)
+		}
+	}
+	// The repeat guard needs a request past the last page, which would also
+	// print its warning; the warn writer is unexported, so count requests.
+	if n := listingHits.Load(); n != pages {
+		t.Errorf("listing requests = %d, want %d", n, pages)
 	}
 }

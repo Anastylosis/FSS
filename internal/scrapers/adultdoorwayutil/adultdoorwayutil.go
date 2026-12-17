@@ -47,7 +47,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -95,7 +94,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -103,7 +102,8 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 // the `item-video` subclass (Cherry Pimps does) because some Adult Doorway
 // sites use the plain-thumbnail variant `item-thumb` without `videothumb`.
 var (
-	cardStartRe = lazyre.New(`<div class="item-update[^"]*"`)
+	// Not "item-updates", the container around the cards.
+	cardStartRe = lazyre.New(`<div class="item-update(?:\s[^"]*)?"`)
 	titleRe     = lazyre.New(`(?s)<div class="item-title">\s*<a[^>]+title="([^"]+)"`)
 	sceneURLRe  = lazyre.New(`(?s)<div class="item-title">\s*<a\s+href="([^"]+)"`)
 	posterRe    = lazyre.New(`data-videoposter="([^"]+)"`)
@@ -152,6 +152,13 @@ type sceneItem struct {
 // returned items have ID / Title / URL / Thumb populated; date, runtime,
 // description, and tags require a detail fetch.
 func parseListing(body []byte) []sceneItem {
+	items, _ := parseCards(body)
+	return items
+}
+
+// parseCards is parseListing plus the raw card count, which ends the walk:
+// cards that fail to parse must not read as the end of the catalogue.
+func parseCards(body []byte) ([]sceneItem, int) {
 	page := string(body)
 	starts := cardStartRe.FindAllStringIndex(page, -1)
 	items := make([]sceneItem, 0, len(starts))
@@ -205,7 +212,7 @@ func parseListing(body []byte) []sceneItem {
 
 		items = append(items, item)
 	}
-	return items
+	return items, len(starts)
 }
 
 // estimateTotal reads the pagination block on a listing page and returns
@@ -296,8 +303,6 @@ func (lc listConfig) pageURL(base string, page int) string {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	lc := parseStudioURL(studioURL)
 	if lc.mode == modeCategory {
 		scraper.Debugf(1, "%s: scraping category %q", s.cfg.ID, lc.slug)
@@ -305,154 +310,37 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		scraper.Debugf(1, "%s: scraping full catalog", s.cfg.ID)
 	}
 
-	// Stage 1: paginate the listing, collecting (id, title, url, thumb) for
-	// every scene up to the first KnownID. Bail on ctx at each loop iteration.
-	items, sentTotal := s.collectListing(ctx, lc, opts, out)
-	if items == nil || ctx.Err() != nil {
-		return
-	}
-	if !sentTotal && len(items) > 0 {
-		select {
-		case out <- scraper.Progress(len(items)):
-		case <-ctx.Done():
-			return
-		}
-	}
-
-	// Stage 2: bounded worker pool fetches detail pages and emits the
-	// enriched Scene to the consumer.
-	s.fetchDetails(ctx, studioURL, items, opts, out)
-}
-
-// collectListing walks pages until either a known ID is hit (early stop), the
-// page yields zero scenes, or the context is cancelled. Returns nil on a fatal
-// fetch error after surfacing it on `out`.
-func (s *Scraper) collectListing(ctx context.Context, lc listConfig, opts scraper.ListOpts, out chan<- scraper.SceneResult) (items []sceneItem, sentTotal bool) {
-	// The listing has no page count to end on, and parseListing only
-	// deduplicates within a single page. An origin that clamps `?page=N` back
-	// to page 1 — or a tour that repeats its last page rather than 404ing —
-	// would otherwise loop forever, appending the same cards until the process
-	// ran out of memory. A page that yields no id the walk has not already
-	// seen is that clamp; maxListingPages is the backstop.
-	acrossPages := map[string]bool{}
-	for page := 1; page <= maxListingPages; page++ {
-		if ctx.Err() != nil {
-			return items, sentTotal
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return items, sentTotal
-		}
-
-		pageURL := lc.pageURL(s.cfg.SiteBase, page)
-		scraper.Debugf(1, "%s: fetching listing page %d (%s)", s.cfg.ID, page, pageURL)
-
-		body, err := s.fetchPage(ctx, pageURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			return nil, sentTotal
-		}
-
-		scenes := parseListing(body)
-		if len(scenes) == 0 {
-			return items, sentTotal
-		}
-
-		if !sentTotal {
-			total := estimateTotal(body, len(scenes))
-			scraper.Debugf(1, "%s: %d total scenes (estimated)", s.cfg.ID, total)
-			if total > 0 {
-				select {
-				case out <- scraper.Progress(total):
-				case <-ctx.Done():
-					return items, sentTotal
-				}
-			}
-			sentTotal = true
-		}
-
-		fresh := 0
-		for _, item := range scenes {
-			if acrossPages[item.id] {
-				continue
-			}
-			acrossPages[item.id] = true
-			fresh++
-			if opts.KnownIDs[item.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.ID, item.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return items, sentTotal
-			}
-			items = append(items, item)
-		}
-		if fresh == 0 {
-			scraper.Debugf(1, "%s: page %d repeats a page already walked, stopping", s.cfg.ID, page)
-			return items, sentTotal
-		}
-	}
-	scraper.Debugf(1, "%s: stopped at the %d-page cap", s.cfg.ID, maxListingPages)
-	return items, sentTotal
-}
-
-// fetchDetails runs a bounded worker pool over the collected items, fetching
-// detail pages and emitting enriched Scenes. Workers is capped at 4 (default)
-// or the user's opts.Workers; either way the cleanup pattern
-// `defer wg.Wait(); defer close(work)` guarantees no goroutine leak on
-// context cancellation.
-func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []sceneItem, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.ID, len(items), workers)
-
-	work := make(chan sceneItem, workers)
-	var wg sync.WaitGroup
-	// LIFO defers: close(work) runs first so workers' `range work` exits,
-	// then wg.Wait() blocks until they're all gone.
-	defer wg.Wait()
-	defer close(work)
-
 	now := time.Now().UTC()
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				body, err := s.fetchPage(ctx, item.url)
-				if err != nil {
-					select {
-					case out <- scraper.Error(fmt.Errorf("detail %s: %w", item.url, err)):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				enrichFromDetail(body, &item)
-				select {
-				case out <- scraper.Scene(item.toScene(s.cfg.ID, s.cfg.SiteBase, studioURL, s.cfg.Studio, now)):
-				case <-ctx.Done():
-					return
-				}
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[sceneItem]{
+		SiteID:   s.cfg.ID,
+		Workers:  4,
+		MaxPages: maxListingPages,
+		CardID:   func(it sceneItem) string { return it.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[sceneItem], error) {
+			pageURL := lc.pageURL(s.cfg.SiteBase, page)
+			scraper.Debugf(1, "%s: fetching listing page %d (%s)", s.cfg.ID, page, pageURL)
+			body, err := s.fetchPage(ctx, pageURL)
+			if err != nil {
+				return scraper.CrawlPage[sceneItem]{}, err
 			}
-		}()
-	}
-
-	for _, item := range items {
-		select {
-		case work <- item:
-		case <-ctx.Done():
-			return
-		}
-	}
+			items, raw := parseCards(body)
+			return scraper.CrawlPage[sceneItem]{
+				Cards: items,
+				Raw:   raw,
+				Total: estimateTotal(body, len(items)),
+				// A category can be empty; the whole catalogue cannot.
+				ExpectScenes: lc.mode == modeFullCatalog,
+			}, nil
+		},
+		Detail: func(ctx context.Context, item sceneItem) (models.Scene, error) {
+			body, err := s.fetchPage(ctx, item.url)
+			if err != nil {
+				return item.toScene(s.cfg.ID, s.cfg.SiteBase, studioURL, s.cfg.Studio, now), fmt.Errorf("detail %s: %w", item.url, err)
+			}
+			enrichFromDetail(body, &item)
+			return item.toScene(s.cfg.ID, s.cfg.SiteBase, studioURL, s.cfg.Studio, now), nil
+		},
+	})
 }
 
 func (item sceneItem) toScene(siteID, siteBase, studioURL, studio string, now time.Time) models.Scene {

@@ -295,8 +295,9 @@ func TestListScenesReportsDetailFailureButKeepsScene(t *testing.T) {
 		switch res.Kind {
 		case scraper.KindScene:
 			scenes++
-		case scraper.KindError:
-			errs++
+			if res.Err != nil && res.Scene.DetailMissing {
+				errs++
+			}
 		}
 	}
 	if scenes != 2 {

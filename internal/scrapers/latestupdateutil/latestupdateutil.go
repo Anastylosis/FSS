@@ -109,13 +109,11 @@ func classifyURL(u string) urlKind {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	switch classifyURL(studioURL) {
 	case kindModel:
 		s.runModel(ctx, studioURL, opts, out)
@@ -144,7 +142,7 @@ func (s *Scraper) runUpdates(ctx context.Context, studioURL string, opts scraper
 
 		parsed := parseSceneBlocks(body)
 		if len(parsed) == 0 {
-			return scraper.PageResult{}, nil
+			return scraper.PageResult{ExpectScenes: true}, nil
 		}
 
 		total := 0
@@ -156,7 +154,8 @@ func (s *Scraper) runUpdates(ctx context.Context, studioURL string, opts scraper
 		for i, ps := range parsed {
 			scenes[i] = toScene(ps, s.siteBase, s.cfg.SiteID, s.cfg.StudioName, studioURL, now)
 		}
-		return scraper.PageResult{Scenes: scenes, Total: total, Done: !hasNextPage(body, page)}, nil
+		// The catalogue is the only mode that is never empty.
+		return scraper.PageResult{Scenes: scenes, Total: total, Done: !hasNextPage(body, page), ExpectScenes: true}, nil
 	})
 }
 

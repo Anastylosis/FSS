@@ -621,3 +621,46 @@ func TestParseSceneBlockUpcomingDate(t *testing.T) {
 		t.Errorf("released date = %q, want empty", d)
 	}
 }
+
+func TestEmptyCatalogueFirstPageIsAParseError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, "<html><body>redesigned</body></html>")
+	}))
+	defer ts.Close()
+
+	cfg := testSite()
+	cfg.SiteBase = ts.URL
+	s := New(cfg)
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/categories/movies.html", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errs []error
+	for r := range ch {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "never empty") {
+		t.Fatalf("errors = %v, want one empty-first-page parse error", errs)
+	}
+}
+
+func TestEmptyModelPageIsNotAnError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, "<html><body>no sets</body></html>")
+	}))
+	defer ts.Close()
+
+	cfg := testSite()
+	cfg.SiteBase = ts.URL
+	ch, err := New(cfg).ListScenes(context.Background(), ts.URL+"/models/Nobody.html", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for r := range ch {
+		if r.Err != nil {
+			t.Fatalf("unexpected error: %v", r.Err)
+		}
+	}
+}

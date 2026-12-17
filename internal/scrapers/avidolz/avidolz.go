@@ -109,8 +109,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return parsePage(studioURL, pageURL, body, now, dates[pageURL])
 	}
 
-	wputil.RunWorkerPool(ctx, s.client, s.headers,
-		[]string{sitemapURL}, studioURL, opts, parse, out)
+	wputil.RunWorkerPoolByID(ctx, s.client, s.headers,
+		[]string{sitemapURL}, studioURL, opts, siteID, wputil.SlugFromURL, parse, out)
 }
 
 var (

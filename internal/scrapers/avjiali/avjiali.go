@@ -66,7 +66,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	defer close(out)
 
 	scraper.Debugf(1, "avjiali: walking the vms_videos sitemap")
-	wputil.RunWorkerPool(ctx, s.client, headers(), s.sitemaps(ctx), studioURL, opts, s.parsePage, out)
+	wputil.RunWorkerPoolByID(ctx, s.client, headers(), s.sitemaps(ctx), studioURL, opts, siteID, wputil.SlugFromURL, s.parsePage, out)
 }
 
 // sitemaps returns every vms_videos sitemap in the index; the post type is

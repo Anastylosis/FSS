@@ -68,8 +68,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	defer close(out)
 
 	scraper.Debugf(1, "dreddxxx: walking the scene sitemap")
-	wputil.RunWorkerPool(ctx, s.client, headers(), []string{s.base + "/scene-sitemap.xml"},
-		studioURL, opts, s.parsePage, out)
+	wputil.RunWorkerPoolByID(ctx, s.client, headers(), []string{s.base + "/scene-sitemap.xml"},
+		studioURL, opts, siteID, wputil.SlugFromURL, s.parsePage, out)
 }
 
 // headers describes a page navigation; anything else is answered with a 403.

@@ -59,7 +59,7 @@ The `StudioScraper` interface has four methods: `ID()`, `Patterns()`, `MatchesUR
 
 The consumer (`collectScenes()` in `cmd/scrape.go`) switches on `result.Kind` and drains until the channel closes. Prefer the constructor functions: `scraper.Scene(s)`, `scraper.SceneWithoutDetail(s, err)`, `scraper.Error(err)`, `scraper.Progress(n)`, `scraper.StoppedEarly()`. `SceneWithoutDetail` sends a scene saved from the listing alone, marked `DetailMissing`, with the error that cost its detail page; `collectScenes` counts that error like a `KindError` one and keeps the scene. `scraper.Paginate` callbacks ask for it through `PageResult.DetailErrors`.
 
-**Critical invariant:** the goroutine must `defer close(out)` as its first line, and every send must be wrapped in `select` with `case <-ctx.Done()` to prevent goroutine leaks on cancellation.
+**Critical invariant:** `out` is closed exactly once, and every send is wrapped in `select` with `case <-ctx.Done()` to prevent goroutine leaks on cancellation. Either launch with `go s.run(...)` and make `defer close(out)` the first line of `run`, or launch with `scraper.Go(ctx, out, fn)`, where the helper owns the close and `fn` must not close `out`. New scrapers should prefer `scraper.Go`: it also turns a panic into an error result (see [Surviving panics](library.md#surviving-panics)).
 
 That invariant is enforced, not merely stated, by the checks below — worth knowing because
 they fail in places you may not expect:
@@ -73,8 +73,14 @@ they fail in places you may not expect:
 The third matters because most scrapers delegate their whole paging walk to
 `scraper.Paginate`, which owns the sends — so mid-flight cancellation is Paginate's
 responsibility rather than each scraper's, and proving it once covers all of them.
-Scrapers that page themselves (worker pools, cursor walks) own their sends and can
+`scraper.Crawl` owns its sends in the same way. Scrapers that page themselves
+(cursor walks, older hand-rolled worker pools) own their sends and can
 additionally use `testutil.AssertCancellable` for a runtime check.
+
+`scraper.Crawl` is the `Paginate` counterpart for a listing whose cards each need a detail
+page: it walks the listing, feeds the cards to a pool of detail workers, and owns the
+sends, the pacing and the `StoppedEarly` signal. The scraper supplies only a page callback
+and a detail callback. See [Listing walks with a detail pool](library.md#listing-walks-with-a-detail-pool-crawl).
 
 A subtlety worth internalising if you write a cancellation test: **a buffered channel
 makes the test vacuous.** Sends into a buffered channel never block, so the `select`
