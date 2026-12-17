@@ -64,7 +64,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	scraper.Debugf(1, "baberotica: walking the %s vms_videos sitemap", st.id)
 	sitemaps := s.sitemaps(ctx, base)
-	wputil.RunWorkerPool(ctx, s.client, headers(), sitemaps, studioURL, opts,
+	wputil.RunWorkerPoolByID(ctx, s.client, headers(), sitemaps, studioURL, opts, st.id, wputil.SlugFromURL,
 		func(studioURL, pageURL string, body []byte, now time.Time) (models.Scene, bool, error) {
 			scene, err := parseScene(body, st, studioURL, pageURL, now)
 			return scene, false, err

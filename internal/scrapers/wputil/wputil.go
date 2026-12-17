@@ -277,40 +277,61 @@ func VideoWidth(height int) int {
 // PageParser is called for each page. Returns a scene, whether to skip, and any error.
 type PageParser func(studioURL, pageURL string, body []byte, now time.Time) (models.Scene, bool, error)
 
-// RunWorkerPool fetches sitemaps, then dispatches pages to workers that call parse.
+// RunWorkerPool fetches sitemaps, then dispatches pages to workers that call
+// parse. A known scene is only recognised after its page is fetched, because
+// the scene ID comes from the page; use RunWorkerPoolByID where the sitemap
+// URL gives the ID.
 func RunWorkerPool(ctx context.Context, client *http.Client, headers map[string]string,
 	sitemapURLs []string, studioURL string, opts scraper.ListOpts,
 	parse PageParser, out chan<- scraper.SceneResult) {
+	RunWorkerPoolByID(ctx, client, headers, sitemapURLs, studioURL, opts, "", nil, parse, out)
+}
+
+// RunWorkerPoolByID is RunWorkerPool for scrapers whose scene ID is a function
+// of the page URL. listingID gives that ID, so a known scene is skipped
+// before its page is requested, and a page that fails to download still yields
+// a scene built from the URL (marked detailMissing). siteID is the SiteID the
+// scenes are stored under. With a nil listingID it behaves as RunWorkerPool.
+func RunWorkerPoolByID(ctx context.Context, client *http.Client, headers map[string]string,
+	sitemapURLs []string, studioURL string, opts scraper.ListOpts,
+	siteID string, listingID func(pageURL string) string,
+	parse PageParser, out chan<- scraper.SceneResult) {
+
+	defer func() {
+		if r := recover(); r != nil {
+			send(ctx, out, scraper.Error(fmt.Errorf("scraper panicked: %v", r)))
+		}
+	}()
 
 	scraper.Debugf(1, "wputil: fetching %d sitemaps", len(sitemapURLs))
-	allURLs, err := FetchAllSitemaps(ctx, client, sitemapURLs, headers)
-	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
+	var allURLs []SitemapURL
+	for _, u := range sitemapURLs {
+		if !scraper.Pace(ctx, opts.Delay) {
+			return
 		}
-		return
+		entries, err := FetchSitemap(ctx, client, u, headers)
+		if err != nil {
+			send(ctx, out, scraper.Error(err))
+			return
+		}
+		allURLs = append(allURLs, entries...)
 	}
 
 	if len(allURLs) > 0 {
 		scraper.Debugf(1, "wputil: %d total pages from sitemaps", len(allURLs))
-		select {
-		case out <- scraper.Progress(len(allURLs)):
-		case <-ctx.Done():
+		if !send(ctx, out, scraper.Progress(len(allURLs))) {
 			return
 		}
 	}
 
-	if opts.Workers <= 0 {
-		opts.Workers = 3
-	}
-	scraper.Debugf(1, "wputil: fetching %d detail pages with %d workers", len(allURLs), opts.Workers)
+	workers := scraper.WorkerCount(opts, 3)
+	scraper.Debugf(1, "wputil: fetching %d detail pages with %d workers", len(allURLs), workers)
 
-	work := make(chan SitemapURL, opts.Workers)
+	work := make(chan SitemapURL, workers)
 	var wg sync.WaitGroup
 	var skippedKnown atomic.Bool
 
-	for i := 0; i < opts.Workers; i++ {
+	for i := 0; i < workers; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -318,39 +339,7 @@ func RunWorkerPool(ctx context.Context, client *http.Client, headers map[string]
 				if ctx.Err() != nil {
 					return
 				}
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-
-				body, fetchErr := FetchPage(ctx, client, entry.Loc, headers)
-				if fetchErr != nil {
-					select {
-					case out <- scraper.Error(fetchErr):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-
-				scene, skip, parseErr := parse(studioURL, entry.Loc, body, time.Now().UTC())
-				if parseErr != nil {
-					select {
-					case out <- scraper.Error(parseErr):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				if skip {
-					continue
-				}
-				if opts.KnownIDs[scene.ID] {
-					skippedKnown.Store(true)
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
+				if !handleEntry(ctx, client, headers, studioURL, opts, siteID, listingID, parse, out, entry, &skippedKnown) {
 					return
 				}
 			}
@@ -370,9 +359,72 @@ func RunWorkerPool(ctx context.Context, client *http.Client, headers map[string]
 	close(work)
 	wg.Wait()
 	if skippedKnown.Load() {
-		select {
-		case out <- scraper.StoppedEarly():
-		case <-ctx.Done():
+		send(ctx, out, scraper.StoppedEarly())
+	}
+}
+
+// send reports false once ctx has ended.
+func send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneResult) bool {
+	select {
+	case out <- r:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// handleEntry processes one sitemap entry and reports false once ctx ended.
+func handleEntry(ctx context.Context, client *http.Client, headers map[string]string,
+	studioURL string, opts scraper.ListOpts, siteID string, listingID func(string) string,
+	parse PageParser, out chan<- scraper.SceneResult, entry SitemapURL, skippedKnown *atomic.Bool) (ok bool) {
+
+	defer func() {
+		if r := recover(); r != nil {
+			scraper.Debugf(1, "wputil: panic on %s: %v", entry.Loc, r)
+			ok = send(ctx, out, scraper.Error(fmt.Errorf("scraper panicked: %v", r)))
+		}
+	}()
+
+	id := ""
+	if listingID != nil {
+		id = listingID(entry.Loc)
+		if id != "" && opts.Known(siteID, id) {
+			skippedKnown.Store(true)
+			return true
 		}
 	}
+	if !scraper.Pace(ctx, opts.Delay) {
+		return false
+	}
+
+	body, fetchErr := FetchPage(ctx, client, entry.Loc, headers)
+	if fetchErr != nil {
+		if ctx.Err() != nil {
+			return false
+		}
+		if id == "" {
+			return send(ctx, out, scraper.Error(fetchErr))
+		}
+		return send(ctx, out, scraper.SceneWithoutDetail(models.Scene{
+			ID:        id,
+			SiteID:    siteID,
+			StudioURL: studioURL,
+			Title:     id,
+			URL:       entry.Loc,
+			ScrapedAt: time.Now().UTC(),
+		}, fetchErr))
+	}
+
+	scene, skip, parseErr := parse(studioURL, entry.Loc, body, time.Now().UTC())
+	if parseErr != nil {
+		return send(ctx, out, scraper.Error(parseErr))
+	}
+	if skip {
+		return true
+	}
+	if opts.Known(scene.SiteID, scene.ID) {
+		skippedKnown.Store(true)
+		return true
+	}
+	return send(ctx, out, scraper.Scene(scene))
 }

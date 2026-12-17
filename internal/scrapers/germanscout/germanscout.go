@@ -68,8 +68,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	defer close(out)
 
 	scraper.Debugf(1, "germanscout: walking the post sitemap")
-	wputil.RunWorkerPool(ctx, s.client, headers(), []string{s.base + "/post-sitemap.xml"},
-		studioURL, opts, s.parsePage, out)
+	wputil.RunWorkerPoolByID(ctx, s.client, headers(), []string{s.base + "/post-sitemap.xml"},
+		studioURL, opts, siteID, sceneID, s.parsePage, out)
 }
 
 func headers() map[string]string { return httpx.BrowserHeaders(httpx.UserAgentFirefox) }
