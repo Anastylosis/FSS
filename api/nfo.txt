@@ -1,0 +1,18 @@
+# Exported API of github.com/Anastylosis/FSS/nfo. Generated: make api
+field Actor.Name string `xml:"name"`
+field Movie.Actors []Actor `xml:"actor,omitempty"`
+field Movie.Plot string `xml:"plot,omitempty"`
+field Movie.Premiered string `xml:"premiered,omitempty"`
+field Movie.Studio string `xml:"studio,omitempty"`
+field Movie.Tags []string `xml:"tag,omitempty"`
+field Movie.Thumbnails []Thumb `xml:"thumb,omitempty"`
+field Movie.Title string `xml:"title"`
+field Movie.URLs []string `xml:"url,omitempty"`
+field Movie.XMLName xml.Name `xml:"movie"`
+field Thumb.Aspect string `xml:"aspect,attr"`
+field Thumb.URL string `xml:",chardata"`
+func FromMergedScene(match.MergedScene) Movie
+func Marshal(Movie) ([]byte, error)
+type Actor struct
+type Movie struct
+type Thumb struct

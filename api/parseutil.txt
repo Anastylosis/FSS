@@ -1,0 +1,23 @@
+# Exported API of github.com/Anastylosis/FSS/parseutil. Generated: make api
+field VideoObject.Actors []string `json:"-"`
+field VideoObject.ContentURL string `json:"contentUrl"`
+field VideoObject.DatePublished string `json:"datePublished"`
+field VideoObject.Description string `json:"description"`
+field VideoObject.Director string `json:"-"`
+field VideoObject.Duration string `json:"duration"`
+field VideoObject.Genres []string `json:"-"`
+field VideoObject.Keywords string `json:"keywords"`
+field VideoObject.Name string `json:"name"`
+field VideoObject.PartOfSeries string `json:"-"`
+field VideoObject.ThumbnailURL string `json:"thumbnailUrl"`
+field VideoObject.URL string `json:"url"`
+field VideoObject.UploadDate string `json:"uploadDate"`
+func DecodeXML([]byte, any) error
+func ExtractVideoObject([]byte) *VideoObject
+func ExtractVideoObjects([]byte) []VideoObject
+func OpenGraph([]byte) map[string]string
+func ParseDurationColon(string) int
+func ParseDurationISO(string) int
+func StripOrdinalSuffix(string) string
+func TryParseDate(string, ...string) (time.Time, error)
+type VideoObject struct

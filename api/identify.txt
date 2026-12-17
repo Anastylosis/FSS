@@ -1,0 +1,31 @@
+# Exported API of github.com/Anastylosis/FSS/identify. Generated: make api
+field Options.Apply bool
+field Options.Force bool
+field Options.NoReport bool
+field Options.Poster bool
+field Options.PosterAllowPrivate bool
+field Result.Confidence match.MatchConfidence
+field Result.Failed bool
+field Result.Matched []models.Scene
+field Result.NFOPath string
+field Result.PosterError error
+field Result.PosterPath string
+field Result.Scene *match.MergedScene
+field Result.SkipReason string
+field Result.Skipped bool
+field Result.VideoPath string
+field Result.WriteError error
+field Stats.Ambiguous int
+field Stats.Failed int
+field Stats.Matched int
+field Stats.Skipped int
+field Stats.Total int
+field Stats.Unmatched int
+func FindVideos(string) ([]string, error)
+func Run([]string, *match.SceneIndex, Options) []Result
+func RunContext(context.Context, []string, *match.SceneIndex, Options) []Result
+func Summarize([]Result) Stats
+func WriteReport(string, []Result) error
+type Options struct
+type Result struct
+type Stats struct

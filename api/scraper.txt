@@ -1,0 +1,109 @@
+# Exported API of github.com/Anastylosis/FSS/scraper. Generated: make api
+const FailureAbsent FailureKind = iota (iota=3)
+const FailureParse FailureKind = iota (iota=2)
+const FailureTransport FailureKind = iota (iota=1)
+const FailureUnknown FailureKind = iota (iota=0)
+const KindError ResultKind = iota (iota=1)
+const KindScene ResultKind = iota (iota=0)
+const KindStoppedEarly ResultKind = iota (iota=3)
+const KindTotal ResultKind = iota (iota=2)
+field CrawlConfig.CardID func(C) string
+field CrawlConfig.ClampsPastEnd bool
+field CrawlConfig.Detail func(context.Context, C) (models.Scene, error)
+field CrawlConfig.DropOnDetailError bool
+field CrawlConfig.EndOnAllKnownPage bool
+field CrawlConfig.ListPage func(context.Context, int) (CrawlPage[C], error)
+field CrawlConfig.MaxPages int
+field CrawlConfig.SiteID string
+field CrawlConfig.Workers int
+field CrawlPage.Cards []C
+field CrawlPage.Done bool
+field CrawlPage.ExpectScenes bool
+field CrawlPage.Raw int
+field CrawlPage.Total int
+field ListOpts.Cookie string
+field ListOpts.Delay time.Duration
+field ListOpts.KnownIDs map[string]bool
+field ListOpts.KnownScenes map[SceneKey]bool
+field ListOpts.Language string
+field ListOpts.Workers int
+field PageResult.Continue bool
+field PageResult.DetailErrors map[string]error
+field PageResult.Done bool
+field PageResult.ExpectScenes bool
+field PageResult.Scenes []models.Scene
+field PageResult.Total int
+field SceneKey.ID string
+field SceneKey.SiteID string
+field SceneResult.Err error
+field SceneResult.Kind ResultKind
+field SceneResult.Scene models.Scene
+field SceneResult.Total int
+field ScrapeError.Err error
+field ScrapeError.Kind FailureKind
+field ScrapeError.URL string
+func AbsentError(string, error) error
+func All() []StudioScraper
+func Classify(error) FailureKind
+func Crawl[C any](context.Context, ListOpts, chan<- SceneResult, CrawlConfig[C])
+func Debugf(int, string, ...any)
+func Error(error) SceneResult
+func ForID(string) (StudioScraper, error)
+func ForURL(string) (StudioScraper, error)
+func Go(context.Context, chan<- SceneResult, func())
+func HostMatches(string, ...string) bool
+func LanguagesFor(StudioScraper) []string
+func NewPacer(time.Duration) *Pacer
+func NormalizeLanguage(string) (string, error)
+func Pace(context.Context, time.Duration) bool
+func PacerFrom(context.Context) *Pacer
+func Paginate(context.Context, ListOpts, string, chan<- SceneResult, func(context.Context, int) (PageResult, error), )
+func ParseError(string, error) error
+func PatternMatchesURL(string, string) bool
+func PreferredStudioURL(string) string
+func Progress(int) SceneResult
+func Register(StudioScraper)
+func ResetWarnDelayBelow()
+func ResetWarnURLFallthrough()
+func ResolveLanguage(StudioScraper, string) (string, error)
+func Scene(models.Scene) SceneResult
+func SceneWithoutDetail(models.Scene, error) SceneResult
+func SetVerbose(int)
+func StoppedEarly() SceneResult
+func TransportError(string, error) error
+func URLHasNonRootPath(string) bool
+func URLLooksUnhandled(StudioScraper, string) bool
+func Verbose() int
+func WarnDelayBelow(string, time.Duration, time.Duration)
+func WarnURLFallthrough(string, string)
+func WithPacer(context.Context, *Pacer) context.Context
+func WorkerCount(ListOpts, int) int
+imethod MultiLingual.Languages() []string
+imethod StudioScraper.ID() string
+imethod StudioScraper.ListScenes(context.Context, string, ListOpts) (<-chan SceneResult, error)
+imethod StudioScraper.MatchesURL(string) bool
+imethod StudioScraper.Patterns() []string
+imethod StudioURLCanonicalizer.PreferredStudioURL(string) string
+imethod URLRecognizer.RecognizesURL(string) bool
+method *Pacer.Wait(context.Context) bool
+method *ScrapeError.Error() string
+method *ScrapeError.FailureKind() FailureKind
+method *ScrapeError.Unwrap() error
+method FailureKind.MissingData() bool
+method FailureKind.String() string
+method ListOpts.Known(string, string) bool
+method ResultKind.String() string
+type CrawlConfig[C any] struct
+type CrawlPage[C any] struct
+type FailureKind int
+type ListOpts struct
+type MultiLingual interface
+type Pacer struct
+type PageResult struct
+type ResultKind int
+type SceneKey struct
+type SceneResult struct
+type ScrapeError struct
+type StudioScraper interface
+type StudioURLCanonicalizer interface
+type URLRecognizer interface

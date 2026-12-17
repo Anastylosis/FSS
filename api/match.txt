@@ -1,0 +1,45 @@
+# Exported API of github.com/Anastylosis/FSS/match. Generated: make api
+const MatchAmbiguous MatchConfidence = iota (iota=3)
+const MatchExact MatchConfidence = iota (iota=0)
+const MatchNone MatchConfidence = iota (iota=2)
+const MatchSubstring MatchConfidence = iota (iota=1)
+field FieldSource.Discarded []string
+field FieldSource.Site string
+field MatchResult.Candidates int
+field MatchResult.Confidence MatchConfidence
+field MatchResult.Scenes []models.Scene
+field MergedScene.Categories []string
+field MergedScene.Date time.Time
+field MergedScene.Description string
+field MergedScene.Duration int
+field MergedScene.Height int
+field MergedScene.Performers []string
+field MergedScene.Resolution string
+field MergedScene.Sites []string
+field MergedScene.Sources map[string]FieldSource
+field MergedScene.Studio string
+field MergedScene.Tags []string
+field MergedScene.Thumbnail string
+field MergedScene.Title string
+field MergedScene.URLs []string
+field MergedScene.Width int
+field SkippedFile.Err error
+field SkippedFile.Path string
+func BuildIndex([]models.Scene) *SceneIndex
+func LoadJSONDir(string) ([]models.Scene, error)
+func LoadJSONFiles([]string) ([]models.Scene, error)
+func LoadJSONFilesReport([]string) ([]models.Scene, []SkippedFile, error)
+func MergeScenes([]models.Scene, time.Time) MergedScene
+func MergeStrings([]string, []string) []string
+func Normalize(string) string
+func NormalizeName(string) string
+func ResolutionTags(int) []string
+method *SceneIndex.Match(string, float64) MatchResult
+method FieldSource.Conflicted() bool
+method MatchConfidence.String() string
+type FieldSource struct
+type MatchConfidence int
+type MatchResult struct
+type MergedScene struct
+type SceneIndex struct
+type SkippedFile struct

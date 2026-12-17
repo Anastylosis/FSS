@@ -1,0 +1,10 @@
+# Exported API of github.com/Anastylosis/FSS/output. Generated: make api
+const MinSweepAge = 10 * time.Minute
+func CanonicalStudioURL(string) string
+func EscapeCSVFormula(string) string
+func LegacySlugify(string) string
+func Slugify(string) string
+func SweepStaleTempFiles(string, time.Duration) int
+func WriteCSV([]models.Scene, string) error
+func WriteJSON(models.StudioFile, string) error
+var CSVHeaders []string

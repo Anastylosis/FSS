@@ -946,6 +946,10 @@ When triaging a new govulncheck warning:
 3. Bump `go.mod`'s `go` directive and re-run `go mod tidy`. The next workflow run should clear the warning.
 4. If you can't bump immediately, link the issue ID in a TODO so a future release can clear it.
 
+### API stability
+
+The exported API of the eight public packages is checked in as `api/<package>.txt`, one sorted line per exported symbol. `TestAPISnapshot` (part of `make test`) fails with a diff when the code and the files disagree; run `make api` to regenerate them and commit the result with the change. `make api-compat` (part of `make ci`) compares the working tree with the last release tag and fails on a removed symbol or a changed signature, field type or struct tag. An addition passes. List a deliberate break in `api/except.txt` as `package | key | reason`, only when the break is intended and the release note says so; the entry is dead weight after the next tag. It is skipped when git has no tag.
+
 ### AUR and Homebrew
 
 Packaging files live in `packaging/`:

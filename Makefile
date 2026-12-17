@@ -154,8 +154,21 @@ min-go: ## Build, vet and test the public packages with go.mod's minimum Go.
 	GOTOOLCHAIN=go$(MIN_GO) $(GO) vet $(PKGS)
 	GOTOOLCHAIN=go$(MIN_GO) $(GO) test -count=1 $(PUBLIC_PKGS)
 
+.PHONY: api
+api: ## Regenerate api/*.txt, the public API snapshots (review and commit the diff).
+	FSS_API_WRITE=1 $(GO) test -count=1 -run TestAPISnapshot ./internal/apisnap/ || true
+	$(GO) test -count=1 -run TestAPISnapshot ./internal/apisnap/
+
+# Breaking changes since the last release tag fail unless listed in api/except.txt.
+# Skipped when git or a tag is missing (shallow clone), like govulncheck below.
+.PHONY: api-compat
+api-compat: ## Fail on a public API change that breaks importers since the last release tag.
+	@tag=$$(git describe --tags --abbrev=0 2>/dev/null); \
+	if [ -n "$$tag" ]; then FSS_API_BASE=$$tag $(GO) test -count=1 -run TestAPICompat ./internal/apisnap/; \
+	  else echo "ci: no git release tag found, skipping api-compat"; fi
+
 .PHONY: ci
-ci: lint test-offline min-go ## Every CI gate that can run locally. Run before pushing to master.
+ci: lint test-offline min-go api-compat ## Every CI gate that can run locally. Run before pushing to master.
 	GOOS=windows $(GO) vet $(PKGS)
 	./packaging/aur/gen-srcinfo.sh --check
 	@want=$$(scripts/go-version.sh); got=$$(awk -F= '/^ARG GO_VERSION=/ { print $$2; exit }' Dockerfile); \
