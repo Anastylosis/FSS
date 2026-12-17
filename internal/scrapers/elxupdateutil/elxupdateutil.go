@@ -28,6 +28,7 @@ package elxupdateutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -130,30 +131,41 @@ func (c SiteConfig) category(u string) string {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
-func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
+var errEmptyFirstPage = errors.New("listing returned no scenes, but this listing is never empty; the site's markup may have changed")
 
+// maxFilteredPages ends a walk that keeps meeting pages whose cards all fail to
+// parse, which a clamping tour would otherwise repeat forever.
+const maxFilteredPages = 3
+
+func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	cat := s.cfg.category(studioURL)
-	if cat == "" {
+	wholeCatalogue := cat == ""
+	if wholeCatalogue {
 		cat = s.cfg.listSlug()
 		scraper.Debugf(1, "%s: scraping full catalogue", s.cfg.SiteID)
 	} else {
 		scraper.Debugf(1, "%s: scraping category %q", s.cfg.SiteID, cat)
 	}
 
-	items, ok := s.collectListing(ctx, cat, opts, out)
-	if !ok || ctx.Err() != nil {
+	l := s.collectListing(ctx, cat, wholeCatalogue, opts, out)
+	if ctx.Err() != nil {
 		return
 	}
 	if s.cfg.ListingOnly {
-		s.emitListing(ctx, studioURL, items, out)
-		return
+		s.emitListing(ctx, studioURL, l.items, out)
+	} else {
+		s.fetchDetails(ctx, studioURL, l.items, opts, out)
 	}
-	s.fetchDetails(ctx, studioURL, items, opts, out)
+	if l.stopped && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 func (s *Scraper) emitListing(ctx context.Context, studioURL string, items []listItem, out chan<- scraper.SceneResult) {
@@ -182,16 +194,24 @@ func (s *Scraper) listingURL(cat string, page int) string {
 	return fmt.Sprintf("%s%s/categories/%s_%d_d.html", s.base, s.cfg.TourPrefix, cat, page)
 }
 
-func (s *Scraper) collectListing(ctx context.Context, cat string, opts scraper.ListOpts, out chan<- scraper.SceneResult) (items []listItem, ok bool) {
+// listing is what the walk gathered: the cards still to fetch, whether it met
+// a stored scene, and nothing else; a failed page was already reported.
+type listing struct {
+	items   []listItem
+	stopped bool
+}
+
+func (s *Scraper) collectListing(ctx context.Context, cat string, expectScenes bool, opts scraper.ListOpts, out chan<- scraper.SceneResult) listing {
+	var l listing
 	seen := make(map[string]bool)
-	prevKey := ""
+	filtered := 0
 
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
-			return items, false
+			return l
 		}
 		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return items, false
+			return l
 		}
 
 		pageURL := s.listingURL(cat, page)
@@ -202,43 +222,62 @@ func (s *Scraper) collectListing(ctx context.Context, cat string, opts scraper.L
 			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
 			case <-ctx.Done():
 			}
-			return items, false
+			return l
 		}
 
-		parsed := parseListing(body, s.cfg.ListingOnly)
+		parsed, raw := parseListingRaw(body, s.cfg.ListingOnly)
 		if s.cfg.ListingOnly {
 			for i := range parsed {
 				parsed[i].url = pageURL
 			}
 		}
-		if len(parsed) == 0 {
-			return items, true
+		if raw == 0 {
+			if page == 1 && expectScenes {
+				select {
+				case out <- scraper.Error(fmt.Errorf("page 1: %w", scraper.ParseError(pageURL, errEmptyFirstPage))):
+				case <-ctx.Done():
+				}
+			}
+			return l
 		}
+		if len(parsed) == 0 {
+			if filtered++; filtered >= maxFilteredPages {
+				scraper.Debugf(1, "%s: %d pages in a row with no usable card, stopping", s.cfg.SiteID, filtered)
+				return l
+			}
+			continue
+		}
+		filtered = 0
 
 		// Past the last page the tour clamps and then repeats that page, and
-		// its pager is a sliding window, so the repeat is the only reliable
-		// end signal.
-		key := pageKey(parsed)
-		if key == prevKey {
-			scraper.Debugf(1, "%s: page %d repeats the previous page, stopping", s.cfg.SiteID, page)
-			return items, true
+		// its pager is a sliding window, so a page of cards already seen is the
+		// only reliable end signal.
+		fresh := false
+		for _, item := range parsed {
+			if !seen[item.id] {
+				fresh = true
+				break
+			}
 		}
-		prevKey = key
+		if !fresh {
+			scraper.Debugf(1, "%s: page %d repeats earlier pages, stopping", s.cfg.SiteID, page)
+			return l
+		}
 
 		for _, item := range parsed {
 			if seen[item.id] {
 				continue
 			}
 			seen[item.id] = true
-			if opts.KnownIDs[item.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, item.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return items, true
+			if opts.Known(s.cfg.SiteID, item.id) {
+				l.stopped = true
+				continue
 			}
-			items = append(items, item)
+			l.items = append(l.items, item)
+		}
+		if l.stopped {
+			scraper.Debugf(1, "%s: page %d reached stored scenes, stopping", s.cfg.SiteID, page)
+			return l
 		}
 	}
 }
@@ -253,10 +292,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []li
 		return
 	}
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
 
 	work := make(chan listItem, workers)
@@ -269,24 +305,33 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []li
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer func() {
+				if r := recover(); r != nil {
+					select {
+					case out <- scraper.Error(fmt.Errorf("scraper panicked: %v", r)):
+					case <-ctx.Done():
+					}
+				}
+			}()
 			for item := range work {
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
 				body, err := s.fetchPage(ctx, s.absURL(item.url))
+				if ctx.Err() != nil {
+					return
+				}
+				var res scraper.SceneResult
 				if err != nil {
 					// The card names the scene already; a detail page that
 					// will not load costs the description, tags and trailer.
-					select {
-					case out <- scraper.Error(fmt.Errorf("detail %s: %w", item.url, err)):
-					case <-ctx.Done():
-						return
-					}
+					res = scraper.SceneWithoutDetail(s.toScene(item, studioURL, now), fmt.Errorf("detail %s: %w", item.url, err))
 				} else {
 					enrichFromDetail(body, &item)
+					res = scraper.Scene(s.toScene(item, studioURL, now))
 				}
 				select {
-				case out <- scraper.Scene(s.toScene(item, studioURL, now)):
+				case out <- res:
 				case <-ctx.Done():
 					return
 				}
@@ -368,11 +413,19 @@ var (
 )
 
 func parseListing(body []byte, anyLink bool) []listItem {
+	items, _ := parseListingRaw(body, anyLink)
+	return items
+}
+
+// parseListingRaw also returns how many cards the page held before the ones
+// without a usable link, title or id were dropped; the walk ends on that
+// count, not on the parsed one.
+func parseListingRaw(body []byte, anyLink bool) (items []listItem, raw int) {
 	if loc := popularRe.FindIndex(body); loc != nil {
 		body = body[:loc[0]]
 	}
 	locs := cardStartRe.FindAllIndex(body, -1)
-	items := make([]listItem, 0, len(locs))
+	items = make([]listItem, 0, len(locs))
 	for i, loc := range locs {
 		end := len(body)
 		if i+1 < len(locs) {
@@ -417,7 +470,7 @@ func parseListing(body []byte, anyLink bool) []listItem {
 		}
 		items = append(items, item)
 	}
-	return items
+	return items, len(locs)
 }
 
 // setID prefers the content directory ("256pawg"); a card whose thumbnail is
@@ -448,14 +501,6 @@ func enrichFromDetail(body []byte, item *listItem) {
 			item.date = string(m[1])
 		}
 	}
-}
-
-func pageKey(items []listItem) string {
-	ids := make([]string, len(items))
-	for i, it := range items {
-		ids[i] = it.id
-	}
-	return strings.Join(ids, "\x00")
 }
 
 func anchorNames(block []byte) []string {

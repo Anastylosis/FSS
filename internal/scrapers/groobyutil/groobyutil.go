@@ -69,7 +69,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -150,6 +150,13 @@ func cardEnd(page string, start, limit int) int {
 }
 
 func parseListingPage(body []byte) []sceneItem {
+	items, _ := parseCards(body)
+	return items
+}
+
+// parseCards also returns how many cards the page held before the
+// coming-soon and id-less ones were dropped, which is what ends a walk.
+func parseCards(body []byte) (items []sceneItem, raw int) {
 	page := string(body)
 	// Prefer the outer wrapper where the template uses one: it is the whole
 	// card. The inner div alone excludes the credit block that precedes it.
@@ -157,7 +164,8 @@ func parseListingPage(body []byte) []sceneItem {
 	if len(starts) == 0 {
 		starts = cardRe.FindAllStringIndex(page, -1)
 	}
-	items := make([]sceneItem, 0, len(starts))
+	raw = len(starts)
+	items = make([]sceneItem, 0, len(starts))
 
 	for i, loc := range starts {
 		start := loc[0]
@@ -216,7 +224,7 @@ func parseListingPage(body []byte) []sceneItem {
 
 		items = append(items, item)
 	}
-	return items
+	return items, raw
 }
 
 // parseGroobyDate parses "8th May 2026" or "5th Jun 2026" → time.Time.
@@ -242,8 +250,6 @@ func estimateTotal(body []byte, perPage int) int {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	now := time.Now().UTC()
 	base := s.base
 
@@ -283,14 +289,11 @@ func (s *Scraper) scrapeModelPage(ctx context.Context, studioURL string, opts sc
 		return
 	}
 
+	hitKnown := false
 	for _, item := range scenes {
-		if opts.KnownIDs[item.id] {
-			scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, item.id)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(s.cfg.SiteID, item.id) {
+			hitKnown = true
+			continue
 		}
 		select {
 		case out <- scraper.Scene(item.toScene(s.cfg.SiteID, s.cfg.StudioName, base, studioURL, now)):
@@ -298,10 +301,20 @@ func (s *Scraper) scrapeModelPage(ctx context.Context, studioURL string, opts sc
 			return
 		}
 	}
+	if hitKnown {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 func (s *Scraper) scrapeListingPages(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, now time.Time, base string) {
 	firstPage := true
+	// A CMS that clamps past-the-end pages to the last one would repeat a page
+	// of coming-soon cards for ever: Paginate's repeat guard sees no scenes.
+	const maxEmptyRun = 3
+	emptyRun := 0
 	scraper.Paginate(ctx, opts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		pageURL := fmt.Sprintf("%s%s/categories/movies_%d_d.html", base, s.cfg.TourPrefix, page)
 
@@ -310,19 +323,27 @@ func (s *Scraper) scrapeListingPages(ctx context.Context, studioURL string, opts
 			return scraper.PageResult{}, err
 		}
 
-		items := parseListingPage(body)
+		items, raw := parseCards(body)
 
 		var total int
 		if firstPage {
 			firstPage = false
-			total = estimateTotal(body, len(items))
+			total = estimateTotal(body, raw)
 		}
+
+		// Coming-soon cards are filtered out of items, so a page of nothing
+		// but those is not the end of the listing.
+		if len(items) == 0 && raw > 0 {
+			emptyRun++
+			return scraper.PageResult{Total: total, Continue: true, Done: emptyRun >= maxEmptyRun}, nil
+		}
+		emptyRun = 0
 
 		scenes := make([]models.Scene, len(items))
 		for i, item := range items {
 			scenes[i] = item.toScene(s.cfg.SiteID, s.cfg.StudioName, base, studioURL, now)
 		}
-		return scraper.PageResult{Scenes: scenes, Total: total}, nil
+		return scraper.PageResult{Scenes: scenes, Total: total, ExpectScenes: true}, nil
 	})
 }
 
