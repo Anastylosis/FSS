@@ -440,8 +440,9 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly")
 	}
-	if len(results) != 2 {
-		t.Fatalf("got %d scenes, want 2", len(results))
+	// The page that holds the stored scene is finished before the walk ends.
+	if len(results) != 3 {
+		t.Fatalf("got %d scenes, want 3", len(results))
 	}
 }
 
@@ -711,5 +712,41 @@ func TestListScenesDVDModeStopsWhenThePagerClamps(t *testing.T) {
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("the DVD walk did not terminate against a pager that clamps")
+	}
+}
+
+// A category sends a pager-based estimate (last page times page 1's cards) and
+// a model page its card count.
+func TestListScenesSendsAProgressEstimate(t *testing.T) {
+	pager := []byte(`<a href="movies_5_d.html">5</a>`)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/scenes/"):
+			_, _ = fmt.Fprint(w, detailTpl)
+		case strings.HasPrefix(r.URL.Path, "/models/"):
+			_, _ = w.Write(buildListingPage("", []int{1, 2, 3}))
+		default:
+			_, _ = w.Write(append(buildListingPage("", []int{1, 2}), pager...))
+		}
+	}))
+	defer ts.Close()
+
+	for _, tc := range []struct {
+		path string
+		want int
+	}{{"/categories/movies.html", 10}, {"/models/test-model.html", 3}} {
+		ch, err := newTestScraper(ts).ListScenes(context.Background(), ts.URL+tc.path, scraper.ListOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var totals []int
+		for r := range ch {
+			if r.Kind == scraper.KindTotal {
+				totals = append(totals, r.Total)
+			}
+		}
+		if len(totals) != 1 || totals[0] != tc.want {
+			t.Errorf("%s: totals = %v, want [%d]", tc.path, totals, tc.want)
+		}
 	}
 }

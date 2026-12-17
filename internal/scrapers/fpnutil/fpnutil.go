@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -15,8 +14,6 @@ import (
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
-
-const pageSize = 20
 
 type SiteConfig struct {
 	SiteID     string
@@ -30,139 +27,50 @@ type Scraper struct {
 	cfg    SiteConfig
 }
 
+// pageSize is the listing's cards per page, for the progress estimate.
+const pageSize = 20
+
 func New(cfg SiteConfig) *Scraper {
 	return &Scraper{Client: httpx.NewClient(30 * time.Second), cfg: cfg}
 }
 func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-
-	type detailWork struct {
-		listing listingScene
-	}
-
-	work := make(chan detailWork)
-	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for dw := range work {
-				scene, err := s.fetchDetail(ctx, studioURL, dw.listing, opts.Delay)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
 	kind, value := classifyURL(studioURL)
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer close(work)
-		skipped := 0
-		for page := 1; ; page++ {
-			if ctx.Err() != nil {
-				return
-			}
-			if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-				return
-			}
-			scraper.Debugf(1, "%s: fetching page %d", s.cfg.SiteID, page)
-
-			url := listingURL(s.cfg.SiteBase, kind, value, page)
-			body, err := s.fetchPage(ctx, url)
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingScene]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 4,
+		CardID:  func(ls listingScene) string { return ls.ID },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listingScene], error) {
+			body, err := s.fetchPage(ctx, listingURL(s.cfg.SiteBase, kind, value, page))
 			if err != nil {
-				select {
-				case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-				case <-ctx.Done():
-				}
-				return
+				return scraper.CrawlPage[listingScene]{}, err
 			}
-
-			scenes := ParseListingPage(body)
+			// A model page is one un-paginated listing in no date order at all
+			// (live, Jessica Starling's ran 2026-09, 2023-12, 2022-10, 2024-11),
+			// but it is a single page, so the known-scene stop costs nothing.
+			raw := len(cardRe.FindAllIndex(body, -1))
+			cards := ParseListingPage(body)
+			total := 0
 			if page == 1 {
-				if kind == filterModel {
-					select {
-					case out <- scraper.Progress(len(scenes)):
-					case <-ctx.Done():
-						return
-					}
-				} else {
-					maxPage := extractMaxPage(body)
-					total := pageSize * maxPage
-					if total == 0 {
-						total = len(scenes)
-					}
-					scraper.Debugf(1, "%s: %d total scenes", s.cfg.SiteID, total)
-					select {
-					case out <- scraper.Progress(total):
-					case <-ctx.Done():
-						return
-					}
+				// Estimate from the pager: the last linked page times a full page.
+				total = len(cards)
+				if kind != filterModel {
+					total = pageSize * extractMaxPage(body)
 				}
 			}
-
-			if len(scenes) == 0 {
-				return
-			}
-
-			for _, sc := range scenes {
-				if opts.KnownIDs[sc.ID] {
-					// A model page is one un-paginated listing in no date order
-					// at all — live, Jessica Starling's ran 2026-09, 2023-12,
-					// 2022-10, 2024-11 — so a stop there would hide most of her
-					// catalogue. It is already fetched, so skipping costs
-					// nothing. The grid listings carry sort=most-recent and do
-					// stop.
-					if kind == filterModel {
-						skipped++
-						continue
-					}
-					scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-					select {
-					case out <- scraper.StoppedEarly():
-					case <-ctx.Done():
-					}
-					return
-				}
-				select {
-				case work <- detailWork{listing: sc}:
-				case <-ctx.Done():
-					return
-				}
-			}
-
-			if kind == filterModel || !hasNextPage(body, page) {
-				if skipped > 0 {
-					scraper.Debugf(1, "%s: skipped %d already-stored scene(s)", s.cfg.SiteID, skipped)
-					select {
-					case out <- scraper.StoppedEarly():
-					case <-ctx.Done():
-					}
-				}
-				return
-			}
-		}
-	}()
-
-	wg.Wait()
+			return scraper.CrawlPage[listingScene]{
+				Cards:        cards,
+				Raw:          raw,
+				Total:        total,
+				Done:         kind == filterModel || (raw > 0 && !hasNextPage(body, page)),
+				ExpectScenes: kind == filterAll,
+			}, nil
+		},
+		Detail: func(ctx context.Context, ls listingScene) (models.Scene, error) {
+			return s.fetchDetail(ctx, studioURL, ls, 0)
+		},
+	})
 }
 
 type filterKind int
@@ -308,15 +216,25 @@ var (
 	detailTagRe  = lazyre.New(`href="/porn-categories/([^/]+)/"[^>]*>([^<]+)</a>`)
 )
 
-func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, ls listingScene, delay time.Duration) (models.Scene, error) {
-	if !scraper.Pace(ctx, delay) {
-		return models.Scene{}, ctx.Err()
-	}
-
+// fetchDetail returns the listing-only scene with the error when the detail
+// page fails; Crawl paces the request.
+func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, ls listingScene, _ time.Duration) (models.Scene, error) {
 	url := fmt.Sprintf("%s/trailers/%s/", s.cfg.SiteBase, ls.Slug)
+	base := models.Scene{
+		ID:         ls.ID,
+		SiteID:     s.cfg.SiteID,
+		StudioURL:  studioURL,
+		Title:      ls.Title,
+		URL:        url,
+		Duration:   ls.Duration,
+		Performers: ls.Performers,
+		Thumbnail:  ls.Thumb,
+		Studio:     s.cfg.StudioName,
+		ScrapedAt:  time.Now().UTC(),
+	}
 	body, err := s.fetchPage(ctx, url)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", ls.ID, err)
+		return base, fmt.Errorf("detail %s: %w", ls.ID, err)
 	}
 
 	var date time.Time
