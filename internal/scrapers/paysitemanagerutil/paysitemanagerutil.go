@@ -36,7 +36,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -111,13 +110,11 @@ var filterRe = lazyre.New(`/(tags|models)/([^/?#]+)`)
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	if s.cfg.AgeGate {
 		if _, err := s.fetchPage(ctx, s.base+"/enter"); err != nil {
 			select {
@@ -138,134 +135,60 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		scraper.Debugf(1, "%s: scraping full catalogue", s.cfg.SiteID)
 	}
 
-	items, ok := s.collectListing(ctx, listPath, filtered, opts, out)
-	if !ok || ctx.Err() != nil {
-		return
-	}
-	s.fetchDetails(ctx, studioURL, items, opts, out)
-}
-
-func (s *Scraper) collectListing(ctx context.Context, listPath string, videosOnly bool, opts scraper.ListOpts, out chan<- scraper.SceneResult) (items []listItem, ok bool) {
 	seen := make(map[string]bool)
-	sentTotal := false
 	lastPage := 0
-
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			return items, false
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return items, false
-		}
-
-		pageURL := fmt.Sprintf("%s%s?page=%d", s.base, listPath, page)
-		scraper.Debugf(1, "%s: fetching listing page %d (%s)", s.cfg.SiteID, page, pageURL)
-		body, err := s.fetchPage(ctx, pageURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listItem]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 4,
+		CardID:  func(it listItem) string { return it.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listItem], error) {
+			body, err := s.fetchPage(ctx, fmt.Sprintf("%s%s?page=%d", s.base, listPath, page))
+			if err != nil {
+				return scraper.CrawlPage[listItem]{}, err
 			}
-			return items, false
-		}
-
-		parsed := parseListing(body)
-		if len(parsed) == 0 {
-			return items, true
-		}
-
-		if !sentTotal {
-			lastPage = maxPage(body)
-			if lastPage > 0 {
-				select {
-				case out <- scraper.Progress(lastPage * len(parsed)):
-				case <-ctx.Done():
-					return items, false
-				}
-				sentTotal = true
+			parsed := parseListing(body)
+			res := scraper.CrawlPage[listItem]{
+				Raw: len(cardStartRe.FindAllIndex(body, -1)),
+				// Only the unfiltered catalogue can never be empty.
+				ExpectScenes: !filtered,
 			}
-		}
-
-		fresh := 0
-		for _, item := range parsed {
-			if seen[item.id] {
-				continue
-			}
-			seen[item.id] = true
-			fresh++
-			// Tag and model listings mix in photo sets, whose cards carry
-			// a photo count but no runtime.
-			if videosOnly && item.duration == 0 {
-				continue
-			}
-			if opts.KnownIDs[item.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, item.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return items, true
-			}
-			items = append(items, item)
-		}
-
-		// The pager names its own last page; a page that added nothing new is
-		// the fallback for a listing that prints none.
-		if fresh == 0 || (lastPage > 0 && page >= lastPage) {
-			return items, true
-		}
-	}
-}
-
-func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []listItem, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	if len(items) == 0 {
-		return
-	}
-	workers := scraper.WorkerCount(opts, 4)
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
-
-	work := make(chan listItem, workers)
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	defer close(work)
-
-	now := time.Now().UTC()
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				body, err := s.fetchPage(ctx, item.url)
-				if err != nil {
-					// The card names the scene; a detail page that will not
-					// load costs the full title, description and tags.
-					select {
-					case out <- scraper.Error(fmt.Errorf("detail %s: %w", item.url, err)):
-					case <-ctx.Done():
-						return
-					}
-				} else {
-					enrichFromDetail(body, &item)
-				}
-				select {
-				case out <- scraper.Scene(s.toScene(item, studioURL, now)):
-				case <-ctx.Done():
-					return
+			if page == 1 {
+				lastPage = maxPage(body)
+				if lastPage > 0 {
+					res.Total = lastPage * len(parsed)
 				}
 			}
-		}()
-	}
-
-	for _, item := range items {
-		select {
-		case work <- item:
-		case <-ctx.Done():
-			return
-		}
-	}
+			fresh := 0
+			for _, item := range parsed {
+				if seen[item.id] {
+					continue
+				}
+				seen[item.id] = true
+				fresh++
+				// Tag and model listings mix in photo sets, whose cards carry
+				// a photo count but no runtime.
+				if filtered && item.duration == 0 {
+					continue
+				}
+				res.Cards = append(res.Cards, item)
+			}
+			// The pager names its own last page; a page that added nothing new
+			// is the fallback for a listing that prints none.
+			res.Done = res.Raw > 0 && ((len(parsed) > 0 && fresh == 0) || (lastPage > 0 && page >= lastPage))
+			return res, nil
+		},
+		Detail: func(ctx context.Context, item listItem) (models.Scene, error) {
+			now := time.Now().UTC()
+			body, err := s.fetchPage(ctx, item.url)
+			if err != nil {
+				// The card names the scene; a detail page that will not load
+				// costs the full title, description and tags.
+				return s.toScene(item, studioURL, now), fmt.Errorf("detail %s: %w", item.url, err)
+			}
+			enrichFromDetail(body, &item)
+			return s.toScene(item, studioURL, now), nil
+		},
+	})
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, pageURL string) ([]byte, error) {

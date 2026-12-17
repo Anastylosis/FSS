@@ -388,6 +388,9 @@ func TestListScenesReportsDetailFailureButKeepsScene(t *testing.T) {
 		switch res.Kind {
 		case scraper.KindScene:
 			scenes++
+			if res.Err != nil && res.Scene.DetailMissing {
+				errs++
+			}
 		case scraper.KindError:
 			errs++
 		}
@@ -490,5 +493,133 @@ func TestModelURLScrapesVideosOnly(t *testing.T) {
 	defer mu.Unlock()
 	if len(asked) == 0 || asked[0] != "/models/kat-snow" {
 		t.Errorf("fetched %v, want the model listing first", asked)
+	}
+}
+
+func listingServer(t *testing.T, listing func(w http.ResponseWriter, r *http.Request, base string), details *[]string, mu *sync.Mutex) *httptest.Server {
+	t.Helper()
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/updates/") {
+			mu.Lock()
+			*details = append(*details, r.URL.Path)
+			mu.Unlock()
+			_, _ = w.Write(serveFixture(t, "detail.html", srv.URL))
+			return
+		}
+		listing(w, r, srv.URL)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func collect(ch <-chan scraper.SceneResult) (ids []string, stopped bool, errs int) {
+	for res := range ch {
+		switch res.Kind {
+		case scraper.KindScene:
+			ids = append(ids, res.Scene.ID)
+		case scraper.KindStoppedEarly:
+			stopped = true
+		case scraper.KindError:
+			errs++
+		}
+	}
+	return ids, stopped, errs
+}
+
+func TestKnownFirstCardStillFinishesPageWithoutDetailRequest(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		details []string
+	)
+	srv := listingServer(t, func(w http.ResponseWriter, r *http.Request, base string) {
+		_, _ = w.Write(serveFixture(t, "listing_page1.html", base))
+	}, &details, &mu)
+	cards := parseListing(readFixture(t, "listing_page1.html"))
+	cfg := testSite()
+	cfg.SiteBase = srv.URL
+	ch, _ := New(cfg).ListScenes(context.Background(), "https://thesensitivespot.com/", scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "thesensitivespot", ID: cards[0].id}: true},
+	})
+	ids, stopped, _ := collect(ch)
+	if len(ids) != 1 || ids[0] != cards[1].id {
+		t.Errorf("scenes = %v, want only %s", ids, cards[1].id)
+	}
+	if !stopped {
+		t.Error("expected StoppedEarly")
+	}
+	if len(details) != 1 {
+		t.Errorf("detail requests = %v, want one (none for the known scene)", details)
+	}
+}
+
+func TestEmptyFirstPageIsParseErrorOnlyForFullCatalogue(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		details []string
+	)
+	srv := listingServer(t, func(w http.ResponseWriter, r *http.Request, base string) {
+		_, _ = w.Write([]byte("<html>maintenance</html>"))
+	}, &details, &mu)
+	cfg := testSite()
+	cfg.SiteBase = srv.URL
+	for url, want := range map[string]int{
+		"https://thesensitivespot.com/":                   1,
+		"https://thesensitivespot.com/tags/lesbianarmpit": 0,
+	} {
+		ch, _ := New(cfg).ListScenes(context.Background(), url, scraper.ListOpts{})
+		if _, _, errs := collect(ch); errs != want {
+			t.Errorf("%s: errors = %d, want %d", url, errs, want)
+		}
+	}
+}
+
+func TestUnparsableCardsDoNotEndWalk(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		details []string
+	)
+	// Page 1 holds only a card the parser rejects (no title); page 2 holds
+	// real cards. The raw card count keeps the walk going.
+	srv := listingServer(t, func(w http.ResponseWriter, r *http.Request, base string) {
+		if r.URL.Query().Get("page") == "1" {
+			_, _ = w.Write([]byte(`<div class=" videoBlock"><a href="/updates/x"></a></div>`))
+			return
+		}
+		if r.URL.Query().Get("page") == "2" {
+			_, _ = w.Write(serveFixture(t, "listing_page1.html", base))
+			return
+		}
+		_, _ = w.Write([]byte("<html></html>"))
+	}, &details, &mu)
+	cfg := testSite()
+	cfg.SiteBase = srv.URL
+	ch, _ := New(cfg).ListScenes(context.Background(), "https://thesensitivespot.com/", scraper.ListOpts{})
+	if ids, _, _ := collect(ch); len(ids) != 2 {
+		t.Errorf("scenes = %v, want the 2 from page 2", ids)
+	}
+}
+
+func TestClampedPagesDoNotLoop(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		details []string
+		pages   int
+	)
+	srv := listingServer(t, func(w http.ResponseWriter, r *http.Request, base string) {
+		mu.Lock()
+		pages++
+		mu.Unlock()
+		_, _ = w.Write(serveFixture(t, "listing_page1.html", base))
+	}, &details, &mu)
+	cfg := testSite()
+	cfg.SiteBase = srv.URL
+	ch, _ := New(cfg).ListScenes(context.Background(), "https://thesensitivespot.com/", scraper.ListOpts{})
+	ids, _, _ := collect(ch)
+	if len(ids) != 2 {
+		t.Errorf("scenes = %v, want 2", ids)
+	}
+	if pages > 2 {
+		t.Errorf("listing fetched %d times, want at most 2", pages)
 	}
 }
