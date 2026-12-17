@@ -85,9 +85,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	var total, seen int
 	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingItem]{
-		SiteID:  s.cfg.SiteID,
-		Workers: 4,
-		CardID:  func(it listingItem) string { return it.id },
+		SiteID:        s.cfg.SiteID,
+		Workers:       4,
+		ClampsPastEnd: s.cfg.Hub,
+		CardID:        func(it listingItem) string { return it.id },
 		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listingItem], error) {
 			res, pageTotal, err := s.listPage(ctx, studioURL, page, model)
 			if err != nil || model {

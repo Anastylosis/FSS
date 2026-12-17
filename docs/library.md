@@ -457,9 +457,12 @@ What `Crawl` does, so the callbacks need not:
   `MaxPages` and a listing error. So does a repeat, with `Paginate`'s rule: a page whose
   ordered card IDs equal those of one of the last few pages, a CMS clamping past-the-end
   pages or ignoring the page number. A page of only cards seen before, in another order or
-  mixed differently, is no repeat and the walk goes on. A repeat after the walk has handled
-  at least `Total` distinct cards (the first `Total` given) ends quietly; otherwise a
-  `[warn]` line names it, as in `Paginate`.
+  mixed differently, is no repeat and the walk goes on. A repeat prints a
+  `[warn]` line, as in `Paginate`, unless the scraper sets `ClampsPastEnd`: a listing that
+  answers page numbers past its end with its last page again. A page identical to the
+  previous one then ends the walk quietly; a repeat of an older page (A,B,A) still warns.
+  A one-page listing that clamps repeats page 1 on page 2, which looks the same as a site
+  ignoring the page number, so under the flag it is quiet too. `Total` plays no part.
 - **Cards that stop parsing.** A page with raw cards but no usable card is walked past, but
   several such pages in a row end the walk with a `ParseError` ("pages in a row held cards
   but none could be parsed"): the card wrapper still matches and the card parser no longer

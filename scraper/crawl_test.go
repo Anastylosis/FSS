@@ -654,22 +654,29 @@ func TestCrawl_cardsSeenInWalkAreSkipped(t *testing.T) {
 	}
 }
 
-func TestCrawl_repeatPastTotalIsQuiet(t *testing.T) {
+func TestCrawl_clampsPastEnd(t *testing.T) {
 	for _, tc := range []struct {
-		total int
+		name  string
+		clamp bool
+		pages []CrawlPage[tcard]
+		scene int
 		warn  bool
-	}{{4, false}, {10, true}, {0, true}} {
+	}{
+		{"previous page, flag", true, []CrawlPage[tcard]{{Cards: cards("1", "2"), Total: 4}, {Cards: cards("3", "4")}, {Cards: cards("3", "4")}}, 4, false},
+		{"previous page, no flag", false, []CrawlPage[tcard]{{Cards: cards("1", "2"), Total: 4}, {Cards: cards("3", "4")}, {Cards: cards("3", "4")}}, 4, true},
+		{"older page, flag", true, []CrawlPage[tcard]{{Cards: cards("1", "2")}, {Cards: cards("3", "4")}, {Cards: cards("1", "2")}}, 4, true},
+		{"one-page listing, flag", true, []CrawlPage[tcard]{{Cards: cards("1", "2")}, {Cards: cards("1", "2")}}, 2, false},
+	} {
 		warned := captureWarn(t)
 		var calls atomic.Int32
-		got := runCrawl(context.Background(), ListOpts{}, pagedConfig(&calls,
-			CrawlPage[tcard]{Cards: cards("1", "2"), Total: tc.total},
-			CrawlPage[tcard]{Cards: cards("3", "4")},
-			CrawlPage[tcard]{Cards: cards("3", "4")}))
-		if len(sceneIDs(got)) != 4 || countKind(got, KindError) != 0 || calls.Load() != 3 {
-			t.Errorf("total %d: calls %d, results %+v", tc.total, calls.Load(), got)
+		cfg := pagedConfig(&calls, tc.pages...)
+		cfg.ClampsPastEnd = tc.clamp
+		got := runCrawl(context.Background(), ListOpts{}, cfg)
+		if len(sceneIDs(got)) != tc.scene || countKind(got, KindError) != 0 {
+			t.Errorf("%s: calls %d, results %+v", tc.name, calls.Load(), got)
 		}
 		if (warned.Len() > 0) != tc.warn {
-			t.Errorf("total %d: warn = %q, want warning %v", tc.total, warned.String(), tc.warn)
+			t.Errorf("%s: warn = %q, want warning %v", tc.name, warned.String(), tc.warn)
 		}
 	}
 }
