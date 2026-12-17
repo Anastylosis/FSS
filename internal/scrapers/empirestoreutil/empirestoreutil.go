@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -55,42 +54,38 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 	listingURL := resolveListingURL(studioURL, base, s.cfg.ListingURL)
 	scraper.Debugf(1, "%s: listing URL %s", s.cfg.SiteID, listingURL)
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-
-	work := make(chan listingScene)
-	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for ls := range work {
-				scene, err := s.fetchDetail(ctx, base, ls, studioURL, opts.Delay)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingScene]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 4,
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listingScene], error) {
+			body, err := s.fetchPage(ctx, pageURLFor(listingURL, page))
+			if err != nil {
+				return scraper.CrawlPage[listingScene]{}, err
 			}
-		}()
+			cards := ParseListingPage(body, base)
+			res := scraper.CrawlPage[listingScene]{Cards: cards, Raw: len(cards)}
+			if page == 1 {
+				res.Total = ExtractTotal(body)
+			}
+			res.Done = len(cards) > 0 && (!HasPagination(body) || !HasNextPage(body, page))
+			return res, nil
+		},
+		CardID: func(ls listingScene) string { return ls.ID },
+		Detail: func(ctx context.Context, ls listingScene) (models.Scene, error) {
+			return s.fetchDetail(ctx, ls, studioURL)
+		},
+	})
+}
+
+func pageURLFor(listingURL string, page int) string {
+	if page <= 1 {
+		return listingURL
 	}
-
-	go func() {
-		defer close(work)
-		s.enqueuePages(ctx, base, listingURL, opts, out, work)
-	}()
-
-	wg.Wait()
+	sep := "?"
+	if strings.Contains(listingURL, "?") {
+		sep = "&"
+	}
+	return fmt.Sprintf("%s%spage=%d", listingURL, sep, page)
 }
 
 // studioPathRe matches the shop's studio page, whose id is the only part of it
@@ -115,77 +110,6 @@ func resolveListingURL(studioURL, base, defaultListing string) string {
 		return studioURL
 	}
 	return base + defaultListing
-}
-
-func (s *Scraper) enqueuePages(ctx context.Context, base, listingURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listingScene) {
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			return
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return
-		}
-		scraper.Debugf(1, "%s: fetching page %d", s.cfg.SiteID, page)
-
-		pageURL := listingURL
-		if page > 1 {
-			sep := "?"
-			if strings.Contains(listingURL, "?") {
-				sep = "&"
-			}
-			pageURL = fmt.Sprintf("%s%spage=%d", listingURL, sep, page)
-		}
-
-		body, err := s.fetchPage(ctx, pageURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			return
-		}
-
-		scenes := ParseListingPage(body, base)
-		if len(scenes) == 0 {
-			return
-		}
-
-		if page == 1 {
-			total := ExtractTotal(body)
-			if total > 0 {
-				scraper.Debugf(1, "%s: %d total scenes", s.cfg.SiteID, total)
-				select {
-				case out <- scraper.Progress(total):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}
-
-		for _, ls := range scenes {
-			if opts.KnownIDs[ls.ID] {
-				scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
-			}
-			select {
-			case work <- ls:
-			case <-ctx.Done():
-				return
-			}
-		}
-
-		if !HasPagination(body) {
-			return
-		}
-
-		if !HasNextPage(body, page) {
-			return
-		}
-	}
 }
 
 type listingScene struct {
@@ -361,11 +285,9 @@ func ParseDetailPage(body []byte) DetailData {
 	return d
 }
 
-func (s *Scraper) fetchDetail(ctx context.Context, _ string, ls listingScene, studioURL string, delay time.Duration) (models.Scene, error) {
-	if !scraper.Pace(ctx, delay) {
-		return models.Scene{}, ctx.Err()
-	}
-
+// fetchDetail returns the listing-only scene with the error when the detail
+// page fails, so Crawl keeps the scene.
+func (s *Scraper) fetchDetail(ctx context.Context, ls listingScene, studioURL string) (models.Scene, error) {
 	now := time.Now().UTC()
 	scene := models.Scene{
 		ID:         ls.ID,
@@ -383,7 +305,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, _ string, ls listingScene, st
 	if ls.URL != "" {
 		body, err := s.fetchPage(ctx, ls.URL)
 		if err != nil {
-			return models.Scene{}, fmt.Errorf("detail %s: %w", ls.ID, err)
+			return scene, fmt.Errorf("detail %s: %w", ls.ID, err)
 		}
 		detail := ParseDetailPage(body)
 		scene.Date = detail.Date

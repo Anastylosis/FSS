@@ -419,12 +419,16 @@ func (s *Scraper) fetchChunk(ctx context.Context, refs []sceneRef, studioURL str
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				sc := refs[i].scene(studioURL, s.cfg.SiteID)
+				// A slot left unfilled on cancel is dropped below, so a
+				// listing-only scene is never emitted from a cancelled run.
 				if !scraper.Pace(ctx, delay) {
-					scenes[i], failed[i] = sc, ctx.Err()
 					continue
 				}
+				sc := refs[i].scene(studioURL, s.cfg.SiteID)
 				body, err := s.get(ctx, refs[i].url)
+				if ctx.Err() != nil {
+					continue
+				}
 				if err != nil {
 					failed[i] = err
 				} else {

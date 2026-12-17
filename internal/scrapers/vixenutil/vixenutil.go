@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -56,7 +55,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -141,8 +140,6 @@ func extractNextData(body []byte) (*nextData, error) {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	if m := performerSlug.FindStringSubmatch(studioURL); m != nil {
 		scraper.Debugf(1, "%s: detected performer page", s.cfg.SiteID)
 		s.scrapePerformerPage(ctx, studioURL, opts, out)
@@ -185,18 +182,15 @@ func (s *Scraper) scrapePerformerPage(ctx context.Context, studioURL string, opt
 		return
 	}
 
+	skipped := 0
 	for _, v := range videos {
 		id := v.VideoID
 		if id == "" || v.IsUpcoming {
 			continue
 		}
-		if opts.KnownIDs[id] {
-			scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(s.cfg.SiteID, id) {
+			skipped++
+			continue
 		}
 		select {
 		case out <- scraper.Scene(s.nodeToScene(v, studioURL, now)):
@@ -204,124 +198,51 @@ func (s *Scraper) scrapePerformerPage(ctx context.Context, studioURL string, opt
 			return
 		}
 	}
+	if skipped > 0 {
+		scraper.Debugf(1, "%s: skipped %d known scenes, stopping early", s.cfg.SiteID, skipped)
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 func (s *Scraper) scrapeListingPages(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	now := time.Now().UTC()
-	delay := opts.Delay
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-
-	type workItem struct {
-		node node
-	}
-
-	work := make(chan workItem, workers)
-	var wg sync.WaitGroup
-	scraper.Debugf(1, "%s: fetching detail pages with %d workers", s.cfg.SiteID, workers)
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range work {
-				if !scraper.Pace(ctx, delay) {
-					return
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[node]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 4,
+		CardID:  func(n node) string { return n.VideoID },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[node], error) {
+			body, err := s.fetchPage(ctx, fmt.Sprintf("%s/videos?page=%d", s.base, page))
+			if err != nil {
+				return scraper.CrawlPage[node]{}, err
+			}
+			nd, err := extractNextData(body)
+			if err != nil {
+				return scraper.CrawlPage[node]{}, scraper.ParseError("", err)
+			}
+			pp := nd.Props.PageProps
+			cards := make([]node, 0, len(pp.Edges))
+			for _, e := range pp.Edges {
+				if e.Node.VideoID == "" || e.Node.IsUpcoming {
+					continue
 				}
-				scene, err := s.fetchAndBuildScene(ctx, item.node, studioURL, now)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
+				cards = append(cards, e.Node)
 			}
-		}()
-	}
-
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			break
-		}
-		if page > 1 && !scraper.Pace(ctx, delay) {
-			break
-		}
-		scraper.Debugf(1, "%s: fetching page %d", s.cfg.SiteID, page)
-		pageURL := fmt.Sprintf("%s/videos?page=%d", s.base, page)
-		body, err := s.fetchPage(ctx, pageURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			break
-		}
-
-		nd, err := extractNextData(body)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			break
-		}
-
-		pp := nd.Props.PageProps
-		if len(pp.Edges) == 0 {
-			break
-		}
-
-		if page == 1 && pp.TotalCount > 0 {
-			scraper.Debugf(1, "%s: %d total scenes", s.cfg.SiteID, pp.TotalCount)
-			cancelled := false
-			select {
-			case out <- scraper.Progress(pp.TotalCount):
-			case <-ctx.Done():
-				cancelled = true
-			}
-			if cancelled {
-				break
-			}
-		}
-
-		for _, e := range pp.Edges {
-			id := e.Node.VideoID
-			if id == "" || e.Node.IsUpcoming {
-				continue
-			}
-			if opts.KnownIDs[id] {
-				scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				close(work)
-				wg.Wait()
-				return
-			}
-			select {
-			case work <- workItem{node: e.Node}:
-			case <-ctx.Done():
-				close(work)
-				wg.Wait()
-				return
-			}
-		}
-
-		if len(pp.Edges) < perPage {
-			break
-		}
-	}
-
-	close(work)
-	wg.Wait()
+			return scraper.CrawlPage[node]{
+				Cards: cards,
+				Raw:   len(pp.Edges),
+				Total: pp.TotalCount,
+				Done:  len(pp.Edges) > 0 && len(pp.Edges) < perPage,
+				// The walk is always the whole catalogue, which is never empty.
+				ExpectScenes: true,
+			}, nil
+		},
+		Detail: func(ctx context.Context, n node) (models.Scene, error) {
+			return s.fetchAndBuildScene(ctx, n, studioURL, now)
+		},
+	})
 }
 
 // fetchAndBuildScene builds a scene from its GraphQL node and enriches it from
