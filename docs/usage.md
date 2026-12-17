@@ -642,6 +642,7 @@ installed; replacing it underneath leaves that record wrong, and the next `brew 
 | `.deb` | Downloads and verifies the package, prints `sudo apt install <path>` |
 | `.rpm` | Downloads and verifies the package, prints `sudo dnf install <path>` |
 | AUR | `yay -Syu fss` |
+| Scoop | `scoop update fss` |
 | Docker | `docker pull ghcr.io/anastylosis/fss:latest` |
 | `go install` / dev build | `go install github.com/Anastylosis/FSS@latest` |
 
@@ -656,7 +657,8 @@ instead of the printed `dnf` command.
 Ownership is decided from two signals, because neither is enough alone: the build stamp says how
 the binary was *shipped*, and the path says whether this copy is still the one that package owns.
 Homebrew ships the release archive unchanged, so no stamp can name it — it is identified by its
-Cellar path. Docker is recognised by the image's own `docker` stamp; merely running inside a
+Cellar path. Scoop is the same: a path of `<root>\apps\fss\<version or current>\` (any case, either
+slash) counts only when Scoop's own `install.json` or `manifest.json` sits in that version folder. Docker is recognised by the image's own `docker` stamp; merely running inside a
 container (a devcontainer, a distrobox) does not make a binary the image. A `.deb` binary you copied into `~/bin` is no longer apt's business, so it updates
 in place. `/usr/local/bin` is never treated as package-owned: that is where a hand-extracted
 tarball goes.

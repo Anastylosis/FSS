@@ -41,6 +41,8 @@ func runSelfUpdate(ctx context.Context, latest latestRelease, allowDowngrade boo
 		Channel:  buildChannel,
 		Version:  buildVersion,
 		InDocker: selfupdate.InDocker(),
+
+		FileExists: func(p string) bool { _, err := os.Stat(p); return err == nil },
 	})
 	if isSystemPackage(install) {
 		return fetchSystemPackage(ctx, install, latest, os.Stdout)

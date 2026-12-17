@@ -257,6 +257,7 @@ func TestIsSystemPackageOnlyWhenPackageManagerOwnsTheCopy(t *testing.T) {
 		{"deb copied to ~/bin updates in place", selfupdate.Env{Path: "/home/u/bin/fss", Channel: "deb"}, false},
 		{"rpm copied to ~/bin updates in place", selfupdate.Env{Path: "/home/u/bin/fss", Channel: "rpm"}, false},
 		{"homebrew", selfupdate.Env{Path: "/opt/homebrew/Cellar/fss/1/bin/fss", Channel: "release"}, false},
+		{"scoop", selfupdate.Env{Path: `C:\s\apps\fss\current\fss.exe`, Channel: "release", FileExists: func(string) bool { return true }}, false},
 	}
 	for _, c := range cases {
 		if got := isSystemPackage(selfupdate.Detect(c.env)); got != c.want {
