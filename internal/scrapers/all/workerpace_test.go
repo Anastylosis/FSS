@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"sort"
@@ -24,7 +25,8 @@ type pkgFuncs map[string][]*ast.BlockStmt
 
 // A goroutine that fetches without a scraper.Pace call on its way to the fetch
 // ignores `--delay`. A `go` statement counts as a pool when it sits in a loop
-// or follows a `.Add(` call in the same function and does not close a channel
+// or follows a `.Add(` call in the same function, or is one of two or more
+// consecutive `go f()` statements naming the same callee, and does not close a channel
 // (a producer feeding the pool); a lone `go s.run(...)` or
 // `scraper.Go(...)` is the listing walk and is skipped. A goroutine is paced
 // when Pace (or a paced helper: scraper.Paginate, scraper.Crawl, any call into another
@@ -128,6 +130,7 @@ func scanFunc(fset *token.FileSet, fd *ast.FuncDecl, funcs pkgFuncs, helpers map
 		}
 		return true
 	})
+	repeated := repeatedGoStmts(fd.Body)
 	var msg string
 	var walk func(n ast.Node, inLoop bool)
 	walk = func(n ast.Node, inLoop bool) {
@@ -143,7 +146,7 @@ func scanFunc(fset *token.FileSet, fd *ast.FuncDecl, funcs pkgFuncs, helpers map
 				walk(x.Body, true)
 				return false
 			case *ast.GoStmt:
-				if !inLoop && (!anyBefore(addPos, x.Pos()) || closesChannel(x.Call)) {
+				if !inLoop && !repeated[x] && (!anyBefore(addPos, x.Pos()) || closesChannel(x.Call)) {
 					return true
 				}
 				var bodies []*ast.BlockStmt
@@ -201,6 +204,49 @@ func closesChannel(call *ast.CallExpr) bool {
 	return found
 }
 
+// repeatedGoStmts marks `go f()` statements that sit next to another `go` of
+// the same named callee, which is a hand-unrolled pool.
+func repeatedGoStmts(body *ast.BlockStmt) map[*ast.GoStmt]bool {
+	m := map[*ast.GoStmt]bool{}
+	ast.Inspect(body, func(n ast.Node) bool {
+		b, ok := n.(*ast.BlockStmt)
+		if !ok {
+			return true
+		}
+		var run []*ast.GoStmt
+		key := ""
+		flush := func() {
+			if len(run) >= 2 {
+				for _, g := range run {
+					m[g] = true
+				}
+			}
+			run, key = nil, ""
+		}
+		for _, st := range b.List {
+			g, ok := st.(*ast.GoStmt)
+			k := ""
+			if ok {
+				switch fn := g.Call.Fun.(type) {
+				case *ast.Ident:
+					k = fn.Name
+				case *ast.SelectorExpr:
+					k = types.ExprString(fn)
+				}
+			}
+			if k == "" || k != key {
+				flush()
+			}
+			if k != "" {
+				run, key = append(run, g), k
+			}
+		}
+		flush()
+		return true
+	})
+	return m
+}
+
 func anyBefore(ps []token.Pos, p token.Pos) bool {
 	for _, q := range ps {
 		if q < p {
@@ -232,11 +278,13 @@ func unpaced(body *ast.BlockStmt, funcs pkgFuncs, helpers map[string]bool, depth
 					paced = true
 				case helpers[id.Name]:
 					paced = true
-				case id.Name == "httpx" && (name == "Do" || name == "DoWithStatus" || strings.HasPrefix(name, "Get")):
+				case id.Name == "httpx" && (name == "Do" || name == "DoWithStatus" || name == "DoJSON" || strings.HasPrefix(name, "Get")):
+					fetch = true
+				case id.Name == "http" && (name == "Get" || name == "Post" || name == "Head"):
 					fetch = true
 				}
 			}
-			if name == "Do" {
+			if name == "Do" || name == "Get" || name == "Post" || name == "Head" {
 				fetch = true
 			}
 			if _, ok := funcs[name]; ok {

@@ -254,7 +254,7 @@ A JSON → database → JSON round trip is lossless except for sub-second timest
 
 ### `fss forget [studio-url ...]`
 
-Removes studios from the store `fss scrape` writes to: the database when `db:` is configured or `--db` is passed, otherwise the JSON files in `out_dir`. **Nothing is removed without `--apply`**: the default is a dry run listing each studio with its scene, price-snapshot and run-record counts. A dry run, `--restore` included, only reads: it never creates or upgrades the database. On a database written by an older fss it stops with an error instead; `--apply` upgrades the database first and then goes ahead (see [storage.md](storage.md#a-dry-run-only-reads)).
+Removes studios from the store `fss scrape` writes to: the database when `db:` is configured or `--db` is passed, otherwise the JSON files in `out_dir`. **Nothing is removed without `--apply`**: the default is a dry run listing each studio with its scene, price-snapshot and run-record counts. A dry run, `--restore` included, only reads: it never creates or upgrades the database (the one exception is the preview `--all --apply` shows before asking for `DELETE`, which upgrades it even if you then decline). On a database written by an older fss it stops with an error instead; `--apply` upgrades the database first and then goes ahead (see [storage.md](storage.md#a-dry-run-only-reads)).
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
