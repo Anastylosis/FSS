@@ -1,0 +1,42 @@
+name: govulncheck
+
+# Weekly dependency scan. The shared CI's govulncheck job only warns; this run
+# fails on a finding in a dependency. Standard-library findings come from the
+# Go toolchain, so they are left to the toolchain bump rather than failing here.
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+
+      # JSON mode exits 0 even when it finds something, so the filter below decides.
+      - name: Run govulncheck
+        run: govulncheck -format json ./... > govulncheck.json
+
+      - name: Fail on a dependency finding
+        run: |
+          # Only called symbols outside the toolchain count, as in plain govulncheck's exit status.
+          filter='[.[] | select(has("finding")) | .finding.trace[0] | select(.function and .module != "stdlib" and .module != "toolchain")]'
+          count=$(jq -s "$filter | length" govulncheck.json)
+          if [ "$count" -gt 0 ]; then
+            jq -r -s "$filter | .[] | \"\(.module)  \(.package // \"\")  \(.function)\"" govulncheck.json | sort -u
+            echo "::error::govulncheck found $count vulnerable dependency call(s)"
+            exit 1
+          fi
