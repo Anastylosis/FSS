@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -54,7 +53,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.cfg.MatchRe.MatchString(u
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -75,34 +74,32 @@ var (
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	now := time.Now().UTC()
-	seen := make(map[string]bool)
-	scraper.Paginate(ctx, opts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		body, err := s.get(ctx, s.listingURL(page))
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
-		cards := parseListing(body)
-		scraper.Debugf(1, "%s: page %d yielded %d cards", s.cfg.ID, page, len(cards))
-
-		// Pages past the end repeat the last page — stop when nothing is new.
-		fresh := cards[:0]
-		for _, c := range cards {
-			if c.id != "" && !seen[c.id] {
-				seen[c.id] = true
-				fresh = append(fresh, c)
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[card]{
+		SiteID:  s.cfg.ID,
+		Workers: detailWorkers,
+		CardID:  func(c card) string { return c.slug },
+		// Pages past the end repeat the last page.
+		ClampsPastEnd: true,
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[card], error) {
+			body, err := s.get(ctx, s.listingURL(page))
+			if err != nil {
+				return scraper.CrawlPage[card]{}, err
 			}
-		}
-		if len(fresh) == 0 {
-			return scraper.PageResult{Done: true}, nil
-		}
-
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
-		// Fewer than a full page of cards means this is the last page.
-		done := len(cards) < cardsPerPage
-		return scraper.PageResult{Scenes: scenes, Done: done}, nil
+			cards := parseListing(body)
+			raw := len(itemmRe.FindAllIndex(body, -1))
+			scraper.Debugf(1, "%s: page %d yielded %d cards", s.cfg.ID, page, len(cards))
+			return scraper.CrawlPage[card]{
+				Cards: cards,
+				Raw:   raw,
+				// Fewer than a full page of cards is the last page, but an empty one is not.
+				Done:         raw > 0 && raw < cardsPerPage,
+				ExpectScenes: true,
+			}, nil
+		},
+		Detail: func(ctx context.Context, c card) (models.Scene, error) {
+			return s.toScene(ctx, studioURL, c, now)
+		},
 	})
 }
 
@@ -164,39 +161,7 @@ func parseCard(block string) card {
 	return c
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, cards []card, now time.Time, delay time.Duration) []models.Scene {
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.ID, len(cards), workers)
-	scenes := make([]models.Scene, len(cards))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
-	for i, c := range cards {
-		wg.Add(1)
-		go func(i int, c card) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				return
-			}
-			if !scraper.Pace(ctx, delay) {
-				return
-			}
-			scenes[i] = s.toScene(ctx, studioURL, c, now)
-		}(i, c)
-	}
-	wg.Wait()
-	// Drop any scenes left zero-valued by a cancelled context.
-	out := scenes[:0]
-	for _, sc := range scenes {
-		if sc.ID != "" {
-			out = append(out, sc)
-		}
-	}
-	return out
-}
-
-func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now time.Time) (models.Scene, error) {
 	scene := models.Scene{
 		ID:        c.slug,
 		SiteID:    s.cfg.ID,
@@ -214,10 +179,12 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now tim
 		scene.Duration = parseutil.ParseDurationColon(c.length)
 	}
 
-	if body, err := s.get(ctx, scene.URL); err == nil {
-		s.applyDetail(&scene, string(body))
+	body, err := s.get(ctx, scene.URL)
+	if err != nil {
+		return scene, err
 	}
-	return scene
+	s.applyDetail(&scene, string(body))
+	return scene, nil
 }
 
 // applyDetail enriches scene with the description, performers and tags from the

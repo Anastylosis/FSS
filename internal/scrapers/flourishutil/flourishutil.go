@@ -54,7 +54,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -186,92 +186,51 @@ func estimateTotal(body []byte) int {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	now := time.Now().UTC()
-
-	if modelSlugRe.MatchString(studioURL) {
+	model := modelSlugRe.MatchString(studioURL)
+	if model {
 		scraper.Debugf(1, "%s: detected model page", s.cfg.SiteID)
-		s.scrapeModelPage(ctx, studioURL, opts, out, now)
-		return
 	}
 
-	s.scrapeListingPages(ctx, opts, out, now)
-}
-
-func (s *Scraper) scrapeModelPage(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, now time.Time) {
-	pageURL := studioURL
-	if !strings.HasPrefix(pageURL, "http") {
-		pageURL = s.base + pageURL
-	}
-
-	body, err := s.fetchPage(ctx, pageURL)
-	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
-		return
-	}
-
-	scenes := parseListingPage(body)
-	if len(scenes) == 0 {
-		return
-	}
-
-	select {
-	case out <- scraper.Progress(len(scenes)):
-	case <-ctx.Done():
-		return
-	}
-
-	for _, item := range scenes {
-		if opts.KnownIDs[item.id] {
-			scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[sceneItem]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 1,
+		CardID:  func(it sceneItem) string { return it.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[sceneItem], error) {
+			pageURL := fmt.Sprintf("%s/categories/movies_%d_d.html", s.base, page)
+			if model {
+				pageURL = studioURL
+				if !strings.HasPrefix(pageURL, "http") {
+					pageURL = s.base + pageURL
+				}
 			}
-			return
-		}
-
-		scene := s.buildScene(ctx, item, opts.Delay, now)
-		select {
-		case out <- scraper.Scene(scene):
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-func (s *Scraper) scrapeListingPages(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult, now time.Time) {
-	scraper.Paginate(ctx, opts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		pageURL := fmt.Sprintf("%s/categories/movies_%d_d.html", s.base, page)
-
-		body, err := s.fetchPage(ctx, pageURL)
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
-
-		items := parseListingPage(body)
-		if len(items) == 0 {
-			return scraper.PageResult{}, nil
-		}
-
-		total := 0
-		if page == 1 {
-			total = estimateTotal(body)
-		}
-
-		scenes := make([]models.Scene, len(items))
-		for i, item := range items {
-			scenes[i] = s.buildScene(ctx, item, opts.Delay, now)
-		}
-		return scraper.PageResult{Scenes: scenes, Total: total, Done: len(items) < perPage}, nil
+			body, err := s.fetchPage(ctx, pageURL)
+			if err != nil {
+				return scraper.CrawlPage[sceneItem]{}, err
+			}
+			res := scraper.CrawlPage[sceneItem]{
+				Cards: parseListingPage(body),
+				Raw:   len(cardRe.FindAllIndex(body, -1)),
+				// A model page is one page; the catalogue is walked to an empty page.
+				Done: model,
+			}
+			if model {
+				res.Total = len(res.Cards)
+			} else if page == 1 {
+				res.Total = estimateTotal(body)
+				res.ExpectScenes = true
+			}
+			return res, nil
+		},
+		Detail: func(ctx context.Context, it sceneItem) (models.Scene, error) {
+			return s.buildScene(ctx, it, now)
+		},
 	})
 }
 
-func (s *Scraper) buildScene(ctx context.Context, item sceneItem, delay time.Duration, now time.Time) models.Scene {
+// buildScene returns the scene the card gives, with the detail page's fields
+// when it can be fetched; a failed fetch comes back with the listing scene.
+func (s *Scraper) buildScene(ctx context.Context, item sceneItem, now time.Time) (models.Scene, error) {
 	url := item.url
 	if strings.HasPrefix(url, "/") {
 		url = s.base + url
@@ -281,37 +240,30 @@ func (s *Scraper) buildScene(ctx context.Context, item sceneItem, delay time.Dur
 		thumb = s.base + thumb
 	}
 
-	var desc string
-	var tags []string
-	if item.url != "" {
-		detailURL := item.url
-		if strings.HasPrefix(detailURL, "/") {
-			detailURL = s.base + detailURL
-		}
-		if scraper.Pace(ctx, delay) {
-			if body, err := s.fetchPage(ctx, detailURL); err == nil {
-				detail := parseDetailPage(body)
-				desc = detail.description
-				tags = detail.tags
-			}
-		}
+	scene := models.Scene{
+		ID:         item.id,
+		SiteID:     s.cfg.SiteID,
+		StudioURL:  s.base,
+		Title:      item.title,
+		URL:        url,
+		Thumbnail:  thumb,
+		Date:       item.date,
+		Duration:   item.duration,
+		Performers: item.performers,
+		Studio:     s.cfg.StudioName,
+		ScrapedAt:  now,
 	}
-
-	return models.Scene{
-		ID:          item.id,
-		SiteID:      s.cfg.SiteID,
-		StudioURL:   s.base,
-		Title:       item.title,
-		URL:         url,
-		Thumbnail:   thumb,
-		Date:        item.date,
-		Duration:    item.duration,
-		Performers:  item.performers,
-		Description: desc,
-		Tags:        tags,
-		Studio:      s.cfg.StudioName,
-		ScrapedAt:   now,
+	if item.url == "" {
+		return scene, nil
 	}
+	body, err := s.fetchPage(ctx, url)
+	if err != nil {
+		return scene, err
+	}
+	detail := parseDetailPage(body)
+	scene.Description = detail.description
+	scene.Tags = detail.tags
+	return scene, nil
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {

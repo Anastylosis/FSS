@@ -10,7 +10,7 @@
 // publishedAt, duration, models, poster, viewCount, description) under
 // data.items[], plus data.pages (total page count). Categories are only on the
 // per-scene detail endpoint (data.item.categories[]), which is fetched
-// best-effort; a detail-fetch failure never drops the scene.
+// per scene; a failed fetch keeps the scene, marked as missing its detail.
 package swearlutil
 
 import (
@@ -70,34 +70,46 @@ func (s *Scraper) MatchesURL(u string) bool { return s.cfg.MatchRe.MatchString(u
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 const pageSize = 24
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	now := time.Now().UTC()
-	scraper.Paginate(ctx, opts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		items, pages, err := s.fetchPage(ctx, page)
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
-		scenes := make([]models.Scene, 0, len(items))
-		for _, it := range items {
-			sc := s.toScene(studioURL, it, now)
-			// Best-effort category enrichment; never drop the scene.
-			if scraper.Pace(ctx, opts.Delay) {
-				if cats := s.fetchCategories(ctx, it.Slug); len(cats) > 0 {
-					sc.Categories = cats
-				}
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[videoItem]{
+		SiteID:  s.cfg.ID,
+		Workers: 1,
+		CardID:  itemID,
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[videoItem], error) {
+			items, pages, err := s.fetchPage(ctx, page)
+			if err != nil {
+				return scraper.CrawlPage[videoItem]{}, err
 			}
-			scenes = append(scenes, sc)
-		}
-		return scraper.PageResult{Scenes: scenes, Total: pages * pageSize, Done: page >= pages}, nil
+			return scraper.CrawlPage[videoItem]{
+				Cards: items,
+				Raw:   len(items),
+				Total: pages * pageSize,
+				// An empty page is never "the last page": that would hide an empty page 1.
+				Done:         len(items) > 0 && pages > 0 && page >= pages,
+				ExpectScenes: true,
+			}, nil
+		},
+		Detail: func(ctx context.Context, it videoItem) (models.Scene, error) {
+			sc := s.toScene(studioURL, it, now)
+			cats, err := s.fetchCategories(ctx, it.Slug)
+			sc.Categories = cats
+			return sc, err
+		},
 	})
+}
+
+func itemID(it videoItem) string {
+	if it.ID != "" {
+		return it.ID
+	}
+	return it.Slug
 }
 
 // ---- API types ----
@@ -157,11 +169,11 @@ func (s *Scraper) fetchPage(ctx context.Context, page int) ([]videoItem, int, er
 	return lr.Data.Items, lr.Data.Pages, nil
 }
 
-// fetchCategories does a best-effort per-scene detail fetch for categories.
-// Any error returns nil so the caller keeps the scene without categories.
-func (s *Scraper) fetchCategories(ctx context.Context, slug string) []string {
+// fetchCategories reads a scene's categories from its detail endpoint; the
+// listing already carries everything else.
+func (s *Scraper) fetchCategories(ctx context.Context, slug string) ([]string, error) {
 	if slug == "" {
-		return nil
+		return nil, nil
 	}
 	u := fmt.Sprintf("%s/api/content/v1/videos/%s", s.APIBase, slug)
 	resp, err := httpx.Do(ctx, s.Client, httpx.Request{
@@ -169,16 +181,14 @@ func (s *Scraper) fetchCategories(ctx context.Context, slug string) []string {
 		Headers: httpx.BrowserHeaders(httpx.UserAgentFirefox),
 	})
 	if err != nil {
-		scraper.Debugf(1, "%s: detail fetch %s failed: %v", s.cfg.ID, slug, err)
-		return nil
+		return nil, err
 	}
 	var dr detailResponse
 	if err := func() error {
 		defer func() { _ = resp.Body.Close() }()
 		return httpx.DecodeJSON(resp.Body, &dr)
 	}(); err != nil {
-		scraper.Debugf(1, "%s: detail decode %s failed: %v", s.cfg.ID, slug, err)
-		return nil
+		return nil, scraper.ParseError(u, err)
 	}
 	var cats []string
 	for _, c := range dr.Data.Item.Categories {
@@ -186,7 +196,7 @@ func (s *Scraper) fetchCategories(ctx context.Context, slug string) []string {
 			cats = append(cats, n)
 		}
 	}
-	return cats
+	return cats, nil
 }
 
 var tagRe = lazyre.New(`<[^>]+>`)
@@ -200,7 +210,7 @@ func cleanText(s string) string {
 
 func (s *Scraper) toScene(studioURL string, it videoItem, now time.Time) models.Scene {
 	scene := models.Scene{
-		ID:          it.ID,
+		ID:          itemID(it),
 		SiteID:      s.cfg.ID,
 		StudioURL:   studioURL,
 		Title:       html.UnescapeString(strings.TrimSpace(it.Title)),
@@ -210,9 +220,6 @@ func (s *Scraper) toScene(studioURL string, it videoItem, now time.Time) models.
 		Duration:    it.VideoSettings.Duration,
 		Views:       it.ViewCount,
 		ScrapedAt:   now,
-	}
-	if it.ID == "" {
-		scene.ID = it.Slug
 	}
 	if it.PublishedAt > 0 {
 		scene.Date = time.Unix(it.PublishedAt, 0).UTC()
