@@ -24,7 +24,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -69,73 +68,50 @@ func (s *Scraper) MatchesURL(u string) bool { return s.cfg.MatchRe.MatchString(u
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	now := time.Now().UTC()
-	seen := make(map[string]bool)
 	listURL := s.cfg.Base + s.cfg.ListPath
 
-	scraper.Paginate(ctx, opts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		body, err := s.get(ctx, fmt.Sprintf("%s?page=%d", listURL, page))
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
-		parsed := s.cfg.parse(s.cfg, string(body), studioURL, now)
-
-		// Drop empty/duplicate IDs. Out-of-range pages repeat the last page, so
-		// a page with no new IDs means we have reached the end.
-		fresh := parsed[:0]
-		for _, sc := range parsed {
-			if sc.ID == "" || seen[sc.ID] {
-				continue
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[models.Scene]{
+		SiteID:  s.cfg.SiteID,
+		Workers: detailWorkers,
+		CardID:  func(sc models.Scene) string { return sc.ID },
+		// Out-of-range pages repeat the last page.
+		ClampsPastEnd: true,
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[models.Scene], error) {
+			body, err := s.get(ctx, fmt.Sprintf("%s?page=%d", listURL, page))
+			if err != nil {
+				return scraper.CrawlPage[models.Scene]{}, err
 			}
-			seen[sc.ID] = true
-			fresh = append(fresh, sc)
-		}
-		if len(fresh) == 0 {
-			return scraper.PageResult{Done: true}, nil
-		}
-		if s.cfg.detailParse != nil {
-			s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), fresh, opts.Delay)
-		}
-		return scraper.PageResult{Scenes: fresh}, nil
+			parsed := s.cfg.parse(s.cfg, string(body), studioURL, now)
+			cards := make([]models.Scene, 0, len(parsed))
+			for _, sc := range parsed {
+				if sc.ID != "" {
+					cards = append(cards, sc)
+				}
+			}
+			return scraper.CrawlPage[models.Scene]{Cards: cards, Raw: len(parsed)}, nil
+		},
+		Detail: s.detail,
 	})
 }
 
-// enrich fetches each scene's detail page concurrently and applies detailParse.
-func (s *Scraper) enrich(ctx context.Context, workers int, scenes []models.Scene, delay time.Duration) {
-	scraper.Debugf(1, "%s: enriching %d scenes with %d workers", s.cfg.SiteID, len(scenes), workers)
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
-	for i := range scenes {
-		if scenes[i].URL == "" {
-			continue
-		}
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				return
-			}
-			if !scraper.Pace(ctx, delay) {
-				return
-			}
-			body, err := s.get(ctx, scenes[i].URL)
-			if err != nil {
-				return
-			}
-			s.cfg.detailParse(&scenes[i], string(body))
-		}(i)
+// detail enriches a listing scene from its own page when the site has a
+// detailParse; on failure it returns the listing scene with the error.
+func (s *Scraper) detail(ctx context.Context, sc models.Scene) (models.Scene, error) {
+	if s.cfg.detailParse == nil || sc.URL == "" {
+		return sc, nil
 	}
-	wg.Wait()
+	body, err := s.get(ctx, sc.URL)
+	if err != nil {
+		return sc, fmt.Errorf("detail %s: %w", sc.ID, err)
+	}
+	s.cfg.detailParse(&sc, string(body))
+	return sc, nil
 }
 
 func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {

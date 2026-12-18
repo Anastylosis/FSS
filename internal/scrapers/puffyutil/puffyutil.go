@@ -19,7 +19,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -67,7 +66,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.cfg.MatchRe.MatchString(u
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -115,40 +114,25 @@ type card struct {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = defaultWorkers
-	}
 	now := time.Now().UTC()
-	seen := make(map[string]bool)
-
-	scraper.Debugf(1, "%s: scraping %s/%s/ with %d detail workers", s.cfg.ID, s.cfg.SiteBase, s.cfg.ListingPath, workers)
-
-	scraper.Paginate(ctx, opts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		pageURL := fmt.Sprintf("%s/%s/", s.cfg.SiteBase, s.cfg.ListingPath)
-		if page > 1 {
-			pageURL = fmt.Sprintf("%s/%s/page-%d/", s.cfg.SiteBase, s.cfg.ListingPath, page)
-		}
-		body, err := s.get(ctx, pageURL)
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
-		cards := s.parseListing(string(body))
-		fresh := cards[:0]
-		for _, c := range cards {
-			if !seen[c.slug] {
-				seen[c.slug] = true
-				fresh = append(fresh, c)
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[card]{
+		SiteID:  s.cfg.ID,
+		Workers: defaultWorkers,
+		CardID:  func(c card) string { return c.slug },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[card], error) {
+			pageURL := fmt.Sprintf("%s/%s/", s.cfg.SiteBase, s.cfg.ListingPath)
+			if page > 1 {
+				pageURL = fmt.Sprintf("%s/%s/page-%d/", s.cfg.SiteBase, s.cfg.ListingPath, page)
 			}
-		}
-		if len(fresh) == 0 {
-			return scraper.PageResult{Done: true}, nil
-		}
-		scraper.Debugf(1, "%s: page %d yielded %d new scenes", s.cfg.ID, page, len(fresh))
-		scenes := s.enrich(ctx, studioURL, fresh, now, workers, opts.Delay)
-		return scraper.PageResult{Scenes: scenes}, nil
+			body, err := s.get(ctx, pageURL)
+			if err != nil {
+				return scraper.CrawlPage[card]{}, err
+			}
+			return scraper.CrawlPage[card]{Cards: s.parseListing(string(body))}, nil
+		},
+		Detail: func(ctx context.Context, c card) (models.Scene, error) {
+			return s.toScene(ctx, studioURL, c, now)
+		},
 	})
 }
 
@@ -218,37 +202,7 @@ func (s *Scraper) parseListing(body string) []card {
 	return cards
 }
 
-func (s *Scraper) enrich(ctx context.Context, studioURL string, cards []card, now time.Time, workers int, delay time.Duration) []models.Scene {
-	scenes := make([]models.Scene, len(cards))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
-	for i, c := range cards {
-		wg.Add(1)
-		go func(i int, c card) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				return
-			}
-			if !scraper.Pace(ctx, delay) {
-				return
-			}
-			scenes[i] = s.toScene(ctx, studioURL, c, now)
-		}(i, c)
-	}
-	wg.Wait()
-	out := scenes[:0]
-	for _, sc := range scenes {
-		if sc.ID != "" {
-			out = append(out, sc)
-		}
-	}
-	return out
-}
-
-func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now time.Time) (models.Scene, error) {
 	scene := models.Scene{
 		ID:        c.slug,
 		SiteID:    s.cfg.ID,
@@ -266,7 +220,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now tim
 
 	body, err := s.get(ctx, c.url)
 	if err != nil {
-		return scene
+		return scene, fmt.Errorf("detail %s: %w", c.slug, err)
 	}
 	detail := string(body)
 
@@ -284,7 +238,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now tim
 	if desc := parseDescription(detail); desc != "" {
 		scene.Description = desc
 	}
-	return scene
+	return scene, nil
 }
 
 // titleFromSlug derives a human title from a URL slug, e.g.
