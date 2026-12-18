@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -57,7 +57,7 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -68,171 +68,64 @@ type listingItem struct {
 	thumb string
 }
 
+// run walks each listing in turn. The lists are separate catalogues, each
+// date-descending, so a stored scene ends only its own list, which is why each
+// gets its own Crawl.
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
+	listURLs, paginated := resolveListingURLs(studioURL)
+	seen := map[string]bool{}
+	totalSent := false
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-
-	work := make(chan listingItem)
-	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range work {
-				detailURL := buildDetailURL(studioURL, item.code)
-				scene, err := s.fetchDetail(ctx, studioURL, item, detailURL, opts.Delay)
+	for _, listURL := range listURLs {
+		if ctx.Err() != nil {
+			return
+		}
+		inList := map[string]bool{}
+		// The two catalogues only are never empty; a tag, label or query is.
+		unfiltered := !strings.Contains(listURL, "?") &&
+			(strings.Contains(listURL, "/works-vr/") || strings.Contains(listURL, "/works-sell/"))
+		scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingItem]{
+			SiteID:  "kmproduce",
+			Workers: 4,
+			CardID:  func(it listingItem) string { return it.code },
+			ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listingItem], error) {
+				pageURL := listURL
+				if paginated {
+					pageURL = buildPageURL(listURL, page)
+				}
+				body, err := s.fetchPage(ctx, pageURL)
 				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
+					return scraper.CrawlPage[listingItem]{}, err
+				}
+				var cards []listingItem
+				for _, it := range parseListingItems(body) {
+					// A work listed in an earlier list is not sent twice.
+					if !seen[it.code] {
+						cards = append(cards, it)
 					}
-					continue
 				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
+				raw := len(cardImgRe.FindAllIndex(body, -1))
+				pg := scraper.CrawlPage[listingItem]{
+					Cards: cards,
+					Raw:   raw,
+					Done:  raw > 0 && (!paginated || !hasNextPage(body)),
+
+					ExpectScenes: unfiltered,
 				}
-			}
-		}()
-	}
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer close(work)
-
-		listURLs, paginated := resolveListingURLs(studioURL)
-		seen := map[string]bool{}
-		progressSent := false
-
-		for _, listURL := range listURLs {
-			select {
-			case <-ctx.Done():
-				return
-			default:
-			}
-			if paginated {
-				s.paginateList(ctx, listURL, opts, out, work, seen, &progressSent)
-			} else {
-				s.singlePageList(ctx, listURL, opts, out, work, seen, &progressSent)
-			}
-		}
-	}()
-
-	wg.Wait()
-}
-
-func (s *Scraper) paginateList(ctx context.Context, listURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listingItem, seen map[string]bool, progressSent *bool) {
-	for page := 1; ; page++ {
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return
-		}
-		scraper.Debugf(1, "kmproduce: fetching page %d", page)
-
-		pageURL := buildPageURL(listURL, page)
-		body, err := s.fetchPage(ctx, pageURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			return
-		}
-
-		items := parseListingItems(body)
-		if len(items) == 0 {
-			return
-		}
-
-		if !*progressSent {
-			total := extractTotal(body)
-			if total <= 0 {
-				total = len(items)
-			}
-			scraper.Debugf(1, "kmproduce: %d total scenes", total)
-			select {
-			case out <- scraper.Progress(total):
-			case <-ctx.Done():
-				return
-			}
-			*progressSent = true
-		}
-
-		newItems := 0
-		for _, item := range items {
-			if opts.KnownIDs[item.code] {
-				scraper.Debugf(1, "kmproduce: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
+				if !totalSent && page == 1 {
+					totalSent = true
+					pg.Total = extractTotal(body)
 				}
-				return
-			}
-			if seen[item.code] {
-				continue
-			}
-			seen[item.code] = true
-			newItems++
-			select {
-			case work <- item:
-			case <-ctx.Done():
-				return
-			}
-		}
-		if newItems == 0 || !hasNextPage(body) {
-			return
-		}
-	}
-}
-
-func (s *Scraper) singlePageList(ctx context.Context, pageURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listingItem, seen map[string]bool, progressSent *bool) {
-	body, err := s.fetchPage(ctx, pageURL)
-	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
-		return
-	}
-
-	items := parseListingItems(body)
-	if len(items) == 0 {
-		return
-	}
-
-	if !*progressSent {
-		select {
-		case out <- scraper.Progress(len(items)):
-		case <-ctx.Done():
-			return
-		}
-		*progressSent = true
-	}
-
-	for _, item := range items {
-		if seen[item.code] {
-			continue
-		}
-		seen[item.code] = true
-		if opts.KnownIDs[item.code] {
-			scraper.Debugf(1, "kmproduce: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
-		}
-		select {
-		case work <- item:
-		case <-ctx.Done():
-			return
-		}
+				for _, it := range cards {
+					inList[it.code] = true
+				}
+				return pg, nil
+			},
+			Detail: func(ctx context.Context, it listingItem) (models.Scene, error) {
+				return s.fetchDetail(ctx, out, studioURL, it, buildDetailURL(studioURL, it.code))
+			},
+		})
+		maps.Copy(seen, inList)
 	}
 }
 
@@ -350,17 +243,20 @@ var (
 	linkTextRe   = lazyre.New(`<a[^>]*>([^<]+)</a>`)
 )
 
-func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem, detailURL string, delay time.Duration) (models.Scene, error) {
-	if !scraper.Pace(ctx, delay) {
-		return models.Scene{}, ctx.Err()
-	}
-
+func (s *Scraper) fetchDetail(ctx context.Context, out chan<- scraper.SceneResult, studioURL string, item listingItem, detailURL string) (models.Scene, error) {
 	body, err := s.fetchPage(ctx, detailURL)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", item.code, err)
+		return parseDetail(nil, studioURL, item, detailURL), fmt.Errorf("detail %s: %w", item.code, err)
 	}
 
-	return parseDetail(body, studioURL, item, detailURL), nil
+	scene := parseDetail(body, studioURL, item, detailURL)
+	if m := dateRe.FindSubmatch(body); m != nil && scene.Date.IsZero() {
+		select {
+		case out <- scraper.Error(scraper.ParseError(detailURL, fmt.Errorf("unreadable date %q", m[0]))):
+		case <-ctx.Done():
+		}
+	}
+	return scene, nil
 }
 
 func parseDetail(body []byte, studioURL string, item listingItem, detailURL string) models.Scene {
@@ -399,7 +295,9 @@ func parseDetail(body []byte, studioURL string, item listingItem, detailURL stri
 		y, _ := strconv.Atoi(string(m[1]))
 		mo, _ := strconv.Atoi(string(m[2]))
 		d, _ := strconv.Atoi(string(m[3]))
-		scene.Date = time.Date(y, time.Month(mo), d, 0, 0, 0, 0, time.UTC)
+		if t := time.Date(y, time.Month(mo), d, 0, 0, 0, 0, time.UTC); t.Day() == d && int(t.Month()) == mo {
+			scene.Date = t
+		}
 	}
 
 	if m := durationRe.FindSubmatch(body); m != nil {

@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -64,11 +63,8 @@ var matchRe = lazyre.New(`^https?://(?:www\.)?thelisaann\.com/vod(?:/|$)`)
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 4
-	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -85,133 +81,68 @@ func (s *Scraper) base(studioURL string) string {
 var modelURLRe = lazyre.New(`/vod/models/([^/?#]+)\.html`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	base := s.base(studioURL)
 
 	// A model page is the same listing filtered by the CMS, so it is walked
 	// with the same pager — only the path stem differs.
 	stem := "categories/movies"
+	full := true
 	if m := modelURLRe.FindStringSubmatch(studioURL); m != nil && m[1] != "models" {
 		stem = "models/" + m[1]
+		full = false
 		scraper.Debugf(1, "%s: scraping model %q", siteID, m[1])
 	} else {
 		scraper.Debugf(1, "%s: scraping the full VOD catalogue", siteID)
 	}
 
-	cards, stopped := s.walk(ctx, base, stem, opts, out)
-	if len(cards) == 0 {
-		if stopped {
-			send(ctx, out, scraper.StoppedEarly())
-		}
-		return
-	}
-
-	if !send(ctx, out, scraper.Progress(len(cards))) {
-		return
-	}
-	scraper.Debugf(1, "%s: %d scenes, fetching details with %d workers", siteID, len(cards), opts.Workers)
-	s.fetchDetails(ctx, studioURL, base, cards, opts, out)
-
-	if stopped {
-		send(ctx, out, scraper.StoppedEarly())
-	}
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listCard]{
+		SiteID:  siteID,
+		Workers: 4,
+		// The catalogue ends cleanly (a page past the end serves no cards); the
+		// cap is a backstop against a CMS that starts clamping instead.
+		MaxPages: maxPages,
+		CardID:   func(c listCard) string { return c.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listCard], error) {
+			u := fmt.Sprintf("%s%s/%s_%d_d.html", base, tourPrefix, stem, page)
+			body, err := s.fetchPage(ctx, u)
+			if err != nil {
+				return scraper.CrawlPage[listCard]{}, err
+			}
+			text := string(body)
+			return scraper.CrawlPage[listCard]{
+				Cards:        parseCards(text),
+				Raw:          len(cardSplitRe.FindAllStringIndex(text, -1)),
+				ExpectScenes: full,
+			}, nil
+		},
+		// The listing is the CMS's own newest-first sort, so a stored id means
+		// the remainder is already held.
+		Detail: func(ctx context.Context, c listCard) (models.Scene, error) {
+			sc, badDate, err := s.build(ctx, studioURL, base, c)
+			if badDate != "" {
+				send(ctx, out, scraper.Error(scraper.ParseError(sc.URL, fmt.Errorf("unreadable date %q", badDate))))
+			}
+			return sc, err
+		},
+	})
 }
 
 const (
-	// maxPages bounds the walk. The catalogue ends cleanly (page 15 serves no
-	// cards), but a CMS that starts clamping out-of-range pages instead would
-	// otherwise loop forever.
+	// maxPages bounds the walk.
 	maxPages = 80
 )
 
-func (s *Scraper) walk(ctx context.Context, base, stem string, opts scraper.ListOpts, out chan<- scraper.SceneResult) (cards []listCard, stoppedEarly bool) {
-	seen := make(map[string]bool)
-	for page := 1; page <= maxPages; page++ {
-		if ctx.Err() != nil {
-			return cards, false
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return cards, false
-		}
-
-		u := fmt.Sprintf("%s%s/%s_%d_d.html", base, tourPrefix, stem, page)
-		scraper.Debugf(1, "%s: fetching listing page %d", siteID, page)
-		body, err := s.fetchPage(ctx, u)
-		if err != nil {
-			send(ctx, out, scraper.Error(fmt.Errorf("listing page %d: %w", page, err)))
-			return cards, false
-		}
-
-		batch := parseCards(string(body))
-		if len(batch) == 0 {
-			return cards, false
-		}
-
-		added := 0
-		for _, c := range batch {
-			if seen[c.id] {
-				continue
-			}
-			seen[c.id] = true
-			added++
-			// The listing is the CMS's own newest-first sort, so a stored id
-			// means the remainder is already held.
-			if opts.KnownIDs[c.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, c.id)
-				return cards, true
-			}
-			cards = append(cards, c)
-		}
-		if added == 0 {
-			return cards, false
-		}
-	}
-	return cards, false
-}
-
-func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, cards []listCard, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	work := make(chan listCard)
-	var wg sync.WaitGroup
-	// LIFO: close(work) ends the range loops, then wg.Wait blocks until the
-	// workers are gone, so a ctx.Done bail cannot leak them.
-	defer wg.Wait()
-	defer close(work)
-
-	for i := 0; i < opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for c := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, err := s.buildScene(ctx, studioURL, base, c)
-				if err != nil {
-					if !send(ctx, out, scraper.Error(err)) {
-						return
-					}
-					continue
-				}
-				if !send(ctx, out, scraper.Scene(scene)) {
-					return
-				}
-			}
-		}()
-	}
-
-	for _, c := range cards {
-		select {
-		case work <- c:
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
 func (s *Scraper) buildScene(ctx context.Context, studioURL, base string, c listCard) (models.Scene, error) {
+	sc, _, err := s.build(ctx, studioURL, base, c)
+	return sc, err
+}
+
+// build returns the scene from the listing card and its detail page. On a
+// failed fetch it returns the card's scene with the error; badDate is the
+// detail page's date when it could not be read.
+func (s *Scraper) build(ctx context.Context, studioURL, base string, c listCard) (scene models.Scene, badDate string, err error) {
 	sceneURL := base + c.path
-	scene := models.Scene{
+	scene = models.Scene{
 		ID:        c.id,
 		SiteID:    siteID,
 		StudioURL: studioURL,
@@ -224,9 +155,27 @@ func (s *Scraper) buildScene(ctx context.Context, studioURL, base string, c list
 		scene.Thumbnail = base + c.thumb
 	}
 
-	body, err := s.fetchPage(ctx, sceneURL)
-	if err != nil {
-		return models.Scene{}, fmt.Errorf("scene %s: %w", c.id, err)
+	// Most scenes carry two permanent tiers, a cheaper rental and a purchase.
+	// Only the purchase is recorded. Putting the rental in `Discounted` would
+	// misuse a sale field for a standing price — with `IsOnSale` false it never
+	// reaches `Effective`, and with it true every scene would look permanently
+	// on sale and `LowestPrice` would track rentals rather than what the scene
+	// costs to own. Rent-only scenes have no purchase tier, so there the rental
+	// is the price.
+	// The price is on the listing card, so a scene without its page keeps it.
+	addPrice := func() {
+		switch {
+		case c.buy > 0:
+			scene.AddPrice(models.PriceSnapshot{Date: scene.ScrapedAt, Regular: c.buy})
+		case c.rent > 0:
+			scene.AddPrice(models.PriceSnapshot{Date: scene.ScrapedAt, Regular: c.rent})
+		}
+	}
+
+	body, ferr := s.fetchPage(ctx, sceneURL)
+	if ferr != nil {
+		addPrice()
+		return scene, "", fmt.Errorf("scene %s: %w", c.id, ferr)
 	}
 	d := parseDetail(string(body))
 	if scene.Title == "" {
@@ -237,23 +186,13 @@ func (s *Scraper) buildScene(ctx context.Context, studioURL, base string, c list
 	scene.Tags = d.tags
 	if t, ok := parseDate(d.date); ok {
 		scene.Date = t
+	} else if d.date != "" {
+		badDate = d.date
 	}
 
-	// Most scenes carry two permanent tiers, a cheaper rental and a purchase.
-	// Only the purchase is recorded. Putting the rental in `Discounted` would
-	// misuse a sale field for a standing price — with `IsOnSale` false it never
-	// reaches `Effective`, and with it true every scene would look permanently
-	// on sale and `LowestPrice` would track rentals rather than what the scene
-	// costs to own. Rent-only scenes have no purchase tier, so there the rental
-	// is the price.
-	switch {
-	case c.buy > 0:
-		scene.AddPrice(models.PriceSnapshot{Date: scene.ScrapedAt, Regular: c.buy})
-	case c.rent > 0:
-		scene.AddPrice(models.PriceSnapshot{Date: scene.ScrapedAt, Regular: c.rent})
-	}
+	addPrice()
 
-	return scene, nil
+	return scene, badDate, nil
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, u string) ([]byte, error) {

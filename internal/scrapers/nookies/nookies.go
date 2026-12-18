@@ -70,7 +70,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -159,8 +159,6 @@ func parseCard(card []byte) (listItem, bool) {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	// New-CMS brands (milfaf.com et al.) on their own domain use the
 	// VideoObject path. nookies.com URLs — including nookies.com/site/milfaf —
 	// fall through to the old-CMS hub logic below.
@@ -174,60 +172,21 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	switch {
 	case modelRe.MatchString(studioURL):
 		scraper.Debugf(1, "nookies: detected model page")
-		s.scrapeSinglePage(ctx, studioURL, opts, out)
+		s.scrapePaginated(ctx, studioURL, opts, out, true, false)
 	case siteRe.MatchString(studioURL):
 		scraper.Debugf(1, "nookies: detected site page")
-		s.scrapePaginated(ctx, studioURL, opts, out)
+		s.scrapePaginated(ctx, studioURL, opts, out, false, false)
 	case tagRe.MatchString(studioURL):
 		scraper.Debugf(1, "nookies: detected tag page")
-		s.scrapePaginated(ctx, studioURL, opts, out)
+		s.scrapePaginated(ctx, studioURL, opts, out, false, false)
 	default:
-		s.scrapePaginated(ctx, s.base+"/videos", opts, out)
+		s.scrapePaginated(ctx, s.base+"/videos", opts, out, false, true)
 	}
 }
 
-func (s *Scraper) scrapeSinglePage(ctx context.Context, pageURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	body, err := s.fetchPage(ctx, pageURL)
-	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
-		return
-	}
-
-	items := parseListingPage(body)
-	if len(items) == 0 {
-		return
-	}
-
-	scraper.Debugf(1, "nookies: found %d scenes on single page", len(items))
-	select {
-	case out <- scraper.Progress(len(items)):
-	case <-ctx.Done():
-		return
-	}
-
-	now := time.Now().UTC()
-	scenes := s.fetchDetails(ctx, pageURL, items, opts, now, out)
-	for _, sc := range scenes {
-		if opts.KnownIDs[sc.ID] {
-			scraper.Debugf(1, "nookies: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
-		}
-		select {
-		case out <- scraper.Scene(sc):
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-func (s *Scraper) scrapePaginated(ctx context.Context, baseURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+// scrapePaginated walks a listing. single is a model page, which is one page
+// whatever its pager says; full is the whole catalogue, which is never empty.
+func (s *Scraper) scrapePaginated(ctx context.Context, baseURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, single, full bool) {
 	now := time.Now().UTC()
 	scraper.Paginate(ctx, opts, "nookies", out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		pageURL := baseURL
@@ -246,18 +205,22 @@ func (s *Scraper) scrapePaginated(ctx context.Context, baseURL string, opts scra
 
 		items := parseListingPage(body)
 		if len(items) == 0 {
-			return scraper.PageResult{}, nil
+			if n := len(cardRe.FindAll(body, -1)); n > 0 {
+				return scraper.PageResult{}, scraper.ParseError(pageURL, fmt.Errorf("%d cards found but none could be parsed", n))
+			}
+			return scraper.PageResult{ExpectScenes: full}, nil
 		}
 
 		total := estimateTotal(body, len(items))
-		scenes := s.fetchDetails(ctx, baseURL, items, opts, now, out)
+		scenes, detailErrs := s.fetchDetails(ctx, baseURL, items, opts, now)
 		return scraper.PageResult{
 			Scenes: scenes,
 			Total:  total,
 			// If every detail fetch failed, scenes is empty while the page had
 			// items; keep going until hasNextPage reports the end.
-			Continue: len(items) > 0,
-			Done:     !hasNextPage(body),
+			Continue:     len(items) > 0,
+			Done:         single || !hasNextPage(body),
+			DetailErrors: detailErrs,
 		}, nil
 	})
 }
@@ -283,15 +246,13 @@ func hasNextPage(body []byte) bool {
 	return nextPageRe.Match(body)
 }
 
-// fetchDetails enriches each listing card from its detail page. A failure used
-// to drop the card without a word; the card already names the scene, so it is
-// kept and the failure reported — which is what marks the traversal incomplete
-// so an authoritative --full Save cannot delete what was not re-collected.
-func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []listItem, opts scraper.ListOpts, now time.Time, out chan<- scraper.SceneResult) []models.Scene {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+// fetchDetails enriches each listing card from its detail page. A card whose
+// detail failed is kept from the listing and returned in the error map, which
+// marks it for a retry and the traversal incomplete so an authoritative --full
+// Save cannot delete what was not re-collected. A known card is returned as a
+// bare stub, without a detail request, for Paginate to stop on.
+func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []listItem, opts scraper.ListOpts, now time.Time) ([]models.Scene, map[string]error) {
+	workers := scraper.WorkerCount(opts, 4)
 
 	scraper.Debugf(1, "nookies: fetching %d details with %d workers", len(items), workers)
 
@@ -299,6 +260,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []li
 		item   listItem
 		detail detailData
 		err    error
+		known  bool
 	}
 
 	results := make([]enriched, len(items))
@@ -308,6 +270,10 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []li
 	for i, it := range items {
 		if ctx.Err() != nil {
 			break
+		}
+		if opts.Known(subSiteID(it), it.id) {
+			results[i] = enriched{item: it, known: true}
+			continue
 		}
 		wg.Add(1)
 		go func(idx int, item listItem) {
@@ -326,6 +292,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []li
 	wg.Wait()
 
 	var scenes []models.Scene
+	var detailErrs map[string]error
 	for _, r := range results {
 		if ctx.Err() != nil {
 			break
@@ -333,16 +300,26 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []li
 		if r.item.id == "" {
 			continue
 		}
+		if r.known {
+			scenes = append(scenes, models.Scene{ID: r.item.id, SiteID: subSiteID(r.item)})
+			continue
+		}
 		if r.err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("detail %s: %w", r.item.url, r.err)):
-			case <-ctx.Done():
-				return scenes
+			if detailErrs == nil {
+				detailErrs = map[string]error{}
 			}
+			detailErrs[r.item.id] = fmt.Errorf("detail %s: %w", r.item.url, r.err)
 		}
 		scenes = append(scenes, toScene(s.base, studioURL, r.item, r.detail, now))
 	}
-	return scenes
+	return scenes, detailErrs
+}
+
+func subSiteID(it listItem) string {
+	if it.subSite != "" {
+		return it.subSite
+	}
+	return "nookies"
 }
 
 func (s *Scraper) fetchDetail(ctx context.Context, rawURL string) (detailData, error) {
@@ -381,10 +358,7 @@ func parseDetailPage(body []byte) detailData {
 }
 
 func toScene(base, studioURL string, it listItem, d detailData, now time.Time) models.Scene {
-	siteID := "nookies"
-	if it.subSite != "" {
-		siteID = it.subSite
-	}
+	siteID := subSiteID(it)
 
 	title := it.title
 	if d.title != "" {
@@ -456,7 +430,7 @@ func (s *Scraper) runNewCMS(ctx context.Context, studioURL, slug string, opts sc
 
 		ids := newListVideoIDs(body)
 		if len(ids) == 0 {
-			return scraper.PageResult{}, nil
+			return scraper.PageResult{ExpectScenes: listPath == "/videos"}, nil
 		}
 
 		// The pager is windowed, so a later page can name a higher last page
@@ -473,14 +447,15 @@ func (s *Scraper) runNewCMS(ctx context.Context, studioURL, slug string, opts sc
 			total = maxPage * len(ids)
 		}
 
-		scenes := s.fetchNewScenes(ctx, ids, slug, base, studioURL, opts, now, out)
+		scenes, detailErrs := s.fetchNewScenes(ctx, ids, slug, base, studioURL, opts, now)
 		// If every detail fetch failed, scenes is empty while the page had ids;
 		// keep going (the terminal page is the empty-ids early return above).
 		return scraper.PageResult{
-			Scenes:   scenes,
-			Total:    total,
-			Continue: len(ids) > 0,
-			Done:     maxPage > 1 && page >= maxPage,
+			Scenes:       scenes,
+			Total:        total,
+			Continue:     len(ids) > 0,
+			Done:         maxPage > 1 && page >= maxPage,
+			DetailErrors: detailErrs,
 		}, nil
 	})
 }
@@ -529,17 +504,16 @@ func maxPageNum(body []byte) int {
 }
 
 // fetchNewScenes enriches each listing ID with its VideoObject detail page,
-// using a worker pool. Order is preserved so Paginate's KnownIDs early-stop
+// using a worker pool. Order is preserved so Paginate's known-scene stop
 // works: known IDs become lightweight stubs (no detail fetch) that trigger the
-// stop. A detail that fails to fetch or parse is dropped and reported.
-func (s *Scraper) fetchNewScenes(ctx context.Context, ids []string, slug, base, studioURL string, opts scraper.ListOpts, now time.Time, out chan<- scraper.SceneResult) []models.Scene {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+// stop. A detail that fails to fetch or parse leaves a scene built from its ID
+// and is returned in the error map.
+func (s *Scraper) fetchNewScenes(ctx context.Context, ids []string, slug, base, studioURL string, opts scraper.ListOpts, now time.Time) ([]models.Scene, map[string]error) {
+	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "nookies: fetching %d %s details with %d workers", len(ids), slug, workers)
 
 	results := make([]models.Scene, len(ids))
+	errs := make([]error, len(ids))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 
@@ -547,7 +521,7 @@ func (s *Scraper) fetchNewScenes(ctx context.Context, ids []string, slug, base, 
 		if ctx.Err() != nil {
 			break
 		}
-		if opts.KnownIDs[id] {
+		if opts.Known(slug, id) {
 			results[i] = models.Scene{ID: id, SiteID: slug}
 			continue
 		}
@@ -578,22 +552,30 @@ func (s *Scraper) fetchNewScenes(ctx context.Context, ids []string, slug, base, 
 			if ctx.Err() != nil {
 				return
 			}
-			select {
-			case out <- scraper.Error(err):
-			case <-ctx.Done():
+			results[idx] = models.Scene{
+				ID: id, SiteID: slug, StudioURL: studioURL, URL: detailURL,
+				Studio: studioNames[slug], ScrapedAt: now,
 			}
+			errs[idx] = err
 		}(i, id)
 	}
 	wg.Wait()
 
 	scenes := make([]models.Scene, 0, len(results))
-	for _, sc := range results {
-		if sc.ID == "" { // failed fetch
+	var detailErrs map[string]error
+	for i, sc := range results {
+		if sc.ID == "" { // cancelled
 			continue
+		}
+		if errs[i] != nil {
+			if detailErrs == nil {
+				detailErrs = map[string]error{}
+			}
+			detailErrs[sc.ID] = errs[i]
 		}
 		scenes = append(scenes, sc)
 	}
-	return scenes
+	return scenes, detailErrs
 }
 
 func newScene(body []byte, id, slug, base, studioURL string, now time.Time) (models.Scene, bool) {
