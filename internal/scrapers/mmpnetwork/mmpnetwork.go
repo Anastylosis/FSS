@@ -28,7 +28,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -95,141 +94,61 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	scraper.Debugf(1, "%s: scraping full catalogue", s.cfg.SiteID)
-	items, ok := s.collectListing(ctx, opts, out)
-	if !ok || ctx.Err() != nil {
-		return
-	}
-	s.fetchDetails(ctx, studioURL, items, opts, out)
-}
-
-func (s *Scraper) collectListing(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) (items []listItem, ok bool) {
-	seen := make(map[string]bool)
-	sentTotal := false
-	lastPage := 0
-
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			return items, false
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return items, false
-		}
-
-		pageURL := fmt.Sprintf("%s/updates?p=%d", s.base, page)
-		scraper.Debugf(1, "%s: fetching listing page %d (%s)", s.cfg.SiteID, page, pageURL)
-		body, err := s.fetchPage(ctx, pageURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			return items, false
-		}
-
-		parsed := parseListing(body)
-		if len(parsed) == 0 {
-			return items, true
-		}
-
-		if !sentTotal {
-			lastPage = maxPage(body)
-			if lastPage > 0 {
-				select {
-				case out <- scraper.Progress(lastPage * len(parsed)):
-				case <-ctx.Done():
-					return items, false
-				}
-				sentTotal = true
-			}
-		}
-
-		fresh := 0
-		for _, item := range parsed {
-			if seen[item.id] {
-				continue
-			}
-			seen[item.id] = true
-			if opts.KnownIDs[item.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, item.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return items, true
-			}
-			fresh++
-			items = append(items, item)
-		}
-
-		// The pager names its own last page; a page that adds nothing new is
-		// the fallback for a listing that prints none.
-		if fresh == 0 || (lastPage > 0 && page >= lastPage) {
-			return items, true
-		}
-	}
-}
-
-func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []listItem, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	if len(items) == 0 {
-		return
-	}
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
-
-	work := make(chan listItem, workers)
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	defer close(work)
-
 	now := time.Now().UTC()
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				body, err := s.fetchPage(ctx, s.base+item.path)
-				if err != nil {
-					// The card names the scene; a detail page that will not
-					// load costs the full date, runtime, resolution,
-					// description and tags.
-					select {
-					case out <- scraper.Error(fmt.Errorf("detail %s: %w", item.path, err)):
-					case <-ctx.Done():
-						return
-					}
-				} else {
-					enrichFromDetail(body, &item)
-				}
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listItem]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 4,
+		// The tour's own comment and its test server both treat a repeated
+		// page as the listing's end when the pager names no last page.
+		ClampsPastEnd: true,
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listItem], error) {
+			pageURL := fmt.Sprintf("%s/updates?p=%d", s.base, page)
+			body, err := s.fetchPage(ctx, pageURL)
+			if err != nil {
+				return scraper.CrawlPage[listItem]{}, err
+			}
+			// The pager names its own last page; a repeated page is the
+			// fallback for a listing that prints none.
+			lastPage := maxPage(body)
+			cards := parseListing(body)
+			total := 0
+			if page == 1 && lastPage > 0 {
+				total = lastPage * len(cards)
+			}
+			return scraper.CrawlPage[listItem]{
+				Cards:        cards,
+				Total:        total,
+				Raw:          len(cardStartRe.FindAllIndex(body, -1)),
+				Done:         lastPage > 0 && page >= lastPage,
+				ExpectScenes: true,
+			}, nil
+		},
+		CardID: func(item listItem) string { return item.id },
+		Detail: func(ctx context.Context, item listItem) (models.Scene, error) {
+			body, err := s.fetchPage(ctx, s.base+item.path)
+			if err != nil {
+				// The card names the scene; a detail page that will not load
+				// costs the full date, runtime, resolution, description and tags.
+				return s.toScene(item, studioURL, now), fmt.Errorf("detail %s: %w", item.path, err)
+			}
+			enrichFromDetail(body, &item)
+			sc := s.toScene(item, studioURL, now)
+			if item.date != "" && sc.Date.IsZero() {
+				perr := scraper.ParseError(sc.URL, fmt.Errorf("date %q is not a known layout", item.date))
 				select {
-				case out <- scraper.Scene(s.toScene(item, studioURL, now)):
+				case out <- scraper.Error(perr):
 				case <-ctx.Done():
-					return
 				}
 			}
-		}()
-	}
-
-	for _, item := range items {
-		select {
-		case work <- item:
-		case <-ctx.Done():
-			return
-		}
-	}
+			return sc, nil
+		},
+	})
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, pageURL string) ([]byte, error) {

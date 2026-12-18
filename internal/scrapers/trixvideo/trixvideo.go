@@ -115,11 +115,8 @@ func (s *Scraper) Patterns() []string {
 func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 3
-	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -144,8 +141,6 @@ var (
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	base := s.base(studioURL)
 
 	if m := modelURLRe.FindStringSubmatch(studioURL); m != nil && !strings.HasPrefix(m[1], "models") {
@@ -198,10 +193,10 @@ func (s *Scraper) categoryPages(slug string) func(page int) string {
 }
 
 const (
-	// maxListingPages bounds the walk. Out-of-range pages do not 404 — the CMS
-	// clamps them and keeps serving the last page forever, so an unbounded loop
-	// would never terminate on its own.
-	maxListingPages = 60
+	// maxListingPages is a backstop only: out-of-range pages do not 404, the
+	// CMS clamps them, and the stale-page rule below is what normally ends the
+	// walk. Reaching the cap is reported, not a silent end.
+	maxListingPages = 2000
 	// stalePageLimit is how many consecutive pages may add no new set before
 	// the walk stops. One is not enough: the widgets these cards come from
 	// rotate, so a page can repeat entirely and still be followed by new sets.
@@ -209,19 +204,27 @@ const (
 )
 
 // collect walks a paginated listing, then fetches each set's detail page. When
-// modelSlug is non-nil only sets crediting that model are fetched.
+// modelSlug is non-nil only sets crediting that model are fetched. A listing
+// failure is reported, and the sets found before it are still fetched.
 func (s *Scraper) collect(ctx context.Context, studioURL, base string, pageURL func(int) string, modelSlug *string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	seen := make(map[string]bool)
 	seenPath := make(map[string]bool)
 	var entries []listEntry
 	cardsSeen := 0
 	stale := 0
+	hitKnown := false
+	failed := false
 
-	for page := 1; page <= maxListingPages; page++ {
+	for page := 1; ; page++ {
 		if ctx.Err() != nil {
 			return
 		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
+		if page > maxListingPages {
+			failed = true
+			send(ctx, out, scraper.Error(fmt.Errorf("listing walk stopped at the %d-page cap; later sets were not fetched", maxListingPages)))
+			break
+		}
+		if (page > 1 || scraper.PacerFrom(ctx) != nil) && !scraper.Pace(ctx, opts.Delay) {
 			return
 		}
 
@@ -229,14 +232,17 @@ func (s *Scraper) collect(ctx context.Context, studioURL, base string, pageURL f
 		scraper.Debugf(1, "%s: fetching listing %s", s.cfg.SiteID, path)
 		body, err := s.fetch(ctx, base+path)
 		if err != nil {
+			failed = true
 			send(ctx, out, scraper.Error(fmt.Errorf("listing page %d: %w", page, err)))
-			return
-		}
-
-		cards := parseCards(string(body))
-		if len(cards) == 0 {
 			break
 		}
+
+		// The walk ends on the raw card count: a page of only join-gated tiles
+		// parses to nothing but is not the end of the listing.
+		if rawCardCount(string(body)) == 0 {
+			break
+		}
+		cards := parseCards(string(body))
 
 		added := 0
 		for _, c := range cards {
@@ -255,7 +261,15 @@ func (s *Scraper) collect(ctx context.Context, studioURL, base string, pageURL f
 			if modelSlug != nil && !c.creditsModel(*modelSlug) {
 				continue
 			}
+			if opts.Known(s.cfg.SiteID, c.id) {
+				hitKnown = true
+				continue
+			}
 			entries = append(entries, c)
+		}
+		// A stored set ends the walk, but only after the page in hand is read.
+		if hitKnown {
+			break
 		}
 		if added == 0 {
 			if stale++; stale >= stalePageLimit {
@@ -267,28 +281,33 @@ func (s *Scraper) collect(ctx context.Context, studioURL, base string, pageURL f
 	}
 
 	if len(entries) == 0 {
-		if cardsSeen == 0 {
+		switch {
+		case failed || hitKnown:
+		case cardsSeen == 0:
 			// A page that fetched cleanly but yielded nothing is reported rather
 			// than returned as a silent success: an empty result here is far more
 			// likely to be a template change than an empty site.
 			send(ctx, out, scraper.Error(scraper.ParseError(base, fmt.Errorf("no update cards parsed"))))
+		default:
+			// The listing parsed; the filter is what emptied it. Left unclassified
+			// on purpose — a model with no sets and a mistyped slug look identical
+			// from here, and only one of them is harmless.
+			send(ctx, out, scraper.Error(fmt.Errorf("no set among the %d found credits model %q", cardsSeen, *modelSlug)))
+		}
+	} else {
+		workers := scraper.WorkerCount(opts, 3)
+		scraper.Debugf(1, "%s: %d sets discovered, fetching details with %d workers", s.cfg.SiteID, len(entries), workers)
+		if !send(ctx, out, scraper.Progress(len(entries))) {
 			return
 		}
-		// The listing parsed; the filter is what emptied it. Left unclassified
-		// on purpose — a model with no sets and a mistyped slug look identical
-		// from here, and only one of them is harmless.
-		send(ctx, out, scraper.Error(fmt.Errorf("no set among the %d found credits model %q", cardsSeen, *modelSlug)))
-		return
+		s.fetchDetails(ctx, studioURL, base, entries, workers, opts, out)
 	}
-
-	scraper.Debugf(1, "%s: %d sets discovered, fetching details with %d workers", s.cfg.SiteID, len(entries), opts.Workers)
-	if !send(ctx, out, scraper.Progress(len(entries))) {
-		return
+	if hitKnown && !failed && ctx.Err() == nil {
+		send(ctx, out, scraper.StoppedEarly())
 	}
-	s.fetchDetails(ctx, studioURL, base, entries, opts, out)
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, entries []listEntry, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, entries []listEntry, workers int, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	work := make(chan listEntry)
 	var wg sync.WaitGroup
 	// LIFO: close(work) lets the workers' range loops end, then wg.Wait blocks
@@ -296,7 +315,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, entr
 	defer wg.Wait()
 	defer close(work)
 
-	for i := 0; i < opts.Workers; i++ {
+	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -304,14 +323,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, entr
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				scene, err := s.fetchDetail(ctx, studioURL, base, e)
-				if err != nil {
-					if !send(ctx, out, scraper.Error(err)) {
-						return
-					}
-					continue
-				}
-				if !send(ctx, out, scraper.Scene(scene)) {
+				if !s.sendDetail(ctx, out, studioURL, base, e) {
 					return
 				}
 			}
@@ -327,43 +339,84 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, entr
 	}
 }
 
-func (s *Scraper) fetchDetail(ctx context.Context, studioURL, base string, e listEntry) (models.Scene, error) {
+// sendDetail fetches one set and sends it, reporting false once ctx has ended.
+// A failed detail page keeps the set from its card, marked as missing detail.
+func (s *Scraper) sendDetail(ctx context.Context, out chan<- scraper.SceneResult, studioURL, base string, e listEntry) bool {
+	res, err := s.fetchDetail(ctx, studioURL, base, e)
+	if ctx.Err() != nil {
+		return false
+	}
+	switch {
+	case err != nil && res.scene.Title != "":
+		return send(ctx, out, scraper.SceneWithoutDetail(res.scene, err))
+	case err != nil:
+		return send(ctx, out, scraper.Error(err))
+	}
+	if !send(ctx, out, scraper.Scene(res.scene)) {
+		return false
+	}
+	if res.dateErr != nil {
+		return send(ctx, out, scraper.Error(res.dateErr))
+	}
+	return true
+}
+
+type detailResult struct {
+	scene   models.Scene
+	dateErr error
+}
+
+// fetchDetail returns the set built from its detail page. When the page fails
+// it returns the card-only scene alongside the error.
+func (s *Scraper) fetchDetail(ctx context.Context, studioURL, base string, e listEntry) (detailResult, error) {
 	sceneURL := base + e.path
+	scene := models.Scene{
+		ID:         e.id,
+		SiteID:     s.cfg.SiteID,
+		StudioURL:  studioURL,
+		Title:      e.title,
+		URL:        sceneURL,
+		Performers: e.performers,
+		Studio:     s.cfg.StudioName,
+		Duration:   e.duration,
+		ScrapedAt:  time.Now().UTC(),
+	}
+	if e.thumbnail != "" {
+		scene.Thumbnail = resolveURL(base, s.cfg.tourPath(), e.thumbnail)
+	}
+	if t, ok := parseDate(e.date, s.cfg.dateLayout()); ok {
+		scene.Date = t
+	}
+	listing := detailResult{scene: scene}
+
 	body, err := s.fetch(ctx, sceneURL)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("set %s: %w", e.id, err)
+		return listing, fmt.Errorf("set %s: %w", e.id, err)
 	}
 
 	d := parseDetail(string(body))
 	if d.title == "" {
-		return models.Scene{}, scraper.ParseError(sceneURL, fmt.Errorf("no update block on detail page"))
+		return listing, scraper.ParseError(sceneURL, fmt.Errorf("no update block on detail page"))
 	}
 
-	scene := models.Scene{
-		ID:          e.id,
-		SiteID:      s.cfg.SiteID,
-		StudioURL:   studioURL,
-		Title:       d.title,
-		URL:         sceneURL,
-		Description: d.description,
-		Performers:  d.performers,
-		Studio:      s.cfg.StudioName,
-		Tags:        d.tags,
-		ScrapedAt:   time.Now().UTC(),
-	}
-	if len(scene.Performers) == 0 {
-		scene.Performers = e.performers
+	scene.Title = d.title
+	scene.Description = d.description
+	scene.Tags = d.tags
+	if len(d.performers) > 0 {
+		scene.Performers = d.performers
 	}
 	if d.thumbnail != "" {
 		scene.Thumbnail = resolveURL(base, s.cfg.tourPath(), d.thumbnail)
-	} else if e.thumbnail != "" {
-		scene.Thumbnail = resolveURL(base, s.cfg.tourPath(), e.thumbnail)
 	}
-	if t, ok := parseDate(firstNonEmpty(d.date, e.date), s.cfg.dateLayout()); ok {
-		scene.Date = t
+	res := detailResult{scene: scene}
+	if raw := firstNonEmpty(d.date, e.date); raw != "" {
+		if t, ok := parseDate(raw, s.cfg.dateLayout()); ok {
+			res.scene.Date = t
+		} else {
+			res.dateErr = scraper.ParseError(sceneURL, fmt.Errorf("date %q does not match layout %q", raw, s.cfg.dateLayout()))
+		}
 	}
-	scene.Duration = e.duration
-	return scene, nil
+	return res, nil
 }
 
 func (s *Scraper) fetch(ctx context.Context, u string) ([]byte, error) {
@@ -414,6 +467,11 @@ var (
 	minutesRe     = lazyre.New(`(\d+)(?:&nbsp;|\s)*min`)
 	anchorTextRe  = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 )
+
+// rawCardCount counts the card wrappers on a page, before any card is parsed.
+func rawCardCount(body string) int {
+	return len(cardSplitRe.Split(body, -1)) - 1
+}
 
 // parseCards reads the compact `update_details` cards. They are the only card
 // shape carrying both the CMS set id and a link to the detail page; the richer

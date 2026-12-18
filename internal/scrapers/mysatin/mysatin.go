@@ -75,7 +75,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -89,21 +89,17 @@ type setRef struct {
 var modelURLRe = lazyre.New(`^https?://[^/]+/models/([^/?#]+)`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	var refs []setRef
-	var ok bool
-	if m := modelURLRe.FindStringSubmatch(studioURL); m != nil {
-		scraper.Debugf(1, "%s: scraping model page %s", s.cfg.SiteID, m[1])
-		refs, ok = s.collectModels(ctx, []string{m[1]}, map[string]bool{}, nil, opts, out)
-	} else {
-		scraper.Debugf(1, "%s: scraping full catalogue", s.cfg.SiteID)
-		refs, ok = s.collectCatalogue(ctx, opts, out)
-	}
-	if !ok || ctx.Err() != nil {
-		return
-	}
-	s.fetchDetails(ctx, studioURL, refs, opts, out)
+	// Sets reach the detail pool as they are found, so a listing request that
+	// fails part-way (reported where it happened) loses nothing already found.
+	s.fetchDetails(ctx, studioURL, opts, out, func(emit func(setRef) bool) {
+		if m := modelURLRe.FindStringSubmatch(studioURL); m != nil {
+			scraper.Debugf(1, "%s: scraping model page %s", s.cfg.SiteID, m[1])
+			s.collectModels(ctx, []string{m[1]}, map[string]bool{}, opts, out, emit)
+		} else {
+			scraper.Debugf(1, "%s: scraping full catalogue", s.cfg.SiteID)
+			s.collectCatalogue(ctx, opts, out, emit)
+		}
+	})
 }
 
 func send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneResult) bool {
@@ -122,30 +118,44 @@ func updatesPath(page int) string {
 	return fmt.Sprintf("/updates%d.html", page)
 }
 
+// paceFirst takes the scrape's first request slot when a shared pacer exists;
+// the first request of a library caller is not delayed.
+func paceFirst(ctx context.Context, opts scraper.ListOpts) bool {
+	if scraper.PacerFrom(ctx) == nil {
+		return ctx.Err() == nil
+	}
+	return scraper.Pace(ctx, opts.Delay)
+}
+
 // collectCatalogue walks the updates listing and then every model profile.
 // A known ID ends the walk after its page and skips the profiles, since new
-// sets always appear on the first updates page.
-func (s *Scraper) collectCatalogue(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) ([]setRef, bool) {
+// sets always appear on the first updates page. A failed request is reported
+// and ends the walk.
+func (s *Scraper) collectCatalogue(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult, emit func(setRef) bool) {
 	seen := make(map[string]bool)
-	var refs []setRef
 	stopped := false
 
 	for page := 1; ; page++ {
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return refs, false
+		paced := paceFirst(ctx, opts)
+		if page > 1 {
+			paced = scraper.Pace(ctx, opts.Delay)
+		}
+		if !paced {
+			return
 		}
 		pageURL := s.base + updatesPath(page)
 		scraper.Debugf(1, "%s: fetching updates page %d", s.cfg.SiteID, page)
 		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
 			send(ctx, out, scraper.Error(fmt.Errorf("updates page %d: %w", page, err)))
-			return refs, false
+			return
 		}
 		items := parseUpdates(body)
 		if len(items) == 0 {
-			if page == 1 {
-				send(ctx, out, scraper.Error(scraper.ParseError(pageURL, fmt.Errorf("no sets found on updates page"))))
-				return refs, false
+			// Cards that no longer parse are a template change, not the end.
+			if page == 1 || len(blocks(body, photosetRe)) > 0 {
+				send(ctx, out, scraper.Error(scraper.ParseError(pageURL, fmt.Errorf("no sets found on updates page %d", page))))
+				return
 			}
 			break
 		}
@@ -156,11 +166,13 @@ func (s *Scraper) collectCatalogue(ctx context.Context, opts scraper.ListOpts, o
 			}
 			seen[it.id] = true
 			fresh++
-			if opts.KnownIDs[it.id] {
+			if opts.Known(s.cfg.SiteID, it.id) {
 				stopped = true
 				continue
 			}
-			refs = append(refs, it)
+			if !emit(it) {
+				return
+			}
 		}
 		// Past the last page the site serves the last page again.
 		if fresh == 0 || stopped || !strings.Contains(string(body), updatesPath(page+1)) {
@@ -170,63 +182,68 @@ func (s *Scraper) collectCatalogue(ctx context.Context, opts scraper.ListOpts, o
 
 	if stopped {
 		scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-		if !send(ctx, out, scraper.StoppedEarly()) {
-			return refs, false
-		}
-		return refs, true
+		send(ctx, out, scraper.StoppedEarly())
+		return
 	}
 
 	if !scraper.Pace(ctx, opts.Delay) {
-		return refs, false
+		return
 	}
 	modelsURL := s.base + "/models"
 	body, err := s.fetchPage(ctx, modelsURL)
 	if err != nil {
 		send(ctx, out, scraper.Error(fmt.Errorf("models index: %w", err)))
-		return refs, false
+		return
 	}
 	slugs := parseModelIndex(body)
 	if len(slugs) == 0 {
 		send(ctx, out, scraper.Error(scraper.ParseError(modelsURL, fmt.Errorf("no models found"))))
-		return refs, false
+		return
 	}
 	scraper.Debugf(1, "%s: walking %d model profiles", s.cfg.SiteID, len(slugs))
-	return s.collectModels(ctx, slugs, seen, refs, opts, out)
+	s.collectModels(ctx, slugs, seen, opts, out, emit)
 }
 
-func (s *Scraper) collectModels(ctx context.Context, slugs []string, seen map[string]bool, refs []setRef, opts scraper.ListOpts, out chan<- scraper.SceneResult) ([]setRef, bool) {
+func (s *Scraper) collectModels(ctx context.Context, slugs []string, seen map[string]bool, opts scraper.ListOpts, out chan<- scraper.SceneResult, emit func(setRef) bool) {
 	for i, slug := range slugs {
-		if (i > 0 || len(seen) > 0) && !scraper.Pace(ctx, opts.Delay) {
-			return refs, false
+		paced := scraper.Pace(ctx, opts.Delay)
+		if i == 0 && len(seen) == 0 {
+			paced = paceFirst(ctx, opts)
+		}
+		if !paced {
+			return
 		}
 		pageURL := s.base + "/models/" + slug
 		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
 			if !send(ctx, out, scraper.Error(fmt.Errorf("model %s: %w", slug, err))) {
-				return refs, false
+				return
 			}
 			continue
 		}
-		for _, it := range parseModelSets(body) {
-			if seen[it.id] || opts.KnownIDs[it.id] {
+		sets := parseModelSets(body)
+		if len(sets) == 0 && len(blocks(body, modelSetRe)) > 0 {
+			if !send(ctx, out, scraper.Error(scraper.ParseError(pageURL, fmt.Errorf("model %s lists sets that no longer parse", slug)))) {
+				return
+			}
+		}
+		for _, it := range sets {
+			if seen[it.id] || opts.Known(s.cfg.SiteID, it.id) {
 				continue
 			}
 			seen[it.id] = true
-			refs = append(refs, it)
+			if !emit(it) {
+				return
+			}
 		}
 	}
-	return refs, true
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, refs []setRef, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	if len(refs) == 0 {
-		return
-	}
-	if !send(ctx, out, scraper.Progress(len(refs))) {
-		return
-	}
+// fetchDetails runs the detail pool while feed finds sets and emits them; emit
+// reports false once ctx has ended.
+func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, feed func(emit func(setRef) bool)) {
 	workers := scraper.WorkerCount(opts, 3)
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(refs), workers)
+	scraper.Debugf(1, "%s: fetching details with %d workers", s.cfg.SiteID, workers)
 
 	work := make(chan setRef)
 	var wg sync.WaitGroup
@@ -241,12 +258,23 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, refs []set
 				}
 				detailURL := s.base + ref.path
 				body, err := s.fetchPage(ctx, detailURL)
+				if ctx.Err() != nil {
+					return
+				}
+				// A failed page keeps the set the listing gave, when it gave a title.
+				listing := func(derr error) scraper.SceneResult {
+					if ref.title == "" {
+						return scraper.Error(derr)
+					}
+					return scraper.SceneWithoutDetail(s.toScene(ref, detail{}, studioURL, now), derr)
+				}
 				var r scraper.SceneResult
+				var d detail
 				if err != nil {
-					r = scraper.Error(fmt.Errorf("set %s: %w", ref.id, err))
-				} else if d, ok := parseDetail(body); !ok {
-					r = scraper.Error(scraper.ParseError(detailURL, fmt.Errorf("no <h1> on set page")))
-				} else if d.title == "" && ref.title == "" {
+					r = listing(fmt.Errorf("set %s: %w", ref.id, err))
+				} else if parsed, ok := parseDetail(body); !ok {
+					r = listing(scraper.ParseError(detailURL, fmt.Errorf("no <h1> on set page")))
+				} else if d = parsed; d.title == "" && ref.title == "" {
 					// The site itself publishes a few sets with an empty
 					// title everywhere; there is nothing to store them under.
 					r = scraper.Error(scraper.AbsentError(detailURL, fmt.Errorf("site publishes no title for set %s", ref.id)))
@@ -256,18 +284,22 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, refs []set
 				if !send(ctx, out, r) {
 					return
 				}
+				if date := setDate(ref, d); date != "" && !validDate(date) {
+					if !send(ctx, out, scraper.Error(scraper.ParseError(detailURL, fmt.Errorf("set %s: date %q is not YYYY-MM-DD", ref.id, date)))) {
+						return
+					}
+				}
 			}
 		}()
 	}
-	for _, ref := range refs {
+	feed(func(ref setRef) bool {
 		select {
 		case work <- ref:
+			return true
 		case <-ctx.Done():
+			return false
 		}
-		if ctx.Err() != nil {
-			break
-		}
-	}
+	})
 	close(work)
 	wg.Wait()
 }
@@ -450,12 +482,21 @@ func (s *Scraper) toScene(ref setRef, d detail, studioURL string, now time.Time)
 	if d.thumbnail != "" {
 		sc.Thumbnail = s.base + d.thumbnail
 	}
-	date := ref.date
-	if date == "" {
-		date = d.date
-	}
-	if t, err := parseutil.TryParseDate(date, "2006-01-02"); err == nil {
+	if t, err := parseutil.TryParseDate(setDate(ref, d), "2006-01-02"); err == nil {
 		sc.Date = t
 	}
 	return sc
+}
+
+// setDate prefers the listing's date over the gallery path's.
+func setDate(ref setRef, d detail) string {
+	if ref.date != "" {
+		return ref.date
+	}
+	return d.date
+}
+
+func validDate(v string) bool {
+	_, err := parseutil.TryParseDate(v, "2006-01-02")
+	return err == nil
 }

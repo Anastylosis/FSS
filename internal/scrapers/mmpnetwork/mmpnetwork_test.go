@@ -251,11 +251,14 @@ func TestListScenesReportsDetailFailureButKeepsScene(t *testing.T) {
 	s.base = srv.URL
 
 	ch, _ := s.ListScenes(context.Background(), "https://povbitch.com/", scraper.ListOpts{})
-	scenes, errs := 0, 0
+	scenes, errs, marked := 0, 0, 0
 	for res := range ch {
 		switch res.Kind {
 		case scraper.KindScene:
 			scenes++
+			if res.Err != nil && res.Scene.DetailMissing {
+				marked++
+			}
 		case scraper.KindError:
 			errs++
 		}
@@ -263,8 +266,10 @@ func TestListScenesReportsDetailFailureButKeepsScene(t *testing.T) {
 	if scenes != 2 {
 		t.Errorf("scenes = %d, want 2 — a dead detail page must not drop the card", scenes)
 	}
-	if errs != 2 {
-		t.Errorf("errors = %d, want 2", errs)
+	// Each failed detail is one marked scene carrying its error, not a scene
+	// plus a separate error.
+	if errs != 0 || marked != 2 {
+		t.Errorf("separate errors = %d, marked scenes = %d, want 0 and 2", errs, marked)
 	}
 }
 
