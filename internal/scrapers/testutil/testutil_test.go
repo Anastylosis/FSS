@@ -10,8 +10,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -266,9 +268,7 @@ func TestDuplicateIDs(t *testing.T) {
 	}
 }
 
-// leakyScraper ignores ctx entirely: it keeps sending until its buffer drains,
-// modelling a scraper whose channel sends are not guarded by a select on
-// ctx.Done(). AssertCancellable must catch it.
+// leakyScraper never closes its channel after the first result.
 type leakyScraper struct{ block chan struct{} }
 
 func (l *leakyScraper) ID() string         { return "leaky" }
@@ -286,14 +286,33 @@ func (l *leakyScraper) ListScenes(_ context.Context, _ string, _ scraper.ListOpt
 	return out, nil
 }
 
+// bareSendScraper sends without a select, so after cancel it parks on
+// `out <-` until someone reads. Draining after cancel rescues it; that is the
+// leak AssertCancellable must report.
+type bareSendScraper struct{}
+
+func (bareSendScraper) ID() string             { return "baresend" }
+func (bareSendScraper) Patterns() []string     { return []string{"baresend.test"} }
+func (bareSendScraper) MatchesURL(string) bool { return true }
+func (bareSendScraper) ListScenes(_ context.Context, _ string, _ scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+	out := make(chan scraper.SceneResult)
+	go func() {
+		defer close(out)
+		for i := range 3 {
+			out <- scraper.Scene(models.Scene{ID: strconv.Itoa(i)})
+		}
+	}()
+	return out, nil
+}
+
 // goodScraper exits promptly once its context is cancelled.
-type goodScraper struct{}
+type goodScraper struct{ buffer int }
 
 func (goodScraper) ID() string             { return "good" }
 func (goodScraper) Patterns() []string     { return []string{"good.test"} }
 func (goodScraper) MatchesURL(string) bool { return true }
-func (goodScraper) ListScenes(ctx context.Context, _ string, _ scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	out := make(chan scraper.SceneResult)
+func (g goodScraper) ListScenes(ctx context.Context, _ string, _ scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+	out := make(chan scraper.SceneResult, g.buffer)
 	go func() {
 		defer close(out)
 		for i := 0; ; i++ {
@@ -307,14 +326,79 @@ func (goodScraper) ListScenes(ctx context.Context, _ string, _ scraper.ListOpts)
 	return out, nil
 }
 
-func TestAssertCancellablePassesForACancellableScraper(t *testing.T) {
-	AssertCancellable(t, goodScraper{}, "https://good.test/", scraper.ListOpts{})
+// fakeTB records failures instead of failing the real test.
+type fakeTB struct {
+	testing.TB
+	mu      sync.Mutex
+	failed  bool
+	skipped bool
+	msgs    []string
 }
 
-// The helper is only worth having if it fails on a scraper that ignores
-// cancellation — verified here by running it against one and asserting it
-// reports a failure, rather than trusting that it would.
-func TestAssertCancellableCatchesALeak(t *testing.T) {
+func (f *fakeTB) Helper() {}
+func (f *fakeTB) Errorf(format string, args ...any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failed = true
+	f.msgs = append(f.msgs, fmt.Sprintf(format, args...))
+}
+func (f *fakeTB) Fatalf(format string, args ...any) {
+	f.Errorf(format, args...)
+	runtime.Goexit()
+}
+func (f *fakeTB) Skip(args ...any) {
+	f.mu.Lock()
+	f.skipped = true
+	f.mu.Unlock()
+	runtime.Goexit()
+}
+
+// failedWith reports whether the helper failed, without skipping, with a
+// message containing want.
+func (f *fakeTB) failedWith(want string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.failed && !f.skipped && strings.Contains(strings.Join(f.msgs, "\n"), want)
+}
+func (f *fakeTB) Failed() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.failed
+}
+
+func runAssertCancellable(t *testing.T, s scraper.StudioScraper) *fakeTB {
+	t.Helper()
+	fake := &fakeTB{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		AssertCancellable(fake, s, "https://"+s.ID()+".test/", scraper.ListOpts{})
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("AssertCancellable never returned")
+	}
+	return fake
+}
+
+func TestAssertCancellablePassesForACancellableScraper(t *testing.T) {
+	for _, buffer := range []int{0, 4} {
+		if fake := runAssertCancellable(t, goodScraper{buffer: buffer}); fake.Failed() || fake.skipped {
+			t.Errorf("buffer %d: AssertCancellable failed or skipped a well-behaved scraper: %v", buffer, fake.msgs)
+		}
+	}
+}
+
+func TestAssertCancellableCatchesAnUnguardedSend(t *testing.T) {
+	fake := runAssertCancellable(t, bareSendScraper{})
+	if !fake.failedWith("arrived after cancellation") {
+		t.Errorf("AssertCancellable did not report the bare send after cancel: failed=%v skipped=%v %v",
+			fake.failed, fake.skipped, fake.msgs)
+	}
+}
+
+func TestAssertCancellableCatchesAChannelThatNeverCloses(t *testing.T) {
 	l := &leakyScraper{block: make(chan struct{})}
 	defer close(l.block)
 
@@ -323,20 +407,9 @@ func TestAssertCancellableCatchesALeak(t *testing.T) {
 	cancelDrainTimeout = 50 * time.Millisecond
 	defer func() { cancelDrainTimeout = orig }()
 
-	fake := &testing.T{}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		AssertCancellable(fake, l, "https://leaky.test/", scraper.ListOpts{})
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(30 * time.Second):
-		t.Fatal("AssertCancellable never returned")
-	}
-	if !fake.Failed() {
-		t.Error("AssertCancellable passed a scraper that ignores context cancellation")
+	if fake := runAssertCancellable(t, l); !fake.failedWith("still open") {
+		t.Errorf("AssertCancellable did not report the unclosed channel: failed=%v skipped=%v %v",
+			fake.failed, fake.skipped, fake.msgs)
 	}
 }
 

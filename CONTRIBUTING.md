@@ -711,7 +711,7 @@ failure means:
 | `TestRegistryPatternsAreNotGlued` | a bare-host pattern is not run into a path | you concatenated a path onto `SiteBase` without a leading `/`, giving `example.comtour/…` |
 | `TestRegistryMatchesURLIsNotOverBroad` | `MatchesURL` rejects `example.com` and friends | anchor the regex (`^https?://…`) and escape dots (`\.`) |
 | `TestScrapersExitOnCancelledContext` | the channel closes on an already-dead context | check `ctx.Err()` before the first fetch |
-| `TestScraperSendsAreGuardedByContext` | every `out <-` send is in a `select` with `ctx.Done()` | see [architecture.md](docs/architecture.md#channel-based-streaming) |
+| `TestScraperSendsAreGuardedByContext` | every send on a `scraper.SceneResult` channel (matched by type, whatever the variable is called) is in a `select` with a context's `Done()` | see [architecture.md](docs/architecture.md#channel-based-streaming) |
 | `TestSitesMdInSync` | `docs/sites.md` matches the registry | **it rewrites the file and fails once** — just commit the regenerated `docs/sites.md` |
 
 The over-broad check is the one worth understanding rather than just satisfying:

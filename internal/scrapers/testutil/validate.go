@@ -561,10 +561,13 @@ func drain(ch <-chan scraper.SceneResult) (scenes []models.Scene, stoppedEarly b
 
 // cancelDrainTimeout is how long AssertCancellable waits for a cancelled
 // scraper to close its channel. Generous because it is spent only by a scraper
-// that is genuinely broken; a working one returns immediately. The one test
-// that exercises the timeout path shortens it, rather than costing the suite
-// ten idle seconds.
+// that is genuinely broken; a working one returns immediately. The tests that
+// exercise the failure paths shorten it.
 var cancelDrainTimeout = 10 * time.Second
+
+// cancelQuietPeriod is how long AssertCancellable stops reading after cancel,
+// so every goroutine reaches a select where only ctx.Done() is ready.
+var cancelQuietPeriod = 250 * time.Millisecond
 
 // AssertCancellable checks that a scraper stops when its context is cancelled.
 //
@@ -574,13 +577,22 @@ var cancelDrainTimeout = 10 * time.Second
 // that select breaks nothing any other test asserts, which is why this exists.
 //
 // The scraper must already be pointed at a test server; studioURL is passed
-// through untouched. It cancels after the first result and fails if the
-// scraper's channel has not closed shortly afterwards.
+// through untouched. The rule:
+//
+//  1. Receive one result (a channel closed before that skips the test), then
+//     cancel.
+//  2. Read nothing for cancelQuietPeriod. With no reader, a guarded send's
+//     select can only take ctx.Done(), so a correct scraper returns and its
+//     channel closes; a bare `out <- x` stays parked.
+//  3. Note how many values sit in the channel's buffer, then receive until
+//     the channel closes. More values than that buffer held fails: each extra
+//     one is a send that completed only because the test kept reading. Not
+//     closing within cancelDrainTimeout fails too.
 //
 // Not usable on scrapers that fetch everything in one request and then stream
 // from memory — those have nothing left to cancel — so it is a check to add
 // where a scrape does real work between sends.
-func AssertCancellable(t *testing.T, s scraper.StudioScraper, studioURL string, opts scraper.ListOpts) {
+func AssertCancellable(t testing.TB, s scraper.StudioScraper, studioURL string, opts scraper.ListOpts) {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -598,20 +610,29 @@ func AssertCancellable(t *testing.T, s scraper.StudioScraper, studioURL string, 
 		t.Skip("scraper finished before it could be cancelled — nothing to assert")
 	}
 	cancel()
+	time.Sleep(cancelQuietPeriod)
+	buffered := len(ch)
 
-	drained := make(chan struct{})
+	extra := make(chan int, 1)
 	go func() {
-		defer close(drained)
+		n := 0
 		for range ch {
+			n++
 		}
+		extra <- n - buffered
 	}()
 
 	select {
-	case <-drained:
+	case n := <-extra:
+		if n > 0 {
+			t.Errorf("%s: %d result(s) arrived after cancellation beyond the %d already "+
+				"buffered — a send is not selecting on ctx.Done(), and without a reader "+
+				"it blocks forever and leaks the goroutine", s.ID(), n, buffered)
+		}
 	case <-time.After(cancelDrainTimeout):
 		t.Fatalf("%s: channel still open %s after cancellation — the scraper is "+
 			"not selecting on ctx.Done() and leaks a goroutine per cancelled scrape",
-			s.ID(), cancelDrainTimeout)
+			s.ID(), cancelQuietPeriod+cancelDrainTimeout)
 	}
 }
 
