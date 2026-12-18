@@ -81,7 +81,7 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -131,13 +131,10 @@ func dirOf(p string) string {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	mode := resolveMode(studioURL)
 	scraper.Debugf(1, "%s: listing %s (single page: %v)", siteID, mode.prefix, mode.single)
 
 	now := time.Now().UTC()
-	seen := map[string]bool{}
 	var (
 		datesOnce sync.Once
 		dates     map[string]time.Time
@@ -145,53 +142,40 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		cast      map[string][]string
 	)
 
-	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		if mode.single && page > 1 {
-			return scraper.PageResult{Done: true}, nil
-		}
-		pageURL := s.base + mode.prefix
-		if !mode.single {
-			pageURL = fmt.Sprintf("%s%spage%d.html", s.base, mode.prefix, page)
-		}
-		body, err := s.fetch(ctx, pageURL)
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
-
-		cards := parseListing(body)
-		fresh := cards[:0]
-		for _, c := range cards {
-			if seen[c.id] {
-				continue
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[card]{
+		SiteID:  siteID,
+		Workers: detailWorkers,
+		CardID:  func(c card) string { return c.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[card], error) {
+			pageURL := s.base + mode.prefix
+			if !mode.single {
+				pageURL = fmt.Sprintf("%s%spage%d.html", s.base, mode.prefix, page)
 			}
-			seen[c.id] = true
-			fresh = append(fresh, c)
-		}
-		if len(fresh) == 0 {
-			return scraper.PageResult{Done: true}, nil
-		}
-
-		// The listing is date-descending, so the first known ID ends the walk.
-		// Enrich only the cards ahead of it, then hand the whole page back so
-		// Paginate can trip on it and report the early stop.
-		enrichTo := len(fresh)
-		for i, c := range fresh {
-			if opts.KnownIDs[c.id] {
-				enrichTo = i
-				break
+			body, err := s.fetch(ctx, pageURL)
+			if err != nil {
+				return scraper.CrawlPage[card]{}, err
 			}
-		}
-		if enrichTo > 0 {
+			return scraper.CrawlPage[card]{
+				Cards: parseListing(body),
+				Raw:   len(cardRe.FindAllStringIndex(body, -1)),
+				Done:  mode.single,
+				// Only the unfiltered catalogue can never be empty.
+				ExpectScenes: mode.prefix == "/videos/" && !mode.single,
+			}, nil
+		},
+		Detail: func(ctx context.Context, c card) (models.Scene, error) {
+			// Loaded on the first card that needs them, so a run that finds
+			// everything known pays for neither index.
 			datesOnce.Do(func() { dates = s.fetchDates(ctx) })
 			castOnce.Do(func() { cast = s.fetchCast(ctx, opts) })
-		}
-
-		scenes := make([]models.Scene, len(fresh))
-		for i, c := range fresh {
-			scenes[i] = s.baseScene(c, studioURL, now, dates, cast)
-		}
-		s.enrich(ctx, scenes[:enrichTo], opts, out)
-		return scraper.PageResult{Scenes: scenes, Done: mode.single}, nil
+			sc := s.baseScene(c, studioURL, now, dates, cast)
+			body, err := s.fetch(ctx, sc.URL)
+			if err != nil {
+				return sc, fmt.Errorf("detail %s: %w", c.id, err)
+			}
+			applyDetail(&sc, body)
+			return sc, nil
+		},
 	})
 }
 
@@ -240,26 +224,6 @@ func (s *Scraper) baseScene(c card, studioURL string, now time.Time, dates map[s
 		sc.Performers = append([]string(nil), names...)
 	}
 	return sc
-}
-
-// enrich fetches each scene's detail page for tags, the untruncated
-// description and the price. A failure leaves the listing-only record.
-func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	if len(scenes) == 0 {
-		return
-	}
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(scenes), detailWorkers)
-	s.pool(ctx, scraper.WorkerCount(opts, detailWorkers), len(scenes), opts.Delay, func(i int) {
-		body, err := s.fetch(ctx, scenes[i].URL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(err):
-			case <-ctx.Done():
-			}
-			return
-		}
-		applyDetail(&scenes[i], body)
-	})
 }
 
 // applyDetail folds the detail page into a scene built from its listing card.

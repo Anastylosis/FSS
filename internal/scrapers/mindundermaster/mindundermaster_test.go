@@ -363,7 +363,7 @@ func TestKnownFirstPageSkipsIndexes(t *testing.T) {
 
 	s := newTestScraper(proxy)
 	ch, err := s.ListScenes(context.Background(), proxy.URL, scraper.ListOpts{
-		KnownIDs: map[string]bool{"342": true},
+		KnownIDs: map[string]bool{"342": true, "267": true},
 	})
 	if err != nil {
 		t.Fatal(err)

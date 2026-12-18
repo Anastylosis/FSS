@@ -13,7 +13,6 @@ import (
 	"html"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -58,47 +57,49 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 // ---- runner ----
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	listBase := strings.TrimRight(studioURL, "/")
 	if listBase == "" || !matchRe.MatchString(listBase) {
 		listBase = baseURL + "/videos/latest"
 	}
 
 	now := time.Now().UTC()
-	seen := make(map[string]bool)
-	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		pageURL := listBase
-		if page > 1 {
-			pageURL = fmt.Sprintf("%s/page-%d", listBase, page)
-		}
-		items, err := s.fetchListing(ctx, pageURL)
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
-		if len(items) == 0 && page == 1 {
-			return scraper.PageResult{}, scraper.ParseError(pageURL, errors.New("listing loaded but no scene cards matched"))
-		}
-		// Out-of-range pages repeat the last page — stop when nothing is new.
-		fresh := items[:0]
-		for _, it := range items {
-			if !seen[it.id] {
-				seen[it.id] = true
-				fresh = append(fresh, it)
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listItem]{
+		SiteID:  siteID,
+		Workers: detailWorkers,
+		// Pages past the end repeat the last page.
+		ClampsPastEnd: true,
+		CardID:        func(it listItem) string { return it.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listItem], error) {
+			pageURL := listBase
+			if page > 1 {
+				pageURL = fmt.Sprintf("%s/page-%d", listBase, page)
 			}
-		}
-		if len(fresh) == 0 {
-			return scraper.PageResult{Done: true}, nil
-		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
-		return scraper.PageResult{Scenes: scenes}, nil
+			items, err := s.fetchListing(ctx, pageURL)
+			if err != nil {
+				return scraper.CrawlPage[listItem]{}, err
+			}
+			if len(items) == 0 && page == 1 {
+				return scraper.CrawlPage[listItem]{}, scraper.ParseError(pageURL, errors.New("listing loaded but no scene cards matched"))
+			}
+			return scraper.CrawlPage[listItem]{Cards: items}, nil
+		},
+		Detail: func(ctx context.Context, it listItem) (models.Scene, error) {
+			sc, derr, dateErr := s.fetchScene(ctx, studioURL, it, now)
+			if dateErr != nil {
+				select {
+				case out <- scraper.Error(scraper.ParseError(it.url, dateErr)):
+				case <-ctx.Done():
+				}
+			}
+			return sc, derr
+		},
 	})
 }
 
@@ -140,38 +141,6 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem,
 
 // ---- detail ----
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(items), workers)
-	scenes := make([]models.Scene, len(items))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
-	for i, it := range items {
-		wg.Add(1)
-		go func(i int, it listItem) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				return
-			}
-			if !scraper.Pace(ctx, delay) {
-				return
-			}
-			scenes[i] = s.toScene(ctx, studioURL, it, now)
-		}(i, it)
-	}
-	wg.Wait()
-	// Drop any scenes left zero-valued by a cancelled context.
-	out := scenes[:0]
-	for _, sc := range scenes {
-		if sc.ID != "" {
-			out = append(out, sc)
-		}
-	}
-	return out
-}
-
 var (
 	h1Re   = lazyre.New(`(?s)<h1>(.*?)</h1>`)
 	dateRe = lazyre.New(`(?s)<p class="date">\s*(.*?)\s*(?:&#8211;|–|-)\s*Runtime:\s*([0-9:]+)\s*</p>`)
@@ -182,7 +151,16 @@ var (
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {
-	scene := models.Scene{
+	sc, _, _ := s.fetchScene(ctx, studioURL, it, now)
+	return sc
+}
+
+// fetchScene returns the scene built from the card and, when the detail page
+// loads, its fields. fetchErr is a failed detail request (the scene is then the
+// card alone); dateErr is a date that did not parse (the scene is otherwise
+// complete).
+func (s *Scraper) fetchScene(ctx context.Context, studioURL string, it listItem, now time.Time) (scene models.Scene, fetchErr, dateErr error) {
+	scene = models.Scene{
 		ID:        it.id,
 		SiteID:    siteID,
 		StudioURL: studioURL,
@@ -195,7 +173,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 
 	body, err := s.get(ctx, it.url)
 	if err != nil {
-		return scene
+		return scene, fmt.Errorf("detail %s: %w", it.id, err), nil
 	}
 	detail := string(body)
 
@@ -207,6 +185,8 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 	if m := dateRe.FindStringSubmatch(detail); m != nil {
 		if d, err := parseutil.TryParseDate(strings.TrimSpace(m[1]), "January 2, 2006"); err == nil {
 			scene.Date = d
+		} else {
+			dateErr = err
 		}
 		scene.Duration = parseutil.ParseDurationColon(m[2])
 	}
@@ -219,7 +199,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 	if m := catsRe.FindStringSubmatch(detail); m != nil {
 		scene.Categories = anchorTexts(m[1])
 	}
-	return scene
+	return scene, nil, dateErr
 }
 
 func anchorTexts(block string) []string {

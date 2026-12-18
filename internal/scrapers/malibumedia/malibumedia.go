@@ -21,6 +21,7 @@ package malibumedia
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -135,7 +136,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, _ string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, opts, out) })
 	return out, nil
 }
 
@@ -181,6 +182,7 @@ type detailData struct {
 	thumbnail   string
 	date        time.Time
 	performers  []string
+	dateErr     error // the date was present but did not parse
 }
 
 // parseListing returns the listing cards for the site's template.
@@ -232,6 +234,8 @@ func parseDetail(body []byte) detailData {
 		// Both sites print "Jun 18, 2026" style dates.
 		if t, err := parseutil.TryParseDate(string(m[1]), "Jan 2, 2006"); err == nil {
 			d.date = t.UTC()
+		} else {
+			d.dateErr = err
 		}
 	}
 	if blk := detailFeaturingRe.FindSubmatch(body); blk != nil {
@@ -248,8 +252,6 @@ func parseDetail(body []byte) detailData {
 }
 
 func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	now := time.Now().UTC()
 
 	if s.cfg.Template == templateColette {
@@ -285,13 +287,19 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 			total = maxPageNum(body) * len(items)
 		}
 
-		scenes := s.fetchDetails(ctx, items, opts, now)
-		return scraper.PageResult{Scenes: scenes, Total: total}, nil
+		scenes, derrs, hitKnown := s.fetchDetails(ctx, items, opts, out, now)
+		if hitKnown {
+			sendStoppedEarly(ctx, out)
+		}
+		// The whole catalogue is never empty.
+		return scraper.PageResult{Scenes: scenes, Total: total, Done: hitKnown, DetailErrors: derrs, ExpectScenes: true}, nil
 	})
 }
 
-// runSinglePage scrapes a one-page listing (Colette /updates/), respecting
-// KnownIDs early-stop and ctx cancellation.
+var errEmptyListing = errors.New("listing returned no scenes, but this listing is never empty; the site's markup may have changed")
+
+// runSinglePage scrapes a one-page listing (Colette /updates/): known scenes
+// are skipped, the rest still come out, and the run ends with StoppedEarly.
 func (s *Scraper) runSinglePage(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult, now time.Time) {
 	body, err := s.fetchPage(ctx, s.base+s.cfg.ListPath)
 	if err != nil {
@@ -304,6 +312,10 @@ func (s *Scraper) runSinglePage(ctx context.Context, opts scraper.ListOpts, out 
 
 	items := s.parseListing(body)
 	if len(items) == 0 {
+		select {
+		case out <- scraper.Error(scraper.ParseError(s.base+s.cfg.ListPath, errEmptyListing)):
+		case <-ctx.Done():
+		}
 		return
 	}
 
@@ -314,21 +326,27 @@ func (s *Scraper) runSinglePage(ctx context.Context, opts scraper.ListOpts, out 
 		return
 	}
 
-	scenes := s.fetchDetails(ctx, items, opts, now)
+	scenes, derrs, hitKnown := s.fetchDetails(ctx, items, opts, out, now)
 	for _, sc := range scenes {
-		if opts.KnownIDs[sc.ID] {
-			scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		res := scraper.Scene(sc)
+		if derr, ok := derrs[sc.ID]; ok {
+			res = scraper.SceneWithoutDetail(sc, derr)
 		}
 		select {
-		case out <- scraper.Scene(sc):
+		case out <- res:
 		case <-ctx.Done():
 			return
 		}
+	}
+	if hitKnown {
+		sendStoppedEarly(ctx, out)
+	}
+}
+
+func sendStoppedEarly(ctx context.Context, out chan<- scraper.SceneResult) {
+	select {
+	case out <- scraper.StoppedEarly():
+	case <-ctx.Done():
 	}
 }
 
@@ -347,16 +365,15 @@ func maxPageNum(body []byte) int {
 }
 
 // fetchDetails enriches each listing item from its detail page with a worker
-// pool. Order is preserved so KnownIDs early-stop fires on the right scene;
-// known IDs become lightweight stubs (no detail fetch).
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) []models.Scene {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+// pool. Known scenes are skipped before their detail request and left out of
+// the result; a scene whose detail failed is kept from its card and listed in
+// the error map.
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, out chan<- scraper.SceneResult, now time.Time) (scenes []models.Scene, derrs map[string]error, hitKnown bool) {
+	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
 
 	results := make([]models.Scene, len(items))
+	errs := make([]error, len(items))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 
@@ -364,15 +381,19 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		if ctx.Err() != nil {
 			break
 		}
-		if opts.KnownIDs[it.id] {
-			results[i] = models.Scene{ID: it.id, SiteID: s.cfg.SiteID}
+		if opts.Known(s.cfg.SiteID, it.id) {
+			hitKnown = true
 			continue
 		}
 		wg.Add(1)
 		go func(idx int, item listItem) {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
 
 			if !scraper.Pace(ctx, opts.Delay) {
 				// Leaving results[idx] unwritten is deliberate: the zero value has an
@@ -383,24 +404,40 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			}
 
 			var d detailData
-			if body, err := s.fetchPage(ctx, s.sceneURL(item.id)); err != nil {
-				scraper.Debugf(1, "%s: detail %s failed: %v (using card data)", s.cfg.SiteID, item.id, err)
+			body, err := s.fetchPage(ctx, s.sceneURL(item.id))
+			if err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				errs[idx] = fmt.Errorf("detail %s: %w", item.id, err)
 			} else {
 				d = parseDetail(body)
+				if d.dateErr != nil {
+					select {
+					case out <- scraper.Error(scraper.ParseError(s.sceneURL(item.id), d.dateErr)):
+					case <-ctx.Done():
+						return
+					}
+				}
 			}
 			results[idx] = s.toScene(item, d, now)
 		}(i, it)
 	}
 	wg.Wait()
 
-	scenes := make([]models.Scene, 0, len(results))
-	for _, sc := range results {
+	for i, sc := range results {
 		if sc.ID == "" {
 			continue
 		}
 		scenes = append(scenes, sc)
+		if errs[i] != nil {
+			if derrs == nil {
+				derrs = map[string]error{}
+			}
+			derrs[sc.ID] = errs[i]
+		}
 	}
-	return scenes
+	return scenes, derrs, hitKnown
 }
 
 // sceneURL builds the detail-page URL for a scene id. Colette uses a trailing
