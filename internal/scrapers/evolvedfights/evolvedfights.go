@@ -7,13 +7,13 @@ package evolvedfights
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -74,78 +74,58 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, _ string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, opts, out)
+	s.run(ctx, opts, out)
 	return out, nil
 }
 
+// run starts the walk in its own goroutine, which closes out.
 func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
+	scraper.Go(ctx, out, func() { s.crawl(ctx, opts, out) })
+}
 
+func (s *Scraper) crawl(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	now := time.Now().UTC()
-	scraper.Paginate(ctx, opts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		cards, err := s.fetchListing(ctx, page)
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
-		if len(cards) == 0 {
-			return scraper.PageResult{Done: true}, nil
-		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), opts.Delay, cards, now)
-		return scraper.PageResult{Scenes: scenes}, nil
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[card]{
+		SiteID:  s.cfg.SiteID,
+		Workers: detailWorkers,
+		// The popularity sort mixes stored and new scenes on every page, so
+		// only a page of nothing but stored scenes ends the walk.
+		EndOnAllKnownPage: s.cfg.Sort == "p",
+		CardID:            func(c card) string { return c.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[card], error) {
+			scraper.Debugf(1, "%s: fetching listing page %d", s.cfg.SiteID, page)
+			body, err := s.get(ctx, s.listingURL(page))
+			if err != nil {
+				return scraper.CrawlPage[card]{}, err
+			}
+			return scraper.CrawlPage[card]{
+				Cards:        parseListing(body),
+				Raw:          len(cardSplitRe.FindAllIndex(body, -1)),
+				ExpectScenes: true,
+			}, nil
+		},
+		Detail: func(ctx context.Context, c card) (models.Scene, error) {
+			sc, err := s.toScene(ctx, c, now)
+			if err == nil && sc.Date.IsZero() {
+				select {
+				case out <- scraper.Error(scraper.ParseError(c.url, errNoDate)):
+				case <-ctx.Done():
+				}
+			}
+			return sc, err
+		},
 	})
 }
+
+var errNoDate = errors.New("no parsable release date on the detail page")
 
 func (s *Scraper) listingURL(page int) string {
 	return fmt.Sprintf("%s/categories/%s_%d_%s.html", s.base, s.cfg.Listing, page, s.cfg.Sort)
 }
 
-func (s *Scraper) fetchListing(ctx context.Context, page int) ([]card, error) {
-	u := s.listingURL(page)
-	scraper.Debugf(1, "%s: fetching listing page %d", s.cfg.SiteID, page)
-	body, err := s.get(ctx, u)
-	if err != nil {
-		return nil, err
-	}
-	return parseListing(body), nil
-}
-
-// enrich fetches each card's detail page (date/duration/description) with a
-// bounded worker pool, then builds the scenes. Detail failures fall back to the
-// listing data so a transient error never drops a scene.
-func (s *Scraper) enrich(ctx context.Context, workers int, delay time.Duration, cards []card, now time.Time) []models.Scene {
-	scenes := make([]models.Scene, len(cards))
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for idx := range jobs {
-				if !scraper.Pace(ctx, delay) {
-					return
-				}
-				scenes[idx] = s.toScene(ctx, cards[idx], now)
-			}
-		}()
-	}
-	for i := range cards {
-		select {
-		case jobs <- i:
-		case <-ctx.Done():
-			close(jobs)
-			wg.Wait()
-			return scenes[:0]
-		}
-	}
-	close(jobs)
-	wg.Wait()
-	if ctx.Err() != nil {
-		return scenes[:0]
-	}
-	return scenes
-}
-
-func (s *Scraper) toScene(ctx context.Context, c card, now time.Time) models.Scene {
+// toScene returns the listing-only scene together with the error when the
+// detail page cannot be fetched.
+func (s *Scraper) toScene(ctx context.Context, c card, now time.Time) (models.Scene, error) {
 	sc := models.Scene{
 		ID:         c.id,
 		SiteID:     s.cfg.SiteID,
@@ -157,16 +137,16 @@ func (s *Scraper) toScene(ctx context.Context, c card, now time.Time) models.Sce
 		Performers: c.performers,
 		ScrapedAt:  now,
 	}
-	if body, err := s.get(ctx, s.rebase(c.url)); err == nil {
-		if d := parseDetailDate(body); !d.IsZero() {
-			sc.Date = d
-		}
-		sc.Duration = parseDetailDuration(body)
-		sc.Description = parseDetailDescription(body)
-	} else {
-		scraper.Debugf(1, "%s: detail fetch failed for %s: %v", s.cfg.SiteID, c.url, err)
+	body, err := s.get(ctx, s.rebase(c.url))
+	if err != nil {
+		return sc, fmt.Errorf("detail %s: %w", c.url, err)
 	}
-	return sc
+	if d := parseDetailDate(body); !d.IsZero() {
+		sc.Date = d
+	}
+	sc.Duration = parseDetailDuration(body)
+	sc.Description = parseDetailDescription(body)
+	return sc, nil
 }
 
 func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
