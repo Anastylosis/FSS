@@ -49,12 +49,17 @@ type ListOpts struct {
 	// mid-page. Used for incremental runs where content is sorted newest-first
 	// and trailing pages are already stored. Keyed on the bare ID, so the cmd
 	// layer withholds it for studios whose stored scenes span several site IDs.
+	// [ListOpts.Known] reads it only when KnownScenes is nil; a library caller
+	// that sets only KnownIDs keeps the bare-ID behaviour everywhere.
 	KnownIDs map[string]bool
 	// KnownScenes is KnownIDs keyed on site ID and ID, the pair a stored scene
 	// is identified by. The cmd layer sets it on every incremental run, also
 	// for a studio whose stored scenes span several site IDs, where KnownIDs is
-	// withheld. Only a scraper that knows each scene's SiteID when it decides
-	// consults it, through [ListOpts.Known]; the others read KnownIDs.
+	// withheld. When set it is authoritative: [ListOpts.Known], and with it
+	// [Paginate] and [Crawl], match on site ID and ID, and KnownIDs counts only
+	// for a Paginate scene with an empty SiteID. Only a scraper that reads
+	// KnownIDs directly misses it. A scraper that must walk the whole listing
+	// clears both maps before handing opts to Paginate or Crawl.
 	KnownScenes map[SceneKey]bool
 	// Delay is the duration to sleep between page fetches (and between detail
 	// fetches for scrapers that use a worker pool). Zero means no delay.
@@ -83,8 +88,11 @@ type SceneKey struct {
 	ID     string
 }
 
-// Known reports whether the scene is already stored. It matches on site ID and
-// ID when KnownScenes is set, and on the bare ID in KnownIDs otherwise.
+// Known reports whether the scene is already stored. When KnownScenes is set
+// it alone decides, on site ID and ID, so the same ID under another site ID is
+// not known. Otherwise it matches the bare ID in KnownIDs on any site ID.
+// Pass the SiteID the scene will be sent with: that is what stored scenes are
+// keyed on.
 func (o ListOpts) Known(siteID, id string) bool {
 	if o.KnownScenes != nil {
 		return o.KnownScenes[SceneKey{SiteID: siteID, ID: id}]

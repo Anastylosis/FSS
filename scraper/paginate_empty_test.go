@@ -63,20 +63,29 @@ func TestPaginate_expectScenesAllKnownFirstPageIsNoError(t *testing.T) {
 	}
 }
 
-func TestPaginate_expectScenesWithDoneOrContinueIsNoError(t *testing.T) {
-	for name, res := range map[string]PageResult{
-		"done":     {ExpectScenes: true, Done: true},
-		"continue": {ExpectScenes: true, Continue: true},
+// ExpectScenes wins over Done, which callbacks derive from the item count;
+// only Continue suppresses it.
+func TestPaginate_expectScenesWithDoneOrContinue(t *testing.T) {
+	for name, tc := range map[string]struct {
+		res     PageResult
+		wantErr bool
+	}{
+		"done":     {PageResult{ExpectScenes: true, Done: true}, true},
+		"continue": {PageResult{ExpectScenes: true, Continue: true}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			results := runPaginate(t, ListOpts{}, func(_ context.Context, page int) (PageResult, error) {
 				if page > 1 {
 					return PageResult{Done: true}, nil
 				}
-				return res, nil
+				return tc.res, nil
 			})
-			if errs := errorsIn(results); len(errs) != 0 {
-				t.Errorf("unexpected errors: %v", errs)
+			errs := errorsIn(results)
+			if (len(errs) == 1) != tc.wantErr || len(errs) > 1 {
+				t.Errorf("errors %v, want error %v", errs, tc.wantErr)
+			}
+			if tc.wantErr && Classify(errs[0]) != FailureParse {
+				t.Errorf("classified %v, want parse", Classify(errs[0]))
 			}
 		})
 	}

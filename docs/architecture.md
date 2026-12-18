@@ -107,9 +107,13 @@ studio's stored scenes span more than one `SiteID` (see
 set on every incremental run, including for a multi-site studio where
 `KnownIDs` is withheld. A scraper that knows each scene's `SiteID` asks
 `opts.Known(siteID, id)`, which uses `KnownScenes` when set, so it keeps the
-early stop on such a studio; `teamskeetutil` and `treasureislandmedia` do. The
+early stop on such a studio. `Paginate` and `Crawl` both ask it (`Paginate`
+with each scene's own `SiteID`), so only a hand-rolled walk that reads
+`KnownIDs` directly still walks a multi-site studio's whole listing. The
 `StoppedEarly` duty above applies to a scraper that skips through `Known` as
-well.
+well. A scraper that must NOT stop early (a listing that is not newest-first)
+clears both maps before calling `Paginate`
+(`TestScrapersClearKnownScenesWithKnownIDs`).
 
 ## Store Abstraction
 
