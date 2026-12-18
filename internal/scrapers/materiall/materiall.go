@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -56,7 +55,7 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -80,7 +79,6 @@ type detail struct {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
 	now := time.Now().UTC()
 
 	tags, err := s.fetchTags(ctx)
@@ -91,53 +89,42 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 		return
 	}
-	workers := scraper.WorkerCount(opts, 4)
 
-	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		u := fmt.Sprintf("%s/?rest_route=/wp/v2/works&per_page=%d&page=%d&_fields=id,date_gmt,slug,link,title,tags", siteBase, perPage, page)
-		var works []work
-		total, pages, err := s.getJSON(ctx, u, &works)
-		if err != nil {
-			var se *httpx.StatusError
-			if page > 1 && errors.As(err, &se) && se.StatusCode == http.StatusBadRequest {
-				return scraper.PageResult{Done: true}, nil
-			}
-			return scraper.PageResult{}, err
-		}
-		scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(works), workers)
-		scenes := make([]models.Scene, len(works))
-		var wg sync.WaitGroup
-		sem := make(chan struct{}, workers)
-		for i, w := range works {
-			scenes[i] = toScene(w, tags, studioURL, now)
-			if opts.KnownIDs[scenes[i].ID] {
-				continue
-			}
-			wg.Add(1)
-			sem <- struct{}{}
-			go func() {
-				defer wg.Done()
-				defer func() { <-sem }()
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[work]{
+		SiteID:  siteID,
+		Workers: 4,
+		CardID:  func(w work) string { return w.Slug },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[work], error) {
+			u := fmt.Sprintf("%s/?rest_route=/wp/v2/works&per_page=%d&page=%d&_fields=id,date_gmt,slug,link,title,tags", siteBase, perPage, page)
+			var works []work
+			total, pages, err := s.getJSON(ctx, u, &works)
+			if err != nil {
+				var se *httpx.StatusError
+				if page > 1 && errors.As(err, &se) && se.StatusCode == http.StatusBadRequest {
+					return scraper.CrawlPage[work]{}, nil
 				}
-				d, err := s.fetchDetail(ctx, w.Link)
-				if err != nil {
-					scraper.Debugf(1, "%s: detail %s: %v", siteID, w.Link, err)
-					return
-				}
-				applyDetail(&scenes[i], d)
-			}()
-		}
-		wg.Wait()
-		if err := ctx.Err(); err != nil {
-			return scraper.PageResult{}, err
-		}
-		res := scraper.PageResult{Scenes: scenes, Done: len(works) < perPage || (pages > 0 && page >= pages)}
-		if page == 1 {
-			res.Total = total
-		}
-		return res, nil
+				return scraper.CrawlPage[work]{}, err
+			}
+			return scraper.CrawlPage[work]{
+				Cards:        works,
+				Raw:          len(works),
+				Total:        total,
+				Done:         len(works) > 0 && (len(works) < perPage || (pages > 0 && page >= pages)),
+				ExpectScenes: true,
+			}, nil
+		},
+		Detail: func(ctx context.Context, w work) (models.Scene, error) {
+			sc, dateErr := toScene(w, tags, studioURL, now)
+			d, err := s.fetchDetail(ctx, w.Link)
+			if err != nil {
+				return sc, fmt.Errorf("detail %s: %w", w.Link, err)
+			}
+			applyDetail(&sc, d)
+			if dateErr != nil && sc.Date.IsZero() {
+				return sc, scraper.ParseError(w.Link, dateErr)
+			}
+			return sc, nil
+		},
 	})
 }
 
@@ -231,8 +218,8 @@ func parseDetail(page string) detail {
 	return d
 }
 
-func toScene(w work, tags map[int]string, studioURL string, now time.Time) models.Scene {
-	sc := models.Scene{
+func toScene(w work, tags map[int]string, studioURL string, now time.Time) (sc models.Scene, dateErr error) {
+	sc = models.Scene{
 		ID:        w.Slug,
 		SiteID:    siteID,
 		StudioURL: studioURL,
@@ -243,13 +230,15 @@ func toScene(w work, tags map[int]string, studioURL string, now time.Time) model
 	}
 	if t, err := time.Parse("2006-01-02T15:04:05", w.Date); err == nil {
 		sc.Date = t.UTC()
+	} else if w.Date != "" {
+		dateErr = err
 	}
 	for _, id := range w.Tags {
 		if n := tags[id]; n != "" {
 			sc.Tags = append(sc.Tags, n)
 		}
 	}
-	return sc
+	return sc, dateErr
 }
 
 func applyDetail(sc *models.Scene, d detail) {

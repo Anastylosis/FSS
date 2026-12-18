@@ -5,6 +5,7 @@ package pinupfiles
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -60,15 +61,13 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 var modelPageRe = lazyre.New(`(?i)/models/[^/]+\.html`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	if modelPageRe.MatchString(studioURL) {
 		scraper.Debugf(1, "pinupfiles: detected model page")
 		s.scrapeSinglePage(ctx, studioURL, opts, out)
@@ -82,30 +81,68 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // scrapePaginated walks the path-numbered movies listing (newest first).
 func (s *Scraper) scrapePaginated(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	now := time.Now().UTC()
+	skipped, failed, unparsed := 0, false, 0
+	seen := map[string]bool{}
 	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		pageURL := fmt.Sprintf("%s/categories/movies/%d/latest/", s.base, page)
 		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
+			failed = true
 			return scraper.PageResult{}, err
 		}
 
+		if len(cardRe.FindAll(body, -1)) == 0 {
+			return scraper.PageResult{Done: true}, nil
+		}
 		items := parseListingPage(body)
 		if len(items) == 0 {
-			return scraper.PageResult{}, nil
+			if unparsed++; unparsed >= 3 {
+				failed = true
+				return scraper.PageResult{}, scraper.ParseError(pageURL, errors.New("pages in a row held cards but none could be parsed"))
+			}
+			return scraper.PageResult{Continue: true, Done: !hasNextPage(body)}, nil
 		}
+		unparsed = 0
 
 		total := 0
 		if page == 1 {
 			total = maxPageNum(body) * len(items)
 		}
 
-		scenes := s.fetchDetails(ctx, items, opts, now)
+		fresh, known := s.splitKnown(items, opts, seen)
+		skipped += known
+		scenes, detailErrs := s.fetchDetails(ctx, fresh, opts, now, out)
 		return scraper.PageResult{
-			Scenes: scenes,
-			Total:  total,
-			Done:   !hasNextPage(body),
+			Scenes:       scenes,
+			Total:        total,
+			DetailErrors: detailErrs,
+			Done:         known > 0 || !hasNextPage(body),
+			Continue:     len(scenes) == 0 && known == 0,
 		}, nil
 	})
+	if skipped > 0 && !failed && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
+}
+
+// splitKnown drops cards seen earlier in the walk and known stored scenes, so
+// no detail request goes out for either.
+func (s *Scraper) splitKnown(items []listItem, opts scraper.ListOpts, seen map[string]bool) (fresh []listItem, known int) {
+	for _, it := range items {
+		if seen[it.id] {
+			continue
+		}
+		seen[it.id] = true
+		if opts.Known(siteID, it.id) {
+			known++
+			continue
+		}
+		fresh = append(fresh, it)
+	}
+	return fresh, known
 }
 
 // scrapeSinglePage handles a model page: one page of mixed cards, videos only.
@@ -132,20 +169,24 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, pageURL string, opts scr
 	}
 
 	now := time.Now().UTC()
-	scenes := s.fetchDetails(ctx, items, opts, now)
+	fresh, known := s.splitKnown(items, opts, map[string]bool{})
+	scenes, detailErrs := s.fetchDetails(ctx, fresh, opts, now, out)
 	for _, sc := range scenes {
-		if opts.KnownIDs[sc.ID] {
-			scraper.Debugf(1, "pinupfiles: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		res := scraper.Scene(sc)
+		if derr, ok := detailErrs[sc.ID]; ok {
+			res = scraper.SceneWithoutDetail(sc, derr)
 		}
 		select {
-		case out <- scraper.Scene(sc):
+		case out <- res:
 		case <-ctx.Done():
 			return
+		}
+	}
+	if known > 0 && ctx.Err() == nil {
+		scraper.Debugf(1, "pinupfiles: hit known ID, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }
@@ -190,6 +231,7 @@ type listItem struct {
 	date       time.Time
 	duration   int
 	likes      int
+	badDate    string
 }
 
 func parseListingPage(body []byte) []listItem {
@@ -223,6 +265,8 @@ func parseCard(card []byte) (listItem, bool) {
 		it.duration = parseutil.ParseDurationColon(string(mDD[1]))
 		if t, err := parseutil.TryParseDate(strings.TrimSpace(string(mDD[2])), "Jan 2, 2006", "January 2, 2006"); err == nil {
 			it.date = t.UTC()
+		} else {
+			it.badDate = string(mDD[2])
 		}
 	}
 
@@ -274,6 +318,7 @@ type detailData struct {
 	duration    int
 	date        time.Time
 	hasDate     bool
+	badDate     string
 	tags        []string
 }
 
@@ -297,6 +342,8 @@ func parseDetailPage(body []byte) detailData {
 		if t, err := parseutil.TryParseDate(strings.TrimSpace(string(m[1])), "January 2, 2006", "Jan 2, 2006"); err == nil {
 			d.date = t.UTC()
 			d.hasDate = true
+		} else {
+			d.badDate = string(m[1])
 		}
 	}
 
@@ -316,11 +363,8 @@ func parseDetailPage(body []byte) detailData {
 
 // ---- detail fetch (worker pool) ----
 
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) []models.Scene {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time, out chan<- scraper.SceneResult) ([]models.Scene, map[string]error) {
+	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "pinupfiles: fetching %d details with %d workers", len(items), workers)
 
 	type enriched struct {
@@ -349,7 +393,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 
 			body, err := s.fetchPage(ctx, s.base+item.url)
 			if err != nil {
-				results[idx] = enriched{item: item, err: err}
+				results[idx] = enriched{item: item, err: fmt.Errorf("detail %s: %w", item.id, err)}
 				return
 			}
 			results[idx] = enriched{item: item, detail: parseDetailPage(body)}
@@ -358,6 +402,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 	wg.Wait()
 
 	var scenes []models.Scene
+	var detailErrs map[string]error
 	for _, r := range results {
 		if ctx.Err() != nil {
 			break
@@ -365,13 +410,24 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		if r.item.id == "" {
 			continue
 		}
-		// A detail-fetch failure still yields a usable scene from the card.
-		scenes = append(scenes, toScene(s.base, r.item, r.detail, now))
+		sc, dateErr := toScene(s.base, r.item, r.detail, now)
+		scenes = append(scenes, sc)
+		if r.err != nil {
+			if detailErrs == nil {
+				detailErrs = map[string]error{}
+			}
+			detailErrs[sc.ID] = r.err
+		} else if dateErr != nil {
+			select {
+			case out <- scraper.Error(scraper.ParseError(sc.URL, dateErr)):
+			case <-ctx.Done():
+			}
+		}
 	}
-	return scenes
+	return scenes, detailErrs
 }
 
-func toScene(base string, it listItem, d detailData, now time.Time) models.Scene {
+func toScene(base string, it listItem, d detailData, now time.Time) (models.Scene, error) {
 	title := it.title
 	if title == "" {
 		title = d.title
@@ -385,6 +441,11 @@ func toScene(base string, it listItem, d detailData, now time.Time) models.Scene
 	duration := it.duration
 	if duration == 0 {
 		duration = d.duration
+	}
+
+	var dateErr error
+	if date.IsZero() && (it.badDate != "" || d.badDate != "") {
+		dateErr = fmt.Errorf("unreadable date %q", it.badDate+d.badDate)
 	}
 
 	return models.Scene{
@@ -402,7 +463,7 @@ func toScene(base string, it listItem, d detailData, now time.Time) models.Scene
 		Likes:       it.likes,
 		Studio:      studio,
 		ScrapedAt:   now,
-	}
+	}, dateErr
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, raw string) ([]byte, error) {

@@ -576,3 +576,102 @@ func TestAllSectionsProgressSumsTheSections(t *testing.T) {
 		t.Errorf("final total = %d, want %d (every section summed)", last, want)
 	}
 }
+
+func testCard(id int, date string) string {
+	return fmt.Sprintf(`<div class="content"><div class="wrap"><div class="img">`+
+		`<a href="playvideo.aspx?VideoID=%d"><img data-src="https://freeassets.belamionline.com/%d.jpg" alt="Scene %d."></a>`+
+		`</div><div class="more_top"><span class="label">Scene %d</span></div></div>`+
+		`<div class="more_bottom"><div class="tags"><a>Sex Scenes</a></div><div class="date">%s</div></div></div>`, id, id, id, id, date)
+}
+
+func runSectionOnce(t *testing.T, handler http.HandlerFunc) []scraper.SceneResult {
+	t.Helper()
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+	s := New()
+	s.Client = ts.Client()
+	s.base = ts.URL
+	out := make(chan scraper.SceneResult, 500)
+	s.runSection(context.Background(), ts.URL, scraper.ListOpts{}, out, sections[0], nil)
+	close(out)
+	var res []scraper.SceneResult
+	for r := range out {
+		res = append(res, r)
+	}
+	return res
+}
+
+// The end of a pager-less walk is judged on the raw card count: a card the
+// parser rejects must not make a full page look short.
+func TestShortPageFallbackCountsRawCards(t *testing.T) {
+	res := runSectionOnce(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/models.aspx") {
+			return
+		}
+		var b strings.Builder
+		if r.URL.Query().Get("page") == "2" {
+			b.WriteString(testCard(5000, "5/27/2026"))
+		} else {
+			b.WriteString(`<div class="content"><div class="wrap">no video link</div></div>`)
+			for i := 1; i < perPage; i++ {
+				b.WriteString(testCard(i, "5/27/2026"))
+			}
+		}
+		_, _ = fmt.Fprint(w, b.String())
+	})
+	n := 0
+	for _, r := range res {
+		if r.Kind == scraper.KindScene {
+			n++
+		}
+	}
+	if n != perPage {
+		t.Errorf("got %d scenes, want %d (the walk must reach page 2)", n, perPage)
+	}
+}
+
+func TestUnreadableDateIsReported(t *testing.T) {
+	res := runSectionOnce(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "" && !strings.HasPrefix(r.URL.Path, "/models.aspx") {
+			_, _ = fmt.Fprint(w, testCard(1, "13/45/2026"))
+		}
+	})
+	scenes, errs := 0, 0
+	for _, r := range res {
+		if r.Kind == scraper.KindScene {
+			scenes++
+		}
+		if r.Kind == scraper.KindError {
+			errs++
+		}
+	}
+	if scenes != 1 || errs != 1 {
+		t.Errorf("scenes=%d errors=%d, want 1 and 1", scenes, errs)
+	}
+}
+
+// A failed model index leaves the scenes without cast; they are kept, marked,
+// and the failure is reported.
+func TestFailedRosterMarksScenes(t *testing.T) {
+	res := runSectionOnce(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/models.aspx") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if r.URL.Query().Get("page") == "" {
+			_, _ = fmt.Fprint(w, testCard(1, "5/27/2026")+testCard(2, "5/27/2026"))
+		}
+	})
+	scenes := 0
+	for _, r := range res {
+		if r.Kind == scraper.KindScene {
+			scenes++
+			if !r.Scene.DetailMissing || r.Err == nil {
+				t.Errorf("scene %s: detailMissing=%v err=%v", r.Scene.ID, r.Scene.DetailMissing, r.Err)
+			}
+		}
+	}
+	if scenes != 2 {
+		t.Errorf("scenes = %d, want 2", scenes)
+	}
+}

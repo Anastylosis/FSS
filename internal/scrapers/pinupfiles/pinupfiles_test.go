@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/scraper"
@@ -217,6 +218,88 @@ func TestMatchesURL(t *testing.T) {
 	for u, want := range cases {
 		if got := s.MatchesURL(u); got != want {
 			t.Errorf("MatchesURL(%q) = %v, want %v", u, got, want)
+		}
+	}
+}
+
+const (
+	idA = "staceypoole-blackvinyl02-4K"
+	idB = "ggdoll-leopardvixen03-glorious-4K"
+)
+
+func detailServer(t *testing.T, detailStatus int, hits *[]string) *httptest.Server {
+	t.Helper()
+	listing := loadFixture(t, "listing.html")
+	var mu sync.Mutex
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/categories/movies/1/latest/", strings.HasPrefix(r.URL.Path, "/models/"):
+			_, _ = fmt.Fprint(w, listing)
+		case strings.HasPrefix(r.URL.Path, "/trailers/"):
+			mu.Lock()
+			*hits = append(*hits, r.URL.Path)
+			mu.Unlock()
+			w.WriteHeader(detailStatus)
+		case strings.HasPrefix(r.URL.Path, "/categories/movies/"):
+			_, _ = fmt.Fprint(w, "<html></html>")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+func TestKnownSceneSkippedFinishPageThenStop(t *testing.T) {
+	for _, path := range []string{"/", "/models/stacey-poole.html"} {
+		var hits []string
+		ts := detailServer(t, http.StatusOK, &hits)
+		s := New()
+		s.base = ts.URL
+		s.Client = ts.Client()
+		known := map[scraper.SceneKey]bool{{SiteID: siteID, ID: idA}: true}
+		var ids []string
+		stopped := false
+		for _, r := range collect(t, s, ts.URL+path, scraper.ListOpts{KnownScenes: known}) {
+			switch r.Kind {
+			case scraper.KindScene:
+				ids = append(ids, r.Scene.ID)
+			case scraper.KindStoppedEarly:
+				stopped = true
+			}
+		}
+		if len(ids) != 1 || ids[0] != idB || !stopped {
+			t.Errorf("%s: scenes=%v stopped=%v, want [%s] and true", path, ids, stopped, idB)
+		}
+		for _, h := range hits {
+			if strings.Contains(h, idA) {
+				t.Errorf("%s: detail requested for known scene: %s", path, h)
+			}
+		}
+	}
+}
+
+func TestFailedDetailKeepsMarkedScene(t *testing.T) {
+	for _, path := range []string{"/", "/models/stacey-poole.html"} {
+		var hits []string
+		ts := detailServer(t, http.StatusNotFound, &hits)
+		s := New()
+		s.base = ts.URL
+		s.Client = ts.Client()
+		n, errs := 0, 0
+		for _, r := range collect(t, s, ts.URL+path, scraper.ListOpts{}) {
+			if r.Err != nil {
+				errs++
+			}
+			if r.Kind == scraper.KindScene {
+				n++
+				if !r.Scene.DetailMissing || r.Scene.Title == "" {
+					t.Errorf("%s: scene = %+v", path, r.Scene)
+				}
+			}
+		}
+		if n != 2 || errs != 2 {
+			t.Errorf("%s: scenes=%d errors=%d, want 2 and 2", path, n, errs)
 		}
 	}
 }

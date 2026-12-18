@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/models"
@@ -120,5 +121,84 @@ func TestOnSiteBase(t *testing.T) {
 		if got := onSiteBase(in); got != want {
 			t.Errorf("onSiteBase(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func newSite(t *testing.T, detailStatus int, stopAtPage1 bool, detailHits *[]string) {
+	t.Helper()
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/updates" && r.URL.Query().Get("page") == "1":
+			_, _ = w.Write(fixture(t, "listing_p1.html"))
+		case r.URL.Path == "/updates":
+			if stopAtPage1 {
+				t.Errorf("walk went past page 1: %s", r.URL)
+			}
+			_, _ = w.Write(fixture(t, "listing_p2.html"))
+		case r.URL.Path == "/models":
+			_, _ = w.Write(fixture(t, "models.html"))
+		case strings.HasPrefix(r.URL.Path, "/models/"):
+			_, _ = w.Write(fixture(t, "model_page.html"))
+		case strings.HasPrefix(r.URL.Path, "/updates/"):
+			mu.Lock()
+			*detailHits = append(*detailHits, r.URL.Path)
+			mu.Unlock()
+			if detailStatus != http.StatusOK {
+				w.WriteHeader(detailStatus)
+				return
+			}
+			_, _ = w.Write(fixture(t, "detail.html"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	old := siteBase
+	siteBase = srv.URL
+	t.Cleanup(func() { siteBase = old })
+}
+
+func TestKnownSceneSkippedFinishPageThenStop(t *testing.T) {
+	var hits []string
+	newSite(t, http.StatusOK, true, &hits)
+	cards, _ := parseListing(fixture(t, "listing_p1.html"))
+	known := map[scraper.SceneKey]bool{{SiteID: siteID, ID: cards[0].id}: true}
+	ch, _ := New().ListScenes(context.Background(), "https://www.thefullenglish.net/updates", scraper.ListOpts{KnownScenes: known})
+	var ids []string
+	stopped := false
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			ids = append(ids, r.Scene.ID)
+		case scraper.KindStoppedEarly:
+			stopped = true
+		case scraper.KindError:
+			t.Errorf("error: %v", r.Err)
+		}
+	}
+	if len(ids) != 1 || ids[0] != cards[1].id || !stopped || len(hits) != 1 {
+		t.Errorf("ids=%v stopped=%v detail hits=%v, want [%s] true and one hit", ids, stopped, hits, cards[1].id)
+	}
+}
+
+func TestFailedDetailKeepsMarkedScene(t *testing.T) {
+	var hits []string
+	newSite(t, http.StatusNotFound, false, &hits)
+	ch, _ := New().ListScenes(context.Background(), "https://www.thefullenglish.net/updates", scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{}})
+	n, errs := 0, 0
+	for r := range ch {
+		if r.Err != nil {
+			errs++
+		}
+		if r.Kind == scraper.KindScene {
+			n++
+			if !r.Scene.DetailMissing || r.Scene.Title == "" {
+				t.Errorf("scene = %+v", r.Scene)
+			}
+		}
+	}
+	if n != 3 || errs != 3 {
+		t.Errorf("scenes=%d errors=%d, want 3 and 3", n, errs)
 	}
 }

@@ -2,6 +2,8 @@ package belamionline
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"html"
 	"net/http"
 	"strconv"
@@ -42,6 +44,7 @@ type Scraper struct {
 
 	rosterOnce sync.Once
 	roster     map[string]bool
+	rosterErr  error
 }
 
 func New() *Scraper {
@@ -120,6 +123,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 }
 
+// reportBadDate sends a parse error for a card whose date text was present
+// but unreadable; the scene is still sent.
+func reportBadDate(ctx context.Context, out chan<- scraper.SceneResult, u string, item listItem) {
+	if item.badDate == "" {
+		return
+	}
+	select {
+	case out <- scraper.Error(scraper.ParseError(u, fmt.Errorf("unreadable date %q", item.badDate))):
+	case <-ctx.Done():
+	}
+}
+
 func detectSection(u string) *section {
 	lower := strings.ToLower(u)
 	for _, sec := range sections {
@@ -136,7 +151,8 @@ func detectSection(u string) *section {
 func (s *Scraper) runSection(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, sec section, running *int) {
 	now := time.Now().UTC()
 	roster := s.loadRoster(ctx, opts.Delay)
-	maxPage := 0
+	rosterErr := s.rosterErr
+	maxPage, unparsed := 0, 0
 	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		pageURL := s.origin() + "/" + sec.page
 		if page > 1 {
@@ -147,6 +163,7 @@ func (s *Scraper) runSection(ctx context.Context, studioURL string, opts scraper
 			return scraper.PageResult{}, err
 		}
 		items := parseListingPage(body)
+		raw := len(contentStartRe.FindAllStringIndex(string(body), -1))
 		total := 0
 		// Re-read on every page: the pager is windowed, so a later page can
 		// link further than the first one did.
@@ -160,17 +177,35 @@ func (s *Scraper) runSection(ctx context.Context, studioURL string, opts scraper
 				total = *running
 			}
 		}
+		if raw > 0 && len(items) == 0 {
+			if unparsed++; unparsed >= 3 {
+				return scraper.PageResult{}, scraper.ParseError(pageURL, errors.New("pages in a row held cards but none could be parsed"))
+			}
+		} else {
+			unparsed = 0
+		}
 		scenes := make([]models.Scene, len(items))
+		var detailErrs map[string]error
 		for i, item := range items {
 			scenes[i] = toScene(studioURL, item, now, roster)
+			reportBadDate(ctx, out, scenes[i].URL, item)
+			if rosterErr != nil {
+				if detailErrs == nil {
+					detailErrs = map[string]error{}
+				}
+				detailErrs[scenes[i].ID] = rosterErr
+			}
 		}
 		// Termination comes from the pager the site itself renders. The
-		// short-page check is only a fallback: a page-size change would make a
-		// hardcoded count stop the walk on the very first page.
+		// short-page check, on the raw card count, is only a fallback: a
+		// page-size change would make a hardcoded count stop the walk on the
+		// very first page.
 		return scraper.PageResult{
-			Scenes: scenes,
-			Total:  total,
-			Done:   (maxPage > 0 && page >= maxPage) || len(items) < perPage,
+			Scenes:       scenes,
+			DetailErrors: detailErrs,
+			Total:        total,
+			Done:         (maxPage > 0 && page >= maxPage) || raw < perPage,
+			Continue:     raw > 0,
 		}, nil
 	})
 }
@@ -208,12 +243,17 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.L
 	skipped := 0
 	for _, item := range items {
 		scene := toScene(studioURL, item, now, roster)
-		if opts.KnownIDs[scene.ID] {
+		if opts.Known(siteID, scene.ID) {
 			skipped++
 			continue
 		}
+		reportBadDate(ctx, out, scene.URL, item)
+		res := scraper.Scene(scene)
+		if s.rosterErr != nil {
+			res = scraper.SceneWithoutDetail(scene, s.rosterErr)
+		}
 		select {
-		case out <- scraper.Scene(scene):
+		case out <- res:
 		case <-ctx.Done():
 			return
 		}
@@ -251,6 +291,7 @@ type listItem struct {
 	thumbnail   string
 	date        time.Time
 	tags        []string
+	badDate     string
 }
 
 var (
@@ -310,6 +351,8 @@ func parseBlock(block string) (listItem, bool) {
 	if mDate := dateRe.FindStringSubmatch(block); mDate != nil {
 		if t, err := time.Parse("1/2/2006", mDate[1]); err == nil {
 			item.date = t.UTC()
+		} else {
+			item.badDate = mDate[1]
 		}
 	}
 
@@ -413,6 +456,13 @@ func (s *Scraper) loadRoster(ctx context.Context, delay time.Duration) map[strin
 			body, err := s.fetchPage(ctx, pageURL)
 			if err != nil {
 				scraper.Debugf(1, "%s: model index page %d: %v", siteID, page, err)
+				// A missing index page means the site has no roster to read,
+				// not that a fetch failed; every other failure is reported.
+				var se *httpx.StatusError
+				absent := errors.As(err, &se) && se.StatusCode == http.StatusNotFound
+				if ctx.Err() == nil && !absent {
+					s.rosterErr = fmt.Errorf("model index page %d: %w", page, err)
+				}
 				break
 			}
 			added := 0
