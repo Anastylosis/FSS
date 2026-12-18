@@ -23,6 +23,7 @@ package kellymadison
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -126,12 +127,11 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 func (s *Scraper) run(ctx context.Context, _ string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
 	if s.cfg.Platform == cmsFidelity {
 		s.runFidelity(ctx, opts, out)
 		return
@@ -149,11 +149,16 @@ var (
 // runFidelity walks /episodes?site=N&page=P. The listing already carries a
 // VideoObject per card, but it omits the actor list, so each new scene's detail
 // page is fetched (worker pool) to fill in performers and the full description.
+// A scene whose detail fails is kept from its listing card, marked and with the
+// error, and the walk goes on: both walks follow that rule.
 func (s *Scraper) runFidelity(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	now := time.Now().UTC()
 	scraper.Debugf(1, "%s: scraping Fidelity CMS (site=%d)", s.cfg.SiteID, s.cfg.FidelitySite)
 
-	scraper.Paginate(ctx, opts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
+	known := map[string]bool{}
+	popts := opts
+	popts.KnownIDs = known
+	scraper.Paginate(ctx, popts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		pageURL := fmt.Sprintf("%s/episodes?site=%d", s.base, s.cfg.FidelitySite)
 		if page > 1 {
 			pageURL = fmt.Sprintf("%s&page=%d", pageURL, page)
@@ -165,18 +170,15 @@ func (s *Scraper) runFidelity(ctx context.Context, opts scraper.ListOpts, out ch
 
 		items := parseFidelityListing(body)
 		if len(items) == 0 {
-			return scraper.PageResult{}, nil
+			return scraper.PageResult{ExpectScenes: true}, nil
 		}
 
-		scenes, errs := s.fidelityScenes(ctx, items, opts, now)
-		for _, e := range errs {
-			select {
-			case out <- scraper.Error(e):
-			case <-ctx.Done():
-				return scraper.PageResult{}, ctx.Err()
-			}
-		}
-		return scraper.PageResult{Scenes: scenes}, nil
+		scenes, detailErrs := enrich(ctx, s, opts, known, items,
+			func(it fidelityItem) string { return it.id },
+			func(it fidelityItem, detail []byte, detailURL string) models.Scene {
+				return s.fidelityScene(it, detail, detailURL, now)
+			})
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs, ExpectScenes: true}, nil
 	})
 }
 
@@ -240,18 +242,19 @@ func episodeIDFromURL(u string) string {
 	return ""
 }
 
-// fidelityScenes enriches each new listing item with its detail page (worker
-// pool). Known IDs become lightweight stubs so Paginate's early-stop fires
-// without spending a detail fetch.
-func (s *Scraper) fidelityScenes(ctx context.Context, items []fidelityItem, opts scraper.ListOpts, now time.Time) ([]models.Scene, []error) {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+// enrich fetches each new item's detail page in a pool of workers and returns
+// the scenes in listing order, with the error of every scene built without its
+// detail. A known item costs no fetch: it becomes a stub and its ID goes into
+// known, which is what makes Paginate end the walk after this page (it reads
+// KnownIDs, while the lookup here goes through the scene's own site ID).
+func enrich[I any](ctx context.Context, s *Scraper, opts scraper.ListOpts, known map[string]bool, items []I,
+	id func(I) string, build func(item I, detail []byte, detailURL string) models.Scene,
+) ([]models.Scene, map[string]error) {
+	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
 
 	results := make([]models.Scene, len(items))
-	var errs []error
+	detailErrs := map[string]error{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -260,12 +263,13 @@ func (s *Scraper) fidelityScenes(ctx context.Context, items []fidelityItem, opts
 		if ctx.Err() != nil {
 			break
 		}
-		if opts.KnownIDs[it.id] {
-			results[i] = models.Scene{ID: it.id, SiteID: s.cfg.SiteID}
+		if opts.Known(s.cfg.SiteID, id(it)) {
+			known[id(it)] = true
+			results[i] = models.Scene{ID: id(it), SiteID: s.cfg.SiteID}
 			continue
 		}
 		wg.Add(1)
-		go func(idx int, item fidelityItem) {
+		go func(idx int, item I) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
@@ -278,17 +282,17 @@ func (s *Scraper) fidelityScenes(ctx context.Context, items []fidelityItem, opts
 				return
 			}
 
-			detailURL := fmt.Sprintf("%s/episodes/%s", s.base, item.id)
+			detailURL := fmt.Sprintf("%s/episodes/%s", s.base, id(item))
 			body, err := s.fetchPage(ctx, detailURL)
 			if err != nil {
-				if ctx.Err() == nil {
-					mu.Lock()
-					errs = append(errs, err)
-					mu.Unlock()
+				if ctx.Err() != nil {
+					return
 				}
-				return
+				mu.Lock()
+				detailErrs[id(item)] = err
+				mu.Unlock()
 			}
-			results[idx] = s.fidelityScene(item, body, detailURL, now)
+			results[idx] = build(item, body, detailURL)
 		}(i, it)
 	}
 	wg.Wait()
@@ -300,7 +304,7 @@ func (s *Scraper) fidelityScenes(ctx context.Context, items []fidelityItem, opts
 		}
 		scenes = append(scenes, sc)
 	}
-	return scenes, errs
+	return scenes, detailErrs
 }
 
 func (s *Scraper) fidelityScene(item fidelityItem, detailBody []byte, detailURL string, now time.Time) models.Scene {
@@ -373,58 +377,44 @@ var (
 
 // runUltra walks the shared Ultra catalogue (5kporn.com/episodes/search),
 // keeping only the rows whose episode-id prefix matches this site, then fetches
-// each new scene's detail page on this site's own domain.
+// each new scene's detail page on this site's own domain. The catalogue is
+// shared, so a page with none of this site's cards is not the end of it.
 func (s *Scraper) runUltra(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	now := time.Now().UTC()
 	scraper.Debugf(1, "%s: scraping Ultra CMS (prefix=%s)", s.cfg.SiteID, s.cfg.UltraPrefix)
 
-	progressSent := false
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			return
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return
-		}
-		scraper.Debugf(1, "%s: fetching catalogue page %d", s.cfg.SiteID, page)
-
-		resp, total, err := s.fetchUltraPage(ctx, page)
+	known := map[string]bool{}
+	popts := opts
+	popts.KnownIDs = known
+	prevKey := ""
+	scraper.Paginate(ctx, popts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
+		items, raw, key, err := s.fetchUltraPage(ctx, page)
 		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
+			return scraper.PageResult{}, err
+		}
+		if raw == 0 {
+			return scraper.PageResult{ExpectScenes: true}, nil
+		}
+		if key == "" {
+			return scraper.PageResult{}, scraper.ParseError("", errors.New("catalogue cards carry no episode ID; the site's markup may have changed"))
+		}
+		if len(items) == 0 {
+			// Another brand's page: go on, unless the catalogue echoes its last page.
+			if key == prevKey {
+				return scraper.PageResult{}, nil
 			}
-			return
+			prevKey = key
+			return scraper.PageResult{Continue: true}, nil
 		}
-		// The catalogue page had no rows at all → end of catalogue.
-		if total == 0 {
-			return
-		}
+		prevKey = key
 
-		if !progressSent {
-			progressSent = true
-			// Total is the network total; we cannot cheaply pre-count this
-			// site's subset, so report nothing rather than a misleading number.
-			scraper.Debugf(1, "%s: catalogue has %d total episodes", s.cfg.SiteID, total)
-		}
-
-		items := s.fetchUltraScenes(ctx, resp, opts, now)
-		for _, sc := range items {
-			if opts.KnownIDs[sc.ID] {
-				scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
-			}
-			select {
-			case out <- scraper.Scene(sc):
-			case <-ctx.Done():
-				return
-			}
-		}
-	}
+		scenes, detailErrs := enrich(ctx, s, opts, known, items,
+			func(it ultraItem) string { return it.id },
+			func(it ultraItem, detail []byte, detailURL string) models.Scene {
+				return s.ultraScene(it, detail, detailURL, now)
+			})
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs, ExpectScenes: true}, nil
+	})
 }
 
 // ultraItem is a catalogue-card scene of this site before detail enrichment.
@@ -438,10 +428,9 @@ type ultraItem struct {
 }
 
 // fetchUltraPage fetches one catalogue page and returns the cards for THIS
-// site only (matched by id prefix), plus the catalogue's reported total so the
-// caller can detect the end of the catalogue (total>0 but cards empty for a
-// site whose newest content sits further in).
-func (s *Scraper) fetchUltraPage(ctx context.Context, page int) (items []ultraItem, total int, err error) {
+// site only (matched by id prefix), the raw card count, and a key built from
+// the IDs of all cards (empty when none carried an ID).
+func (s *Scraper) fetchUltraPage(ctx context.Context, page int) (items []ultraItem, raw int, key string, err error) {
 	url := fmt.Sprintf("%s/episodes/search?sort=newest&page=%d", s.catalogueBase, page)
 	resp, err := httpx.Do(ctx, s.Client, httpx.Request{
 		URL: url,
@@ -450,24 +439,26 @@ func (s *Scraper) fetchUltraPage(ctx context.Context, page int) (items []ultraIt
 		}),
 	})
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	var data ultraSearchResponse
 	if err := httpx.DecodeJSON(resp.Body, &data); err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
 
-	body := []byte(data.HTML)
-	cards := ultraCardRe.FindAll(body, -1)
+	cards := ultraCardRe.FindAll([]byte(data.HTML), -1)
+	var ids []string
 	for _, card := range cards {
-		it, ok := parseUltraCard(card, s.cfg.UltraPrefix)
-		if ok {
+		if m := ultraCardIDRe.FindSubmatch(card); m != nil {
+			ids = append(ids, string(m[1]))
+		}
+		if it, ok := parseUltraCard(card, s.cfg.UltraPrefix); ok {
 			items = append(items, it)
 		}
 	}
-	return items, data.Total, nil
+	return items, len(cards), strings.Join(ids, "\x00"), nil
 }
 
 func parseUltraCard(card []byte, wantPrefix string) (ultraItem, bool) {
@@ -505,63 +496,6 @@ func parseUltraCard(card []byte, wantPrefix string) (ultraItem, bool) {
 		}
 	}
 	return it, true
-}
-
-// fetchUltraScenes enriches each card item with its detail page (worker pool),
-// preserving order so KnownIDs early-stop works. Known IDs become stubs.
-func (s *Scraper) fetchUltraScenes(ctx context.Context, items []ultraItem, opts scraper.ListOpts, now time.Time) []models.Scene {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
-
-	results := make([]models.Scene, len(items))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
-
-	for i, it := range items {
-		if ctx.Err() != nil {
-			break
-		}
-		if opts.KnownIDs[it.id] {
-			results[i] = models.Scene{ID: it.id, SiteID: s.cfg.SiteID}
-			continue
-		}
-		wg.Add(1)
-		go func(idx int, item ultraItem) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			if !scraper.Pace(ctx, opts.Delay) {
-				// Leaving results[idx] unwritten is deliberate: the zero value has an
-				// empty ID and the consumer below skips those, so a cancelled fetch
-				// contributes no scene. Do not "fix" this by writing a stub here —
-				// a populated slot is emitted as a real scene with no title or URL.
-				return
-			}
-
-			detailURL := fmt.Sprintf("%s/episodes/%s", s.base, item.id)
-			body, err := s.fetchPage(ctx, detailURL)
-			if err != nil {
-				scraper.Debugf(1, "%s: detail %s failed: %v (using listing only)", s.cfg.SiteID, item.id, err)
-				results[idx] = s.ultraScene(item, nil, detailURL, now)
-				return
-			}
-			results[idx] = s.ultraScene(item, body, detailURL, now)
-		}(i, it)
-	}
-	wg.Wait()
-
-	scenes := make([]models.Scene, 0, len(results))
-	for _, sc := range results {
-		if sc.ID == "" {
-			continue
-		}
-		scenes = append(scenes, sc)
-	}
-	return scenes
 }
 
 func (s *Scraper) ultraScene(item ultraItem, detailBody []byte, detailURL string, now time.Time) models.Scene {

@@ -303,8 +303,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	gridSeen := make(map[string]bool)
 	gridDry := 0
 
+	// Paginate reads KnownIDs, so the stored scenes the walk meets are
+	// collected there; the lookup goes through the scene's own site ID.
+	known := map[string]bool{}
+	popts := opts
+	popts.KnownIDs = known
+	// The highest NATS page the site links to. It is a lower bound on the last
+	// page, so a card-less page at or below it is a failed fetch, not the end.
+	maxLinked := 0
+	expect := s.expectScenes(studioURL)
+
 	siteLabel := "carnalplus/" + s.cfg.ID
-	scraper.Paginate(ctx, opts, siteLabel, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
+	scraper.Paginate(ctx, popts, siteLabel, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		pageURL := s.listingURL(page, studioURL)
 
 		var (
@@ -317,25 +327,36 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{}, err
 		}
 
+		raw := 0
 		switch s.cfg.Variant {
 		case VariantNATS:
 			items = parseNATSListing(body)
+			raw = len(items)
 			total = estimateNATSTotal(body, len(items))
+			maxLinked = max(maxLinked, maxNATSPage(body))
 		case VariantGrid:
 			items = parseGridListing(body)
-			// Grid pages don't expose a clean last-page marker on the
-			// portal; walk until empty.
-			total = len(items)
+			raw = len(gridCardStartRe.FindAllIndex(body, -1))
+			// No page count on the grid: no total.
 		case VariantWordPress:
 			var perr error
 			items, total, wpTotalPages, perr = parseWPListing(body, headers)
 			if perr != nil {
 				return scraper.PageResult{}, scraper.ParseError(pageURL, perr)
 			}
+			raw = len(items)
 		}
 
-		if len(items) == 0 {
-			return scraper.PageResult{}, nil
+		if raw == 0 {
+			if s.cfg.Variant == VariantNATS && page > 1 && page <= maxLinked {
+				return scraper.PageResult{}, scraper.ParseError(pageURL,
+					fmt.Errorf("page %d has no scenes but the site links to page %d; the listing may have failed to load", page, maxLinked))
+			}
+			if page > 1 && s.cfg.Variant == VariantGrid && s.cfg.ListPath == "" && s.cfg.SubPath == "" {
+				// The portal's rotating feed never empties (see gridDryPages).
+				return scraper.PageResult{}, scraper.ParseError(pageURL, fmt.Errorf("page %d has no scenes, but this feed never empties", page))
+			}
+			return scraper.PageResult{ExpectScenes: expect}, nil
 		}
 
 		gridExhausted := false
@@ -364,9 +385,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		for i, item := range items {
 			scenes[i] = s.toScene(item, studioURL, now)
 		}
+		var detailErrs map[string]error
 		if s.cfg.Variant == VariantGrid {
-			s.enrichGrid(ctx, opts, scenes, out)
+			detailErrs = s.enrichGrid(ctx, opts, scenes)
+			if ctx.Err() != nil {
+				return scraper.PageResult{}, ctx.Err()
+			}
 		}
+		markKnown(opts, s.cfg.ID, known, scenes)
 
 		// WordPress pagination: stop once total_pages reached.
 		done := gridExhausted ||
@@ -375,8 +401,27 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		// the rotation can still surface new scenes further in — so ask
 		// Paginate to keep going until the dry counter says otherwise.
 		keepGoing := len(scenes) == 0 && !done
-		return scraper.PageResult{Scenes: scenes, Total: total, Done: done, Continue: keepGoing}, nil
+		return scraper.PageResult{Scenes: scenes, Total: total, Done: done, Continue: keepGoing, DetailErrors: detailErrs, ExpectScenes: expect}, nil
 	})
+}
+
+// expectScenes reports whether an empty page 1 is a failure: true for every
+// row that walks a whole catalogue, false for a jockpack listing filtered by a
+// site the caller typed into the URL, which may be empty.
+func (s *Scraper) expectScenes(studioURL string) bool {
+	if s.cfg.Variant == VariantGrid && s.cfg.ListPath != "" && s.cfg.SiteFilter == "" {
+		return s.siteFilter(studioURL) == ""
+	}
+	return true
+}
+
+// markKnown records the stored scenes in known, which Paginate reads as KnownIDs.
+func markKnown(opts scraper.ListOpts, siteID string, known map[string]bool, scenes []models.Scene) {
+	for _, sc := range scenes {
+		if opts.Known(siteID, sc.ID) {
+			known[sc.ID] = true
+		}
+	}
 }
 
 // ---- NATS parser ----
@@ -428,14 +473,17 @@ func parseNATSListing(body []byte) []sceneItem {
 }
 
 func estimateNATSTotal(body []byte, perPage int) int {
-	maxPage := 1
+	return max(1, maxNATSPage(body)) * perPage
+}
+
+// maxNATSPage is the highest page number the listing links to, or 0.
+func maxNATSPage(body []byte) int {
+	maxPage := 0
 	for _, m := range natsPageLinkRe.FindAllSubmatch(body, -1) {
 		n, _ := strconv.Atoi(string(m[1]))
-		if n > maxPage {
-			maxPage = n
-		}
+		maxPage = max(maxPage, n)
 	}
-	return maxPage * perPage
+	return maxPage
 }
 
 // ---- Grid parser ----

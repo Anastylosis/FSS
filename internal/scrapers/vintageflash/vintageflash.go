@@ -88,7 +88,7 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -102,8 +102,6 @@ func sceneURL(id int) string {
 // ---- runner ----
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	if err := s.checkHome(ctx); err != nil {
 		select {
 		case out <- scraper.Error(err):
@@ -112,53 +110,89 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	now := time.Now().UTC()
-
-	// Ids are walked in fixed batches: each batch is probed concurrently, then
-	// its results are emitted in id order. A batch is cheap to reason about and
-	// bounds how far past the end of the catalogue the walk can run.
-	gap := 0
-	for start := 1; start <= maxID; start += batchSize {
-		if ctx.Err() != nil {
-			return
-		}
-
-		end := start + batchSize
-		if end > maxID+1 {
-			end = maxID + 1
-		}
-		scenes, found := s.fetchBatch(ctx, studioURL, start, end, scraper.WorkerCount(opts, defaultWorkers), opts.Delay, now)
-
-		for i, sc := range scenes {
-			if !found[i] {
-				gap++
-				continue
-			}
-			gap = 0
-			select {
-			case out <- scraper.Scene(sc):
-			case <-ctx.Done():
-				return
-			}
-		}
-
-		if gap >= maxGap {
-			scraper.Debugf(1, "%s: %d consecutive missing ids by %d, stopping", siteID, gap, end-1)
-			return
+	skipped, failed := s.walk(ctx, studioURL, opts, out)
+	if skipped > 0 && !failed && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }
 
+// walk probes ids and reports how many stored ids it skipped, and whether a
+// probe failed.
+//
+// Ids ascend from the oldest set, so a stored id is not a sign that the rest
+// is stored: it is skipped without a request, and the walk goes on. A failed
+// probe is reported and, like a gap, counts toward maxGap so a dead site still
+// ends the walk. Ids are walked in fixed batches, each probed concurrently and
+// emitted in id order; that bounds how far past the end of the catalogue the
+// walk can run.
+func (s *Scraper) walk(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) (skipped int, failed bool) {
+	now := time.Now().UTC()
+	miss := 0
+	for start := 1; start <= maxID; start += batchSize {
+		if ctx.Err() != nil {
+			return skipped, failed
+		}
+
+		end := min(start+batchSize, maxID+1)
+		probes := s.fetchBatch(ctx, opts, studioURL, start, end, now)
+		if ctx.Err() != nil {
+			return skipped, failed
+		}
+
+		for _, p := range probes {
+			switch {
+			case p.known:
+				miss = 0
+				skipped++
+			case p.err == nil:
+				miss = 0
+				select {
+				case out <- scraper.Scene(p.scene):
+				case <-ctx.Done():
+					return skipped, failed
+				}
+			case errors.Is(p.err, errGap):
+				miss++
+			default:
+				miss++
+				failed = true
+				select {
+				case out <- scraper.Error(p.err):
+				case <-ctx.Done():
+					return skipped, failed
+				}
+			}
+		}
+
+		if miss >= maxGap {
+			scraper.Debugf(1, "%s: %d consecutive missing ids by %d, stopping", siteID, miss, end-1)
+			return skipped, failed
+		}
+	}
+	return skipped, failed
+}
+
+type probe struct {
+	scene models.Scene
+	known bool
+	err   error
+}
+
 // fetchBatch probes ids in [start, end) concurrently and returns the results in
-// id order, alongside a parallel slice marking which ids existed.
-func (s *Scraper) fetchBatch(ctx context.Context, studioURL string, start, end, workers int, delay time.Duration, now time.Time) ([]models.Scene, []bool) {
-	n := end - start
-	scenes := make([]models.Scene, n)
-	found := make([]bool, n)
+// id order. Stored ids are not requested.
+func (s *Scraper) fetchBatch(ctx context.Context, opts scraper.ListOpts, studioURL string, start, end int, now time.Time) []probe {
+	probes := make([]probe, end-start)
 
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
-	for i := 0; i < n; i++ {
+	sem := make(chan struct{}, scraper.WorkerCount(opts, defaultWorkers))
+	for i := range probes {
+		if opts.Known(siteID, strconv.Itoa(start+i)) {
+			probes[i].known = true
+			continue
+		}
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -168,15 +202,15 @@ func (s *Scraper) fetchBatch(ctx context.Context, studioURL string, start, end, 
 			case <-ctx.Done():
 				return
 			}
-			if !scraper.Pace(ctx, delay) {
+			if !scraper.Pace(ctx, opts.Delay) {
 				return
 			}
-			scenes[i], found[i] = s.fetchScene(ctx, studioURL, start+i, now)
+			probes[i].scene, probes[i].err = s.probeScene(ctx, studioURL, start+i, now)
 		}(i)
 	}
 	wg.Wait()
 
-	return scenes, found
+	return probes
 }
 
 // ---- detail ----
@@ -191,20 +225,29 @@ var (
 	thumbRe    = lazyre.New(`(https?://[^"'\s]*/awizicon/\d+_\d+\.jpg)`)
 )
 
-// fetchScene probes one id. A missing id answers HTTP 500, which httpx surfaces
-// as an error — that is a gap, not a failure, so it is reported as not-found
-// rather than propagated.
+// errGap marks an id the catalogue does not hold.
+var errGap = errors.New("id not in the catalogue")
+
+// fetchScene probes one id and reports whether it exists.
 func (s *Scraper) fetchScene(ctx context.Context, studioURL string, id int, now time.Time) (models.Scene, bool) {
+	sc, err := s.probeScene(ctx, studioURL, id, now)
+	return sc, err == nil
+}
+
+// probeScene probes one id. A missing id answers HTTP 500 (404 on some
+// paths), which is a gap, not a failure: it returns errGap. Any other failure
+// comes back as itself, so it is never mistaken for a gap.
+func (s *Scraper) probeScene(ctx context.Context, studioURL string, id int, now time.Time) (models.Scene, error) {
 	pageURL := sceneURL(id)
 	body, err := s.fetchPage(ctx, pageURL)
 	if err != nil {
-		return models.Scene{}, false
+		return models.Scene{}, err
 	}
 	detail := string(body)
 
 	m := titleRe.FindStringSubmatch(detail)
 	if m == nil {
-		return models.Scene{}, false
+		return models.Scene{}, errGap
 	}
 
 	scene := models.Scene{
@@ -241,7 +284,7 @@ func (s *Scraper) fetchScene(ctx context.Context, studioURL string, id int, now 
 		scene.Thumbnail = th[1]
 	}
 
-	return scene, true
+	return scene, nil
 }
 
 // ---- HTTP ----
@@ -303,8 +346,12 @@ func (s *Scraper) fetchPage(ctx context.Context, rawURL string) ([]byte, error) 
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: HTTP %d", rawURL, resp.StatusCode)
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusInternalServerError, http.StatusNotFound:
+		return nil, fmt.Errorf("%s: HTTP %d: %w", rawURL, resp.StatusCode, errGap)
+	default:
+		return nil, fmt.Errorf("%s: %w", rawURL, &httpx.StatusError{StatusCode: resp.StatusCode})
 	}
 	return httpx.ReadBody(resp.Body)
 }

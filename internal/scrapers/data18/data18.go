@@ -8,7 +8,6 @@ import (
 	"net/http/cookiejar"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -60,11 +59,8 @@ func (s *Scraper) MatchesURL(u string) bool {
 }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 3
-	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -133,143 +129,55 @@ type listEntry struct {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	if err := s.bootstrap(ctx); err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
-		return
-	}
-
 	lc := classifyURL(studioURL)
-
-	// Fetch the initial page to seed cookies and get page 1 scenes.
-	initialBody, err := s.fetchPage(ctx, studioURL)
-	if err != nil {
-		select {
-		case out <- scraper.Error(fmt.Errorf("initial page: %w", err)):
-		case <-ctx.Done():
-		}
-		return
-	}
-
-	work := make(chan listEntry, opts.Workers)
-	var wg sync.WaitGroup
-
-	for i := 0; i < opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for entry := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, err := s.fetchDetail(ctx, entry, studioURL)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	// Page 1: parse from initial page load.
-	entries := parseSceneCards(s.base, initialBody)
-	total := extractTotal(initialBody)
-	if total == 0 {
-		total = len(entries)
-	}
-	if total > 0 {
-		scraper.Debugf(1, "data18: %d total scenes", total)
-		select {
-		case out <- scraper.Progress(total):
-		case <-ctx.Done():
-		}
-	}
-
 	maxPage := 0
-	if total > 0 {
-		maxPage = (total + perPage - 1) / perPage
-	}
-	if mp := extractMaxPage(initialBody); mp > 0 {
-		maxPage = mp
-	}
 
-	if !s.sendEntries(ctx, entries, opts, work, out) {
-		close(work)
-		wg.Wait()
-		return
-	}
-
-	// Pages 2+: fetch via AJAX endpoint.
-	for page := 2; page <= maxPage || maxPage == 0; page++ {
-		if ctx.Err() != nil {
-			break
-		}
-		if !scraper.Pace(ctx, opts.Delay) {
-			break
-		}
-		scraper.Debugf(1, "data18: fetching page %d", page)
-
-		body, err := s.fetchAjax(ctx, lc.ajaxURL(s.base, page), studioURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listEntry]{
+		SiteID:  "data18",
+		Workers: 3,
+		CardID:  func(e listEntry) string { return e.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listEntry], error) {
+			var body []byte
+			var err error
+			if page == 1 {
+				// The studio page seeds the cookies and is page 1 itself.
+				if err = s.bootstrap(ctx); err != nil {
+					return scraper.CrawlPage[listEntry]{}, err
+				}
+				if !scraper.Pace(ctx, opts.Delay) {
+					return scraper.CrawlPage[listEntry]{}, ctx.Err()
+				}
+				body, err = s.fetchPage(ctx, studioURL)
+			} else {
+				body, err = s.fetchAjax(ctx, lc.ajaxURL(s.base, page), studioURL)
 			}
-			break
-		}
-
-		entries := parseSceneCards(s.base, body)
-		if len(entries) == 0 {
-			break
-		}
-
-		if mp := extractMaxPage(body); mp > 0 {
-			maxPage = mp
-		}
-
-		if !s.sendEntries(ctx, entries, opts, work, out) {
-			break
-		}
-
-		if len(entries) < perPage {
-			break
-		}
-	}
-
-	close(work)
-	wg.Wait()
-}
-
-func (s *Scraper) sendEntries(ctx context.Context, entries []listEntry, opts scraper.ListOpts, work chan<- listEntry, out chan<- scraper.SceneResult) bool {
-	for _, e := range entries {
-		if opts.KnownIDs[e.id] {
-			scraper.Debugf(1, "data18: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
+			if err != nil {
+				return scraper.CrawlPage[listEntry]{}, err
 			}
-			return false
-		}
-		select {
-		case work <- e:
-		case <-ctx.Done():
-			return false
-		}
-	}
-	return true
+
+			entries := parseSceneCards(s.base, body)
+			raw := len(itemDivRe.FindAllIndex(body, -1))
+			total := extractTotal(body)
+			if page == 1 && total > 0 {
+				maxPage = (total + perPage - 1) / perPage
+			}
+			if mp := extractMaxPage(body); mp > 0 {
+				maxPage = mp
+			}
+			return scraper.CrawlPage[listEntry]{
+				Cards: entries,
+				Raw:   raw,
+				Total: total,
+				Done:  raw > 0 && (maxPage > 0 && page >= maxPage || page > 1 && raw < perPage),
+				// A studio's own page is its whole catalogue; a performer, tag or
+				// sub-studio page may be empty.
+				ExpectScenes: lc.kind == kindStudio && lc.slug2 == "",
+			}, nil
+		},
+		Detail: func(ctx context.Context, e listEntry) (models.Scene, error) {
+			return s.fetchDetail(ctx, e, studioURL)
+		},
+	})
 }
 
 // Listing page parsing.
@@ -385,11 +293,6 @@ var (
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, studioURL string) (models.Scene, error) {
-	body, err := s.fetchPage(ctx, entry.url)
-	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", entry.id, err)
-	}
-
 	now := time.Now().UTC()
 	scene := models.Scene{
 		ID:         entry.id,
@@ -405,6 +308,11 @@ func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, studioURL st
 
 	if entry.date != "" {
 		scene.Date = parseDate(entry.date)
+	}
+
+	body, err := s.fetchPage(ctx, entry.url)
+	if err != nil {
+		return scene, fmt.Errorf("detail %s: %w", entry.id, err)
 	}
 
 	if m := detailDurationRe.FindSubmatch(body); m != nil {
