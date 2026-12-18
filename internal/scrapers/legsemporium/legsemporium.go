@@ -3,6 +3,7 @@ package legsemporium
 import (
 	"context"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/cookiejar"
 	"strconv"
@@ -48,7 +49,7 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -89,8 +90,6 @@ var (
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	scraper.Debugf(1, "bootstrap: fetching CSRF token from %s", s.base)
 	sess, err := bootstrap(ctx, s.base)
 	if err != nil {
@@ -118,14 +117,21 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	scraper.Debugf(1, "discovered %d leaf categories: %v", len(leaves), leaves)
 
 	var entries []productEntry
-	stoppedEarly := false
+	stoppedEarly, failed := false, false
 	for _, leaf := range leaves {
 		if ctx.Err() != nil {
 			return
 		}
 		for _, tab := range []string{"video", "photo"} {
 			products, stopped, err := paginateLeaf(ctx, sess, leaf, tab, opts)
+			// Keep what the pages before a failure gave.
+			entries = append(entries, products...)
+			stoppedEarly = stoppedEarly || stopped
 			if err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				failed = true
 				select {
 				case out <- scraper.Error(fmt.Errorf("paginating %s/%s: %w", leaf, tab, err)):
 				case <-ctx.Done():
@@ -134,21 +140,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				continue
 			}
 			scraper.Debugf(1, "  %s/%s: %d products", leaf, tab, len(products))
-			entries = append(entries, products...)
-			stoppedEarly = stoppedEarly || stopped
 		}
 	}
 
 	entries = dedup(entries)
 	scraper.Debugf(1, "%d entries after dedup", len(entries))
-
-	if stoppedEarly {
-		select {
-		case out <- scraper.StoppedEarly():
-		case <-ctx.Done():
-			return
-		}
-	}
 
 	select {
 	case out <- scraper.Progress(len(entries)):
@@ -156,63 +152,52 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+	workers := scraper.WorkerCount(opts, 4)
+	scraper.Debugf(1, "legsemporium: fetching %d details with %d workers", len(entries), workers)
 
-	type detailResult struct {
-		idx   int
-		scene models.Scene
-		err   error
-	}
-
-	work := make(chan int, len(entries))
-	for i := range entries {
-		work <- i
-	}
-	close(work)
-
-	results := make(chan detailResult, len(entries))
+	work := make(chan productEntry)
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for i := range work {
-				if ctx.Err() != nil {
-					return
-				}
+			for e := range work {
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				scene, err := fetchDetail(ctx, sess, entries[i], studioURL)
-				results <- detailResult{idx: i, scene: scene, err: err}
+				scene, err := fetchDetail(ctx, sess, e, studioURL)
+				if ctx.Err() != nil {
+					return
+				}
+				res := scraper.Scene(scene)
+				if err != nil {
+					// The listing already named and priced the product, so it
+					// is kept, marked, with the error.
+					res = scraper.SceneWithoutDetail(scene, err)
+				}
+				select {
+				case out <- res:
+				case <-ctx.Done():
+					return
+				}
 			}
 		}()
 	}
-	go func() {
-		wg.Wait()
-		close(results)
-	}()
-
-	for r := range results {
-		if ctx.Err() != nil {
-			return
-		}
-		// A detail failure is reported but does not drop the product: the
-		// listing already named it and priced it.
-		if r.err != nil {
-			select {
-			case out <- scraper.Error(r.err):
-			case <-ctx.Done():
-				return
-			}
-		}
+feed:
+	for _, e := range entries {
 		select {
-		case out <- scraper.Scene(r.scene):
+		case work <- e:
 		case <-ctx.Done():
-			return
+			break feed
+		}
+	}
+	close(work)
+	wg.Wait()
+
+	if stoppedEarly && !failed && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }
@@ -412,8 +397,11 @@ func fetchAjaxPage(ctx context.Context, sess *session, body string, headers map[
 	return ar, nil
 }
 
+// paginateLeaf returns the unknown products of one tab. A page holding a known
+// product is finished and is the last one.
 func paginateLeaf(ctx context.Context, sess *session, slug, tab string, opts scraper.ListOpts) ([]productEntry, bool, error) {
 	var all []productEntry
+	seen := map[string]bool{}
 	page := 1
 
 	for {
@@ -444,33 +432,44 @@ func paginateLeaf(ctx context.Context, sess *session, slug, tab string, opts scr
 		}
 
 		html := ar.productsHTML()
+		raw := len(splitCards(html))
 		entries := parseProductCards(html, sess.base)
 		scraper.Debugf(1, "paginate: page %d → %d cards, isLast=%v, nextPage=%d", page, len(entries), ar.IsLast, ar.NextPage)
-		if len(entries) == 0 {
+		if raw == 0 {
 			break
 		}
+		if len(entries) == 0 {
+			return all, false, scraper.ParseError(sess.base+"/product-category/"+slug, fmt.Errorf("page %d: %d cards, none readable", page, raw))
+		}
 
-		stopped := false
-		for i := range entries {
-			if entries[i].id != "" && opts.KnownIDs[entries[i].id] {
-				all = append(all, entries[:i]...)
-				stopped = true
-				break
+		fresh, stopped := 0, false
+		for _, e := range entries {
+			if e.id != "" {
+				if seen[e.id] {
+					continue
+				}
+				seen[e.id] = true
 			}
+			fresh++
+			if e.id != "" && opts.Known("legsemporium", e.id) {
+				stopped = true
+				continue
+			}
+			all = append(all, e)
 		}
 		if stopped {
 			return all, true, nil
 		}
+		// A listing that answers a page past its end with an earlier page.
+		if fresh == 0 {
+			scraper.Debugf(1, "paginate: page %d repeats earlier cards, stopping", page)
+			break
+		}
 
-		all = append(all, entries...)
-
-		if ar.IsLast {
+		if ar.IsLast || ar.NextPage <= page {
 			break
 		}
 		page = ar.NextPage
-		if page == 0 {
-			break
-		}
 
 		if !scraper.Pace(ctx, opts.Delay) {
 			return all, false, ctx.Err()
@@ -644,14 +643,4 @@ func parseCount(s string) int {
 	return n * multiplier
 }
 
-func decodeHTMLEntities(s string) string {
-	r := strings.NewReplacer(
-		"&amp;", "&",
-		"&lt;", "<",
-		"&gt;", ">",
-		"&#039;", "'",
-		"&quot;", `"`,
-		"&#39;", "'",
-	)
-	return r.Replace(s)
-}
+func decodeHTMLEntities(s string) string { return html.UnescapeString(s) }

@@ -2,12 +2,12 @@ package virtualtaboo
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -60,11 +60,8 @@ func (s *Scraper) Patterns() []string {
 func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 3
-	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -84,192 +81,43 @@ type listEntry struct {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	// The live site uses /pornstars/{slug} for performer pages; /model/ is kept
 	// for backward compatibility with older stored URLs.
-	if strings.Contains(studioURL, "/pornstars/") || strings.Contains(studioURL, "/model/") {
+	model := strings.Contains(studioURL, "/pornstars/") || strings.Contains(studioURL, "/model/")
+	if model {
 		scraper.Debugf(1, "%s: scraping performer page", s.cfg.siteID)
-		s.runModelPage(ctx, studioURL, opts, out)
-		return
-	}
-	scraper.WarnURLFallthrough(s.cfg.siteID, studioURL)
-	s.runPaginated(ctx, studioURL, opts, out)
-}
-
-func (s *Scraper) runModelPage(ctx context.Context, modelURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	body, err := s.fetchHTML(ctx, modelURL)
-	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
-		return
+	} else {
+		scraper.WarnURLFallthrough(s.cfg.siteID, studioURL)
 	}
 
-	entries := s.parseListingEntries(body)
-	if len(entries) == 0 {
-		return
-	}
-
-	scraper.Debugf(1, "%s: %d total scenes", s.cfg.siteID, len(entries))
-	select {
-	case out <- scraper.Progress(len(entries)):
-	case <-ctx.Done():
-		return
-	}
-
-	s.processEntries(ctx, modelURL, entries, opts, out)
-}
-
-func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	work := make(chan listEntry, opts.Workers)
-	var wg sync.WaitGroup
-	for i := 0; i < opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for entry := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, err := s.fetchDetail(ctx, entry, studioURL)
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listEntry]{
+		SiteID:  s.cfg.siteID,
+		Workers: 3,
+		CardID:  func(e listEntry) string { return e.slug },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listEntry], error) {
+			if model {
+				body, err := s.fetchHTML(ctx, studioURL)
 				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
+					return scraper.CrawlPage[listEntry]{}, err
 				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
+				entries, raw := s.parseListing(body)
+				return scraper.CrawlPage[listEntry]{Cards: entries, Raw: raw, Total: len(entries), Done: true}, nil
 			}
-		}()
-	}
-
-	sentTotal := false
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			break
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			break
-		}
-
-		scraper.Debugf(1, "%s: fetching page %d", s.cfg.siteID, page)
-		pageURL := fmt.Sprintf("%s%s?page=%d", s.base(), s.cfg.listPath, page)
-		body, err := s.fetchHTML(ctx, pageURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
+			body, err := s.fetchHTML(ctx, fmt.Sprintf("%s%s?page=%d", s.base(), s.cfg.listPath, page))
+			if err != nil {
+				return scraper.CrawlPage[listEntry]{}, err
 			}
-			break
-		}
-
-		entries := s.parseListingEntries(body)
-		if len(entries) == 0 {
-			break
-		}
-
-		if !sentTotal {
-			sentTotal = true
-			maxPage := parseMaxPage(body)
-			if maxPage > 0 {
-				select {
-				case out <- scraper.Progress(maxPage * len(entries)):
-				case <-ctx.Done():
-				}
+			entries, raw := s.parseListing(body)
+			total := 0
+			if page == 1 {
+				total = parseMaxPage(body) * len(entries)
 			}
-		}
-
-		cancelled := false
-		hitKnown := false
-		for _, e := range entries {
-			if opts.KnownIDs[e.slug] {
-				hitKnown = true
-				break
-			}
-			select {
-			case work <- e:
-			case <-ctx.Done():
-				cancelled = true
-			}
-			if cancelled {
-				break
-			}
-		}
-		if cancelled || hitKnown {
-			if hitKnown {
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-			}
-			break
-		}
-
-		if !hasNextPage(body, page) {
-			break
-		}
-	}
-
-	close(work)
-	wg.Wait()
-}
-
-func (s *Scraper) processEntries(ctx context.Context, studioURL string, entries []listEntry, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	work := make(chan listEntry, opts.Workers)
-	var wg sync.WaitGroup
-	// LIFO: close(work) fires first so workers' `for ... range work` exits,
-	// then wg.Wait() blocks until they're all gone. Guarantees no leak even
-	// when the entry-feed loop below bails on ctx.Done.
-	defer wg.Wait()
-	defer close(work)
-	for i := 0; i < opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for entry := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, err := s.fetchDetail(ctx, entry, studioURL)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	for _, e := range entries {
-		if opts.KnownIDs[e.slug] {
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			break
-		}
-		select {
-		case work <- e:
-		case <-ctx.Done():
-			return
-		}
-	}
+			return scraper.CrawlPage[listEntry]{Cards: entries, Raw: raw, Total: total, Done: raw > 0 && !hasNextPage(body, page)}, nil
+		},
+		Detail: func(ctx context.Context, e listEntry) (models.Scene, error) {
+			return s.fetchDetail(ctx, e, studioURL)
+		},
+	})
 }
 
 var (
@@ -281,8 +129,14 @@ var (
 )
 
 func (s *Scraper) parseListingEntries(body []byte) []listEntry {
+	entries, _ := s.parseListing(body)
+	return entries
+}
+
+// parseListing also reports how many cards the page held before dropping
+// duplicates and non-scene links; that raw count ends the walk.
+func (s *Scraper) parseListing(body []byte) (entries []listEntry, raw int) {
 	page := string(body)
-	var entries []listEntry
 	seen := make(map[string]bool)
 	base := s.base()
 
@@ -292,6 +146,7 @@ func (s *Scraper) parseListingEntries(body []byte) []listEntry {
 		if m == nil {
 			continue
 		}
+		raw++
 
 		videoURL := m[1]
 		slug := extractSlug(videoURL)
@@ -327,7 +182,7 @@ func (s *Scraper) parseListingEntries(body []byte) []listEntry {
 		entries = append(entries, e)
 	}
 
-	return entries
+	return entries, raw
 }
 
 var slugRe = lazyre.New(`/videos?/(.+?)(?:\?|$)`)
@@ -381,15 +236,14 @@ var (
 func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, studioURL string) (models.Scene, error) {
 	body, err := s.fetchHTML(ctx, entry.url)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", entry.slug, err)
+		return s.listingScene(entry, studioURL), fmt.Errorf("detail %s: %w", entry.slug, err)
 	}
 
 	return s.parseDetail(body, entry, studioURL), nil
 }
 
-func (s *Scraper) parseDetail(body []byte, entry listEntry, studioURL string) models.Scene {
-	now := time.Now().UTC()
-	scene := models.Scene{
+func (s *Scraper) listingScene(entry listEntry, studioURL string) models.Scene {
+	return models.Scene{
 		ID:         entry.slug,
 		SiteID:     s.cfg.siteID,
 		StudioURL:  studioURL,
@@ -398,8 +252,12 @@ func (s *Scraper) parseDetail(body []byte, entry listEntry, studioURL string) mo
 		Thumbnail:  entry.thumbnail,
 		Performers: entry.performers,
 		Studio:     s.cfg.studioName,
-		ScrapedAt:  now,
+		ScrapedAt:  time.Now().UTC(),
 	}
+}
+
+func (s *Scraper) parseDetail(body []byte, entry listEntry, studioURL string) models.Scene {
+	scene := s.listingScene(entry, studioURL)
 
 	jld := jsonLDRe.FindSubmatch(body)
 	if jld != nil {
@@ -412,10 +270,7 @@ func (s *Scraper) parseDetail(body []byte, entry listEntry, studioURL string) mo
 		}
 
 		if m := jldDescRe.FindStringSubmatch(block); m != nil {
-			raw := m[1]
-			raw = strings.ReplaceAll(raw, `\"`, `"`)
-			raw = strings.ReplaceAll(raw, `\\`, `\`)
-			scene.Description = strings.TrimSpace(html.UnescapeString(raw))
+			scene.Description = strings.TrimSpace(html.UnescapeString(unescapeJSONString(m[1])))
 		}
 
 		if m := jldDateRe.FindStringSubmatch(block); m != nil {
@@ -452,6 +307,17 @@ func (s *Scraper) parseDetail(body []byte, entry listEntry, studioURL string) mo
 	}
 
 	return scene
+}
+
+// unescapeJSONString decodes the body of a JSON string literal (\n, \uXXXX
+// and the rest), falling back to just quotes and backslashes if it is malformed.
+func unescapeJSONString(raw string) string {
+	var v string
+	if err := json.Unmarshal([]byte(`"`+raw+`"`), &v); err == nil {
+		return v
+	}
+	raw = strings.ReplaceAll(raw, `\"`, `"`)
+	return strings.ReplaceAll(raw, `\\`, `\`)
 }
 
 func parseDuration(m []string) int {
