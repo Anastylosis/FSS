@@ -77,6 +77,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	// and `--full`'s authoritative Save would delete those scenes. Incremental
 	// runs re-walk instead: more requests, no silent loss.
 	opts.KnownIDs = nil
+	opts.KnownScenes = nil
 
 	now := time.Now().UTC()
 	base := studioURL

@@ -820,3 +820,57 @@ func TestEmptyFirstPageIsAnErrorOnlyForAWholeChannel(t *testing.T) {
 		})
 	}
 }
+
+func TestListScenesIgnoresKnownScenesAndIDs(t *testing.T) {
+	pages := [][]testItem{{testItem1(), testItem2()}, {testItem3()}}
+	newServer := func() *httptest.Server {
+		page := 0
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			page++
+			if page > len(pages) {
+				_, _ = w.Write(videoListHTML(nil))
+				return
+			}
+			_, _ = w.Write(videoListHTML(pages[page-1]))
+		}))
+	}
+	run := func(opts scraper.ListOpts) (ids []string, stopped bool) {
+		ts := newServer()
+		defer ts.Close()
+		s := &Scraper{client: ts.Client()}
+		ch, err := s.ListScenes(context.Background(), ts.URL+"/pornstar/dee-williams", opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for r := range ch {
+			switch r.Kind {
+			case scraper.KindScene:
+				ids = append(ids, r.Scene.ID)
+			case scraper.KindStoppedEarly:
+				stopped = true
+			case scraper.KindError:
+				t.Errorf("unexpected error: %v", r.Err)
+			}
+		}
+		return ids, stopped
+	}
+
+	first, _ := run(scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run = %v, want 3 scenes", first)
+	}
+
+	// As cmd does on an incremental run: both views of what is stored.
+	opts := scraper.ListOpts{KnownIDs: map[string]bool{}, KnownScenes: map[scraper.SceneKey]bool{}}
+	for _, id := range first {
+		opts.KnownIDs[id] = true
+		opts.KnownScenes[scraper.SceneKey{SiteID: "pornhub", ID: id}] = true
+	}
+	got, stopped := run(opts)
+	if len(got) != 3 {
+		t.Errorf("incremental run = %v, want every scene of every page", got)
+	}
+	if stopped {
+		t.Error("walk reported StoppedEarly on a listing that is not newest-first")
+	}
+}

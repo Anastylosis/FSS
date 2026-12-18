@@ -74,6 +74,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	// scene says nothing about what follows it. The catalogue is ~13 pages:
 	// walk it all.
 	opts.KnownIDs = nil
+	opts.KnownScenes = nil
 	now := time.Now().UTC()
 
 	if s.cfg.ModelPages {

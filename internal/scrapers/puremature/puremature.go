@@ -78,6 +78,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		// so the hint is dropped for this mode. The main listing below is
 		// genuinely newest-first and keeps it.
 		opts.KnownIDs = nil
+		opts.KnownScenes = nil
 	} else {
 		baseURL = s.base + "/api/releases?sort=latest"
 	}

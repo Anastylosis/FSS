@@ -145,6 +145,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		// page 1 says nothing about page 2. Stopping there would leave scenes
 		// uncollected and --full's authoritative Save would delete them.
 		opts.KnownIDs = nil
+		opts.KnownScenes = nil
 	}
 
 	items, stopped := s.collectListing(ctx, opts, out)

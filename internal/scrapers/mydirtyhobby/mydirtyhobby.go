@@ -106,6 +106,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, uid int, nick strin
 	// on the first stored scene and never reach anything newer, so the hint is
 	// dropped — there is only one listing mode here.
 	opts.KnownIDs = nil
+	opts.KnownScenes = nil
 
 	now := time.Now().UTC()
 	scraper.Paginate(ctx, opts, "mydirtyhobby", out, func(ctx context.Context, page int) (scraper.PageResult, error) {

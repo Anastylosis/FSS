@@ -112,6 +112,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	// what follows it.
 	walkOpts := opts
 	walkOpts.KnownIDs = nil
+	walkOpts.KnownScenes = nil
 
 	scraper.Paginate(ctx, walkOpts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		pageURL := fmt.Sprintf("%s%s?page=%d", s.base, path, page)

@@ -94,6 +94,7 @@ func (s *Scraper) run(ctx context.Context, studioURL, slug string, opts scraper.
 	// hide everything behind it, so every run re-walks. That is cheap here —
 	// the pages carry the whole scene and there is no detail fetch behind them.
 	opts.KnownIDs = nil
+	opts.KnownScenes = nil
 
 	var pageToken string
 

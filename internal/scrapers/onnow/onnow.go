@@ -180,6 +180,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	pagOpts := opts
 	if !s.cfg.NewestFirst {
 		pagOpts.KnownIDs = nil
+		pagOpts.KnownScenes = nil
 	}
 
 	scraper.Paginate(ctx, pagOpts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {

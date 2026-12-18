@@ -96,6 +96,7 @@ func (s *Scraper) run(ctx context.Context, studioURL, sid, slug string, opts scr
 	// cannot be used. Clear KnownIDs so Paginate never triggers it.
 	paginateOpts := opts
 	paginateOpts.KnownIDs = nil
+	paginateOpts.KnownScenes = nil
 
 	scraper.Paginate(ctx, paginateOpts, "clips4sale", out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		clips, clipsCount, err := s.fetchPage(ctx, sid, slug, page)
