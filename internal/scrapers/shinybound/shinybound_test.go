@@ -82,6 +82,8 @@ type stubSite struct {
 	*httptest.Server
 	mu   sync.Mutex
 	hits map[string]int
+	// failDetail makes that detail path answer 404.
+	failDetail string
 }
 
 func (s *stubSite) hit(p string) {
@@ -120,6 +122,8 @@ func newSite(t *testing.T, pages, per int) *stubSite {
 			}
 			sb.WriteString(`</body></html>`)
 			_, _ = fmt.Fprint(w, sb.String())
+		case site.failDetail != "" && r.URL.Path == site.failDetail:
+			http.NotFound(w, r)
 		case strings.HasPrefix(r.URL.Path, "/updates/"):
 			slug := strings.TrimPrefix(r.URL.Path, "/updates/")
 			_, _ = fmt.Fprint(w, detailPage("Detail "+slug, "A real synopsis.",
@@ -245,7 +249,9 @@ func TestCardWithoutANumericIDFallsBackToTheSlug(t *testing.T) {
 	}
 }
 
-func TestKnownIDStopsTheWalkEarly(t *testing.T) {
+// A stored id ends the walk, but only after the rest of its page: the cards
+// after it on the same page are still new.
+func TestKnownIDFinishesThePageThenStops(t *testing.T) {
 	site := newSite(t, 3, 4)
 	defer site.Close()
 
@@ -256,8 +262,81 @@ func TestKnownIDStopsTheWalkEarly(t *testing.T) {
 	if !stopped {
 		t.Error("StoppedEarly was not reported")
 	}
-	if len(scenes) != 2 {
-		t.Fatalf("got %d scenes, want the 2 ahead of the known id", len(scenes))
+	if len(scenes) != 3 {
+		t.Fatalf("got %d scenes, want the 3 new ones on the page", len(scenes))
+	}
+	if site.count("/videos") != 1 {
+		t.Errorf("fetched %d listing pages, want 1", site.count("/videos"))
+	}
+	if site.count("/updates/scene-42767") != 0 {
+		t.Error("the stored scene's detail page was fetched")
+	}
+}
+
+func TestKnownScenesAreKeyedOnTheSiteID(t *testing.T) {
+	site := newSite(t, 1, 3)
+	defer site.Close()
+
+	s := newTestScraper(siteCfg(t, "shinybound"), site.Server)
+	known := map[scraper.SceneKey]bool{{SiteID: "shinybound", ID: "42768"}: true}
+	scenes, _, _, stopped := collect(t, s, "https://shinybound.com/",
+		scraper.ListOpts{Workers: 1, KnownScenes: known})
+	if !stopped || len(scenes) != 2 {
+		t.Fatalf("stopped=%v scenes=%d, want a stop and 2 scenes", stopped, len(scenes))
+	}
+}
+
+// A failed detail page is one scene marked as missing its detail, carrying the
+// error; not an error plus an unmarked scene.
+func TestFailedDetailKeepsTheCardSceneMarked(t *testing.T) {
+	site := newSite(t, 1, 2)
+	defer site.Close()
+	site.failDetail = "/updates/scene-42769"
+
+	s := newTestScraper(siteCfg(t, "shinybound"), site.Server)
+	ch, err := s.ListScenes(context.Background(), "https://shinybound.com/", scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var marked, plain, errsOnly int
+	for res := range ch {
+		switch {
+		case res.Kind == scraper.KindScene && res.Scene.DetailMissing:
+			marked++
+			if res.Err == nil || res.Scene.ID != "42769" || res.Scene.Title != "Scene 42769" {
+				t.Errorf("marked scene = %+v err=%v", res.Scene, res.Err)
+			}
+		case res.Kind == scraper.KindScene:
+			plain++
+		case res.Kind == scraper.KindError:
+			errsOnly++
+		}
+	}
+	if marked != 1 || plain != 1 || errsOnly != 0 {
+		t.Errorf("marked=%d plain=%d errors=%d, want 1 1 0", marked, plain, errsOnly)
+	}
+}
+
+// The end of the walk is judged on the cards on the page, not on the ones that
+// parsed: a later page whose cards lost their links is a parse error, not the
+// quiet end of the listing.
+func TestCardsThatNoLongerParseAreAParseError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/videos" && r.URL.Query().Get("page") == "1":
+			_, _ = fmt.Fprint(w, `<html><body>`+card(1, "scene-1", "Scene 1", "X", "Jun 17, 2026", true, true)+`</body></html>`)
+		case r.URL.Path == "/videos":
+			_, _ = fmt.Fprint(w, `<html><body><div class=" videoBlock"><h3>no link</h3></div></body></html>`)
+		default:
+			_, _ = fmt.Fprint(w, detailPage("T", "D", nil, []string{"Tag"}))
+		}
+	}))
+	defer srv.Close()
+
+	s := newTestScraper(siteCfg(t, "shinybound"), srv)
+	scenes, errs, _, _ := collect(t, s, "https://shinybound.com/", scraper.ListOpts{Workers: 1})
+	if len(scenes) != 1 || len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("scenes=%d errs=%v, want 1 scene and one parse error", len(scenes), errs)
 	}
 }
 

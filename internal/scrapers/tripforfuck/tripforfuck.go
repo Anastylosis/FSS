@@ -65,11 +65,8 @@ func (s *Scraper) Patterns() []string {
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 4
-	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -86,8 +83,6 @@ func (s *Scraper) base(studioURL string) string {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	base := s.base(studioURL)
 
 	// A single movie URL is a legitimate thing to point at.
@@ -96,9 +91,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if !send(ctx, out, scraper.Progress(1)) {
 			return
 		}
-		if sc := s.buildScene(ctx, studioURL, base, listEntry{id: m[1]}, out); sc.ID != "" {
-			send(ctx, out, scraper.Scene(sc))
-		}
+		s.sendScene(ctx, out, studioURL, base, listEntry{id: m[1]})
 		return
 	}
 
@@ -106,7 +99,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	work := make(chan listEntry)
 	var wg sync.WaitGroup
-	for i := 0; i < opts.Workers; i++ {
+	for range scraper.WorkerCount(opts, 4) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -150,7 +143,12 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 		}
 
 		cards := parseCards(string(body))
-		if len(cards) == 0 {
+		raw := countCards(string(body))
+		if raw > 0 && len(cards) == 0 {
+			send(ctx, out, scraper.Error(scraper.ParseError(pageURL, fmt.Errorf("listing page %d has cards but none could be parsed", page))))
+			return sent
+		}
+		if raw == 0 {
 			if page == 1 {
 				// A listing that fetched cleanly and parsed to nothing is a
 				// template change, not an empty catalogue. Saying so keeps an
@@ -161,19 +159,16 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 			return sent
 		}
 
-		added := 0
+		added, known := 0, 0
 		for _, c := range cards {
 			if seen[c.id] {
 				continue
 			}
 			seen[c.id] = true
 			added++
-			if opts.KnownIDs[c.id] {
-				// The list is newest-first, so a stored id means the rest of
-				// the walk is stored too.
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, c.id)
-				send(ctx, out, scraper.StoppedEarly())
-				return sent
+			if opts.Known(siteID, c.id) {
+				known++
+				continue
 			}
 			select {
 			case work <- c:
@@ -181,6 +176,13 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 			case <-ctx.Done():
 				return sent
 			}
+		}
+		if known > 0 {
+			// The list is newest-first, so a stored id means the rest of the
+			// walk is stored too; the page itself is finished first.
+			scraper.Debugf(1, "%s: page %d reached stored scenes, stopping", siteID, page)
+			send(ctx, out, scraper.StoppedEarly())
+			return sent
 		}
 		if added == 0 {
 			return sent
@@ -194,20 +196,33 @@ func (s *Scraper) detailWorker(ctx context.Context, studioURL, base string, work
 		if !scraper.Pace(ctx, opts.Delay) {
 			return
 		}
-		sc := s.buildScene(ctx, studioURL, base, e, out)
-		if sc.ID == "" {
-			continue
-		}
-		if !send(ctx, out, scraper.Scene(sc)) {
+		if !s.sendScene(ctx, out, studioURL, base, e) {
 			return
 		}
+	}
+}
+
+// sendScene builds one movie and sends it. A failed detail page keeps the
+// scene the card gave, marked as missing its detail, when there is one.
+func (s *Scraper) sendScene(ctx context.Context, out chan<- scraper.SceneResult, studioURL, base string, e listEntry) bool {
+	sc, err := s.buildScene(ctx, studioURL, base, e)
+	if ctx.Err() != nil {
+		return false
+	}
+	switch {
+	case err == nil:
+		return send(ctx, out, scraper.Scene(sc))
+	case orEmpty(sc).ID != "":
+		return send(ctx, out, scraper.SceneWithoutDetail(sc, err))
+	default:
+		return send(ctx, out, scraper.Error(err))
 	}
 }
 
 // buildScene fetches the movie's own page for the cast, description and tags.
 // The card's id, title, thumbnail and age are the fallback for a detail that
 // fails.
-func (s *Scraper) buildScene(ctx context.Context, studioURL, base string, e listEntry, out chan<- scraper.SceneResult) models.Scene {
+func (s *Scraper) buildScene(ctx context.Context, studioURL, base string, e listEntry) (models.Scene, error) {
 	sceneURL := base + "/member/movie/" + e.id + "/index.html"
 	now := time.Now().UTC()
 
@@ -227,13 +242,11 @@ func (s *Scraper) buildScene(ctx context.Context, studioURL, base string, e list
 
 	body, err := s.fetch(ctx, sceneURL)
 	if err != nil {
-		send(ctx, out, scraper.Error(fmt.Errorf("movie %s: %w", e.id, err)))
-		return orEmpty(scene)
+		return scene, fmt.Errorf("movie %s: %w", e.id, err)
 	}
 	d := parseDetail(string(body))
 	if d.title == "" && len(d.performers) == 0 && d.description == "" {
-		send(ctx, out, scraper.Error(scraper.ParseError(sceneURL, fmt.Errorf("no movie block on the page"))))
-		return orEmpty(scene)
+		return scene, scraper.ParseError(sceneURL, fmt.Errorf("no movie block on the page"))
 	}
 	if d.title != "" {
 		scene.Title = d.title
@@ -244,7 +257,7 @@ func (s *Scraper) buildScene(ctx context.Context, studioURL, base string, e list
 	if d.daysAgo > 0 {
 		scene.Date = dateFromDaysAgo(now, d.daysAgo)
 	}
-	return scene
+	return scene, nil
 }
 
 // dateFromDaysAgo turns the site's only date form into an absolute one. It is
@@ -293,6 +306,12 @@ var (
 	cardThumbRe = regexp.MustCompile(`_data-src="([^"]+)"`)
 	daysAgoRe   = regexp.MustCompile(`(\d+)\s+days?\s+ago`)
 )
+
+// countCards is the number of card wrappers on the page, before any card is
+// dropped for lacking a link; the walk ends on this, not on the parsed count.
+func countCards(body string) int {
+	return max(len(cardSplitRe.Split(body, -1))-1, 0)
+}
 
 func parseCards(body string) []listEntry {
 	chunks := cardSplitRe.Split(body, -1)

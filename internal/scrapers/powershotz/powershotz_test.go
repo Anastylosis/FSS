@@ -27,6 +27,8 @@ type fakeSite struct {
 	srv        *httptest.Server
 	starCalls  atomic.Int32
 	streamHits atomic.Int32
+	// failStars makes the stars endpoint answer 404 for this path value.
+	failStars string
 }
 
 func newFakeSite(t *testing.T) *fakeSite {
@@ -58,6 +60,10 @@ func newFakeSite(t *testing.T) *fakeSite {
 			}
 		case "/php/gsd_p.php":
 			f.starCalls.Add(1)
+			if f.failStars != "" && body["p"] == f.failStars {
+				http.NotFound(w, r)
+				return
+			}
 			var rows []star
 			for _, s := range starRows {
 				if s.VidID == body["p"] || s.ModelName == body["p"] {
@@ -225,6 +231,73 @@ func TestKnownIDsSkipsStoredClips(t *testing.T) {
 	scenes, _, _ = collect(t, s, "https://powershotz.com/", scraper.ListOpts{KnownIDs: known})
 	if len(scenes) != 0 || f.starCalls.Load() != 0 {
 		t.Errorf("scenes=%d lookups=%d, want 0/0", len(scenes), f.starCalls.Load())
+	}
+}
+
+func TestKnownScenesAreKeyedOnTheSiteID(t *testing.T) {
+	f := newFakeSite(t)
+	s := f.scraper()
+	known := map[scraper.SceneKey]bool{{SiteID: siteID, ID: "2646655"}: true}
+	scenes, _, stopped := collect(t, s, "https://powershotz.com/", scraper.ListOpts{KnownScenes: known})
+	if !stopped || len(scenes) != 4 {
+		t.Fatalf("stopped=%v scenes=%d, want a stop and 4 scenes", stopped, len(scenes))
+	}
+}
+
+// A clip whose performer lookup failed is one scene marked as missing its
+// detail, carrying the error; not an error plus an unmarked scene.
+func TestFailedPerformerLookupMarksTheScene(t *testing.T) {
+	f := newFakeSite(t)
+	f.failStars = "19779401"
+	s := f.scraper()
+	// Three new clips against four models: the per-clip lookup is used.
+	known := map[string]bool{"2646655": true, "12166033": true}
+	ch, err := s.ListScenes(context.Background(), "https://powershotz.com/", scraper.ListOpts{KnownIDs: known})
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked, plain, errsOnly := map[string]bool{}, 0, 0
+	for r := range ch {
+		switch {
+		case r.Kind == scraper.KindScene && r.Scene.DetailMissing:
+			if r.Err == nil {
+				t.Error("marked scene carries no error")
+			}
+			marked[r.Scene.ID] = true
+		case r.Kind == scraper.KindScene:
+			plain++
+		case r.Kind == scraper.KindError:
+			errsOnly++
+		}
+	}
+	if len(marked) != 1 || !marked["19779401"] || plain != 2 || errsOnly != 0 {
+		t.Errorf("marked=%v plain=%d errors=%d, want only 19779401 marked", marked, plain, errsOnly)
+	}
+}
+
+// With per-model lookups a failed model could have starred in any clip, so
+// every scene is marked.
+func TestFailedModelLookupMarksEveryScene(t *testing.T) {
+	f := newFakeSite(t)
+	f.failStars = "Emily"
+	s := f.scraper()
+	ch, err := s.ListScenes(context.Background(), "https://powershotz.com/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked, plain, errsOnly := 0, 0, 0
+	for r := range ch {
+		switch {
+		case r.Kind == scraper.KindScene && r.Scene.DetailMissing:
+			marked++
+		case r.Kind == scraper.KindScene:
+			plain++
+		case r.Kind == scraper.KindError:
+			errsOnly++
+		}
+	}
+	if marked != 5 || plain != 0 || errsOnly != 0 {
+		t.Errorf("marked=%d plain=%d errors=%d, want 5 0 0", marked, plain, errsOnly)
 	}
 }
 
