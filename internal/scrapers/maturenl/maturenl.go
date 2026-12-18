@@ -21,6 +21,8 @@ import (
 // siteBase is a var (not const) so tests can point it at a local httptest server.
 var siteBase = "https://www.mature.nl"
 
+const siteID = "maturenl"
+
 type Scraper struct {
 	client *http.Client
 }
@@ -54,11 +56,8 @@ func (s *Scraper) MatchesURL(u string) bool {
 }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 3
-	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -86,8 +85,6 @@ func classifyURL(u string) (urlKind, string) {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	kind, id := classifyURL(studioURL)
 
 	switch kind {
@@ -106,6 +103,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, pageURL func(int) string) {
 	now := time.Now().UTC()
+	skipped := 0
+	seen := map[string]bool{}
 
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
@@ -124,7 +123,7 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 			// page 1 is a bad niche or model slug and must stay loud.
 			if page > 1 && isNotFound(err) {
 				scraper.Debugf(1, "maturenl: page %d is past the last page (404) — done", page)
-				return
+				break
 			}
 			select {
 			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
@@ -135,7 +134,14 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 
 		cards := parseListingCards(body)
 		if len(cards) == 0 {
-			return
+			if raw := len(gridItemRe.FindAllIndex(body, -1)); raw > 0 {
+				select {
+				case out <- scraper.Error(fmt.Errorf("page %d: %w", page, scraper.ParseError(pageURL(page), errors.New("grid items without an update link")))):
+				case <-ctx.Done():
+					return
+				}
+			}
+			break
 		}
 
 		if page == 1 {
@@ -150,36 +156,55 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 			}
 		}
 
+		known, fresh := 0, 0
 		for _, c := range cards {
-			if opts.KnownIDs[c.id] {
-				scraper.Debugf(1, "maturenl: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if seen[c.id] {
+				continue
+			}
+			seen[c.id] = true
+			fresh++
+			if opts.Known(siteID, c.id) {
+				known++
+				continue
 			}
 
-			var scene models.Scene
+			res := scraper.Scene(cardToScene(c, studioURL, now))
 			if c.title == "" {
 				scraper.Debugf(1, "maturenl: card %s has no title, fetching detail page", c.id)
-				var err error
-				scene, err = s.fetchDetailScene(ctx, studioURL, c.id)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-					}
-					continue
+				if !scraper.Pace(ctx, opts.Delay) {
+					return
 				}
-			} else {
-				scene = cardToScene(c, studioURL, now)
+				scene, err := s.fetchDetailScene(ctx, studioURL, c.id)
+				if ctx.Err() != nil {
+					return
+				}
+				if err != nil {
+					res = scraper.SceneWithoutDetail(cardToScene(c, studioURL, now), err)
+				} else {
+					res = scraper.Scene(scene)
+				}
 			}
 			select {
-			case out <- scraper.Scene(scene):
+			case out <- res:
 			case <-ctx.Done():
 				return
 			}
+		}
+		skipped += known
+
+		if known > 0 {
+			scraper.Debugf(1, "maturenl: page %d reached stored scenes, stopping", page)
+			break
+		}
+		if fresh == 0 {
+			scraper.Debugf(1, "maturenl: page %d repeats earlier pages, stopping", page)
+			return
+		}
+	}
+	if skipped > 0 {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }
@@ -207,19 +232,27 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, modelID string
 		return
 	}
 
-	work := make(chan string, opts.Workers)
+	fresh := ids[:0:0]
+	for _, id := range ids {
+		if !opts.Known(siteID, id) {
+			fresh = append(fresh, id)
+		}
+	}
+	if len(fresh) < len(ids) {
+		defer func() {
+			if ctx.Err() == nil {
+				select {
+				case out <- scraper.StoppedEarly():
+				case <-ctx.Done():
+				}
+			}
+		}()
+	}
+
+	workers := scraper.WorkerCount(opts, 3)
+	work := make(chan string)
 	var wg sync.WaitGroup
-
-	// stopped is closed by the first worker that hits a known ID. The producer
-	// loop below selects on it so it stops enqueuing once the workers have
-	// early-stopped — otherwise it blocks forever on a full work buffer that no
-	// worker is draining (ctx is not cancelled on a normal early-stop), hanging
-	// the scrape while it holds the store flock.
-	stopped := make(chan struct{})
-	var stopOnce sync.Once
-	signalStop := func() { stopOnce.Do(func() { close(stopped) }) }
-
-	for i := 0; i < opts.Workers; i++ {
+	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -227,28 +260,22 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, modelID string
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-
-				if opts.KnownIDs[updateID] {
-					scraper.Debugf(1, "maturenl: hit known ID, stopping early")
-					select {
-					case out <- scraper.StoppedEarly():
-					case <-ctx.Done():
-					}
-					signalStop()
+				scene, ferr := s.fetchDetailScene(ctx, studioURL, updateID)
+				if ctx.Err() != nil {
 					return
 				}
-
-				scene, ferr := s.fetchDetailScene(ctx, studioURL, updateID)
+				res := scraper.Scene(scene)
 				if ferr != nil {
-					select {
-					case out <- scraper.Error(ferr):
-					case <-ctx.Done():
-						return
-					}
-					continue
+					res = scraper.SceneWithoutDetail(models.Scene{
+						ID:        updateID,
+						SiteID:    siteID,
+						StudioURL: studioURL,
+						URL:       fmt.Sprintf("%s/en/update/%s", siteBase, updateID),
+						ScrapedAt: time.Now().UTC(),
+					}, ferr)
 				}
 				select {
-				case out <- scraper.Scene(scene):
+				case out <- res:
 				case <-ctx.Done():
 					return
 				}
@@ -257,11 +284,9 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, modelID string
 	}
 
 enqueue:
-	for _, uid := range ids {
+	for _, uid := range fresh {
 		select {
 		case work <- uid:
-		case <-stopped:
-			break enqueue
 		case <-ctx.Done():
 			break enqueue
 		}
@@ -302,7 +327,7 @@ func (s *Scraper) fetchDetailScene(ctx context.Context, studioURL string, update
 
 	scene := models.Scene{
 		ID:          updateID,
-		SiteID:      "maturenl",
+		SiteID:      siteID,
 		StudioURL:   studioURL,
 		Title:       d.title,
 		URL:         url,
@@ -433,7 +458,7 @@ func estimateTotal(body []byte, firstPageCount int) int {
 func cardToScene(c card, studioURL string, now time.Time) models.Scene {
 	scene := models.Scene{
 		ID:         c.id,
-		SiteID:     "maturenl",
+		SiteID:     siteID,
 		StudioURL:  studioURL,
 		Title:      c.title,
 		URL:        c.url,

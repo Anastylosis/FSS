@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	siteID   = "sexlikereal"
 	apiBase  = "https://api.sexlikereal.com"
 	siteBase = "https://www.sexlikereal.com"
 	// perPage is the API's hard maximum: `perPage=37` returns HTTP 422
@@ -91,7 +92,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -119,15 +120,10 @@ func resolveFilter(studioURL string) (filterMode, string) {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	mode, filterID := resolveFilter(studioURL)
 	scraper.WarnDelayBelow(s.ID(), opts.Delay, RecommendedDelay)
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+	workers := scraper.WorkerCount(opts, 4)
 
 	work := make(chan apiScene)
 	var wg sync.WaitGroup
@@ -138,20 +134,15 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			defer wg.Done()
 			for item := range work {
 				scene, err := s.fetchAndBuild(ctx, item, studioURL, opts.Delay)
+				if ctx.Err() != nil {
+					return
+				}
+				res := scraper.Scene(scene)
 				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					// A cancelled fetch yields no scene at all; a failed
-					// detail still yields the listing-derived one.
-					if scene.ID == "" {
-						continue
-					}
+					res = scraper.SceneWithoutDetail(scene, err)
 				}
 				select {
-				case out <- scraper.Scene(scene):
+				case out <- res:
 				case <-ctx.Done():
 					return
 				}
@@ -201,7 +192,7 @@ func (s *Scraper) listURL(mode filterMode, filterID string, page int) string {
 func (s *Scraper) walkPages(ctx context.Context, mode filterMode, filterID string, opts scraper.ListOpts,
 	out chan<- scraper.SceneResult, work chan<- apiScene,
 ) {
-	if len(opts.KnownIDs) > 0 {
+	if len(opts.KnownIDs) > 0 || len(opts.KnownScenes) > 0 {
 		s.walkSerial(ctx, mode, filterID, opts, out, work)
 		return
 	}
@@ -214,6 +205,7 @@ func (s *Scraper) walkSerial(ctx context.Context, mode filterMode, filterID stri
 	out chan<- scraper.SceneResult, work chan<- apiScene,
 ) {
 	totalPages := 0
+	pageFailed := false
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
 			return
@@ -236,6 +228,7 @@ func (s *Scraper) walkSerial(ctx context.Context, mode filterMode, filterID stri
 			// unreached scenes. Page 1 failing is still fatal: with no
 			// totalPages there is no way to know how many pages remain.
 			if totalPages > 0 && page < totalPages {
+				pageFailed = true
 				continue
 			}
 			return
@@ -257,21 +250,29 @@ func (s *Scraper) walkSerial(ctx context.Context, mode filterMode, filterID stri
 			return
 		}
 
+		known := 0
 		for _, item := range resp.Data {
-			id := strconv.Itoa(item.ID)
-			if opts.KnownIDs[id] {
-				scraper.Debugf(1, "sexlikereal: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, strconv.Itoa(item.ID)) {
+				known++
+				continue
 			}
 			select {
 			case work <- item:
 			case <-ctx.Done():
 				return
 			}
+		}
+		if known > 0 {
+			scraper.Debugf(1, "sexlikereal: page %d reached stored scenes, stopping", page)
+			// A skipped failed page may have held new scenes, so the stop
+			// would overstate what is covered.
+			if !pageFailed {
+				select {
+				case out <- scraper.StoppedEarly():
+				case <-ctx.Done():
+				}
+			}
+			return
 		}
 
 		if page >= resp.Meta.Pagination.TotalPages {
@@ -401,7 +402,7 @@ func (s *Scraper) fetchAndBuild(ctx context.Context, item apiScene, studioURL st
 func toScene(item apiScene, detail detailData, studioURL string) models.Scene {
 	sc := models.Scene{
 		ID:          strconv.Itoa(item.ID),
-		SiteID:      "sexlikereal",
+		SiteID:      siteID,
 		StudioURL:   studioURL,
 		Title:       item.Title,
 		URL:         siteBase + "/scenes/" + item.Label,

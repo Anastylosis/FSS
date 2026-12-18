@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -19,7 +18,10 @@ import (
 	"github.com/Anastylosis/FSS/scraper"
 )
 
-const siteBase = "https://maturefetish.com"
+const (
+	siteBase = "https://maturefetish.com"
+	siteID   = "maturefetish"
+)
 
 type Scraper struct {
 	client *http.Client
@@ -57,11 +59,8 @@ func (s *Scraper) MatchesURL(u string) bool {
 }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 3
-	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -89,8 +88,6 @@ func classifyURL(u string) (urlKind, string) {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	kind, id := classifyURL(studioURL)
 
 	switch kind {
@@ -107,109 +104,45 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 }
 
-// runPaginated walks paginated listing pages, extracts update IDs, and
-// fetches each detail page via a worker pool.
+// runPaginated walks paginated listing pages and fetches each unknown
+// update's detail page through scraper.Crawl.
 func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, pageURL func(int) string) {
-	work := make(chan string, opts.Workers)
-	var wg sync.WaitGroup
-
-	for i := 0; i < opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for updateID := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, err := s.fetchDetailScene(ctx, studioURL, updateID)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	sentTotal := false
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			break
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			break
-		}
-		scraper.Debugf(1, "maturefetish: fetching page %d", page)
-
+	s.crawl(ctx, studioURL, opts, out, func(ctx context.Context, page int) (scraper.CrawlPage[string], error) {
 		body, err := s.fetch(ctx, pageURL(page))
 		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			break
+			return scraper.CrawlPage[string]{}, err
 		}
-
 		ids := parseListingIDs(body)
-		if len(ids) == 0 {
-			break
-		}
-
-		if !sentTotal {
-			sentTotal = true
-			total := estimateTotal(body, len(ids))
-			if total > 0 {
-				scraper.Debugf(1, "maturefetish: %d total scenes", total)
-				select {
-				case out <- scraper.Progress(total):
-				case <-ctx.Done():
-				}
-			}
-		}
-
-		cancelled := false
-		hitKnown := false
-		for _, id := range ids {
-			if opts.KnownIDs[id] {
-				hitKnown = true
-				break
-			}
-			select {
-			case work <- id:
-			case <-ctx.Done():
-				cancelled = true
-			}
-			if cancelled {
-				break
-			}
-		}
-		if cancelled || hitKnown {
-			if hitKnown {
-				scraper.Debugf(1, "maturefetish: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-			}
-			break
-		}
-
 		lastPage := parseLastPage(body)
-		if lastPage > 0 && page >= lastPage {
-			break
-		}
-	}
+		return scraper.CrawlPage[string]{
+			Cards: ids,
+			Total: estimateTotal(body, len(ids)),
+			Done:  lastPage > 0 && page >= lastPage,
+		}, nil
+	})
+}
 
-	close(work)
-	wg.Wait()
+func (s *Scraper) crawl(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, list func(context.Context, int) (scraper.CrawlPage[string], error)) {
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[string]{
+		SiteID:   siteID,
+		Workers:  3,
+		MaxPages: maxModelPages,
+		ListPage: list,
+		CardID:   func(id string) string { return id },
+		Detail: func(ctx context.Context, id string) (models.Scene, error) {
+			scene, err := s.fetchDetailScene(ctx, studioURL, id)
+			if err != nil {
+				return models.Scene{
+					ID:        id,
+					SiteID:    siteID,
+					StudioURL: studioURL,
+					URL:       fmt.Sprintf("%s/en/update/%s", s.base, id),
+					ScrapedAt: time.Now().UTC(),
+				}, err
+			}
+			return scene, nil
+		},
+	})
 }
 
 // modelPagePathRe splits a model URL into its id and slug. The canonical form
@@ -231,123 +164,32 @@ func (s *Scraper) modelPageURL(studioURL string, page int) string {
 	return fmt.Sprintf("%s/en/model/%s/%d/%s", s.base, m[1], page, m[3])
 }
 
-// maxModelPages bounds the model walk. No performer on the site is near this.
+// maxModelPages bounds every walk. No performer on the site is near this.
 const maxModelPages = 100
 
-// runIDList walks a model's listing pages, extracts all update IDs, and fetches
-// detail pages via a worker pool. It used to fetch exactly one page, so a
-// performer with more scenes than a page holds lost the remainder.
+// runIDList walks a model's listing pages and fetches each unknown update's
+// detail page.
 func (s *Scraper) runIDList(ctx context.Context, studioURL string, pageURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	var ids []string
-	seen := make(map[string]bool)
-	for page := 1; page <= maxModelPages; page++ {
+	s.crawl(ctx, studioURL, opts, out, func(ctx context.Context, page int) (scraper.CrawlPage[string], error) {
 		u := pageURL
 		if page > 1 {
 			if u = s.modelPageURL(studioURL, page); u == "" {
-				break
-			}
-			if !scraper.Pace(ctx, opts.Delay) {
-				return
+				return scraper.CrawlPage[string]{}, nil
 			}
 		}
 		scraper.Debugf(1, "maturefetish: fetching model page %d (%s)", page, u)
-
 		body, err := s.fetch(ctx, u)
 		if err != nil {
-			if page == 1 {
-				select {
-				case out <- scraper.Error(err):
-				case <-ctx.Done():
-				}
-				return
-			}
 			// Past the last page the site answers 404 with its "Resource not
 			// found" shell, which ends the listing rather than failing it.
 			var se *httpx.StatusError
-			if !errors.As(err, &se) || se.StatusCode != http.StatusNotFound {
-				select {
-				case out <- scraper.Error(err):
-				case <-ctx.Done():
-				}
+			if page > 1 && errors.As(err, &se) && se.StatusCode == http.StatusNotFound {
+				return scraper.CrawlPage[string]{}, nil
 			}
-			break
+			return scraper.CrawlPage[string]{}, err
 		}
-
-		fresh := 0
-		for _, id := range parseListingIDs(body) {
-			if seen[id] {
-				continue
-			}
-			seen[id] = true
-			fresh++
-			ids = append(ids, id)
-		}
-		if fresh == 0 {
-			break
-		}
-	}
-
-	if len(ids) == 0 {
-		return
-	}
-
-	select {
-	case out <- scraper.Progress(len(ids)):
-	case <-ctx.Done():
-		return
-	}
-
-	work := make(chan string, opts.Workers)
-	var wg sync.WaitGroup
-
-	for i := 0; i < opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for updateID := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, ferr := s.fetchDetailScene(ctx, studioURL, updateID)
-				if ferr != nil {
-					select {
-					case out <- scraper.Error(ferr):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	cancelled := false
-	for _, uid := range ids {
-		if opts.KnownIDs[uid] {
-			scraper.Debugf(1, "maturefetish: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			break
-		}
-		select {
-		case work <- uid:
-		case <-ctx.Done():
-			cancelled = true
-		}
-		if cancelled {
-			break
-		}
-	}
-
-	close(work)
-	wg.Wait()
+		return scraper.CrawlPage[string]{Cards: parseListingIDs(body)}, nil
+	})
 }
 
 func (s *Scraper) fetch(ctx context.Context, url string) ([]byte, error) {
@@ -375,7 +217,7 @@ func (s *Scraper) fetchDetailScene(ctx context.Context, studioURL string, update
 
 	scene := models.Scene{
 		ID:          updateID,
-		SiteID:      "maturefetish",
+		SiteID:      siteID,
 		StudioURL:   studioURL,
 		Title:       d.title,
 		URL:         url,
