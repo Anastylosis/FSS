@@ -307,3 +307,60 @@ func TestListScenes_modelPageWithNoCardsIsReported(t *testing.T) {
 		t.Errorf("classified as %v, want FailureParse", k)
 	}
 }
+
+// A stored scene on a model page ends the walk after the page, so the new
+// scenes listed after it are still sent.
+func TestListScenes_modelPageKnownSceneFinishesThePage(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, listingHTML)
+	}))
+	defer ts.Close()
+
+	s := New(SiteConfig{
+		ID: "spartavideo", SiteBase: ts.URL, Studio: "Sparta Video",
+		MatchRe: regexp.MustCompile(`.*`),
+	})
+	ch, _ := s.ListScenes(context.Background(), ts.URL+"/models/Sophie-Strauss.html", scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "spartavideo", ID: "MilitaryMania-5"}: true},
+	})
+	var ids []string
+	var stopped bool
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			ids = append(ids, r.Scene.ID)
+		case scraper.KindStoppedEarly:
+			stopped = true
+		case scraper.KindError:
+			t.Errorf("error: %v", r.Err)
+		}
+	}
+	if len(ids) != 2 || !stopped {
+		t.Errorf("scenes=%v stopped=%v, want the 2 later scenes and a stop", ids, stopped)
+	}
+}
+
+// The catalogue is never empty, so a first page with no cards means the
+// markup changed.
+func TestListScenes_emptyCatalogueIsAParseError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, emptyHTML)
+	}))
+	defer ts.Close()
+
+	s := New(SiteConfig{
+		ID: "spartavideo", SiteBase: ts.URL, Studio: "Sparta Video",
+		MatchRe: regexp.MustCompile(`.*`),
+	})
+	ch, _ := s.ListScenes(context.Background(), ts.URL+"/studio/", scraper.ListOpts{})
+	var errs []error
+	for r := range ch {
+		if r.Kind == scraper.KindError {
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Errorf("errors = %v, want one parse error", errs)
+	}
+}

@@ -57,7 +57,7 @@ var modelSlugRe = lazyre.New(`/models/([^/?#]+)`)
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -141,8 +141,6 @@ type modelDataResponse struct {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	if m := modelSlugRe.FindStringSubmatch(studioURL); m != nil {
 		scraper.Debugf(1, "%s: detected model page: %s", s.cfg.ID, m[1])
 		s.scrapeModelPage(ctx, m[1], studioURL, opts, out)
@@ -177,7 +175,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return scraper.PageResult{
 			Scenes: scenes,
 			Total:  contents.Total,
-			Done:   page >= contents.TotalPages,
+			// A payload without total_pages must not read as "last page":
+			// then an empty page is the end.
+			Done:         contents.TotalPages > 0 && page >= contents.TotalPages,
+			ExpectScenes: true,
 		}, nil
 	})
 }
@@ -189,6 +190,9 @@ func (s *Scraper) scrapeModelPage(ctx context.Context, slug, studioURL string, o
 		case out <- scraper.Error(err):
 		case <-ctx.Done():
 		}
+		return
+	}
+	if !scraper.Pace(ctx, opts.Delay) {
 		return
 	}
 
@@ -230,20 +234,23 @@ func (s *Scraper) scrapeModelPage(ctx context.Context, slug, studioURL string, o
 		return
 	}
 
+	hitKnown := false
 	for _, sc := range scenes {
-		id := strconv.Itoa(sc.ID)
-		if opts.KnownIDs[id] {
-			scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.ID, id)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(s.cfg.ID, strconv.Itoa(sc.ID)) {
+			hitKnown = true
+			continue
 		}
 		select {
 		case out <- scraper.Scene(toScene(sc, s.cfg.ID, siteBase, studioURL, s.cfg.Studio, now)):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if hitKnown {
+		scraper.Debugf(1, "%s: model page reached stored scenes, stopping", s.cfg.ID)
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }
