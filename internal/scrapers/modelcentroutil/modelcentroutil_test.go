@@ -371,7 +371,7 @@ func TestListScenesKnownIDs(t *testing.T) {
 		{id: 3, title: "Known", length: 300, date: "2026-04-18 10:00:00"},
 		{id: 4, title: "Old", length: 300, date: "2026-04-17 10:00:00"},
 	}
-	details := map[int]testScene{1: scenes[0], 2: scenes[1]}
+	details := map[int]testScene{1: scenes[0], 2: scenes[1], 4: scenes[3]}
 
 	ts := newTestServer([][]testScene{scenes}, 4, details)
 	defer ts.Close()
@@ -391,11 +391,90 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(results) != 2 {
-		t.Fatalf("got %d scenes, want 2", len(results))
+	if len(results) != 3 {
+		t.Fatalf("got %d scenes, want 3 (the page is finished, the known one skipped)", len(results))
 	}
-	if results[0].ID != "1" || results[1].ID != "2" {
-		t.Errorf("scenes = %v, %v", results[0].ID, results[1].ID)
+	if results[0].ID != "1" || results[1].ID != "2" || results[2].ID != "4" {
+		t.Errorf("scenes = %v, %v, %v", results[0].ID, results[1].ID, results[2].ID)
+	}
+}
+
+func TestListScenesKnownSceneNeedsNoDetailRequest(t *testing.T) {
+	var detailIDs []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if id := q.Get("filter[id][values][0]"); id != "" {
+			detailIDs = append(detailIDs, id)
+			n, _ := strconv.Atoi(id)
+			_, _ = w.Write(detailResponse(testScene{id: n, title: "T", length: 1, date: "2026-01-01 00:00:00"}))
+			return
+		}
+		_, _ = w.Write(listingResponse([]testScene{
+			{id: 1, title: "A", length: 1, date: "2026-01-01 00:00:00"},
+			{id: 2, title: "B", length: 1, date: "2026-01-01 00:00:00"},
+		}, 2))
+	}))
+	defer ts.Close()
+
+	s := New(SiteConfig{SiteID: "test", SiteBase: ts.URL, StudioName: "Test"})
+	s.Client = ts.Client()
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/videos", scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "test", ID: "1"}: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, stopped := testutil.CollectScenesWithStop(t, ch)
+	if !stopped || len(results) != 1 || results[0].ID != "2" {
+		t.Fatalf("stopped = %v, scenes = %v", stopped, results)
+	}
+	if len(detailIDs) != 1 || detailIDs[0] != "2" {
+		t.Errorf("detail requests = %v, want only 2", detailIDs)
+	}
+}
+
+func TestListScenesWithoutTotalWalksToAnEmptyPage(t *testing.T) {
+	page1 := make([]testScene, PerPage)
+	details := map[int]testScene{}
+	for i := range page1 {
+		page1[i] = testScene{id: i + 1, title: "S", length: 1, date: "2026-01-01 00:00:00"}
+		details[i+1] = page1[i]
+	}
+	page2 := []testScene{{id: 500, title: "S", length: 1, date: "2026-01-01 00:00:00"}}
+	details[500] = page2[0]
+
+	ts := newTestServer([][]testScene{page1, page2}, 0, details)
+	defer ts.Close()
+
+	s := New(SiteConfig{SiteID: "test", SiteBase: ts.URL, StudioName: "Test"})
+	s.Client = ts.Client()
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/videos", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(testutil.CollectScenes(t, ch)); got != PerPage+1 {
+		t.Errorf("got %d scenes, want %d: a missing totalCount must not end the walk after page 1", got, PerPage+1)
+	}
+}
+
+func TestListScenesEmptyFirstPageIsAnError(t *testing.T) {
+	ts := newTestServer(nil, 0, nil)
+	defer ts.Close()
+
+	s := New(SiteConfig{SiteID: "test", SiteBase: ts.URL, StudioName: "Test"})
+	s.Client = ts.Client()
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/videos", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs := 0
+	for res := range ch {
+		if res.Kind == scraper.KindError {
+			errs++
+		}
+	}
+	if errs != 1 {
+		t.Errorf("errors = %d, want 1", errs)
 	}
 }
 
@@ -518,14 +597,20 @@ func TestDetailFailureDoesNotAbortTheWalk(t *testing.T) {
 	}
 	scenes, errs := 0, 0
 	for res := range ch {
-		switch res.Kind {
-		case scraper.KindScene:
+		if res.Kind == scraper.KindScene {
 			scenes++
 			if res.Scene.Title == "" {
 				t.Error("a scene without its detail still keeps the listing fields")
 			}
-		case scraper.KindError:
-			errs++
+			if !res.Scene.DetailMissing {
+				t.Error("a scene without its detail is marked detailMissing")
+			}
+			if res.Err != nil {
+				errs++
+			}
+		}
+		if res.Kind == scraper.KindError {
+			t.Errorf("error sent next to its scene: %v", res.Err)
 		}
 	}
 	if scenes != items {
