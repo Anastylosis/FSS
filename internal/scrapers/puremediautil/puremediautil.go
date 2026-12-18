@@ -13,11 +13,13 @@ package puremediautil
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html"
 	"net/http"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -54,7 +56,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.cfg.MatchRe.MatchString(u
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -72,16 +74,19 @@ var (
 var dateLayouts = []string{"Jan 2, 2006", "Jan. 2, 2006", "January 2, 2006"}
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	now := time.Now().UTC()
 
+	if !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	modelURLs, err := s.fetchModelList(ctx)
 	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
+		send(ctx, out, scraper.Error(err))
+		return
+	}
+	if len(modelURLs) == 0 {
+		// The walk is always the whole site, so an empty model index is a changed page.
+		send(ctx, out, scraper.Error(scraper.ParseError(s.cfg.SiteBase+"/tour/models/models.html", errors.New("no model links found"))))
 		return
 	}
 	scraper.Debugf(1, "%s: found %d model pages", s.cfg.ID, len(modelURLs))
@@ -92,51 +97,92 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 	for _, e := range pageErrs {
-		select {
-		case out <- scraper.Error(e):
-		case <-ctx.Done():
+		if !send(ctx, out, scraper.Error(e)) {
 			return
 		}
 	}
 	scraper.Debugf(1, "%s: collected %d unique scenes", s.cfg.ID, len(stubs))
+	if len(stubs) == 0 {
+		if len(pageErrs) == 0 {
+			send(ctx, out, scraper.Error(scraper.ParseError(s.cfg.SiteBase, errors.New("no trailer links on any model page"))))
+		}
+		return
+	}
 
-	select {
-	case out <- scraper.Progress(len(stubs)):
-	case <-ctx.Done():
+	if !send(ctx, out, scraper.Progress(len(stubs))) {
 		return
 	}
 
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.ID, len(stubs), workers)
+	jobs := make(chan *sceneStub)
+	var skippedKnown atomic.Bool
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
-	for _, st := range stubs {
+	for range workers {
 		wg.Add(1)
-		go func(st *sceneStub) {
+		go func() {
 			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				return
-			}
-			if !scraper.Pace(ctx, opts.Delay) {
-				return
-			}
-			scene, err := s.toScene(ctx, studioURL, st, now)
-			if err != nil {
-				select {
-				case out <- scraper.Error(err):
-				case <-ctx.Done():
+			for st := range jobs {
+				if ctx.Err() != nil {
+					continue
 				}
-				return
+				if err := protect(func() { s.handleStub(ctx, studioURL, opts, st, now, out, &skippedKnown) }); err != nil {
+					send(ctx, out, scraper.Error(err))
+				}
 			}
-			select {
-			case out <- scraper.Scene(scene):
-			case <-ctx.Done():
-			}
-		}(st)
+		}()
 	}
+feed:
+	for _, st := range stubs {
+		select {
+		case jobs <- st:
+		case <-ctx.Done():
+			break feed
+		}
+	}
+	close(jobs)
 	wg.Wait()
+
+	if skippedKnown.Load() && ctx.Err() == nil {
+		send(ctx, out, scraper.StoppedEarly())
+	}
+}
+
+func (s *Scraper) handleStub(ctx context.Context, studioURL string, opts scraper.ListOpts, st *sceneStub, now time.Time, out chan<- scraper.SceneResult, skippedKnown *atomic.Bool) {
+	if !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
+	scene, err := s.toScene(ctx, studioURL, st, now)
+	if err != nil {
+		if ctx.Err() == nil {
+			send(ctx, out, scraper.Error(err))
+		}
+		return
+	}
+	if opts.Known(scene.SiteID, scene.ID) {
+		skippedKnown.Store(true)
+		return
+	}
+	send(ctx, out, scraper.Scene(scene))
+}
+
+func send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneResult) bool {
+	select {
+	case out <- r:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// protect turns a panic in fn into an error; scraper.Go only covers its own goroutine.
+func protect(fn func()) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("scraper panicked: %v", r)
+		}
+	}()
+	fn()
+	return nil
 }
 
 type sceneStub struct {
@@ -189,6 +235,13 @@ func (s *Scraper) collectScenes(ctx context.Context, workers int, modelURLs []st
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
+			defer func() {
+				if r := recover(); r != nil {
+					mu.Lock()
+					errs = append(errs, fmt.Errorf("model page %s: scraper panicked: %v", modelURL, r))
+					mu.Unlock()
+				}
+			}()
 			body, err := s.get(ctx, modelURL)
 			if err != nil {
 				if ctx.Err() == nil {

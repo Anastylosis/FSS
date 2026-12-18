@@ -338,10 +338,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	now := time.Now().UTC()
 	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[sceneItem]{
-		SiteID:   s.cfg.ID,
-		Workers:  4,
-		MaxPages: maxListingPages,
-		CardID:   func(it sceneItem) string { return it.id },
+		SiteID:        s.cfg.ID,
+		Workers:       4,
+		MaxPages:      maxListingPages,
+		ClampsPastEnd: true,
+		CardID:        func(it sceneItem) string { return it.id },
 		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[sceneItem], error) {
 			pageURL := lc.pageURL(s.cfg.SiteBase, s.cfg.TourPrefix, page)
 			scraper.Debugf(1, "%s: fetching listing page %d (%s)", s.cfg.ID, page, pageURL)

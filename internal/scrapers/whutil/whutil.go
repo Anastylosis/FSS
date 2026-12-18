@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -54,108 +53,40 @@ type detailResponse struct {
 	MainImage        string `json:"main_image"`
 }
 
+// Run walks the whole catalogue synchronously and closes out.
 func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
-	if opts.Workers <= 0 {
-		opts.Workers = 3
-	}
-
-	work := make(chan listItem, opts.Workers)
-	var wg sync.WaitGroup
-	for i := 0; i < opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene := s.toScene(item, studioURL)
-				s.enrichDetail(ctx, &scene, item.SetID)
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listItem]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 3,
+		CardID:  func(it listItem) string { return it.SetID },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listItem], error) {
+			var lr listResponse
+			if err := s.fetchJSON(ctx, fmt.Sprintf("%sset/list?page=%d", s.cfg.APIBase, page), &lr); err != nil {
+				return scraper.CrawlPage[listItem]{}, err
+			}
+			all := flattenItems(lr.Latest)
+			// Coming-soon items have no detail page yet.
+			var cards []listItem
+			for _, it := range all {
+				if it.CSRibbon != 1 {
+					cards = append(cards, it)
 				}
 			}
-		}()
-	}
-
-	sentTotal := false
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			break
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			break
-		}
-
-		scraper.Debugf(1, "%s: fetching page %d", s.cfg.SiteID, page)
-
-		u := fmt.Sprintf("%sset/list?page=%d", s.cfg.APIBase, page)
-		var lr listResponse
-		if err := s.fetchJSON(ctx, u, &lr); err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			break
-		}
-
-		items := flattenItems(lr.Latest)
-		if len(items) == 0 {
-			break
-		}
-
-		if !sentTotal {
-			sentTotal = true
-			total := ParseCount(lr.Count)
-			if total > 0 {
-				scraper.Debugf(1, "%s: %d total scenes", s.cfg.SiteID, total)
-				select {
-				case out <- scraper.Progress(total):
-				case <-ctx.Done():
-				}
-			}
-		}
-
-		hitKnown := false
-		for _, item := range items {
-			if item.CSRibbon == 1 {
-				continue
-			}
-			if opts.KnownIDs[item.SetID] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, item.SetID)
-				hitKnown = true
-				break
-			}
-			select {
-			case work <- item:
-			case <-ctx.Done():
-				hitKnown = true
-			}
-			if ctx.Err() != nil {
-				break
-			}
-		}
-		if hitKnown {
-			if opts.KnownIDs != nil {
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-			}
-			break
-		}
-
-		if lr.Pages > 0 && page >= lr.Pages {
-			break
-		}
-	}
-
-	close(work)
-	wg.Wait()
+			return scraper.CrawlPage[listItem]{
+				Cards:        cards,
+				Raw:          len(all),
+				Total:        ParseCount(lr.Count),
+				Done:         len(all) > 0 && lr.Pages > 0 && page >= lr.Pages,
+				ExpectScenes: true,
+			}, nil
+		},
+		Detail: func(ctx context.Context, it listItem) (models.Scene, error) {
+			scene := s.toScene(it, studioURL)
+			return scene, s.enrichDetail(ctx, &scene, it.SetID)
+		},
+	})
 }
 
 func (s *Scraper) toScene(item listItem, studioURL string) models.Scene {
@@ -179,11 +110,11 @@ func (s *Scraper) toScene(item listItem, studioURL string) models.Scene {
 	return scene
 }
 
-func (s *Scraper) enrichDetail(ctx context.Context, scene *models.Scene, setID string) {
+func (s *Scraper) enrichDetail(ctx context.Context, scene *models.Scene, setID string) error {
 	u := s.cfg.APIBase + "set/data?setid=" + setID
 	var dr detailResponse
 	if err := s.fetchJSON(ctx, u, &dr); err != nil {
-		return
+		return fmt.Errorf("detail %s: %w", setID, err)
 	}
 	dur := dr.VideoDurationMin*60 + dr.VideoDurationSec
 	if dur > 0 {
@@ -195,6 +126,7 @@ func (s *Scraper) enrichDetail(ctx context.Context, scene *models.Scene, setID s
 	if dr.MainImage != "" {
 		scene.Thumbnail = dr.MainImage
 	}
+	return nil
 }
 
 func (s *Scraper) absURL(path string) string {

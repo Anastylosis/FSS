@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -23,6 +22,8 @@ import (
 // maxPages bounds the creator walk. No creator on the site is near this many
 // pages; it is a backstop against an API that never reports an end.
 const maxPages = 500
+
+const siteID = "yourvids"
 
 type Scraper struct {
 	client  *http.Client
@@ -115,7 +116,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 		return nil, fmt.Errorf("cannot extract creator slug from %q", studioURL)
 	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, slug, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, slug, opts, out) })
 	return out, nil
 }
 
@@ -162,151 +163,34 @@ type apiVideo struct {
 
 // ---- runner ----
 
+// run never sets ExpectScenes: a marketplace creator with no videos yet is a
+// legitimate, empty storefront.
 func (s *Scraper) run(ctx context.Context, studioURL, slug string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 3
-	}
-
-	var allVideos []apiVideo
-	stoppedEarly := false
-
-	// The API ends the walk with has_more=false, but it has been seen to
-	// return an empty page while still claiming more — and an endpoint that
-	// ignored `page` would echo page 1 forever. A page yielding no id the walk
-	// has not already collected ends it; maxPages is the backstop.
-	seen := map[string]bool{}
-	for page := 1; page <= maxPages; page++ {
-		if ctx.Err() != nil {
-			return
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return
-		}
-		scraper.Debugf(1, "yourvids: fetching page %d", page)
-
-		apiURL := fmt.Sprintf("%s/api/creators/%s/videos?page=%d&sort=newest", s.apiBase, slug, page)
-		resp, err := s.fetchAPI(ctx, apiURL)
-		if err != nil {
-			if page == 1 {
-				err = notACreator(slug, err)
-			}
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			return
-		}
-
-		if page == 1 && resp.Data.Pagination.Total > 0 {
-			select {
-			case out <- scraper.Progress(resp.Data.Pagination.Total):
-			case <-ctx.Done():
-				return
-			}
-		}
-
-		hitKnown := false
-		fresh := 0
-		for _, v := range resp.Data.Videos {
-			id := strconv.Itoa(v.ID)
-			if seen[id] {
-				continue
-			}
-			seen[id] = true
-			fresh++
-			if opts.KnownIDs[id] {
-				hitKnown = true
-				stoppedEarly = true
-				break
-			}
-			allVideos = append(allVideos, v)
-		}
-		if fresh == 0 {
-			scraper.Debugf(1, "yourvids: page %d added no new video, stopping", page)
-			break
-		}
-
-		if hitKnown || !resp.Data.Pagination.HasMore {
-			break
-		}
-	}
-
-	// Workers never touch out: run closes it on return, and a worker still
-	// sending after a cancellation would panic.
-	type detailResult struct {
-		video       apiVideo
-		description string
-		tags        []string
-		err         error
-	}
-
-	work := make(chan apiVideo, workers)
-	results := make(chan detailResult, workers)
-
-	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for v := range work {
-				if ctx.Err() != nil {
-					return
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[apiVideo]{
+		SiteID:   siteID,
+		Workers:  3,
+		MaxPages: maxPages,
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[apiVideo], error) {
+			apiURL := fmt.Sprintf("%s/api/creators/%s/videos?page=%d&sort=newest", s.apiBase, slug, page)
+			resp, err := s.fetchAPI(ctx, apiURL)
+			if err != nil {
+				if page == 1 {
+					err = notACreator(slug, err)
 				}
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				desc, tags, derr := s.fetchDetail(ctx, v.VideoURL)
-				select {
-				case results <- detailResult{video: v, description: desc, tags: tags, err: derr}:
-				case <-ctx.Done():
-					return
-				}
+				return scraper.CrawlPage[apiVideo]{}, err
 			}
-		}()
-	}
-
-	go func() {
-		for _, v := range allVideos {
-			select {
-			case work <- v:
-			case <-ctx.Done():
-			}
-			if ctx.Err() != nil {
-				break
-			}
-		}
-		close(work)
-		wg.Wait()
-		close(results)
-	}()
-
-	now := time.Now().UTC()
-	for dr := range results {
-		if dr.err != nil {
-			select {
-			case out <- scraper.Error(dr.err):
-			case <-ctx.Done():
-				return
-			}
-		}
-		scene := toScene(studioURL, dr.video, dr.description, dr.tags, now)
-		select {
-		case out <- scraper.Scene(scene):
-		case <-ctx.Done():
-			return
-		}
-	}
-
-	if stoppedEarly {
-		scraper.Debugf(1, "yourvids: hit known ID, stopping early")
-		select {
-		case out <- scraper.StoppedEarly():
-		case <-ctx.Done():
-		}
-	}
+			return scraper.CrawlPage[apiVideo]{
+				Cards: resp.Data.Videos,
+				Total: resp.Data.Pagination.Total,
+				Done:  !resp.Data.Pagination.HasMore,
+			}, nil
+		},
+		CardID: func(v apiVideo) string { return strconv.Itoa(v.ID) },
+		Detail: func(ctx context.Context, v apiVideo) (models.Scene, error) {
+			desc, tags, err := s.fetchDetail(ctx, v.VideoURL)
+			return toScene(studioURL, v, desc, tags, time.Now().UTC()), err
+		},
+	})
 }
 
 // notACreator turns the 404 a viewer account produces into an error that says
@@ -422,7 +306,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, videoURL string) (description
 func toScene(studioURL string, v apiVideo, description string, tags []string, now time.Time) models.Scene {
 	scene := models.Scene{
 		ID:          strconv.Itoa(v.ID),
-		SiteID:      "yourvids",
+		SiteID:      siteID,
 		StudioURL:   studioURL,
 		Title:       v.Title,
 		URL:         v.VideoURL,

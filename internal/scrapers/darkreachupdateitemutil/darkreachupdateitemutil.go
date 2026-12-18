@@ -79,7 +79,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -207,8 +207,6 @@ func (s *Scraper) listingURL(page int) string {
 var modelSlugRe = lazyre.New(`/models/([^_/.]+?)(?:\.html)?$`)
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	if modelSlugRe.MatchString(studioURL) {
 		scraper.Debugf(1, "%s: detected model page", s.cfg.ID)
 		s.scrapeModelPage(ctx, studioURL, opts, out)
@@ -226,7 +224,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 		items := parseListing(body)
 		if len(items) == 0 {
-			return scraper.PageResult{}, nil
+			return scraper.PageResult{ExpectScenes: true}, nil
 		}
 
 		total := estimateTotal(body, len(items))
@@ -274,19 +272,23 @@ func (s *Scraper) scrapeModelPage(ctx context.Context, studioURL string, opts sc
 		return
 	}
 
+	hitKnown := false
 	for _, item := range items {
-		if opts.KnownIDs[item.id] {
-			scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.ID, item.id)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(s.cfg.ID, item.id) {
+			hitKnown = true
+			continue
 		}
 		select {
 		case out <- scraper.Scene(item.toScene(s.cfg.ID, s.cfg.SiteBase, studioURL, s.cfg.Studio, now)):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if hitKnown {
+		scraper.Debugf(1, "%s: model page reached stored scenes, stopping", s.cfg.ID)
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

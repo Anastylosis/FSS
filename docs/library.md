@@ -34,6 +34,13 @@ import _ "github.com/Anastylosis/FSS/scrapers/all"  // registers all scrapers
 
 This is all you need to populate the registry for scraping from external code.
 
+Each public package has runnable examples in its `example_test.go`. `go test`
+verifies their output, so they stay current, and pkg.go.dev renders them under
+each package's "Examples" heading
+(for instance [`scraper`](https://pkg.go.dev/github.com/Anastylosis/FSS/scraper#pkg-examples) and
+[`match`](https://pkg.go.dev/github.com/Anastylosis/FSS/match#pkg-examples)). They run offline. The sections below
+explain behaviour and point to the matching example instead of repeating it.
+
 ## Quick Start — Scraping
 
 ```go
@@ -74,49 +81,12 @@ func main() {
 
 ## Quick Start — Matching & Merging
 
-Load FSS JSON output files and match filenames against them (no scraper registration needed).
-
-```go
-package main
-
-import (
-	"fmt"
-	"time"
-
-	"github.com/Anastylosis/FSS/match"
-)
-
-func main() {
-	// Load scenes from FSS JSON files (produced by `fss scrape`).
-	scenes, err := match.LoadJSONDir("./data")
-	if err != nil {
-		panic(err)
-	}
-
-	// Build a title index.
-	idx := match.BuildIndex(scenes)
-
-	// Match a filename (duration in seconds, 0 = unknown).
-	result := idx.Match("Fostering the Bully.mp4", 605.0)
-
-	switch result.Confidence {
-	case match.MatchExact:
-		fmt.Println("Exact match:", result.Scenes[0].Title)
-	case match.MatchSubstring:
-		fmt.Println("Substring match:", result.Scenes[0].Title)
-	case match.MatchAmbiguous:
-		fmt.Printf("Ambiguous: %d candidates\n", result.Candidates)
-	case match.MatchNone:
-		fmt.Println("No match")
-	}
-
-	// Merge cross-site scenes into a single metadata record.
-	if result.Confidence == match.MatchExact || result.Confidence == match.MatchSubstring {
-		merged := match.MergeScenes(result.Scenes, time.Time{})
-		fmt.Println(merged.Title, merged.URLs, merged.Performers)
-	}
-}
-```
+Load FSS JSON output files and match filenames against them; no scraper
+registration is needed. The runnable versions are
+[`ExampleSceneIndex_Match`](https://pkg.go.dev/github.com/Anastylosis/FSS/match#example-SceneIndex.Match) and
+[`ExampleMergeScenes`](https://pkg.go.dev/github.com/Anastylosis/FSS/match#example-MergeScenes), and the
+[Matching & Merging](#matching--merging-match) section below shows the loading
+calls (`LoadJSONDir`, `LoadJSONFiles`) and the result handling.
 
 ## Cost of `scrapers/all`
 
@@ -153,6 +123,8 @@ _ "github.com/Anastylosis/FSS/internal/scrapers/clips4sale"
 ```
 
 ## Registry API
+
+Runnable: [`scrapers/all`](https://pkg.go.dev/github.com/Anastylosis/FSS/scrapers/all#example-package) looks a scraper up by URL and by ID without making a request.
 
 After importing `scrapers/all`, the registry is populated and these functions work:
 
@@ -303,6 +275,10 @@ The channel is always closed when the scraper finishes (or is cancelled via cont
 
 ### Surviving panics
 
+Runnable: [`ExampleGo`](https://pkg.go.dev/github.com/Anastylosis/FSS/scraper#example-Go) and, for a complete
+scraper built on `Go` and `Paginate` against a test server,
+[`ExampleStudioScraper`](https://pkg.go.dev/github.com/Anastylosis/FSS/scraper#example-StudioScraper).
+
 A panic in a scraper goroutine terminates the whole process, not just that scrape. `scraper.Go(ctx, out, fn)`
 runs `fn` in a goroutine, closes `out` when it returns, and turns a panic into a `KindError` result
 (`scraper panicked: <value>`, classified `FailureUnknown`, so the traversal counts as incomplete). The send
@@ -320,6 +296,8 @@ those are not covered. `scraper.Paginate` applies the same recovery to its page 
 reported as `page N: scraper panicked: ...` and ends the walk like any other callback error.
 
 ### Classifying errors
+
+Runnable: [`ExampleClassify`](https://pkg.go.dev/github.com/Anastylosis/FSS/scraper#example-Classify).
 
 A `KindError` result is non-fatal, but not every one of them means data went missing.
 `scraper.Classify` sorts them into a `FailureKind`:
@@ -398,6 +376,8 @@ no scenes, an incremental run leaves the store as it was, and `--full`/`--refres
 
 ### Listing walks with a detail pool (`Crawl`)
 
+Runnable with in-memory callbacks: [`ExampleCrawl`](https://pkg.go.dev/github.com/Anastylosis/FSS/scraper#example-Crawl).
+
 `scraper.Paginate` suits a walk whose page callback returns finished scenes. When each
 listing card needs its own detail page, use `scraper.Crawl`: it walks the listing and feeds
 each card to a pool of detail workers, streaming page by page. It is generic over the
@@ -457,9 +437,12 @@ What `Crawl` does, so the callbacks need not:
   `MaxPages` and a listing error. So does a repeat, with `Paginate`'s rule: a page whose
   ordered card IDs equal those of one of the last few pages, a CMS clamping past-the-end
   pages or ignoring the page number. A page of only cards seen before, in another order or
-  mixed differently, is no repeat and the walk goes on. A repeat after the walk has handled
-  at least `Total` distinct cards (the first `Total` given) ends quietly; otherwise a
-  `[warn]` line names it, as in `Paginate`.
+  mixed differently, is no repeat and the walk goes on. A repeat prints a
+  `[warn]` line, as in `Paginate`, unless the scraper sets `ClampsPastEnd`: a listing that
+  answers page numbers past its end with its last page again. A page identical to the
+  previous one then ends the walk quietly; a repeat of an older page (A,B,A) still warns.
+  A one-page listing that clamps repeats page 1 on page 2, which looks the same as a site
+  ignoring the page number, so under the flag it is quiet too. `Total` plays no part.
 - **Cards that stop parsing.** A page with raw cards but no usable card is walked past, but
   several such pages in a row end the walk with a `ParseError` ("pages in a row held cards
   but none could be parsed"): the card wrapper still matches and the card parser no longer
@@ -479,6 +462,8 @@ in listing order. `Crawl` blocks until the walk and every worker are done, and d
 `out`; run it under `scraper.Go`, or `defer close(out)` in the scraper's `run`.
 
 ## The Scene Model
+
+Runnable: [`ExampleScene_AddPrice`](https://pkg.go.dev/github.com/Anastylosis/FSS/models#example-Scene.AddPrice) builds a scene, records two prices and reads `LowestPrice`.
 
 `models.Scene` has everything a scraper can extract. Fields vary by site — only `ID`, `SiteID`, `Title`, `URL`, and `ScrapedAt` are guaranteed.
 
@@ -528,7 +513,7 @@ All scrapers respect `ctx.Done()` on every page fetch and channel send — every
 
 ## Matching & Merging (`match`)
 
-The `match` package provides filename-to-title matching and cross-site scene merging — the same engine used by `fss stash import` and `fss identify`.
+The `match` package provides filename-to-title matching and cross-site scene merging — the same engine used by `fss stash import` and `fss identify`. Runnable: [`ExampleSceneIndex_Match`](https://pkg.go.dev/github.com/Anastylosis/FSS/match#example-SceneIndex.Match), [`ExampleMergeScenes`](https://pkg.go.dev/github.com/Anastylosis/FSS/match#example-MergeScenes), [`ExampleNormalize`](https://pkg.go.dev/github.com/Anastylosis/FSS/match#example-Normalize).
 
 ```go
 import "github.com/Anastylosis/FSS/match"
@@ -587,7 +572,7 @@ competing values as `"siteID: value"`.
 
 ## NFO Generation (`nfo`)
 
-The `nfo` package generates Kodi-style `.nfo` XML files from merged scene metadata.
+The `nfo` package generates Kodi-style `.nfo` XML files from merged scene metadata. Runnable: [`ExampleMarshal`](https://pkg.go.dev/github.com/Anastylosis/FSS/nfo#example-Marshal) prints the XML for a merged scene.
 
 ```go
 import "github.com/Anastylosis/FSS/nfo"
@@ -601,7 +586,7 @@ os.WriteFile("scene.nfo", data, 0o644)
 
 ## Identify (`identify`)
 
-The `identify` package scans a directory of video files, matches them against an FSS scene index, and optionally writes `.nfo` sidecar files.
+The `identify` package scans a directory of video files, matches them against an FSS scene index, and optionally writes `.nfo` sidecar files. Runnable: [`ExampleRun`](https://pkg.go.dev/github.com/Anastylosis/FSS/identify#example-Run) does a dry run over a temporary directory.
 
 ```go
 import "github.com/Anastylosis/FSS/identify"
@@ -685,7 +670,7 @@ identity only: the URL passed to a scraper must stay as the operator typed it,
 because http-only sites exist.
 
 
-The `output` package writes FSS-format JSON and CSV files, and provides URL-to-filename slugification.
+The `output` package writes FSS-format JSON and CSV files, and provides URL-to-filename slugification. Runnable: [`ExampleSlugify`](https://pkg.go.dev/github.com/Anastylosis/FSS/output#example-Slugify), [`ExampleWriteCSV`](https://pkg.go.dev/github.com/Anastylosis/FSS/output#example-WriteCSV) and [`ExampleEscapeCSVFormula`](https://pkg.go.dev/github.com/Anastylosis/FSS/output#example-EscapeCSVFormula).
 
 ```go
 import (
@@ -732,7 +717,8 @@ builder so a new column cannot bypass it.
 
 The `parseutil` package exposes the parsing primitives FSS's own scrapers
 share. Public so external callers can reuse the same logic — the helpers
-are stable enough that duplicating them would just diverge.
+are stable enough that duplicating them would just diverge. Runnable
+examples for each helper are on [pkg.go.dev](https://pkg.go.dev/github.com/Anastylosis/FSS/parseutil#pkg-examples).
 
 ```go
 import "github.com/Anastylosis/FSS/parseutil"
@@ -771,3 +757,54 @@ The duration parsers return 0 for empty or unparseable input.
 words containing `st`/`nd`/`rd`/`th` (e.g. `"northwest"`) are safe.
 `OpenGraph` returns a non-nil empty map when no tags are present;
 repeated `og:foo` tags collapse to the last occurrence in source order.
+
+## API stability
+
+The public packages are the eight in the table above: `scrapers/all`, `scraper`,
+`models`, `match`, `output`, `parseutil`, `nfo` and `identify`. Nothing under
+`internal/` is part of the API, however useful it looks: those packages (every
+site scraper, `httpx`, the stores, `mediafetch`) are unimportable from another
+module and change without notice. The same goes for the `fss` command's own
+packages.
+
+fss is a command-line tool first and a library second. The library is kept
+small and changes are additive where possible, but the exported API is not
+frozen. A change that would break an importer's build is called out in the
+release notes for the release that carries it. Pin a release tag rather than
+`@latest` if you depend on a particular shape, and read the notes when you
+upgrade.
+
+The exported API of the public packages is recorded in the `api/` directory, so
+every change to it shows up as a diff in the commit that makes it.
+
+Two things are deliberately outside that: which scrapers are registered, and
+what they return. Sites are added, renamed and retired, and a scraper's
+`ID()` and URL patterns follow the site, so look scrapers up with
+`scraper.ForURL` rather than relying on a fixed list.
+
+## Dependency cost
+
+What an import pulls into your build, by package. This was checked with
+`go list -deps`; no test pins it, so re-check it when it matters.
+
+- `scraper`, `models`, `output` and `parseutil` use only the standard library
+  and this module. In particular `scraper` does not import `internal/httpx`
+  (the check that classifies errors is structural for that reason), the stores
+  or any scraper.
+- `match`, `nfo` and `identify` also depend on `internal/mediafetch`, the
+  hardened image downloader, which brings in the shared HTTP client and with it
+  `utls` and the compression libraries it needs (brotli, zstd). Importing
+  `match` alone is enough to pull them in.
+- `scrapers/all` adds everything the scrapers need on top: the HTTP client's
+  dependencies as above, a YAML parser and the XDG directory lookup (the
+  Stashbox scraper reads the user's config), and the `golang.org/x` modules
+  they use.
+- The SQLite driver (`modernc.org/sqlite`) is **not** pulled in by any of the
+  eight public packages. It belongs to the store, which is internal.
+
+If you write your own scraper and only need the registry, the `scraper`
+interface and the `models.Scene` type, import `scraper` and `models` and skip
+`scrapers/all`: the build then has no third-party modules at all. See
+[`ExampleStudioScraper`](https://pkg.go.dev/github.com/Anastylosis/FSS/scraper#example-StudioScraper) for a scraper
+written that way, and [Cost of `scrapers/all`](#cost-of-scrapersall) for
+measured binary sizes.

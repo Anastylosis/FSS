@@ -75,6 +75,14 @@ Move-Item -Force fss.exe "$env:USERPROFILE\bin\fss.exe"
 fss version
 ```
 
+### Windows (Scoop)
+
+A Scoop manifest template ships in the repository (`packaging/scoop/fss.json`), but no bucket
+publishes it yet, so `scoop install fss` does not work today. Once the bucket exists the install
+will be `scoop bucket add <bucket> <url>` then `scoop install fss`, and `scoop update fss` will
+update it. `fss version --update` already recognises a Scoop install and prints that command
+instead of replacing the binary.
+
 ## System package (.deb / .rpm / AUR)
 
 Each release also publishes `.deb` and `.rpm` packages. Download them from the [latest release](https://github.com/Anastylosis/FSS/releases/latest).
@@ -108,6 +116,30 @@ docker run --rm ghcr.io/anastylosis/fss:latest list-scrapers
 ```
 
 See [docker.md](docker.md) for volume conventions, the bind-mount UID gotcha, and a `docker compose` example with Stash.
+
+## Verifying a download
+
+Each release publishes a `SHA256SUMS` file listing the SHA-256 hash of every archive and package. `fss version --update` already checks the download against it. You can check it yourself too:
+
+```bash
+# Linux
+sha256sum --ignore-missing --check SHA256SUMS
+
+# macOS
+shasum -a 256 --ignore-missing -c SHA256SUMS
+```
+
+On Windows, compare `Get-FileHash fss-<tag>-windows-amd64.zip -Algorithm SHA256` with the matching line in `SHA256SUMS`.
+
+A checksum shows that the file arrived intact. It does not show who built it. Each release artifact also carries a SLSA build provenance attestation that names the workflow run and commit that produced it. Check it with the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify fss-<tag>-linux-amd64.tar.gz --owner Anastylosis
+```
+
+A successful check names the workflow and the commit it was built from. Use `--owner`, not `--repo`: the release workflow lives in a shared repository, so a check limited to `Anastylosis/FSS` fails.
+
+**Not signed yet.** `SHA256SUMS` carries no signature, so anyone who can replace a release asset could also replace `SHA256SUMS`. The attestation is the only check on origin for now. The planned Ed25519 signature is described in [SECURITY.md](../SECURITY.md#release-signing).
 
 ## Build from source
 

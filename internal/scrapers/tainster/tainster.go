@@ -18,6 +18,8 @@ import (
 	"github.com/Anastylosis/FSS/scraper"
 )
 
+const siteID = "tainster"
+
 const defaultBase = "https://www.sinx.com"
 
 type Scraper struct {
@@ -36,7 +38,7 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 
 func init() { scraper.Register(New()) }
 
-func (s *Scraper) ID() string { return "tainster" }
+func (s *Scraper) ID() string { return siteID }
 
 func (s *Scraper) Patterns() []string {
 	return []string{
@@ -101,47 +103,93 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	videoPaths := s.resolveVideoPaths(ctx, studioURL, opts, out)
+	videoPaths, failed := s.resolveVideoPaths(ctx, studioURL, opts, out)
 	if len(videoPaths) == 0 {
 		return
 	}
 
-	var items []listingItem
+	now := time.Now().UTC()
+	workers := scraper.WorkerCount(opts, 4)
+	scraper.Debugf(1, "tainster: fetching details with %d workers", workers)
+
+	work := make(chan listingItem)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for item := range work {
+				if !scraper.Pace(ctx, opts.Delay) {
+					return
+				}
+				if !s.sendScene(ctx, item, studioURL, now, out) {
+					return
+				}
+			}
+		}()
+	}
+
+	seen := map[string]bool{}
+	skipped := 0
 	for _, vp := range videoPaths {
 		if ctx.Err() != nil {
-			return
+			break
 		}
-		pageItems := s.collectItems(ctx, vp, opts, out)
-		items = append(items, pageItems...)
+		n, ok := s.walkPath(ctx, vp, opts, out, work, seen, len(videoPaths) == 1)
+		skipped += n
+		failed = failed || !ok
 	}
+	close(work)
+	wg.Wait()
 
-	if len(items) == 0 {
-		return
+	if skipped > 0 && !failed && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
 	}
-	scraper.Debugf(1, "tainster: collected %d items from listing, fetching details", len(items))
+}
 
+// sendScene fetches one card's detail page and sends the scene, reporting
+// false once ctx has ended. A dead detail page costs the date, runtime,
+// description, tags and cast, but the card already names the scene, so it is
+// kept, marked, rather than dropped for an authoritative --full Save to delete.
+func (s *Scraper) sendScene(ctx context.Context, item listingItem, studioURL string, now time.Time, out chan<- scraper.SceneResult) bool {
+	detail, ferr := s.fetchDetail(ctx, item.path)
+	if ctx.Err() != nil {
+		return false
+	}
+	scene := buildScene(item, detail, studioURL, now)
+	res := scraper.Scene(scene)
+	if ferr != nil {
+		res = scraper.SceneWithoutDetail(scene, fmt.Errorf("detail %s: %w", item.id, ferr))
+	}
 	select {
-	case out <- scraper.Progress(len(items)):
+	case out <- res:
 	case <-ctx.Done():
-		return
+		return false
 	}
-
-	s.fetchDetails(ctx, items, studioURL, opts, out)
+	if detail.dateErr != nil {
+		select {
+		case out <- scraper.Error(scraper.ParseError(scene.URL, detail.dateErr)):
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
 }
 
 // resolveVideoPaths returns one or more listing paths that contain video_item cards.
 // For series channels (Party-Hardcore, Mad-Sex-Party), it expands sub-channels first.
-func (s *Scraper) resolveVideoPaths(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) []string {
+func (s *Scraper) resolveVideoPaths(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) (paths []string, failed bool) {
 	u, err := url.Parse(studioURL)
 	if err != nil {
-		return []string{"/videos/all"}
+		return []string{"/videos/all"}, false
 	}
 	host := strings.TrimPrefix(u.Hostname(), "www.")
 
@@ -155,12 +203,12 @@ func (s *Scraper) resolveVideoPaths(ctx context.Context, studioURL string, opts 
 		}
 
 		if girlsRe.MatchString(p) || tagRe.MatchString(p) || videosRe.MatchString(p) {
-			return []string{p}
+			return []string{p}, false
 		}
 		if p != "" && p != "/" {
-			return []string{p}
+			return []string{p}, false
 		}
-		return []string{"/videos/all"}
+		return []string{"/videos/all"}, false
 	}
 
 	if info, ok := subsiteDomains[host]; ok {
@@ -168,20 +216,19 @@ func (s *Scraper) resolveVideoPaths(ctx context.Context, studioURL string, opts 
 		if info.isSeries {
 			return s.expandSeriesChannel(ctx, info.slug, opts, out)
 		}
-		return []string{"/" + info.slug}
+		return []string{"/" + info.slug}, false
 	}
 
-	return []string{"/videos/all"}
+	return []string{"/videos/all"}, false
 }
 
 // expandSeriesChannel walks /channel/{slug}/all pages to collect sub-channel slugs,
 // returning a path per sub-channel for video collection.
-func (s *Scraper) expandSeriesChannel(ctx context.Context, seriesSlug string, opts scraper.ListOpts, out chan<- scraper.SceneResult) []string {
-	var paths []string
+func (s *Scraper) expandSeriesChannel(ctx context.Context, seriesSlug string, opts scraper.ListOpts, out chan<- scraper.SceneResult) (paths []string, failed bool) {
 	page := 1
 	for {
 		if ctx.Err() != nil {
-			return paths
+			return paths, true
 		}
 		pageURL := fmt.Sprintf("%s/channel/%s/all?sort=newest&page=%d", s.baseURL, seriesSlug, page)
 		slugs, lastPage, err := s.fetchSubChannels(ctx, pageURL)
@@ -195,7 +242,7 @@ func (s *Scraper) expandSeriesChannel(ctx context.Context, seriesSlug string, op
 			case out <- scraper.Error(fmt.Errorf("sub-channels page %d: %w", page, err)):
 			case <-ctx.Done():
 			}
-			return paths
+			return paths, true
 		}
 		for _, slug := range slugs {
 			paths = append(paths, "/"+slug)
@@ -206,50 +253,91 @@ func (s *Scraper) expandSeriesChannel(ctx context.Context, seriesSlug string, op
 			break
 		}
 		if !scraper.Pace(ctx, opts.Delay) {
-			return paths
+			return paths, true
 		}
 		page++
 	}
 	scraper.Debugf(1, "tainster: series %s: %d total sub-channels", seriesSlug, len(paths))
-	return paths
+	return paths, false
 }
 
-// collectItems walks a single paginated listing path and returns all video items.
-func (s *Scraper) collectItems(ctx context.Context, basePath string, opts scraper.ListOpts, out chan<- scraper.SceneResult) []listingItem {
-	var items []listingItem
-	page := 1
-	for {
+// walkPath walks one listing path and feeds its unknown cards to the pool. A
+// page holding a known card is finished and is the path's last. It returns how
+// many known cards it skipped and false if the walk ended on an error.
+func (s *Scraper) walkPath(ctx context.Context, basePath string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listingItem, seen map[string]bool, estimate bool) (skipped int, ok bool) {
+	prevKey := ""
+	for page := 1; ; page++ {
 		if ctx.Err() != nil {
-			return items
+			return skipped, false
 		}
 		pageURL := fmt.Sprintf("%s%s?sort=newest&page=%d", s.baseURL, basePath, page)
-		pageItems, lastPage, err := s.fetchListing(ctx, pageURL)
+		lp, err := s.fetchListingPage(ctx, pageURL)
 		if err != nil {
 			var se *httpx.StatusError
 			if page > 1 && errors.As(err, &se) && se.StatusCode == http.StatusNotFound {
 				scraper.Debugf(1, "tainster: listing %s page %d: 404, stopping pagination", basePath, page)
-				break
+				return skipped, true
 			}
 			select {
 			case out <- scraper.Error(fmt.Errorf("listing %s page %d: %w", basePath, page, err)):
 			case <-ctx.Done():
 			}
-			return items
+			return skipped, false
 		}
-		if len(pageItems) == 0 {
-			break
+		if lp.raw == 0 {
+			return skipped, true
 		}
-		items = append(items, pageItems...)
 
-		if lastPage > 0 && page >= lastPage {
-			break
+		// Several paths would need a first page each; one path's pager is enough.
+		if page == 1 && estimate && lp.lastPage > 0 {
+			select {
+			case out <- scraper.Progress(lp.lastPage * len(lp.items)):
+			case <-ctx.Done():
+				return skipped, false
+			}
+		}
+
+		// A site that answers a page past its end with the previous page.
+		ids := make([]string, len(lp.items))
+		for i, it := range lp.items {
+			ids[i] = it.id
+		}
+		key := strings.Join(ids, ",")
+		if key != "" && key == prevKey {
+			scraper.Debugf(1, "tainster: listing %s page %d repeats the previous page, stopping", basePath, page)
+			return skipped, true
+		}
+		prevKey = key
+
+		known := 0
+		for _, it := range lp.items {
+			if seen[it.id] {
+				continue
+			}
+			seen[it.id] = true
+			if opts.Known("tainster", it.id) {
+				known++
+				continue
+			}
+			select {
+			case work <- it:
+			case <-ctx.Done():
+				return skipped, false
+			}
+		}
+		skipped += known
+		if known > 0 {
+			scraper.Debugf(1, "tainster: %s page %d reached stored scenes, stopping", basePath, page)
+			return skipped, true
+		}
+
+		if lp.lastPage > 0 && page >= lp.lastPage {
+			return skipped, true
 		}
 		if !scraper.Pace(ctx, opts.Delay) {
-			return items
+			return skipped, false
 		}
-		page++
 	}
-	return items
 }
 
 // --- listing page ---
@@ -271,10 +359,21 @@ var (
 	lastPageRe  = lazyre.New(`<li\s+class="last-page">\s*<a\s+href="[^"]*">(\d+)</a>`)
 )
 
+type listingPage struct {
+	items    []listingItem
+	raw      int // cards on the page before any was dropped
+	lastPage int
+}
+
 func (s *Scraper) fetchListing(ctx context.Context, rawURL string) ([]listingItem, int, error) {
+	lp, err := s.fetchListingPage(ctx, rawURL)
+	return lp.items, lp.lastPage, err
+}
+
+func (s *Scraper) fetchListingPage(ctx context.Context, rawURL string) (listingPage, error) {
 	body, err := s.fetchPage(ctx, rawURL)
 	if err != nil {
-		return nil, 0, err
+		return listingPage{}, err
 	}
 
 	cards := cardRe.FindAll(body, -1)
@@ -304,7 +403,7 @@ func (s *Scraper) fetchListing(ctx context.Context, rawURL string) ([]listingIte
 		lastPage, _ = strconv.Atoi(string(m[1]))
 	}
 
-	return items, lastPage, nil
+	return listingPage{items: items, raw: len(cards), lastPage: lastPage}, nil
 }
 
 // --- sub-channel listing ---
@@ -367,6 +466,7 @@ type sceneDetail struct {
 	performers  []string
 	price       float64
 	series      string
+	dateErr     error
 }
 
 func (s *Scraper) fetchDetail(ctx context.Context, path string) (sceneDetail, error) {
@@ -387,9 +487,13 @@ func parseDetail(body []byte) sceneDetail {
 	if m := detailDateRe.FindSubmatch(body); m != nil {
 		t, err := time.Parse("2 Jan 2006", string(m[1]))
 		if err != nil {
-			t, _ = time.Parse("2 January 2006", string(m[1]))
+			t, err = time.Parse("2 January 2006", string(m[1]))
 		}
-		d.date = t.UTC()
+		if err != nil {
+			d.dateErr = fmt.Errorf("date %q: %w", m[1], err)
+		} else {
+			d.date = t.UTC()
+		}
 	}
 
 	if m := detailDurRe.FindSubmatch(body); m != nil {
@@ -432,68 +536,6 @@ func parseDetail(body []byte) sceneDetail {
 	return d
 }
 
-// --- worker pool for detail fetching ---
-
-func (s *Scraper) fetchDetails(ctx context.Context, items []listingItem, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	now := time.Now().UTC()
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-	scraper.Debugf(1, "tainster: fetching %d details with %d workers", len(items), workers)
-
-	work := make(chan listingItem, workers)
-	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				// A dead detail page costs the date, runtime, description,
-				// tags and cast — but the listing card already names the
-				// scene, its channel and its thumbnail, so dropping it traded
-				// missing metadata for a missing scene that an authoritative
-				// --full Save would then delete. `buildScene` already falls
-				// back to the card's own title.
-				detail, ferr := s.fetchDetail(ctx, item.path)
-				if ferr != nil {
-					select {
-					case out <- scraper.Error(fmt.Errorf("detail %s: %w", item.id, ferr)):
-					case <-ctx.Done():
-						return
-					}
-				}
-				scene := buildScene(item, detail, studioURL, now)
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	for _, item := range items {
-		if opts.KnownIDs[item.id] {
-			scraper.Debugf(1, "tainster: hit known ID %s, stopping early", item.id)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			break
-		}
-		select {
-		case work <- item:
-		case <-ctx.Done():
-		}
-	}
-	close(work)
-	wg.Wait()
-}
-
 func buildScene(item listingItem, d sceneDetail, studioURL string, now time.Time) models.Scene {
 	title := d.title
 	if title == "" {
@@ -501,7 +543,7 @@ func buildScene(item listingItem, d sceneDetail, studioURL string, now time.Time
 	}
 	scene := models.Scene{
 		ID:          item.id,
-		SiteID:      "tainster",
+		SiteID:      siteID,
 		StudioURL:   studioURL,
 		Title:       title,
 		URL:         defaultBase + item.path,

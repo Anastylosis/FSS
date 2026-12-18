@@ -503,3 +503,55 @@ func TestFilterForURLRefusesToWidenAnUnknownSlug(t *testing.T) {
 		t.Errorf("error classifies as %v, which would let --full delete the catalogue", kind)
 	}
 }
+
+// Page 1 holds three scenes; the catalogue claims six, so a walk that keeps
+// going fetches a second page.
+func runKnownWalk(t *testing.T, opts scraper.ListOpts) (ids []string, stopped bool, pages int) {
+	t.Helper()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"algolia":{"apiKey":"k"}}`))
+			return
+		}
+		pages++
+		_ = json.NewEncoder(w).Encode(AlgoliaResponse{
+			Hits:   []AlgoliaHit{{ClipID: 3, Title: "c"}, {ClipID: 2, Title: "b"}, {ClipID: 1, Title: "a"}},
+			NbHits: 200,
+		})
+	}))
+	defer ts.Close()
+	s := New(SiteConfig{SiteID: "demo", SiteBase: ts.URL, SiteName: "demo", AlgoliaHost: ts.URL})
+	s.Client = ts.Client()
+	out := make(chan scraper.SceneResult, 20)
+	go s.Run(context.Background(), ts.URL+"/en/videos", opts, out)
+	for r := range out {
+		switch r.Kind {
+		case scraper.KindScene:
+			ids = append(ids, r.Scene.ID)
+		case scraper.KindStoppedEarly:
+			stopped = true
+		case scraper.KindError:
+			t.Errorf("unexpected error: %v", r.Err)
+		}
+	}
+	return ids, stopped, pages
+}
+
+func TestRunKnownSceneEndsWalkAfterThePage(t *testing.T) {
+	opts := scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: "demo", ID: "2"}: true}}
+	ids, stopped, pages := runKnownWalk(t, opts)
+	if strings.Join(ids, ",") != "3,1" {
+		t.Errorf("scenes = %v, want 3,1 (known 2 skipped, page finished)", ids)
+	}
+	if !stopped || pages != 1 {
+		t.Errorf("stopped=%v pages=%d, want true and 1", stopped, pages)
+	}
+}
+
+func TestRunKnownLookupUsesStoredSiteID(t *testing.T) {
+	opts := scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: "other", ID: "2"}: true}}
+	ids, stopped, _ := runKnownWalk(t, opts)
+	if len(ids) != 6 || stopped {
+		t.Errorf("scenes=%v stopped=%v: another site's scene must not count as known", ids, stopped)
+	}
+}

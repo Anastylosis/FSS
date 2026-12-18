@@ -75,11 +75,8 @@ func (s *Scraper) Patterns() []string {
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 4
-	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -98,13 +95,11 @@ func (s *Scraper) base(studioURL string) string {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	base := s.base(studioURL)
 
 	if m := modelPathRe.FindStringSubmatch(studioURL); m != nil && m[1] != "models" {
 		scraper.Debugf(1, "%s: scraping model %q", siteID, m[1])
-		s.collect(ctx, studioURL, base, modelPages(m[1]), opts, out)
+		s.collect(ctx, studioURL, base, modelPages(m[1]), false, opts, out)
 		return
 	}
 
@@ -117,7 +112,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	} else {
 		scraper.Debugf(1, "%s: scraping category %s", siteID, id)
 	}
-	s.collect(ctx, studioURL, base, categoryPages(id), opts, out)
+	s.collect(ctx, studioURL, base, categoryPages(id), id == catalogueCategory, opts, out)
 }
 
 func categoryPages(id string) func(page int) string {
@@ -141,79 +136,15 @@ func modelPages(slug string) func(page int) string {
 // a runaway guard, not a limit anyone should reach.
 const maxListingPages = 400
 
-// collect walks a paginated listing, then fetches each scene's detail page for
-// the description and the brand it was published under.
-func (s *Scraper) collect(ctx context.Context, studioURL, base string, pagePath func(int) string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	seen := make(map[string]bool)
-	var entries []listEntry
-
-	for page := 1; page <= maxListingPages; page++ {
-		if ctx.Err() != nil {
-			return
-		}
-		path := pagePath(page)
-		if path == "" {
-			break
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return
-		}
-
-		scraper.Debugf(1, "%s: fetching listing %s", siteID, path)
-		body, err := s.fetch(ctx, base+path)
-		if err != nil {
-			send(ctx, out, scraper.Error(fmt.Errorf("listing page %d: %w", page, err)))
-			return
-		}
-
-		cards := parseCards(string(body))
-		if len(cards) == 0 {
-			if page == 1 {
-				// A first page that fetched cleanly and parsed to nothing is a
-				// template change, not an empty catalogue. Saying so keeps the
-				// traversal non-authoritative rather than letting a --full run
-				// read the silence as a catalogue that vanished.
-				send(ctx, out, scraper.Error(scraper.ParseError(base+path, fmt.Errorf("no scene cards on the first listing page"))))
-			}
-			break
-		}
-
-		added := 0
-		for _, c := range cards {
-			if seen[c.id] {
-				continue
-			}
-			seen[c.id] = true
-			added++
-			entries = append(entries, c)
-		}
-		// Past the last page the CMS re-serves the last one rather than 404ing,
-		// so a page that adds nothing new is the end.
-		if added == 0 {
-			break
-		}
-	}
-
-	if len(entries) == 0 {
-		return
-	}
-
-	scraper.Debugf(1, "%s: %d scenes discovered, fetching details with %d workers", siteID, len(entries), opts.Workers)
-	if !send(ctx, out, scraper.Progress(len(entries))) {
-		return
-	}
-	s.fetchDetails(ctx, studioURL, base, entries, opts, out)
-}
-
-func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, entries []listEntry, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+// collect walks a paginated listing and streams each new card into a pool that
+// fetches its detail page for the description and the brand it was published
+// under. expect marks the unfiltered catalogue, which is never empty.
+func (s *Scraper) collect(ctx context.Context, studioURL, base string, pagePath func(int) string, expect bool, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	work := make(chan listEntry)
 	var wg sync.WaitGroup
-	// LIFO: close(work) ends the workers' range loops, then wg.Wait blocks
-	// until they are gone, so a ctx.Done bail below cannot leak them.
-	defer wg.Wait()
-	defer close(work)
-
-	for i := 0; i < opts.Workers; i++ {
+	workers := scraper.WorkerCount(opts, 4)
+	scraper.Debugf(1, "%s: fetching details with %d workers", siteID, workers)
+	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -221,28 +152,117 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, entr
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				scene := s.buildScene(ctx, studioURL, base, e, out)
-				if !send(ctx, out, scraper.Scene(scene)) {
+				if !s.sendScene(ctx, out, studioURL, base, e) {
 					return
 				}
 			}
 		}()
 	}
 
-	for _, e := range entries {
-		select {
-		case work <- e:
-		case <-ctx.Done():
-			return
+	found := s.discover(ctx, base, pagePath, expect, opts, out, work)
+	close(work)
+	wg.Wait()
+
+	if found > 0 {
+		send(ctx, out, scraper.Progress(found))
+	}
+}
+
+// discover walks the listing pages and returns how many cards it handed to the
+// pool. A known card is skipped without its detail request; the page it is on
+// is finished, then the walk ends.
+func (s *Scraper) discover(ctx context.Context, base string, pagePath func(int) string, expect bool, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listEntry) int {
+	seen := make(map[string]bool)
+	sent := 0
+
+	for page := 1; page <= maxListingPages; page++ {
+		if ctx.Err() != nil {
+			return sent
+		}
+		path := pagePath(page)
+		if path == "" {
+			return sent
+		}
+		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
+			return sent
+		}
+
+		scraper.Debugf(1, "%s: fetching listing %s", siteID, path)
+		body, err := s.fetch(ctx, base+path)
+		if err != nil {
+			send(ctx, out, scraper.Error(fmt.Errorf("listing page %d: %w", page, err)))
+			return sent
+		}
+
+		cards := parseCards(string(body))
+		raw := countCards(string(body))
+		if raw > 0 && len(cards) == 0 {
+			send(ctx, out, scraper.Error(scraper.ParseError(base+path, fmt.Errorf("listing page %d has cards but none could be parsed", page))))
+			return sent
+		}
+		if raw == 0 {
+			if page == 1 && expect {
+				// A first page that fetched cleanly and parsed to nothing is a
+				// template change, not an empty catalogue. Saying so keeps the
+				// traversal non-authoritative rather than letting a --full run
+				// read the silence as a catalogue that vanished.
+				send(ctx, out, scraper.Error(scraper.ParseError(base+path, fmt.Errorf("no scene cards on the first listing page"))))
+			}
+			return sent
+		}
+
+		added, known := 0, 0
+		for _, c := range cards {
+			if seen[c.id] {
+				continue
+			}
+			seen[c.id] = true
+			added++
+			if opts.Known(siteID, c.id) {
+				known++
+				continue
+			}
+			select {
+			case work <- c:
+				sent++
+			case <-ctx.Done():
+				return sent
+			}
+		}
+		if known > 0 {
+			// The listing is newest-first, so a stored scene means the rest of
+			// the walk is stored too; the page itself is finished first.
+			scraper.Debugf(1, "%s: page %d reached stored scenes, stopping", siteID, page)
+			send(ctx, out, scraper.StoppedEarly())
+			return sent
+		}
+		// Past the last page the CMS re-serves the last one rather than 404ing,
+		// so a page that adds nothing new is the end.
+		if added == 0 {
+			return sent
 		}
 	}
+	return sent
+}
+
+// sendScene builds one scene and sends it. A failed detail page keeps the
+// scene the card gave, marked as missing its detail.
+func (s *Scraper) sendScene(ctx context.Context, out chan<- scraper.SceneResult, studioURL, base string, e listEntry) bool {
+	sc, err := s.buildScene(ctx, studioURL, base, e)
+	if ctx.Err() != nil {
+		return false
+	}
+	if err != nil {
+		return send(ctx, out, scraper.SceneWithoutDetail(sc, err))
+	}
+	return send(ctx, out, scraper.Scene(sc))
 }
 
 // buildScene fetches the detail page for the fields the card does not carry.
 // A failed or unparseable detail page costs the description and the brand, not
 // the scene — the card already holds id, title, date, performers and thumb, so
 // dropping it would lose more than it protects.
-func (s *Scraper) buildScene(ctx context.Context, studioURL, base string, e listEntry, out chan<- scraper.SceneResult) models.Scene {
+func (s *Scraper) buildScene(ctx context.Context, studioURL, base string, e listEntry) (models.Scene, error) {
 	sceneURL := base + e.path
 	scene := models.Scene{
 		ID:         e.id,
@@ -259,13 +279,11 @@ func (s *Scraper) buildScene(ctx context.Context, studioURL, base string, e list
 
 	body, err := s.fetch(ctx, sceneURL)
 	if err != nil {
-		send(ctx, out, scraper.Error(fmt.Errorf("detail %s: %w", e.id, err)))
-		return scene
+		return scene, fmt.Errorf("detail %s: %w", e.id, err)
 	}
 	d := parseDetail(string(body))
 	if d.title == "" && d.description == "" && d.site == "" {
-		send(ctx, out, scraper.Error(scraper.ParseError(sceneURL, fmt.Errorf("no scene block on detail page"))))
-		return scene
+		return scene, scraper.ParseError(sceneURL, fmt.Errorf("no scene block on detail page"))
 	}
 	if d.title != "" {
 		scene.Title = d.title
@@ -278,7 +296,7 @@ func (s *Scraper) buildScene(ctx context.Context, studioURL, base string, e list
 	if d.poster != "" {
 		scene.Thumbnail = resolveURL(base, d.poster)
 	}
-	return scene
+	return scene, nil
 }
 
 func (s *Scraper) fetch(ctx context.Context, u string) ([]byte, error) {
@@ -321,6 +339,12 @@ var (
 	anchorRe    = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
 	slugRe      = regexp.MustCompile(`/([^/]+)\.html$`)
 )
+
+// countCards is the number of card wrappers on the page, before any card is
+// dropped; the walk ends on this, not on the parsed count.
+func countCards(body string) int {
+	return max(len(cardSplitRe.Split(body, -1))-1, 0)
+}
 
 func parseCards(body string) []listEntry {
 	chunks := cardSplitRe.Split(body, -1)

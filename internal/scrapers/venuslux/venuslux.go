@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -61,7 +60,7 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -73,59 +72,33 @@ func category(u string) string {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
 	cat := category(studioURL)
 	scraper.Debugf(1, "%s: scraping category %q", siteID, cat)
 	now := time.Now().UTC()
 
-	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		body, err := s.fetch(ctx, fmt.Sprintf("%s/categories/%s_%d_d.html", siteBase, cat, page))
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
-		scenes := parseListing(string(body), studioURL, now)
-		s.enrich(ctx, scenes, opts)
-		return scraper.PageResult{Scenes: scenes}, ctx.Err()
-	})
-}
-
-// enrich adds descriptions. The listing already names the scene, so a detail
-// page that will not load only costs the description.
-func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts) {
-	workers := scraper.WorkerCount(opts, 4)
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(scenes), workers)
-	var wg sync.WaitGroup
-	idx := make(chan int)
-	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := range idx {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				body, err := s.fetch(ctx, scenes[i].URL)
-				if err != nil {
-					scraper.Debugf(1, "%s: detail %s: %v", siteID, scenes[i].URL, err)
-					continue
-				}
-				scenes[i].Description = parseDescription(string(body))
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[models.Scene]{
+		SiteID:  siteID,
+		Workers: 4,
+		CardID:  func(sc models.Scene) string { return sc.ID },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[models.Scene], error) {
+			body, err := s.fetch(ctx, fmt.Sprintf("%s/categories/%s_%d_d.html", siteBase, cat, page))
+			if err != nil {
+				return scraper.CrawlPage[models.Scene]{}, err
 			}
-		}()
-	}
-loop:
-	for i := range scenes {
-		if opts.KnownIDs[scenes[i].ID] {
-			continue
-		}
-		select {
-		case idx <- i:
-		case <-ctx.Done():
-			break loop
-		}
-	}
-	close(idx)
-	wg.Wait()
+			scenes := parseListing(string(body), studioURL, now)
+			return scraper.CrawlPage[models.Scene]{Cards: scenes, Raw: len(cardRe.FindAllStringIndex(string(body), -1))}, nil
+		},
+		// The listing already names the scene, so a failed detail costs the
+		// description only; Crawl keeps the card and reports the error.
+		Detail: func(ctx context.Context, sc models.Scene) (models.Scene, error) {
+			body, err := s.fetch(ctx, sc.URL)
+			if err != nil {
+				return sc, fmt.Errorf("detail %s: %w", sc.URL, err)
+			}
+			sc.Description = parseDescription(string(body))
+			return sc, nil
+		},
+	})
 }
 
 func (s *Scraper) fetch(ctx context.Context, u string) ([]byte, error) {

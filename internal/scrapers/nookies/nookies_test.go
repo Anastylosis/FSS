@@ -784,20 +784,29 @@ func TestRunNewCMSReportsFailedDetails(t *testing.T) {
 	s.runNewCMS(context.Background(), ts.URL+"/videos", "over40handjobs", scraper.ListOpts{Workers: 1}, out)
 	close(out)
 
-	var scenes, transport, parse int
+	var scenes, missing, transport, parse int
 	for r := range out {
 		switch r.Kind {
 		case scraper.KindScene:
 			scenes++
-		case scraper.KindError:
+			if r.Err == nil {
+				continue
+			}
+			if !r.Scene.DetailMissing {
+				t.Errorf("scene %s carries an error but is not marked DetailMissing", r.Scene.ID)
+			}
+			missing++
 			if scraper.Classify(r.Err) == scraper.FailureParse {
 				parse++
 			} else {
 				transport++
 			}
+		case scraper.KindError:
+			t.Errorf("unexpected separate error %v", r.Err)
 		}
 	}
-	if scenes != 1 || transport != 1 || parse != 1 {
-		t.Errorf("scenes = %d, transport = %d, parse = %d, want 1/1/1", scenes, transport, parse)
+	// A failed detail keeps its scene from the listing, marked, with the error.
+	if scenes != 3 || missing != 2 || transport != 1 || parse != 1 {
+		t.Errorf("scenes = %d, missing = %d, transport = %d, parse = %d, want 3/2/1/1", scenes, missing, transport, parse)
 	}
 }

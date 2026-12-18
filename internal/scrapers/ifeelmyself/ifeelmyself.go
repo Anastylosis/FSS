@@ -49,7 +49,7 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -60,8 +60,6 @@ var (
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	if keyword := extractSearchKeyword(studioURL); keyword != "" {
 		s.runSearch(ctx, studioURL, keyword, "", opts, out)
 		return
@@ -86,68 +84,71 @@ func extractSearchKeyword(studioURL string) string {
 	return ""
 }
 
-func (s *Scraper) runPaginated(ctx context.Context, studioURL string, delay time.Duration, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+func (s *Scraper) runPaginated(ctx context.Context, studioURL string, _ time.Duration, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	baseURL := siteBase + "/public/main.php?page=view&mode=all"
 
-	totalSent := false
 	// The listing offsets by film but renders one card per artist, so a film
 	// with several artists pushes the window out of step and the last card of
 	// one page comes back as the first card of the next. Emitting it twice
 	// broke the (ID, SiteID) uniqueness the store keys on.
 	seen := make(map[string]bool)
-	for offset := 0; ; offset += pageSize {
-		if ctx.Err() != nil {
-			return
-		}
-
-		if offset > 0 && !scraper.Pace(ctx, delay) {
-			return
-		}
-		scraper.Debugf(1, "ifeelmyself: fetching page %d", offset)
-
-		pageURL := fmt.Sprintf("%s&offset=%d", baseURL, offset)
-		scenes, err := s.fetchPage(ctx, pageURL, studioURL)
+	known := map[string]bool{}
+	popts := opts
+	popts.KnownIDs = known
+	dry := 0
+	scraper.Paginate(ctx, popts, "ifeelmyself", out, func(ctx context.Context, page int) (scraper.PageResult, error) {
+		pageURL := fmt.Sprintf("%s&offset=%d", baseURL, (page-1)*pageSize)
+		body, err := s.fetchBody(ctx, pageURL)
 		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("offset %d: %w", offset, err)):
-			case <-ctx.Done():
-			}
-			return
+			return scraper.PageResult{}, err
 		}
-
+		scenes := parseListingPage(body, studioURL)
 		if len(scenes) == 0 {
-			return
+			return unparsedPage(&dry, pageURL, len(splitBlocks(body)), true)
 		}
+		dry = 0
+		scenes = freshScenes(scenes, seen)
+		markKnown(opts, known, scenes)
+		return scraper.PageResult{Scenes: scenes, ExpectScenes: true}, nil
+	})
+}
 
-		if !totalSent {
-			scraper.Debugf(1, "ifeelmyself: %d total scenes", 0)
-			select {
-			case out <- scraper.Progress(0):
-			case <-ctx.Done():
-				return
-			}
-			totalSent = true
+// maxDryPages is how many pages in a row may hold cards that all fail to parse
+// before the walk reports it.
+const maxDryPages = 3
+
+// unparsedPage answers a page that yielded no scenes. No cards at all is the
+// end of the listing; cards that did not parse are skipped, but a run of such
+// pages means the markup changed.
+func unparsedPage(dry *int, pageURL string, rawCards int, expectScenes bool) (scraper.PageResult, error) {
+	if rawCards == 0 {
+		return scraper.PageResult{ExpectScenes: expectScenes}, nil
+	}
+	*dry++
+	if *dry >= maxDryPages {
+		return scraper.PageResult{}, scraper.ParseError(pageURL, fmt.Errorf("%d pages in a row held cards but none could be parsed", *dry))
+	}
+	return scraper.PageResult{Continue: true}, nil
+}
+
+// freshScenes drops the scenes already seen, remembering the rest.
+func freshScenes(scenes []models.Scene, seen map[string]bool) []models.Scene {
+	var fresh []models.Scene
+	for _, sc := range scenes {
+		if !seen[sc.ID] {
+			seen[sc.ID] = true
+			fresh = append(fresh, sc)
 		}
+	}
+	return fresh
+}
 
-		for _, scene := range scenes {
-			if seen[scene.ID] {
-				continue
-			}
-			seen[scene.ID] = true
-
-			if opts.KnownIDs[scene.ID] {
-				scraper.Debugf(1, "ifeelmyself: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
-			}
-			select {
-			case out <- scraper.Scene(scene):
-			case <-ctx.Done():
-				return
-			}
+// markKnown records the stored scenes in known, which Paginate reads as
+// KnownIDs; the lookup itself goes through the scene's own site ID.
+func markKnown(opts scraper.ListOpts, known map[string]bool, scenes []models.Scene) {
+	for _, sc := range scenes {
+		if opts.Known(sc.SiteID, sc.ID) {
+			known[sc.ID] = true
 		}
 	}
 }
@@ -216,75 +217,36 @@ const maxSearchPages = 100
 // it lives in the form body rather than the query string.
 func (s *Scraper) runSearch(ctx context.Context, studioURL string, keyword, artistID string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	seen := make(map[string]bool)
-	sentTotal := false
-
-	for page := 0; page < maxSearchPages; page++ {
-		if page > 0 && !scraper.Pace(ctx, opts.Delay) {
-			return
+	known := map[string]bool{}
+	popts := opts
+	popts.KnownIDs = known
+	dry := 0
+	scraper.Paginate(ctx, popts, "ifeelmyself", out, func(ctx context.Context, page int) (scraper.PageResult, error) {
+		if page > maxSearchPages {
+			return scraper.PageResult{}, nil
 		}
-		body, err := s.postSearch(ctx, keyword, page*searchPageSize)
+		body, err := s.postSearch(ctx, keyword, (page-1)*searchPageSize)
 		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("search %q page %d: %w", keyword, page+1, err)):
-			case <-ctx.Done():
-			}
-			return
+			return scraper.PageResult{}, fmt.Errorf("search %q: %w", keyword, err)
 		}
 
-		scenes := parseListingPage(body, studioURL)
-		if len(scenes) == 0 {
-			return
-		}
 		// Novelty is judged before the artist filter: a page of scenes that all
 		// belong to other artists is still progress through the result set.
-		fresh := 0
-		for _, sc := range scenes {
-			if !seen[sc.ID] {
-				seen[sc.ID] = true
-				fresh++
-			}
+		parsed := parseListingPage(body, studioURL)
+		if len(parsed) == 0 {
+			return unparsedPage(&dry, keyword, len(splitBlocks(body)), false)
 		}
-		if fresh == 0 {
-			return
+		dry = 0
+		scenes := freshScenes(parsed, seen)
+		if len(scenes) == 0 {
+			return scraper.PageResult{}, nil
 		}
-
 		if artistID != "" {
 			scenes = filterByArtist(scenes, artistID)
 		}
-		if len(scenes) == 0 {
-			continue
-		}
-
-		if !sentTotal {
-			sentTotal = true
-			select {
-			case out <- scraper.Progress(len(scenes)):
-			case <-ctx.Done():
-				return
-			}
-		}
-
-		hitKnown := false
-		for _, scene := range scenes {
-			if opts.KnownIDs[scene.ID] {
-				hitKnown = true
-				continue
-			}
-			select {
-			case out <- scraper.Scene(scene):
-			case <-ctx.Done():
-				return
-			}
-		}
-		if hitKnown {
-			scraper.Debugf(1, "ifeelmyself: search page %d reached stored scenes, stopping", page+1)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
-		}
-	}
+		markKnown(opts, known, scenes)
+		return scraper.PageResult{Scenes: scenes, Continue: true}, nil
+	})
 }
 
 func (s *Scraper) postSearch(ctx context.Context, keyword string, offset int) ([]byte, error) {
@@ -320,14 +282,6 @@ var (
 	catItemRe   = lazyre.New(`>\s*([A-Za-z][A-Za-z ]+?)\s*<`)
 	tagsRe      = lazyre.New(`class="tags-list-item-tag">([^<]+)<`)
 )
-
-func (s *Scraper) fetchPage(ctx context.Context, pageURL, studioURL string) ([]models.Scene, error) {
-	body, err := s.fetchBody(ctx, pageURL)
-	if err != nil {
-		return nil, err
-	}
-	return parseListingPage(body, studioURL), nil
-}
 
 func (s *Scraper) fetchBody(ctx context.Context, pageURL string) ([]byte, error) {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{

@@ -149,25 +149,25 @@ func (s *Scraper) detailFetchURL(sceneURL string) string {
 	return s.cfg.SiteBase + u.Path
 }
 
-// enrichGrid fetches each new scene's detail page in place. A failed fetch is
-// reported and the listing scene is kept as-is.
-func (s *Scraper) enrichGrid(ctx context.Context, opts scraper.ListOpts, scenes []models.Scene, out chan<- scraper.SceneResult) {
+// enrichGrid fetches each new scene's detail page in place and returns, by
+// scene ID, why a scene was left with its listing fields only.
+func (s *Scraper) enrichGrid(ctx context.Context, opts scraper.ListOpts, scenes []models.Scene) map[string]error {
 	var idx []int
 	for i := range scenes {
-		if opts.KnownIDs[scenes[i].ID] || s.detailFetchURL(scenes[i].URL) == "" {
+		if opts.Known(s.cfg.ID, scenes[i].ID) || s.detailFetchURL(scenes[i].URL) == "" {
 			continue
 		}
 		idx = append(idx, i)
 	}
 	if len(idx) == 0 {
-		return
+		return nil
 	}
 	workers := min(scraper.WorkerCount(opts, defaultDetailWorkers), len(idx))
 	scraper.Debugf(1, "carnalplus/%s: fetching %d details with %d workers", s.cfg.ID, len(idx), workers)
 
 	jobs := make(chan int)
 	var mu sync.Mutex
-	var errs []error
+	errs := map[string]error{}
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)
@@ -184,14 +184,14 @@ func (s *Scraper) enrichGrid(ctx context.Context, opts scraper.ListOpts, scenes 
 						return
 					}
 					mu.Lock()
-					errs = append(errs, fmt.Errorf("carnalplus/%s: detail %s: %w", s.cfg.ID, detailURL, err))
+					errs[scenes[i].ID] = fmt.Errorf("carnalplus/%s: detail %s: %w", s.cfg.ID, detailURL, err)
 					mu.Unlock()
 					continue
 				}
 				d := parseGridDetail(body)
 				if d.date.IsZero() && d.description == "" && len(d.tags) == 0 {
 					mu.Lock()
-					errs = append(errs, scraper.ParseError(detailURL, fmt.Errorf("carnalplus/%s: no scene details on page", s.cfg.ID)))
+					errs[scenes[i].ID] = scraper.ParseError(detailURL, fmt.Errorf("carnalplus/%s: no scene details on page", s.cfg.ID))
 					mu.Unlock()
 					continue
 				}
@@ -209,12 +209,5 @@ feed:
 	}
 	close(jobs)
 	wg.Wait()
-
-	for _, err := range errs {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-			return
-		}
-	}
+	return errs
 }

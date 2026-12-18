@@ -29,6 +29,8 @@ const RecommendedDelay = 500 * time.Millisecond
 // against a pager that clamps past-the-end instead of ending.
 const maxListingPages = 500
 
+const defaultWorkers = 4
+
 type TemplateType int
 
 const (
@@ -92,12 +94,6 @@ func (s *Scraper) MatchesURL(u string) bool {
 	return scraper.HostMatches(u, s.cfg.Domain)
 }
 
-func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
-	return out, nil
-}
-
 type workItem struct {
 	url        string
 	slug       string
@@ -124,137 +120,76 @@ type detailData struct {
 
 // --- runner ---
 
+func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+	out := make(chan scraper.SceneResult)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
+	return out, nil
+}
+
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	scraper.WarnDelayBelow(s.cfg.SiteID, opts.Delay, RecommendedDelay)
-	delay := opts.Delay
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
+	switch {
+	case strings.Contains(studioURL, "/models/"):
+		scraper.Debugf(1, "%s: detected model page", s.cfg.SiteID)
+		s.crawl(ctx, studioURL, opts, out, "")
+	case strings.Contains(studioURL, "/dvds/"):
+		scraper.Debugf(1, "%s: detected DVD listing", s.cfg.SiteID)
+		s.runDVDs(ctx, studioURL, opts, out)
+	default:
+		s.crawl(ctx, studioURL, opts, out, categoryName(studioURL))
 	}
-
-	work := make(chan workItem)
-	var wg sync.WaitGroup
-	scraper.Debugf(1, "%s: fetching detail pages with %d workers", s.cfg.SiteID, workers)
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range work {
-				scene, err := s.fetchDetail(ctx, item, studioURL, delay)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	// The producer is part of the WaitGroup so close(out) (deferred above)
-	// cannot fire while the producer is still sending errors to out — a send
-	// on a closed channel panics even when its select also has a ready
-	// ctx.Done() case.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer close(work)
-		switch {
-		case strings.Contains(studioURL, "/models/"):
-			scraper.Debugf(1, "%s: detected model page", s.cfg.SiteID)
-			s.enqueueModelPage(ctx, studioURL, opts, out, work)
-		case strings.Contains(studioURL, "/dvds/"):
-			scraper.Debugf(1, "%s: detected DVD listing", s.cfg.SiteID)
-			s.enqueueDVDPages(ctx, delay, opts, out, work)
-		default:
-			s.enqueueListingPages(ctx, delay, opts, out, work, categoryName(studioURL))
-		}
-	}()
-
-	wg.Wait()
 }
 
 // --- listing pages ---
 
-func (s *Scraper) enqueueListingPages(ctx context.Context, delay time.Duration, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- workItem, category string) {
-	// The walk ends on an empty page, but this CMS clamps an out-of-range page
-	// back to the last real one rather than serving nothing, so it would
-	// otherwise repeat that page forever. A page yielding no slug the walk has
-	// not already emitted is that clamp; maxListingPages is the backstop.
-	seen := map[string]bool{}
-	for page := 1; page <= maxListingPages; page++ {
-		if ctx.Err() != nil {
-			return
-		}
-		if page > 1 && !scraper.Pace(ctx, delay) {
-			return
-		}
-
-		scraper.Debugf(1, "%s: fetching page %d", s.cfg.SiteID, page)
-		pageURL := fmt.Sprintf("%s/categories/%s_%d_d.html", s.base, category, page)
-		body, err := s.fetchPage(ctx, pageURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
+// crawl walks a category listing, or a model page when category is empty.
+// The CMS clamps an out-of-range page back to the last real one; Crawl's
+// repeat guard and maxListingPages end such a walk.
+func (s *Scraper) crawl(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, category string) {
+	model := category == ""
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[workItem]{
+		SiteID:   s.cfg.SiteID,
+		Workers:  defaultWorkers,
+		MaxPages: maxListingPages,
+		// The JJ and Modern pagers clamp; Classic ends on "Page N of M".
+		ClampsPastEnd: s.cfg.Template != TemplateClassic,
+		CardID:        func(it workItem) string { return it.slug },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[workItem], error) {
+			pageURL := studioURL
+			if !model {
+				pageURL = fmt.Sprintf("%s/categories/%s_%d_d.html", s.base, category, page)
 			}
-			return
-		}
-
-		items := s.parseListingCards(body)
-		if len(items) == 0 {
-			return
-		}
-
-		if page == 1 {
-			maxPage := s.extractMaxPage(body)
-			if maxPage > 0 {
-				scraper.Debugf(1, "%s: %d total scenes (estimated)", s.cfg.SiteID, maxPage*len(items))
-				select {
-				case out <- scraper.Progress(maxPage * len(items)):
-				case <-ctx.Done():
-					return
+			body, err := s.fetchPage(ctx, pageURL)
+			if err != nil {
+				return scraper.CrawlPage[workItem]{}, err
+			}
+			items := s.parseListingCards(body)
+			raw := s.rawCardCount(body)
+			res := scraper.CrawlPage[workItem]{
+				Cards: items,
+				Raw:   raw,
+				// The movies category is the whole catalogue; other categories may be empty.
+				ExpectScenes: category == "movies",
+			}
+			if raw > 0 {
+				maxPage := s.extractMaxPage(body)
+				if page == 1 {
+					// Estimate: the model page is one listing, a category is pages * cards.
+					if model {
+						res.Total = len(items)
+					} else if maxPage > 0 {
+						res.Total = maxPage * len(items)
+					}
 				}
+				res.Done = model || (maxPage > 0 && page >= maxPage && s.cfg.Template == TemplateClassic)
 			}
-		}
-
-		fresh := 0
-		for _, item := range items {
-			if seen[item.slug] {
-				continue
-			}
-			seen[item.slug] = true
-			fresh++
-			if opts.KnownIDs[item.slug] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, item.slug)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
-			}
-			select {
-			case work <- item:
-			case <-ctx.Done():
-				return
-			}
-		}
-		if fresh == 0 {
-			scraper.Debugf(1, "%s: page %d repeated scenes already seen, stopping", s.cfg.SiteID, page)
-			return
-		}
-	}
-	scraper.Debugf(1, "%s: stopped at the %d-page cap", s.cfg.SiteID, maxListingPages)
+			return res, nil
+		},
+		Detail: func(ctx context.Context, it workItem) (models.Scene, error) {
+			return s.fetchDetail(ctx, it, studioURL)
+		},
+	})
 }
 
 var categoryPathRe = lazyre.New(`/categories/([^/?#]+?)(?:_\d+_d)?\.html`)
@@ -268,56 +203,72 @@ func categoryName(studioURL string) string {
 	return "movies"
 }
 
-// --- model page ---
+// --- DVD pages ---
 
-func (s *Scraper) enqueueModelPage(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- workItem) {
-	body, err := s.fetchPage(ctx, studioURL)
-	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
-		return
-	}
+// runDVDs walks the DVD listing. It does not use Crawl: a DVD reissues scenes
+// from earlier discs, so a stored scene must not end the walk.
+func (s *Scraper) runDVDs(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	workers := scraper.WorkerCount(opts, defaultWorkers)
+	scraper.Debugf(1, "%s: fetching detail pages with %d workers", s.cfg.SiteID, workers)
 
-	items := s.parseListingCards(body)
-	if len(items) == 0 {
-		return
-	}
-	scraper.Debugf(1, "%s: found %d scenes on model page", s.cfg.SiteID, len(items))
-
-	select {
-	case out <- scraper.Progress(len(items)):
-	case <-ctx.Done():
-		return
-	}
-
-	for _, item := range items {
-		if opts.KnownIDs[item.slug] {
-			scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, item.slug)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
+	work := make(chan workItem)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for item := range work {
+				if !s.sendDetail(ctx, opts, studioURL, item, out) {
+					return
+				}
 			}
-			return
-		}
-		select {
-		case work <- item:
-		case <-ctx.Done():
-			return
-		}
+		}()
+	}
+
+	s.enqueueDVDPages(ctx, opts, out, work)
+	close(work)
+	wg.Wait()
+}
+
+// sendDetail fetches one scene and sends it, reporting false once ctx ended.
+func (s *Scraper) sendDetail(ctx context.Context, opts scraper.ListOpts, studioURL string, item workItem, out chan<- scraper.SceneResult) bool {
+	if !scraper.Pace(ctx, opts.Delay) {
+		return false
+	}
+	scene, err := s.safeDetail(ctx, item, studioURL)
+	if ctx.Err() != nil {
+		return false
+	}
+	res := scraper.Scene(scene)
+	if err != nil {
+		res = scraper.SceneWithoutDetail(scene, err)
+	}
+	select {
+	case out <- res:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
-// --- DVD pages ---
+// safeDetail keeps a panic in the parsers from killing a pool goroutine.
+func (s *Scraper) safeDetail(ctx context.Context, item workItem, studioURL string) (scene models.Scene, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			scene, err = s.listingScene(item, studioURL), fmt.Errorf("detail %s: panic: %v", item.slug, r)
+		}
+	}()
+	return s.fetchDetail(ctx, item, studioURL)
+}
 
-func (s *Scraper) enqueueDVDPages(ctx context.Context, delay time.Duration, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- workItem) {
+func (s *Scraper) enqueueDVDPages(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- workItem) {
+	delay := opts.Delay
 	seen := map[string]bool{}
 	seenDVDs := map[string]bool{}
 	skipped := 0
 	// The walk has several exits; report the skip once, wherever it ends.
 	defer func() {
-		if skipped == 0 {
+		if skipped == 0 || ctx.Err() != nil {
 			return
 		}
 		scraper.Debugf(1, "%s: skipped %d already-stored DVD scene(s)", s.cfg.SiteID, skipped)
@@ -332,7 +283,7 @@ func (s *Scraper) enqueueDVDPages(ctx context.Context, delay time.Duration, opts
 		if ctx.Err() != nil {
 			return
 		}
-		if page > 1 && !scraper.Pace(ctx, delay) {
+		if !scraper.Pace(ctx, delay) {
 			return
 		}
 
@@ -392,8 +343,7 @@ func (s *Scraper) enqueueDVDPages(ctx context.Context, delay time.Duration, opts
 				continue
 			}
 
-			sceneURLs := extractDVDSceneURLs(dvdBody)
-			for _, rawURL := range sceneURLs {
+			for _, rawURL := range extractDVDSceneURLs(dvdBody) {
 				sceneURL := rawURL
 				if strings.HasPrefix(sceneURL, "/") {
 					sceneURL = s.base + sceneURL
@@ -409,12 +359,7 @@ func (s *Scraper) enqueueDVDPages(ctx context.Context, delay time.Duration, opts
 				}
 				seen[slug] = true
 
-				// A DVD is a compilation: it reissues scenes that shipped on
-				// earlier discs, so a stored scene turns up long before the
-				// newest disc is reached. Stopping here would leave every
-				// later DVD undiscovered, so a known scene is skipped and the
-				// walk continues.
-				if opts.KnownIDs[slug] {
+				if opts.Known(s.cfg.SiteID, slug) {
 					skipped++
 					continue
 				}
@@ -496,12 +441,9 @@ func (s *Scraper) absoluteURL(p string) string {
 
 // --- fetchDetail ---
 
-func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL string, delay time.Duration) (models.Scene, error) {
-	if !scraper.Pace(ctx, delay) {
-		return models.Scene{}, ctx.Err()
-	}
-
-	scene := models.Scene{
+// listingScene is the scene a card gives without its detail page.
+func (s *Scraper) listingScene(item workItem, studioURL string) models.Scene {
+	return models.Scene{
 		ID:         item.slug,
 		SiteID:     s.cfg.SiteID,
 		StudioURL:  studioURL,
@@ -514,10 +456,15 @@ func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL stri
 		Series:     item.series,
 		ScrapedAt:  time.Now().UTC(),
 	}
+}
+
+// fetchDetail returns the listing scene with the error when the page fails.
+func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL string) (models.Scene, error) {
+	scene := s.listingScene(item, studioURL)
 
 	body, err := s.fetchPage(ctx, item.url)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", item.slug, err)
+		return scene, fmt.Errorf("detail %s: %w", item.slug, err)
 	}
 
 	detail := s.parseDetail(body)
@@ -537,6 +484,18 @@ func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL stri
 	}
 
 	return scene, nil
+}
+
+// rawCardCount is how many cards the page holds before parsing drops any.
+func (s *Scraper) rawCardCount(body []byte) int {
+	switch s.cfg.Template {
+	case TemplateClassic:
+		return len(classicCardRe.FindAllIndex(body, -1))
+	case TemplateModern:
+		return len(modernCardRe.FindAllIndex(body, -1))
+	default:
+		return len(jjCardRe.FindAllIndex(body, -1))
+	}
 }
 
 // ========== JJ Template ==========

@@ -2,6 +2,7 @@ package faleno
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -22,7 +23,8 @@ var matchRe = lazyre.New(
 	`^https?://(?:www\.)?(falenogroup\.com|dahlia-av\.jp)(?:/|$)`)
 
 type Scraper struct {
-	client *http.Client
+	client       *http.Client
+	baseOverride string // test server
 }
 
 func New() *Scraper {
@@ -50,7 +52,7 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -58,6 +60,13 @@ var (
 	makerRe   = lazyre.New(`/(?:makers/([^/]+)|botan|noskn)/?$`)
 	actressRe = lazyre.New(`/actress/[^/]+/?$`)
 )
+
+func (s *Scraper) siteBase(studioURL string) string {
+	if s.baseOverride != "" {
+		return s.baseOverride
+	}
+	return siteBase(studioURL)
+}
 
 func siteBase(studioURL string) string {
 	if strings.Contains(studioURL, "dahlia-av.jp") {
@@ -67,9 +76,7 @@ func siteBase(studioURL string) string {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	base := siteBase(studioURL)
+	base := s.siteBase(studioURL)
 
 	if makerRe.MatchString(studioURL) || actressRe.MatchString(studioURL) {
 		scraper.Debugf(1, "%s: scraping single page %s", siteID, studioURL)
@@ -86,6 +93,9 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, studioURL, base string, 
 		pageURL = base + pageURL
 	}
 
+	if !paceFirst(ctx, opts) {
+		return
+	}
 	body, err := s.fetchPage(ctx, pageURL)
 	if err != nil {
 		sendResult(ctx, out, scraper.Error(err))
@@ -100,82 +110,120 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, studioURL, base string, 
 	scraper.Debugf(1, "%s: found %d works, fetching details", siteID, len(urls))
 	sendResult(ctx, out, scraper.Progress(len(urls)))
 
-	s.fetchDetails(ctx, studioURL, base, opts, out, urls)
+	s.fetchDetails(ctx, studioURL, base, opts, out, func(emit func(string) bool) bool {
+		for _, u := range urls {
+			if !emit(u) {
+				break
+			}
+		}
+		return false
+	})
 }
 
+// paceFirst takes the scrape's first request slot when a shared pacer exists;
+// the first request of a library caller is not delayed.
+func paceFirst(ctx context.Context, opts scraper.ListOpts) bool {
+	if scraper.PacerFrom(ctx) == nil {
+		return ctx.Err() == nil
+	}
+	return scraper.Pace(ctx, opts.Delay)
+}
+
+// scrapeListing streams the works of each /work/ page into the detail pool as
+// the page arrives, so a listing failure part-way keeps what was fetched.
 func (s *Scraper) scrapeListing(ctx context.Context, studioURL, base string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	var allURLs []string
-	totalPages := 0
+	s.fetchDetails(ctx, studioURL, base, opts, out, func(emit func(string) bool) bool {
+		seen := map[string]bool{}
+		totalPages := 0
 
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			return
-		}
-
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return
-		}
-
-		pageURL := base + "/work/"
-		if page > 1 {
-			pageURL += fmt.Sprintf("page/%d/", page)
-		}
-		scraper.Debugf(1, "%s: fetching listing page %d", siteID, page)
-
-		body, err := s.fetchPage(ctx, pageURL)
-		if err != nil {
-			// A sister site can intermittently return a WordPress 500 on its
-			// /work/ listing while the rest of the site is up (observed on
-			// dahlia-av.jp). Fall back to the work links on the homepage so
-			// the scrape degrades gracefully instead of returning nothing.
-			if page == 1 {
-				if home, herr := s.fetchPage(ctx, base+"/"); herr == nil {
-					if urls := parseWorkURLs(home, base); len(urls) > 0 {
-						scraper.Debugf(1, "%s: /work/ listing failed (%v); using %d works from homepage", siteID, err, len(urls))
-						allURLs = append(allURLs, urls...)
-						break
-					}
+		// feed emits the page's works not seen on an earlier page and reports
+		// how many were new; false ends the scrape.
+		feed := func(urls []string) (fresh int, ok bool) {
+			for _, u := range urls {
+				if seen[u] {
+					continue
+				}
+				seen[u] = true
+				fresh++
+				if !emit(u) {
+					return fresh, false
 				}
 			}
-			sendResult(ctx, out, scraper.Error(err))
-			return
+			return fresh, true
 		}
 
-		urls := parseWorkURLs(body, base)
-		if len(urls) == 0 {
-			break
-		}
+		for page := 1; ; page++ {
+			if ctx.Err() != nil {
+				return true
+			}
+			paced := paceFirst(ctx, opts)
+			if page > 1 {
+				paced = scraper.Pace(ctx, opts.Delay)
+			}
+			if !paced {
+				return true
+			}
 
-		if page == 1 {
-			totalPages = parseLastPage(body)
-			if totalPages > 0 {
-				total := totalPages * len(urls)
-				scraper.Debugf(1, "%s: ~%d total works (%d pages)", siteID, total, totalPages)
-				sendResult(ctx, out, scraper.Progress(total))
+			pageURL := base + "/work/"
+			if page > 1 {
+				pageURL += fmt.Sprintf("page/%d/", page)
+			}
+			scraper.Debugf(1, "%s: fetching listing page %d", siteID, page)
+
+			body, err := s.fetchPage(ctx, pageURL)
+			if err != nil {
+				// A sister site can intermittently return a WordPress 500 on its
+				// /work/ listing while the rest of the site is up (observed on
+				// dahlia-av.jp). Fall back to the work links on the homepage so
+				// the scrape degrades gracefully instead of returning nothing.
+				if page == 1 && scraper.Pace(ctx, opts.Delay) {
+					if home, herr := s.fetchPage(ctx, base+"/"); herr == nil {
+						if urls := parseWorkURLs(home, base); len(urls) > 0 {
+							scraper.Debugf(1, "%s: /work/ listing failed (%v); using %d works from homepage", siteID, err, len(urls))
+							_, ok := feed(urls)
+							return !ok
+						}
+					}
+				}
+				sendResult(ctx, out, scraper.Error(fmt.Errorf("listing page %d: %w", page, err)))
+				return true
+			}
+
+			urls := parseWorkURLs(body, base)
+			if len(urls) == 0 {
+				if page == 1 {
+					sendResult(ctx, out, scraper.Error(scraper.ParseError(pageURL, errors.New("the /work/ listing held no works; the site's markup may have changed"))))
+					return true
+				}
+				return false
+			}
+
+			if page == 1 {
+				totalPages = parseLastPage(body)
+				if totalPages > 0 {
+					total := totalPages * len(urls)
+					scraper.Debugf(1, "%s: ~%d total works (%d pages)", siteID, total, totalPages)
+					sendResult(ctx, out, scraper.Progress(total))
+				}
+			}
+
+			fresh, ok := feed(urls)
+			if !ok {
+				return true
+			}
+			// A page past the end that answers with an earlier page again.
+			if fresh == 0 || totalPages > 0 && page >= totalPages {
+				return false
 			}
 		}
-
-		allURLs = append(allURLs, urls...)
-
-		if totalPages > 0 && page >= totalPages {
-			break
-		}
-	}
-
-	if len(allURLs) == 0 {
-		return
-	}
-
-	scraper.Debugf(1, "%s: fetching %d detail pages", siteID, len(allURLs))
-	s.fetchDetails(ctx, studioURL, base, opts, out, allURLs)
+	})
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, opts scraper.ListOpts, out chan<- scraper.SceneResult, urls []string) {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(urls), workers)
+// fetchDetails runs the detail pool. feed emits each work URL it finds and
+// reports whether its walk failed, which withholds StoppedEarly.
+func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, opts scraper.ListOpts, out chan<- scraper.SceneResult, feed func(emit func(string) bool) (walkFailed bool)) {
+	workers := scraper.WorkerCount(opts, 4)
+	scraper.Debugf(1, "%s: fetching details with %d workers", siteID, workers)
 
 	work := make(chan string)
 	var wg sync.WaitGroup
@@ -186,22 +234,24 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, opts
 		go func() {
 			defer wg.Done()
 			for detailURL := range work {
-				if ctx.Err() != nil {
-					return
-				}
-
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
 
-				scene, err := s.fetchAndParseDetail(ctx, detailURL, studioURL, base, now)
+				res, err := s.fetchAndParseDetail(ctx, detailURL, studioURL, base, now)
+				if ctx.Err() != nil {
+					return
+				}
 				if err != nil {
-					if !sendResult(ctx, out, scraper.Error(err)) {
+					if !sendResult(ctx, out, scraper.SceneWithoutDetail(res.scene, err)) {
 						return
 					}
 					continue
 				}
-				if !sendResult(ctx, out, scraper.Scene(scene)) {
+				if !sendResult(ctx, out, scraper.Scene(res.scene)) {
+					return
+				}
+				if res.dateErr != nil && !sendResult(ctx, out, scraper.Error(res.dateErr)) {
 					return
 				}
 			}
@@ -211,66 +261,84 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, opts
 	// The /work/ listing is grouped by label, not by release date — live, its
 	// first four entries ran 2026/09/04, 2026/08/28, 2026/08/14, 2026/09/11 —
 	// so a stop at the first stored code would abort at an arbitrary position
-	// and hide the rest permanently. Every page is walked before this point
-	// anyway, so skipping known codes costs only their detail fetches.
-	go func() {
-		defer close(work)
-		skipped := 0
-		for _, u := range urls {
-			code := strings.ToUpper(codeFromURL(u))
-			if opts.KnownIDs[code] {
-				skipped++
-				continue
-			}
-			select {
-			case work <- u:
-			case <-ctx.Done():
-				return
-			}
+	// and hide the rest permanently. Every page is walked anyway, so skipping
+	// known codes costs only their detail fetches.
+	skipped := 0
+	failed := feed(func(u string) bool {
+		if opts.Known(siteID, strings.ToUpper(codeFromURL(u))) {
+			skipped++
+			return true
 		}
-		if skipped > 0 {
-			scraper.Debugf(1, "%s: skipped %d already-stored work(s)", siteID, skipped)
-			sendResult(ctx, out, scraper.StoppedEarly())
+		select {
+		case work <- u:
+			return true
+		case <-ctx.Done():
+			return false
 		}
-	}()
-
+	})
+	close(work)
 	wg.Wait()
+
+	if skipped > 0 && !failed && ctx.Err() == nil {
+		scraper.Debugf(1, "%s: skipped %d already-stored work(s)", siteID, skipped)
+		sendResult(ctx, out, scraper.StoppedEarly())
+	}
 }
 
-func (s *Scraper) fetchAndParseDetail(ctx context.Context, detailURL, studioURL, _ string, now time.Time) (models.Scene, error) {
+type detailResult struct {
+	scene   models.Scene
+	dateErr error
+}
+
+// fetchAndParseDetail returns the work built from its detail page. On failure
+// it returns the scene the work URL alone gives, with the error.
+func (s *Scraper) fetchAndParseDetail(ctx context.Context, detailURL, studioURL, _ string, now time.Time) (detailResult, error) {
+	sc := models.Scene{
+		ID:        strings.ToUpper(codeFromURL(detailURL)),
+		SiteID:    siteID,
+		StudioURL: studioURL,
+		URL:       detailURL,
+		ScrapedAt: now,
+	}
+	listing := detailResult{scene: sc}
+
 	// dahlia-av.jp intermittently emits a WordPress notice that flips the
 	// HTTP status to 500 while still rendering the full work page (same
 	// pattern as SexMex Pro). Use DoWithStatus so the body is parsed
 	// regardless of status; bail only if no title could be extracted.
 	body, status, err := s.fetchPageAnyStatus(ctx, detailURL)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", detailURL, err)
+		return listing, fmt.Errorf("detail %s: %w", detailURL, err)
 	}
 
-	code := codeFromURL(detailURL)
 	d := parseDetailPage(body)
+	if d.title == "" && (status == http.StatusTooManyRequests || status >= 500) {
+		// DoWithStatus does not retry, so a rate limit or an outage with no
+		// page behind it gets the retrying fetch instead.
+		if body, err = s.fetchPage(ctx, detailURL); err != nil {
+			return listing, fmt.Errorf("detail %s: %w", detailURL, err)
+		}
+		d = parseDetailPage(body)
+	}
 	if d.title == "" {
-		return models.Scene{}, fmt.Errorf("detail %s: HTTP %d with no parseable content", detailURL, status)
+		return listing, fmt.Errorf("detail %s: HTTP %d with no parseable content", detailURL, status)
 	}
 
-	sc := models.Scene{
-		ID:          strings.ToUpper(code),
-		SiteID:      siteID,
-		StudioURL:   studioURL,
-		Title:       d.title,
-		URL:         detailURL,
-		Thumbnail:   d.cover,
-		Duration:    d.duration,
-		Date:        d.date,
-		Performers:  d.performers,
-		Director:    d.director,
-		Studio:      d.maker,
-		Description: d.description,
-		Tags:        d.genres,
-		ScrapedAt:   now,
-	}
+	sc.Title = d.title
+	sc.Thumbnail = d.cover
+	sc.Duration = d.duration
+	sc.Date = d.date
+	sc.Performers = d.performers
+	sc.Director = d.director
+	sc.Studio = d.maker
+	sc.Description = d.description
+	sc.Tags = d.genres
 
-	return sc, nil
+	res := detailResult{scene: sc}
+	if d.date.IsZero() && d.dateRaw != "" {
+		res.dateErr = scraper.ParseError(detailURL, fmt.Errorf("date %q is not YYYY/M/D", d.dateRaw))
+	}
+	return res, nil
 }
 
 // HTML parsing.
@@ -329,6 +397,7 @@ type detailData struct {
 	performers  []string
 	duration    int
 	date        time.Time
+	dateRaw     string
 	director    string
 	maker       string
 	genres      []string
@@ -364,11 +433,10 @@ func parseDetailPage(body []byte) detailData {
 			d.director = value
 		case "メーカー":
 			d.maker = value
-		case "配信開始日":
-			if d.date.IsZero() {
-				d.date = parseFalenoDate(value)
+		case "配信開始日", "発売日":
+			if d.dateRaw == "" {
+				d.dateRaw = value
 			}
-		case "発売日":
 			if d.date.IsZero() {
 				d.date = parseFalenoDate(value)
 			}

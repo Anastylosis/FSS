@@ -424,6 +424,8 @@ func TestListScenesKnownIDs(t *testing.T) {
 			_, _ = fmt.Fprint(w, listingPageHTML([]string{"vrkm-1828", "mdvr-357", "vrkm-1827"}, 3, false))
 		case "/works/vrkm-1828":
 			_, _ = fmt.Fprint(w, detailPageHTML("vrkm-1828", "Title One", "", []string{"A"}, "", nil, 60, "2026/1/1", 1000))
+		case "/works/vrkm-1827":
+			_, _ = fmt.Fprint(w, detailPageHTML("vrkm-1827", "Title Three", "", []string{"A"}, "", nil, 60, "2025/12/1", 1000))
 		default:
 			http.NotFound(w, r)
 		}
@@ -442,11 +444,13 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stopped {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(scenes) != 1 {
-		t.Errorf("got %d scenes, want 1", len(scenes))
+	// The page is finished past the known scene, so the card after it is sent.
+	got := map[string]bool{}
+	for _, sc := range scenes {
+		got[sc.ID] = true
 	}
-	if len(scenes) > 0 && scenes[0].ID != "vrkm-1828" {
-		t.Errorf("scene ID = %q, want %q", scenes[0].ID, "vrkm-1828")
+	if len(scenes) != 2 || !got["vrkm-1828"] || !got["vrkm-1827"] {
+		t.Errorf("scenes = %v, want vrkm-1828 and vrkm-1827", got)
 	}
 }
 

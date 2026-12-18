@@ -2,13 +2,13 @@ package ladyfyre
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -46,11 +46,8 @@ var matchRe = lazyre.New(`^https?://(?:www\.)?ladyfyre\.com(?:/|$)`)
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 3
-	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -72,199 +69,66 @@ type listEntry struct {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	isModel := strings.Contains(studioURL, "/models/")
+
+	cfg := scraper.CrawlConfig[listEntry]{
+		SiteID:  "ladyfyre",
+		Workers: 3,
+		CardID:  func(e listEntry) string { return e.slug },
+		Detail: func(ctx context.Context, e listEntry) (models.Scene, error) {
+			sc, err := s.fetchDetail(ctx, e, studioURL)
+			if err == nil && e.date != "" && sc.Date.IsZero() {
+				sendError(ctx, out, scraper.ParseError(sc.URL, fmt.Errorf("unreadable date %q", e.date)))
+			}
+			return sc, err
+		},
+	}
+
 	if isModel {
-		s.runSinglePage(ctx, studioURL, s.resolveURL(studioURL), opts, out)
-		return
+		modelURL := s.resolveURL(studioURL)
+		cfg.ListPage = func(ctx context.Context, _ int) (scraper.CrawlPage[listEntry], error) {
+			body, err := s.fetchHTML(ctx, modelURL)
+			if err != nil {
+				return scraper.CrawlPage[listEntry]{}, err
+			}
+			entries := parseModelEntries(body)
+			if len(entries) == 0 {
+				// A silent zero here is what hid this mode being broken: the
+				// page fetched fine, no cards parsed, and the scrape reported
+				// success. A model with no videos lands here too, which is
+				// still worth telling the operator about.
+				return scraper.CrawlPage[listEntry]{}, scraper.ParseError(modelURL, errors.New("no update cards parsed from model page"))
+			}
+			return scraper.CrawlPage[listEntry]{Cards: entries, Raw: strings.Count(string(body), modelCardDelim), Total: len(entries), Done: true}, nil
+		}
+	} else {
+		cfg.ListPage = func(ctx context.Context, page int) (scraper.CrawlPage[listEntry], error) {
+			body, err := s.fetchHTML(ctx, fmt.Sprintf("%s/tour/categories/movies_%d_d.html", s.base(), page))
+			if err != nil {
+				return scraper.CrawlPage[listEntry]{}, err
+			}
+			raw := strings.Count(string(body), listingCardDelim)
+			entries := parseListingEntries(body)
+			total := 0
+			if page == 1 {
+				total = parseMaxPage(body) * len(entries)
+			}
+			return scraper.CrawlPage[listEntry]{
+				Cards:        entries,
+				Raw:          raw,
+				Total:        total,
+				Done:         raw > 0 && !hasNextPage(body, page),
+				ExpectScenes: true,
+			}, nil
+		}
 	}
-
-	s.runPaginated(ctx, studioURL, opts, out)
+	scraper.Crawl(ctx, opts, out, cfg)
 }
 
-func (s *Scraper) runSinglePage(ctx context.Context, studioURL, modelURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	body, err := s.fetchHTML(ctx, modelURL)
-	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
-		return
-	}
-
-	entries := parseModelEntries(body)
-	if len(entries) == 0 {
-		// Surfaced rather than returning silently. A silent zero here is what
-		// hid this mode being broken: the page fetched fine, no cards parsed,
-		// and the scrape reported success with nothing in it. A model with
-		// genuinely no videos also lands here, which is still worth telling the
-		// operator about.
-		select {
-		case out <- scraper.Error(fmt.Errorf("no update cards parsed from model page %s", modelURL)):
-		case <-ctx.Done():
-		}
-		return
-	}
-
+func sendError(ctx context.Context, out chan<- scraper.SceneResult, err error) {
 	select {
-	case out <- scraper.Progress(len(entries)):
+	case out <- scraper.Error(err):
 	case <-ctx.Done():
-		return
-	}
-
-	s.processEntries(ctx, studioURL, entries, opts, out)
-}
-
-func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	work := make(chan listEntry, opts.Workers)
-	var wg sync.WaitGroup
-	for i := 0; i < opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for entry := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, err := s.fetchDetail(ctx, entry, studioURL)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	sentTotal := false
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			break
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			break
-		}
-		scraper.Debugf(1, "ladyfyre: fetching page %d", page)
-
-		pageURL := fmt.Sprintf("%s/tour/categories/movies_%d_d.html", s.base(), page)
-		body, err := s.fetchHTML(ctx, pageURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			break
-		}
-
-		entries := parseListingEntries(body)
-		if len(entries) == 0 {
-			break
-		}
-
-		if !sentTotal {
-			sentTotal = true
-			maxPage := parseMaxPage(body)
-			if maxPage > 0 {
-				select {
-				case out <- scraper.Progress(maxPage * len(entries)):
-				case <-ctx.Done():
-				}
-			}
-		}
-
-		cancelled := false
-		hitKnown := false
-		for _, e := range entries {
-			if opts.KnownIDs[e.slug] {
-				hitKnown = true
-				break
-			}
-			select {
-			case work <- e:
-			case <-ctx.Done():
-				cancelled = true
-			}
-			if cancelled {
-				break
-			}
-		}
-		if cancelled || hitKnown {
-			if hitKnown {
-				scraper.Debugf(1, "ladyfyre: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-			}
-			break
-		}
-
-		if !hasNextPage(body, page) {
-			break
-		}
-	}
-
-	close(work)
-	wg.Wait()
-}
-
-func (s *Scraper) processEntries(ctx context.Context, studioURL string, entries []listEntry, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	work := make(chan listEntry, opts.Workers)
-	var wg sync.WaitGroup
-	// LIFO: close(work) fires first so workers' `for ... range work` exits,
-	// then wg.Wait() blocks until they're all gone. Guarantees no leak even
-	// when the entry-feed loop below bails on ctx.Done.
-	defer wg.Wait()
-	defer close(work)
-	for i := 0; i < opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for entry := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, err := s.fetchDetail(ctx, entry, studioURL)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	for _, e := range entries {
-		if opts.KnownIDs[e.slug] {
-			scraper.Debugf(1, "ladyfyre: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			break
-		}
-		select {
-		case work <- e:
-		case <-ctx.Done():
-			return
-		}
 	}
 }
 
@@ -282,10 +146,15 @@ var (
 	modelDateRe  = regexp.MustCompile(`<span class="availdate">\s*(\d{2}/\d{2}/\d{4})`)
 )
 
+const (
+	listingCardDelim = `<div class="updateItem">`
+	modelCardDelim   = `<div class="update_block">`
+)
+
 // parseListingEntries parses the paginated main listing, whose cards are
 // `<div class="updateItem">`.
 func parseListingEntries(body []byte) []listEntry {
-	return parseEntries(string(body), `<div class="updateItem">`, titleRe, dateRe)
+	return parseEntries(string(body), listingCardDelim, titleRe, dateRe)
 }
 
 // parseModelEntries parses a /tour/models/{slug}.html page.
@@ -300,7 +169,7 @@ func parseListingEntries(body []byte) []listEntry {
 // runSinglePage returned without emitting anything: the /models/ mode was
 // advertised in Patterns() but had never produced a scene.
 func parseModelEntries(body []byte) []listEntry {
-	return parseEntries(string(body), `<div class="update_block">`, modelTitleRe, modelDateRe)
+	return parseEntries(string(body), modelCardDelim, modelTitleRe, modelDateRe)
 }
 
 func parseEntries(page, delim string, titleRe, dateRe *regexp.Regexp) []listEntry {
@@ -390,7 +259,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, studioURL st
 	referer := s.base() + "/tour/categories/movies.html"
 	body, err := s.fetchHTMLWithReferer(ctx, s.resolveURL(entry.url), referer)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", entry.slug, err)
+		return parseDetail(nil, entry, s.resolveURL(entry.url), studioURL), fmt.Errorf("detail %s: %w", entry.slug, err)
 	}
 
 	// The listing links are site-relative. Storing them verbatim left every

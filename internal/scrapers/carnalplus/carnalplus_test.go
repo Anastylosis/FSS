@@ -617,6 +617,9 @@ func TestJockpackListScenes(t *testing.T) {
 		switch r.Kind {
 		case scraper.KindScene:
 			scenes = append(scenes, r.Scene)
+			if r.Err != nil {
+				errs = append(errs, r.Err)
+			}
 		case scraper.KindError:
 			errs = append(errs, r.Err)
 		}
@@ -631,10 +634,13 @@ func TestJockpackListScenes(t *testing.T) {
 	if len(got.Performers) != 2 || got.Director != "Brian Fitzgibbons" || len(got.Tags) != 13 || got.Description == "" {
 		t.Errorf("detail fields = %+v", got)
 	}
-	// The second card's detail page carries nothing: the error is reported and
-	// the listing scene is still emitted, unchanged.
+	// The second card's detail page carries nothing: the listing scene is
+	// emitted once, marked detail-missing, with the parse error on it.
 	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
 		t.Errorf("errors = %v, want one parse error", errs)
+	}
+	if !scenes[1].DetailMissing || scenes[0].DetailMissing {
+		t.Errorf("DetailMissing = %v / %v, want false / true", scenes[0].DetailMissing, scenes[1].DetailMissing)
 	}
 	if !scenes[1].Date.IsZero() || scenes[1].ID == "" {
 		t.Errorf("second scene = %+v", scenes[1])

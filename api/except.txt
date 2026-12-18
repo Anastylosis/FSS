@@ -1,0 +1,4 @@
+# Accepted breaking changes to the public API, one per line:
+#   package | key | reason
+# The key is the line's identity in api/<package>.txt, e.g. `func Crawl` or
+# `field Scene.Date`. Entries only matter until the next release tag.

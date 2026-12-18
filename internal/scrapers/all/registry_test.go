@@ -263,6 +263,11 @@ func TestRegistryAcceptsItsOwnPatterns(t *testing.T) {
 	used := map[string]bool{}
 	var checked int
 	for _, s := range scraper.All() {
+		// Config-driven: with a local stashbox instance its patterns carry {id}
+		// but MatchesURL needs a UUID, so the result depends on the ambient config.
+		if s.ID() == "stashbox" {
+			continue
+		}
 		_, recognizer := s.(scraper.URLRecognizer)
 		for _, p := range s.Patterns() {
 			urls, ok := selfURLs(p)

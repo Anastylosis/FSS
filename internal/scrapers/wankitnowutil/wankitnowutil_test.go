@@ -352,3 +352,79 @@ func TestGoldenNextData(t *testing.T) {
 }
 
 const testStudioURL = "https://www.testsite.com/studio"
+
+func TestModelPageKnownSceneFinishesThePage(t *testing.T) {
+	srv := newTestServerWithModels(nil, 0, map[string][]sceneJSON{
+		"jane-doe": {
+			{ID: 10, Title: "Known", Slug: "known"},
+			{ID: 11, Title: "New", Slug: "new"},
+		},
+	})
+	defer srv.Close()
+
+	cfg := testCfg
+	cfg.BaseURL = srv.URL
+	ch, err := New(cfg).ListScenes(context.Background(), srv.URL+"/models/jane-doe", scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "testsite", ID: "10"}: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, stopped := testutil.CollectScenesWithStop(t, ch)
+	if len(got) != 1 || got[0].ID != "11" || !stopped {
+		t.Errorf("scenes=%v stopped=%v, want [11] and a stop", got, stopped)
+	}
+}
+
+// Without total_pages the old check (page >= 0) ended the walk after page 1.
+func TestMissingTotalPagesWalksToAnEmptyPage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			_, _ = fmt.Fprint(w, `{"buildId":"b1"}`)
+		case "/_next/data/b1/videos.json":
+			resp := nextDataResponse{}
+			switch r.URL.Query().Get("page") {
+			case "1":
+				resp.PageProps.Contents.Data = []sceneJSON{{ID: 1, Slug: "a"}, {ID: 2, Slug: "b"}}
+			case "2":
+				resp.PageProps.Contents.Data = []sceneJSON{{ID: 3, Slug: "c"}}
+			}
+			_ = json.NewEncoder(w).Encode(resp)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg := testCfg
+	cfg.BaseURL = srv.URL
+	ch, err := New(cfg).ListScenes(context.Background(), srv.URL+"/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := testutil.CollectScenes(t, ch); len(got) != 3 {
+		t.Errorf("got %d scenes, want 3", len(got))
+	}
+}
+
+func TestEmptyCatalogueIsAParseError(t *testing.T) {
+	srv := newTestServer(nil, 0)
+	defer srv.Close()
+
+	cfg := testCfg
+	cfg.BaseURL = srv.URL
+	ch, err := New(cfg).ListScenes(context.Background(), srv.URL+"/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errs []error
+	for r := range ch {
+		if r.Kind == scraper.KindError {
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Errorf("errors = %v, want one parse error", errs)
+	}
+}

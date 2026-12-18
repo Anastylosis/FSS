@@ -47,136 +47,90 @@ func (s *Scraper) MatchesURL(u string) bool { return s.cfg.MatchRe.MatchString(u
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 // ---- runner ----
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
+	if isCatalogueURL(studioURL) {
+		s.runCatalogue(ctx, studioURL, opts, out)
+		return
 	}
+	s.runListing(ctx, studioURL, normalizeListURL(studioURL), opts, out)
+}
 
+// runListing walks one `/works/list/...` or `/actress/detail/...` view.
+// These are date-sorted, so the known-scene stop applies.
+func (s *Scraper) runListing(ctx context.Context, studioURL, baseURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingItem]{
+		SiteID:  s.cfg.ID,
+		Workers: 4,
+		CardID:  func(it listingItem) string { return it.code },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listingItem], error) {
+			pageURL := buildPageURL(baseURL, page)
+			body, err := s.fetchPage(ctx, pageURL)
+			if err != nil {
+				return scraper.CrawlPage[listingItem]{}, err
+			}
+			items := parseListingItems(body)
+			return scraper.CrawlPage[listingItem]{
+				Cards: items,
+				Raw:   len(items),
+				Total: extractTotal(body),
+				// A first page with nothing on it is a template change or a
+				// URL that is not a listing; it must not read as a vanished
+				// catalogue.
+				ExpectScenes: true,
+			}, nil
+		},
+		Detail: func(ctx context.Context, item listingItem) (models.Scene, error) {
+			return s.fetchDetail(ctx, studioURL, item)
+		},
+	})
+}
+
+// runCatalogue feeds the genre-union walk into a detail pool. It cannot use
+// scraper.Crawl: the walk is two-level and a known work must not end it.
+func (s *Scraper) runCatalogue(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	workers := scraper.WorkerCount(opts, 4)
 	work := make(chan listingItem)
 	var wg sync.WaitGroup
 	scraper.Debugf(1, "%s: fetching detail pages with %d workers", s.cfg.ID, workers)
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range workers {
+		wg.Go(func() {
 			for item := range work {
-				detailURL := buildDetailURL(studioURL, item.code, s.cfg.Domain)
-				scene, err := s.fetchDetail(ctx, studioURL, item, detailURL, opts.Delay)
+				if !scraper.Pace(ctx, opts.Delay) {
+					return
+				}
+				scene, err := s.fetchDetail(ctx, studioURL, item)
+				res := scraper.Scene(scene)
 				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
+					res = scraper.SceneWithoutDetail(scene, err)
 				}
 				select {
-				case out <- scraper.Scene(scene):
+				case out <- res:
 				case <-ctx.Done():
 					return
 				}
 			}
-		}()
+		})
 	}
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	func() {
 		defer close(work)
-		if isCatalogueURL(studioURL) {
-			s.discoverCatalogue(ctx, studioURL, opts, out, work)
-			return
-		}
-		s.discoverListing(ctx, normalizeListURL(studioURL), opts, out, work)
+		defer func() {
+			if r := recover(); r != nil {
+				select {
+				case out <- scraper.Error(fmt.Errorf("scraper panicked: %v", r)):
+				case <-ctx.Done():
+				}
+			}
+		}()
+		s.discoverCatalogue(ctx, studioURL, opts, out, work)
 	}()
-
 	wg.Wait()
-}
-
-// discoverListing walks one `/works/list/...` or `/actress/detail/...` view.
-// These are date-sorted, so the KnownIDs early-stop applies.
-func (s *Scraper) discoverListing(ctx context.Context, baseURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listingItem) {
-	seen := map[string]bool{}
-	for page := 1; ; page++ {
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return
-		}
-
-		scraper.Debugf(1, "%s: fetching page %d", s.cfg.ID, page)
-		pageURL := buildPageURL(baseURL, page)
-		body, err := s.fetchPage(ctx, pageURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			return
-		}
-
-		items := parseListingItems(body)
-		if len(items) == 0 {
-			if page == 1 {
-				// A listing whose first page holds nothing is a template
-				// change or a URL that does not address a listing at all —
-				// both indistinguishable from "this view is empty" unless it
-				// is said out loud. Reporting it also keeps the traversal
-				// marked incomplete, so an authoritative save cannot read the
-				// silence as a catalogue that vanished.
-				select {
-				case out <- scraper.Error(scraper.ParseError(pageURL, fmt.Errorf("no works on the first listing page"))):
-				case <-ctx.Done():
-				}
-			}
-			return
-		}
-
-		if page == 1 {
-			total := extractTotal(body)
-			if total <= 0 {
-				total = len(items)
-			}
-			scraper.Debugf(1, "%s: %d total scenes", s.cfg.ID, total)
-			select {
-			case out <- scraper.Progress(total):
-			case <-ctx.Done():
-				return
-			}
-		}
-
-		newItems := 0
-		for _, item := range items {
-			if opts.KnownIDs[item.code] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.ID, item.code)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
-			}
-			if seen[item.code] {
-				continue
-			}
-			seen[item.code] = true
-			newItems++
-			select {
-			case work <- item:
-			case <-ctx.Done():
-				return
-			}
-		}
-		if newItems == 0 {
-			return
-		}
-	}
 }
 
 // discoverCatalogue enumerates the whole label from the genre index.
@@ -255,7 +209,7 @@ func (s *Scraper) discoverCatalogue(ctx context.Context, studioURL string, opts 
 				// order, not date order, so stopping at the first known code
 				// would drop everything after it. Stored works are skipped
 				// instead, which costs the detail fetch and nothing else.
-				if opts.KnownIDs[item.code] {
+				if opts.Known(s.cfg.ID, item.code) {
 					skipped++
 					continue
 				}
@@ -418,16 +372,14 @@ var (
 	seriesLinkRe  = regexp.MustCompile(`href="[^"]*series/[^"]*"[^>]*>([^<]+)</a>`)
 )
 
-func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem, detailURL string, delay time.Duration) (models.Scene, error) {
-	if !scraper.Pace(ctx, delay) {
-		return models.Scene{}, ctx.Err()
-	}
-
+// fetchDetail returns the scene; on a failed request it returns the scene the
+// listing card alone gives, together with the error.
+func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem) (models.Scene, error) {
+	detailURL := buildDetailURL(studioURL, item.code, s.cfg.Domain)
 	body, err := s.fetchPage(ctx, detailURL)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", item.code, err)
+		return parseDetail(nil, s.cfg.ID, s.cfg.Studio, studioURL, item, detailURL), fmt.Errorf("detail %s: %w", item.code, err)
 	}
-
 	return parseDetail(body, s.cfg.ID, s.cfg.Studio, studioURL, item, detailURL), nil
 }
 

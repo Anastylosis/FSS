@@ -68,7 +68,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -100,35 +100,56 @@ func category(u string) string {
 	return "movies"
 }
 
+// maxFilteredPages ends a walk that keeps meeting pages whose cards all fail to
+// parse, which a clamping tour would otherwise repeat forever.
+const maxFilteredPages = 3
+
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
 	cat := category(studioURL)
 	scraper.Debugf(1, "%s: scraping category %q", s.cfg.SiteID, cat)
 	now := time.Now().UTC()
+	filtered := 0
 
 	scraper.Paginate(ctx, opts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		body, err := s.fetch(ctx, fmt.Sprintf("%s/categories/%s_%d_d.html", s.base, cat, page))
+		pageURL := fmt.Sprintf("%s/categories/%s_%d_d.html", s.base, cat, page)
+		body, err := s.fetch(ctx, pageURL)
 		if err != nil {
 			return scraper.PageResult{}, err
 		}
-		scenes := s.parseListing(string(body), studioURL, now)
+		scenes, raw := s.parseListingRaw(string(body), studioURL, now)
+		// The end is a page with no cards at all; cards that fail to parse
+		// are not the end.
+		if raw == 0 {
+			return scraper.PageResult{ExpectScenes: cat == "movies"}, nil
+		}
+		if len(scenes) == 0 {
+			if filtered++; filtered >= maxFilteredPages {
+				return scraper.PageResult{}, scraper.ParseError(pageURL, fmt.Errorf("%d pages in a row with cards but none usable", filtered))
+			}
+			return scraper.PageResult{Continue: true}, nil
+		}
+		filtered = 0
+		var detailErrs map[string]error
 		if !s.cfg.ListingOnly {
-			if err := s.enrich(ctx, scenes, opts); err != nil {
-				return scraper.PageResult{}, err
+			detailErrs = s.enrich(ctx, scenes, opts)
+			if ctx.Err() != nil {
+				return scraper.PageResult{}, nil
 			}
 		}
-		return scraper.PageResult{Scenes: scenes}, nil
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs}, nil
 	})
 }
 
-func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts) error {
+// enrich fetches the detail page of every scene not stored yet and returns, by
+// scene ID, the ones that failed; they keep their card data.
+func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts) map[string]error {
 	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(scenes), workers)
 	var (
-		wg       sync.WaitGroup
-		mu       sync.Mutex
-		firstErr error
-		idx      = make(chan int)
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		errs = map[string]error{}
+		idx  = make(chan int)
 	)
 	for range workers {
 		wg.Add(1)
@@ -138,27 +159,17 @@ func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scrape
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				body, err := s.fetch(ctx, scenes[i].URL)
-				var se *httpx.StatusError
-				if errors.As(err, &se) && (se.StatusCode == http.StatusNotFound || se.StatusCode == http.StatusGone) {
-					scraper.Debugf(1, "%s: card links to a missing page %s, keeping the listing data", s.cfg.SiteID, scenes[i].URL)
-					continue
-				}
-				if err != nil {
+				if err := s.enrichOne(ctx, &scenes[i]); err != nil && ctx.Err() == nil {
 					mu.Lock()
-					if firstErr == nil {
-						firstErr = err
-					}
+					errs[scenes[i].ID] = err
 					mu.Unlock()
-					continue
 				}
-				applyDetail(string(body), &scenes[i])
 			}
 		}()
 	}
 loop:
 	for i := range scenes {
-		if opts.KnownIDs[scenes[i].ID] {
+		if opts.Known(s.cfg.SiteID, scenes[i].ID) {
 			continue
 		}
 		select {
@@ -169,10 +180,26 @@ loop:
 	}
 	close(idx)
 	wg.Wait()
-	if err := ctx.Err(); err != nil {
-		return err
+	return errs
+}
+
+func (s *Scraper) enrichOne(ctx context.Context, sc *models.Scene) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("detail %s: scraper panicked: %v", sc.URL, r)
+		}
+	}()
+	body, err := s.fetch(ctx, sc.URL)
+	var se *httpx.StatusError
+	if errors.As(err, &se) && (se.StatusCode == http.StatusNotFound || se.StatusCode == http.StatusGone) {
+		scraper.Debugf(1, "%s: card links to a missing page %s, keeping the listing data", s.cfg.SiteID, sc.URL)
+		return nil
 	}
-	return firstErr
+	if err != nil {
+		return fmt.Errorf("detail %s: %w", sc.URL, err)
+	}
+	applyDetail(string(body), sc)
+	return nil
 }
 
 func (s *Scraper) fetch(ctx context.Context, u string) ([]byte, error) {
@@ -197,8 +224,13 @@ func (s *Scraper) abs(u string) string {
 }
 
 func (s *Scraper) parseListing(body, studioURL string, now time.Time) []models.Scene {
+	scenes, _ := s.parseListingRaw(body, studioURL, now)
+	return scenes
+}
+
+// parseListingRaw also returns how many cards the page held, parsed or not.
+func (s *Scraper) parseListingRaw(body, studioURL string, now time.Time) (scenes []models.Scene, raw int) {
 	locs := cardRe.FindAllStringIndex(body, -1)
-	var scenes []models.Scene
 	for i, loc := range locs {
 		end := len(body)
 		if i+1 < len(locs) {
@@ -240,7 +272,7 @@ func (s *Scraper) parseListing(body, studioURL string, now time.Time) []models.S
 		}
 		scenes = append(scenes, sc)
 	}
-	return scenes
+	return scenes, len(locs)
 }
 
 func performers(block string) []string {

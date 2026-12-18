@@ -627,3 +627,132 @@ func TestDVDListingKnownDVDDoesNotAbortTheWalk(t *testing.T) {
 		t.Error("expected StoppedEarly to report the skipped scenes")
 	}
 }
+
+func runScrape(t *testing.T, ts *httptest.Server, url string, opts scraper.ListOpts) []scraper.SceneResult {
+	t.Helper()
+	cfg := testCfg
+	cfg.SiteBase = ts.URL
+	ch, err := New(cfg).ListScenes(context.Background(), url, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []scraper.SceneResult
+	for r := range ch {
+		all = append(all, r)
+	}
+	return all
+}
+
+func countKinds(rs []scraper.SceneResult) (scenes, errs int, stopped bool) {
+	for _, r := range rs {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			errs++
+		case scraper.KindStoppedEarly:
+			stopped = true
+		}
+	}
+	return
+}
+
+// A model page is one request; a stored scene in the middle of it must not
+// hide the scenes after it.
+func TestModelPageKnownSceneDoesNotStopMidPage(t *testing.T) {
+	ts := newTestServer([][]int{{1, 2, 3, 4}})
+	defer ts.Close()
+
+	rs := runScrape(t, ts, ts.URL+"/models/TestModel.html", scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "testsite", ID: "2"}: true},
+	})
+	scenes, errs, stopped := countKinds(rs)
+	if scenes != 3 || errs != 0 || !stopped {
+		t.Errorf("scenes = %d, errors = %d, stopped = %v; want 3, 0, true", scenes, errs, stopped)
+	}
+}
+
+func unparseableCards(n int) []byte {
+	var sb strings.Builder
+	for range n {
+		sb.WriteString(`<div class="item-update no-overlay item-video col"><span>changed</span></div><!--//item-update-->`)
+	}
+	return []byte(sb.String())
+}
+
+func TestCardsThatDoNotParseAreAnError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(unparseableCards(3))
+	}))
+	defer ts.Close()
+
+	for _, url := range []string{ts.URL, ts.URL + "/models/TestModel.html"} {
+		scenes, errs, _ := countKinds(runScrape(t, ts, url, scraper.ListOpts{}))
+		if scenes != 0 || errs != 1 {
+			t.Errorf("%s: scenes = %d, errors = %d; want 0, 1", url, scenes, errs)
+		}
+	}
+}
+
+func TestEmptyFirstPageIsAnErrorOnlyForTheFullCatalogue(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<div>empty</div>`)
+	}))
+	defer ts.Close()
+
+	if _, errs, _ := countKinds(runScrape(t, ts, ts.URL, scraper.ListOpts{})); errs != 1 {
+		t.Errorf("full catalogue: errors = %d, want 1", errs)
+	}
+	if _, errs, _ := countKinds(runScrape(t, ts, ts.URL+"/series/none.html", scraper.ListOpts{})); errs != 0 {
+		t.Errorf("series: errors = %d, want 0", errs)
+	}
+}
+
+func TestUnparseableDateIsReportedAndSceneKept(t *testing.T) {
+	page := strings.Replace(string(buildTestPage([]int{1, 2}, 1)), "January 1, 2025", "Sept 3, 2025", 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "_2_d") {
+			_, _ = fmt.Fprint(w, `<div>empty</div>`)
+			return
+		}
+		_, _ = fmt.Fprint(w, page)
+	}))
+	defer ts.Close()
+
+	rs := runScrape(t, ts, ts.URL+"/models/TestModel.html", scraper.ListOpts{})
+	if scenes, errs, _ := countKinds(rs); scenes != 2 || errs != 1 {
+		t.Errorf("model page: scenes = %d, errors = %d; want 2, 1", scenes, errs)
+	}
+	rs = runScrape(t, ts, ts.URL, scraper.ListOpts{})
+	if scenes, errs, _ := countKinds(rs); scenes != 2 || errs != 1 {
+		t.Errorf("catalogue: scenes = %d, errors = %d; want 2, 1", scenes, errs)
+	}
+}
+
+// One DVD listing page failing late must not throw away the DVDs already found.
+func TestDVDListingLateFailureKeepsEarlierDVDs(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		base := "http://" + r.Host
+		switch r.URL.Path {
+		case "/dvds/dvds.html":
+			_, _ = fmt.Fprintf(w, `<a href="dvds_page_2.html">2</a>
+				<div class="item-update no-overlay item-model col">
+					<a href="%s/dvds/dvd-a.html" title="A">A</a>
+				</div><!--//item-update-->`, base)
+		case "/dvds/dvd-a.html":
+			_, _ = w.Write(buildTestPage([]int{100, 200}, 1))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	rs := runScrape(t, ts, ts.URL+"/dvds/dvds.html", scraper.ListOpts{})
+	scenes, errs, _ := countKinds(rs)
+	if scenes != 2 || errs != 1 {
+		t.Errorf("scenes = %d, errors = %d; want 2, 1", scenes, errs)
+	}
+	if last := rs[len(rs)-1]; last.Kind != scraper.KindError {
+		t.Errorf("the listing error should come after the scenes, last result is %v", last.Kind)
+	}
+}

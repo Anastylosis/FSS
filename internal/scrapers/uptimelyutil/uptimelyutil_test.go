@@ -375,6 +375,8 @@ func TestListScenesKnownIDs(t *testing.T) {
 			_, _ = fmt.Fprint(w, actressListingPageHTML(items, 3))
 		case "/works/detail/MIAD491":
 			_, _ = fmt.Fprint(w, detailPageHTML("MIAD491", "Title One", "", []string{"A"}, "", nil, "", 60, "2011-01-01"))
+		case "/works/detail/MIDD633":
+			_, _ = fmt.Fprint(w, detailPageHTML("MIDD633", "Title Three", "", []string{"C"}, "", nil, "", 60, "2011-01-03"))
 		default:
 			http.NotFound(w, r)
 		}
@@ -393,11 +395,14 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stopped {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(scenes) != 1 {
-		t.Errorf("got %d scenes, want 1", len(scenes))
+	// The page holding the known scene is finished: the card after it is
+	// still fetched.
+	got := map[string]bool{}
+	for _, sc := range scenes {
+		got[sc.ID] = true
 	}
-	if len(scenes) > 0 && scenes[0].ID != "MIAD491" {
-		t.Errorf("scene ID = %q, want MIAD491", scenes[0].ID)
+	if len(scenes) != 2 || !got["MIAD491"] || !got["MIDD633"] {
+		t.Errorf("got %v, want MIAD491 and MIDD633", got)
 	}
 }
 
@@ -767,5 +772,134 @@ func TestEmptyFirstListingPageIsReported(t *testing.T) {
 	}
 	if k := scraper.Classify(errs[0]); k != scraper.FailureParse {
 		t.Errorf("classified as %v, want FailureParse", k)
+	}
+}
+
+func twoCardServer(detail func(w http.ResponseWriter, r *http.Request, code string)) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/actress/detail/100":
+			if r.URL.Query().Get("page") != "" {
+				_, _ = fmt.Fprint(w, actressListingPageHTML(nil, 0))
+				return
+			}
+			_, _ = fmt.Fprint(w, actressListingPageHTML([]listingItem{
+				{code: "MIAD491", thumb: "/img/a.jpg"}, {code: "MIAD469", thumb: "/img/b.jpg"},
+			}, 2))
+		case strings.HasPrefix(r.URL.Path, "/works/detail/"):
+			detail(w, r, strings.TrimPrefix(r.URL.Path, "/works/detail/"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+}
+
+func TestFailedDetailKeepsTheListingScene(t *testing.T) {
+	ts := twoCardServer(func(w http.ResponseWriter, r *http.Request, code string) {
+		if code == "MIAD469" {
+			http.Error(w, "boom", http.StatusNotFound)
+			return
+		}
+		_, _ = fmt.Fprint(w, detailPageHTML(code, "T", "", []string{"A"}, "", nil, "", 60, "2011-01-01"))
+	})
+	defer ts.Close()
+
+	s := &Scraper{cfg: testCfg, Client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/actress/detail/100", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept *scraper.SceneResult
+	n := 0
+	for res := range ch {
+		if res.Kind == scraper.KindScene {
+			n++
+			if res.Scene.ID == "MIAD469" {
+				r := res
+				kept = &r
+			}
+		}
+	}
+	if n != 2 || kept == nil {
+		t.Fatalf("got %d scenes, want both cards kept", n)
+	}
+	if kept.Err == nil || !kept.Scene.DetailMissing || kept.Scene.Thumbnail != "/img/b.jpg" {
+		t.Errorf("failed-detail scene = %+v err=%v", kept.Scene, kept.Err)
+	}
+}
+
+func TestKnownLookupUsesTheSiteID(t *testing.T) {
+	var mu sync.Mutex
+	fetched := map[string]bool{}
+	ts := twoCardServer(func(w http.ResponseWriter, _ *http.Request, code string) {
+		mu.Lock()
+		fetched[code] = true
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, detailPageHTML(code, "T", "", []string{"A"}, "", nil, "", 60, "2011-01-01"))
+	})
+	defer ts.Close()
+
+	s := &Scraper{cfg: testCfg, Client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/actress/detail/100", scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{
+			{SiteID: "testsite", ID: "MIAD469"}:  true,
+			{SiteID: "othersite", ID: "MIAD491"}: true,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, stopped := testutil.CollectScenesWithStop(t, ch)
+	if !stopped || len(scenes) != 1 || scenes[0].ID != "MIAD491" {
+		t.Errorf("stopped=%v scenes=%v, want only MIAD491 and a stop", stopped, scenes)
+	}
+	if fetched["MIAD469"] {
+		t.Error("a known scene's detail page was fetched")
+	}
+}
+
+func TestCatalogueKnownLookupUsesTheSiteID(t *testing.T) {
+	ts, hits := catalogueServer(t)
+	defer ts.Close()
+
+	s := &Scraper{cfg: testCfg, Client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/", scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "testsite", ID: "AAA001"}: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, _ := testutil.CollectScenesWithStop(t, ch)
+	if len(scenes) != 3 || hits.get("/works/detail/AAA001") != 0 {
+		t.Errorf("got %d scenes, AAA001 fetched %d times", len(scenes), hits.get("/works/detail/AAA001"))
+	}
+}
+
+func TestListingPastTheEndPageRepeatsStops(t *testing.T) {
+	var pages int
+	var mu sync.Mutex
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/works/detail/") {
+			_, _ = fmt.Fprint(w, detailPageHTML("X", "T", "", nil, "", nil, "", 60, "2011-01-01"))
+			return
+		}
+		mu.Lock()
+		pages++
+		mu.Unlock()
+		// A CMS that clamps past-the-end pages to the last one.
+		_, _ = fmt.Fprint(w, listingPageHTML([]listingItem{{code: "A1"}, {code: "A2"}}, 0))
+	}))
+	defer ts.Close()
+
+	s := &Scraper{cfg: testCfg, Client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/works/list/release", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := testutil.CollectScenes(t, ch); len(got) != 2 {
+		t.Errorf("got %d scenes, want 2", len(got))
+	}
+	if pages > 3 {
+		t.Errorf("walked %d pages of a clamped listing", pages)
 	}
 }

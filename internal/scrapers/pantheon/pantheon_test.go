@@ -167,6 +167,9 @@ func collect(t *testing.T, s *Scraper, studioURL string, opts scraper.ListOpts) 
 		switch res.Kind {
 		case scraper.KindScene:
 			scenes = append(scenes, res.Scene)
+			if res.Err != nil {
+				errs = append(errs, res.Err)
+			}
 		case scraper.KindError:
 			errs = append(errs, res.Err)
 		case scraper.KindTotal:
@@ -322,8 +325,9 @@ func TestSingleSceneURLSkipsTheWalk(t *testing.T) {
 	}
 }
 
-// The listing is newest-first, so a stored id ends the walk.
-func TestKnownIDStopsTheWalkEarly(t *testing.T) {
+// The listing is newest-first, so a stored id ends the walk, but only after the
+// rest of its page: the cards after it are still new.
+func TestKnownIDFinishesThePageThenStops(t *testing.T) {
 	site := newSite(t, 3, 4)
 	defer site.Close()
 
@@ -334,8 +338,49 @@ func TestKnownIDStopsTheWalkEarly(t *testing.T) {
 	if !stopped {
 		t.Error("StoppedEarly was not reported")
 	}
-	if len(scenes) != 2 {
-		t.Fatalf("got %d scenes, want the 2 ahead of the known id", len(scenes))
+	if len(scenes) != 3 {
+		t.Fatalf("got %d scenes, want the 3 new ones on the page", len(scenes))
+	}
+	if site.count("/scenes") != 1 {
+		t.Errorf("fetched %d listing pages, want 1", site.count("/scenes"))
+	}
+	if site.count("/scene/898-scene-898") != 0 {
+		t.Error("the stored scene's detail page was fetched")
+	}
+}
+
+func TestKnownScenesAreKeyedOnTheSiteID(t *testing.T) {
+	site := newSite(t, 1, 3)
+	defer site.Close()
+
+	s := newTestScraper(site.Server)
+	known := map[scraper.SceneKey]bool{{SiteID: "hotoldermale", ID: "899"}: true}
+	scenes, _, _, stopped := collect(t, s, "https://www.hotoldermale.com/",
+		scraper.ListOpts{Workers: 1, KnownScenes: known})
+	if !stopped || len(scenes) != 2 {
+		t.Fatalf("stopped=%v scenes=%d, want a stop and 2 scenes", stopped, len(scenes))
+	}
+}
+
+// The end of the walk is judged on the cards on the page, not on the ones that
+// parsed: a later page whose cards lost their links is a parse error.
+func TestCardsThatNoLongerParseAreAParseError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/scene/"):
+			_, _ = fmt.Fprint(w, detailPage(900, "S", "D", nil, []string{"A"}, "Aug 10, 2026", 27, false))
+		case r.URL.Query().Get("page") == "1":
+			_, _ = fmt.Fprint(w, `<html><body>`+listingCard(900, "Card", "https://static.example/c.jpg", 20, "Jul 12, 2026", ``, 5)+`</body></html>`)
+		default:
+			_, _ = fmt.Fprint(w, `<html><body><div class="scene_container"><p>no link</p></div></body></html>`)
+		}
+	}))
+	defer srv.Close()
+
+	s := newTestScraper(srv)
+	scenes, errs, _, _ := collect(t, s, "https://www.hotoldermale.com/", scraper.ListOpts{Workers: 1})
+	if len(scenes) != 1 || len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("scenes=%d errs=%v, want 1 scene and one parse error", len(scenes), errs)
 	}
 }
 
@@ -387,8 +432,11 @@ func TestDetailFailureKeepsTheCardOnlyScene(t *testing.T) {
 	if len(got.Performers) != 1 || got.Performers[0] != "Mack Austin" {
 		t.Errorf("Performers = %v", got.Performers)
 	}
-	if len(errs) == 0 {
-		t.Error("the failed detail fetch was not reported")
+	if len(errs) != 1 {
+		t.Errorf("got %d errors, want exactly the one the scene result carries", len(errs))
+	}
+	if !got.DetailMissing {
+		t.Error("the card-only scene is not marked DetailMissing")
 	}
 }
 

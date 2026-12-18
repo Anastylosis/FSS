@@ -47,85 +47,41 @@ func (s *Scraper) Patterns() []string { return []string{domainFromBase(s.cfg.Sit
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	for offset := 0; ; offset += PerPage {
-		if ctx.Err() != nil {
-			return
-		}
-
-		if offset > 0 && !scraper.Pace(ctx, opts.Delay) {
-			return
-		}
-		scraper.Debugf(1, "%s: fetching page %d", s.cfg.SiteID, offset)
-
-		listing, total, err := s.FetchListing(ctx, offset)
-		if err != nil {
-			send(ctx, out, scraper.Error(err))
-			return
-		}
-
-		if len(listing) == 0 {
-			return
-		}
-
-		if offset == 0 && total > 0 {
-			if !send(ctx, out, scraper.Progress(total)) {
-				return
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[APIScene]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 1,
+		CardID:  func(item APIScene) string { return strconv.Itoa(item.ID) },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[APIScene], error) {
+			offset := (page - 1) * PerPage
+			listing, total, err := s.FetchListing(ctx, offset)
+			if err != nil {
+				return scraper.CrawlPage[APIScene]{}, err
 			}
-		}
-
-		now := time.Now().UTC()
-		for _, item := range listing {
-			id := strconv.Itoa(item.ID)
-
-			if opts.KnownIDs[id] {
-				send(ctx, out, scraper.StoppedEarly())
-				return
-			}
-
-			if !scraper.Pace(ctx, opts.Delay) {
-				return
-			}
-
-			// The listing already carries the id, title, duration and date;
-			// only the description and tags come from the detail call. A
-			// detail that will not load costs those two fields, so the error
-			// is reported and the walk continues — aborting here dropped the
-			// rest of the catalogue on every site this template serves, and
-			// --full's authoritative Save would then delete it.
+			// Without a stated total the walk runs until an empty page.
+			return scraper.CrawlPage[APIScene]{
+				Cards:        listing,
+				Total:        total,
+				Done:         total > 0 && offset+len(listing) >= total,
+				ExpectScenes: true,
+			}, nil
+		},
+		// The listing already carries id, title, duration and date; a detail
+		// that will not load costs only the description and tags, so the
+		// scene is kept with the error (Crawl marks it detailMissing).
+		Detail: func(ctx context.Context, item APIScene) (models.Scene, error) {
+			now := time.Now().UTC()
 			detail, err := s.FetchDetail(ctx, item.ID)
 			if err != nil {
-				if !send(ctx, out, scraper.Error(err)) {
-					return
-				}
-				detail = nil
+				return ToScene(s.cfg, item, nil, studioURL, now), err
 			}
-
-			scene := ToScene(s.cfg, item, detail, studioURL, now)
-			if !send(ctx, out, scraper.Scene(scene)) {
-				return
-			}
-		}
-
-		if offset+len(listing) >= total {
-			return
-		}
-	}
-}
-
-func send(ctx context.Context, ch chan<- scraper.SceneResult, r scraper.SceneResult) bool {
-	select {
-	case ch <- r:
-		return true
-	case <-ctx.Done():
-		return false
-	}
+			return ToScene(s.cfg, item, detail, studioURL, now), nil
+		},
+	})
 }
 
 // API types.

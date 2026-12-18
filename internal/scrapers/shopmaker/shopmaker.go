@@ -33,6 +33,7 @@ package shopmaker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -112,32 +113,52 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	scraper.WarnDelayBelow(s.cfg.SiteID, opts.Delay, s.cfg.RecommendedDelay)
 	l := parseListingURL(studioURL)
 	scraper.Debugf(1, "%s: scraping %s", s.cfg.SiteID, l.kind)
-	items, ok := s.collectListing(ctx, l, opts, out)
-	if !ok || ctx.Err() != nil {
+	items, end := s.collectListing(ctx, l, opts, out)
+	if ctx.Err() != nil {
 		return
 	}
+	// What a failed walk collected is still fetched; only the stop signal is
+	// withheld, since the walk did not reach stored scenes.
 	s.fetchDetails(ctx, studioURL, items, opts, out)
+	if end == endKnown && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
-func (s *Scraper) collectListing(ctx context.Context, l listingMode, opts scraper.ListOpts, out chan<- scraper.SceneResult) (items []listItem, ok bool) {
+type walkEnd int
+
+const (
+	endListing walkEnd = iota // empty or repeated page
+	endKnown                  // the last page held a stored scene
+	endFailed                 // a listing request failed or ctx ended
+)
+
+func (s *Scraper) collectListing(ctx context.Context, l listingMode, opts scraper.ListOpts, out chan<- scraper.SceneResult) (items []listItem, end walkEnd) {
 	seen := make(map[string]bool)
+	fail := func(err error) {
+		select {
+		case out <- scraper.Error(err):
+		case <-ctx.Done():
+		}
+	}
 
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
-			return items, false
+			return items, endFailed
 		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return items, false
+		if (page > 1 || scraper.PacerFrom(ctx) != nil) && !scraper.Pace(ctx, opts.Delay) {
+			return items, endFailed
 		}
 
 		pageURL := s.base + l.pagePath(page)
@@ -147,42 +168,47 @@ func (s *Scraper) collectListing(ctx context.Context, l listingMode, opts scrape
 		scraper.Debugf(1, "%s: fetching listing page %d (%s)", s.cfg.SiteID, page, pageURL)
 		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			return items, false
+			fail(fmt.Errorf("page %d: %w", page, err))
+			return items, endFailed
 		}
 
-		parsed := parseListing(body)
-		if l.videoOnly {
-			parsed = withDuration(parsed)
-		}
 		// The pager is a sliding window — page N advertises N+1 as its highest
-		// link — so an empty page is the only end-of-listing signal.
-		if len(parsed) == 0 {
-			return items, true
+		// link — so a page with no cards is the only end-of-listing signal. It is
+		// judged before the video filter: a page of photo sets is not the end.
+		raw := parseListing(body)
+		if len(raw) == 0 {
+			if page == 1 && l.full {
+				fail(fmt.Errorf("page 1: %w", scraper.ParseError(pageURL, errors.New("the catalogue listing held no cards; the site's markup may have changed"))))
+				return items, endFailed
+			}
+			return items, endListing
 		}
 
-		fresh := 0
-		for _, item := range parsed {
-			if seen[item.id] {
+		var unseen []listItem
+		for _, item := range raw {
+			if !seen[item.id] {
+				seen[item.id] = true
+				unseen = append(unseen, item)
+			}
+		}
+		fresh, known := len(unseen), false
+		if l.videoOnly {
+			unseen = withDuration(unseen)
+		}
+		for _, item := range unseen {
+			if opts.Known(s.cfg.SiteID, item.id) {
+				known = true
 				continue
 			}
-			seen[item.id] = true
-			if opts.KnownIDs[item.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, item.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return items, true
-			}
-			fresh++
 			items = append(items, item)
 		}
+		// A stored scene ends the walk, but only after its page is read.
+		if known {
+			scraper.Debugf(1, "%s: page %d reached stored scenes, stopping", s.cfg.SiteID, page)
+			return items, endKnown
+		}
 		if fresh == 0 {
-			return items, true
+			return items, endListing
 		}
 	}
 }
@@ -219,23 +245,27 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []li
 					detailURL = withQuery(detailURL, "locale="+s.cfg.Locale)
 				}
 				body, err := s.fetchPage(ctx, detailURL)
+				if ctx.Err() != nil {
+					return
+				}
+				var res scraper.SceneResult
 				if err != nil {
 					// The card carries everything but the description.
-					select {
-					case out <- scraper.Error(fmt.Errorf("detail %s: %w", item.path, err)):
-					case <-ctx.Done():
-						return
-					}
+					res = scraper.SceneWithoutDetail(s.toScene(item, studioURL, now), fmt.Errorf("detail %s: %w", item.path, err))
 				} else {
 					item.description = parseDescription(body)
 					if item.date == "" {
 						applyMeta(detailMeta(body), &item)
 					}
+					res = scraper.Scene(s.toScene(item, studioURL, now))
 				}
-				select {
-				case out <- scraper.Scene(s.toScene(item, studioURL, now)):
-				case <-ctx.Done():
+				if !s.send(ctx, out, res) {
 					return
+				}
+				if item.date != "" && !validDate(item.date) {
+					if !s.send(ctx, out, scraper.Error(scraper.ParseError(res.Scene.URL, fmt.Errorf("date %q is not YYYY-MM-DD", item.date)))) {
+						return
+					}
 				}
 			}
 		}()
@@ -248,6 +278,30 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []li
 			return
 		}
 	}
+}
+
+func (s *Scraper) send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneResult) bool {
+	select {
+	case out <- r:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func withDuration(items []listItem) []listItem {
+	out := items[:0]
+	for _, it := range items {
+		if it.duration > 0 {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func validDate(v string) bool {
+	_, err := parseutil.TryParseDate(v, "2006-01-02")
+	return err == nil
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, pageURL string) ([]byte, error) {
@@ -301,6 +355,8 @@ var (
 // listingMode is the page sequence one operator URL selects.
 type listingMode struct {
 	kind string
+	// full is the whole unfiltered catalogue, which is never empty.
+	full bool
 	// videoOnly drops cards with no runtime, for listings that cannot be
 	// filtered to video server-side.
 	videoOnly bool
@@ -328,7 +384,7 @@ func parseListingURL(studioURL string) listingMode {
 			return fmt.Sprintf("/collections/page/%d?category=%s&media=video", page, cat)
 		}}
 	}
-	return listingMode{kind: "full catalogue", pagePath: func(page int) string {
+	return listingMode{kind: "full catalogue", full: true, pagePath: func(page int) string {
 		// media=video keeps photo sets out of the catalogue.
 		return fmt.Sprintf("/collections/page/%d?media=video", page)
 	}}
@@ -339,16 +395,6 @@ func withQuery(u, kv string) string {
 		return u + "&" + kv
 	}
 	return u + "?" + kv
-}
-
-func withDuration(items []listItem) []listItem {
-	out := items[:0]
-	for _, it := range items {
-		if it.duration > 0 {
-			out = append(out, it)
-		}
-	}
-	return out
 }
 
 var detailMetaRe = lazyre.New(`(?s)<div class="posted-info meta-description[^"]*">(.*?)</div>`)

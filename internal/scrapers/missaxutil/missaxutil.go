@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -57,11 +56,8 @@ func (s *Scraper) MatchesURL(u string) bool {
 var modelRe = lazyre.New(`/tour/models/`)
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 3
-	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -74,145 +70,35 @@ type listEntry struct {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	work := make(chan listEntry, opts.Workers)
-	var wg sync.WaitGroup
-	scraper.Debugf(1, "%s: fetching detail pages with %d workers", s.cfg.SiteID, opts.Workers)
-
-	for i := 0; i < opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for entry := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, err := s.fetchDetail(ctx, studioURL, entry)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	if modelRe.MatchString(studioURL) {
+	model := modelRe.MatchString(studioURL)
+	if model {
 		scraper.Debugf(1, "%s: detected model page", s.cfg.SiteID)
-		s.produceModel(ctx, studioURL, opts, out, work)
-	} else {
-		s.produceListing(ctx, opts, out, work)
 	}
 
-	close(work)
-	wg.Wait()
-}
-
-func (s *Scraper) produceModel(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listEntry) {
-	entries, err := s.fetchURL(ctx, studioURL)
-	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
-		return
-	}
-	if len(entries) > 0 {
-		scraper.Debugf(1, "%s: found %d scenes on model page", s.cfg.SiteID, len(entries))
-		select {
-		case out <- scraper.Progress(len(entries)):
-		case <-ctx.Done():
-			return
-		}
-	}
-	for _, e := range entries {
-		if opts.KnownIDs[e.id] {
-			continue
-		}
-		select {
-		case work <- e:
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-func (s *Scraper) produceListing(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listEntry) {
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			break
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			break
-		}
-
-		scraper.Debugf(1, "%s: fetching page %d", s.cfg.SiteID, page)
-		entries, err := s.fetchPage(ctx, page)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
-			}
-			break
-		}
-
-		if len(entries) == 0 {
-			break
-		}
-
-		if page == 1 {
-			scraper.Debugf(1, "%s: %d total scenes (estimated)", s.cfg.SiteID, estimateTotal(len(entries)))
-			cancelled := false
-			select {
-			case out <- scraper.Progress(estimateTotal(len(entries))):
-			case <-ctx.Done():
-				cancelled = true
-			}
-			if cancelled {
-				break
-			}
-		}
-
-		cancelled := false
-		hitKnown := false
-		for _, e := range entries {
-			if opts.KnownIDs[e.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, e.id)
-				hitKnown = true
-				break
-			}
-			select {
-			case work <- e:
-			case <-ctx.Done():
-				cancelled = true
-			}
-			if cancelled {
-				break
-			}
-		}
-		if cancelled || hitKnown {
-			if hitKnown {
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listEntry]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 3,
+		CardID:  func(e listEntry) string { return e.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listEntry], error) {
+			if model {
+				entries, raw, err := s.fetchURL(ctx, studioURL)
+				if err != nil {
+					return scraper.CrawlPage[listEntry]{}, err
 				}
+				scraper.Debugf(1, "%s: found %d scenes on model page", s.cfg.SiteID, len(entries))
+				return scraper.CrawlPage[listEntry]{Cards: entries, Raw: raw, Total: len(entries), Done: true}, nil
 			}
-			break
-		}
-	}
-}
-
-func estimateTotal(firstPageCount int) int {
-	return firstPageCount * 54
+			entries, raw, err := s.fetchPage(ctx, page)
+			if err != nil {
+				return scraper.CrawlPage[listEntry]{}, err
+			}
+			// A model page can be empty; the whole catalogue cannot.
+			return scraper.CrawlPage[listEntry]{Cards: entries, Raw: raw, ExpectScenes: true}, nil
+		},
+		Detail: func(ctx context.Context, e listEntry) (models.Scene, error) {
+			return s.fetchDetail(ctx, studioURL, e)
+		},
+	})
 }
 
 var (
@@ -225,19 +111,26 @@ var (
 	performerRe  = lazyre.New(`>([^<]+)</a>`)
 )
 
-func (s *Scraper) fetchURL(ctx context.Context, pageURL string) ([]listEntry, error) {
+func (s *Scraper) fetchURL(ctx context.Context, pageURL string) ([]listEntry, int, error) {
 	body, err := s.fetchBody(ctx, pageURL)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return parsePage(body), nil
+	entries, raw := parseCards(body)
+	return entries, raw, nil
 }
 
-func (s *Scraper) fetchPage(ctx context.Context, page int) ([]listEntry, error) {
+func (s *Scraper) fetchPage(ctx context.Context, page int) ([]listEntry, int, error) {
 	return s.fetchURL(ctx, fmt.Sprintf("%s/tour/categories/movies_%d_d.html", s.base, page))
 }
 
 func parsePage(body []byte) []listEntry {
+	entries, _ := parseCards(body)
+	return entries
+}
+
+// parseCards also returns how many card blocks the page held, linked or not.
+func parseCards(body []byte) ([]listEntry, int) {
 	blocks := sceneBlockRe.FindAllSubmatch(body, -1)
 	entries := make([]listEntry, 0, len(blocks))
 
@@ -275,7 +168,7 @@ func parsePage(body []byte) []listEntry {
 		entries = append(entries, entry)
 	}
 
-	return entries
+	return entries, len(blocks)
 }
 
 var (
@@ -289,11 +182,6 @@ var (
 )
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, entry listEntry) (models.Scene, error) {
-	body, err := s.fetchBody(ctx, entry.url)
-	if err != nil {
-		return models.Scene{}, err
-	}
-
 	now := time.Now().UTC()
 
 	scene := models.Scene{
@@ -306,6 +194,11 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, entry listE
 		Performers: entry.performers,
 		Studio:     s.cfg.Studio,
 		ScrapedAt:  now,
+	}
+
+	body, err := s.fetchBody(ctx, entry.url)
+	if err != nil {
+		return scene, fmt.Errorf("detail %s: %w", entry.url, err)
 	}
 
 	if m := runtimeRe.FindSubmatch(body); m != nil {

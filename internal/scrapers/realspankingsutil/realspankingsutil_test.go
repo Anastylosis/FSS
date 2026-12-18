@@ -201,7 +201,8 @@ func TestListScenesRSI(t *testing.T) {
 	}
 }
 
-func TestKnownIDsStopEarly(t *testing.T) {
+func collectRSI(t *testing.T, opts scraper.ListOpts) (ids []string, stopped bool) {
+	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprint(w, fixtureRSI)
 	}))
@@ -212,26 +213,43 @@ func TestKnownIDsStopEarly(t *testing.T) {
 		base:   ts.URL,
 		cfg:    SiteConfig{SiteID: "test-rsi", Domain: "test.com", StudioName: "Test RSI", Type: TypeRSI},
 	}
-	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{
-		KnownIDs: map[string]bool{"12564": true},
-	})
+	ch, err := s.ListScenes(context.Background(), ts.URL, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	var gotStoppedEarly bool
 	for r := range ch {
 		switch r.Kind {
 		case scraper.KindScene:
-			t.Error("should not have received a scene")
+			ids = append(ids, r.Scene.ID)
 		case scraper.KindStoppedEarly:
-			gotStoppedEarly = true
+			stopped = true
 		case scraper.KindError:
 			t.Errorf("unexpected error: %v", r.Err)
 		}
 	}
-	if !gotStoppedEarly {
+	return ids, stopped
+}
+
+// A stored scene ends the walk at the end of its page, not mid-page: the
+// scenes after it on the same page are still new.
+func TestKnownIDsFinishThePageThenStop(t *testing.T) {
+	ids, stopped := collectRSI(t, scraper.ListOpts{KnownIDs: map[string]bool{"12564": true}})
+	if len(ids) != 1 || ids[0] != "13986" {
+		t.Errorf("scenes = %v, want [13986]", ids)
+	}
+	if !stopped {
 		t.Error("expected StoppedEarly")
+	}
+}
+
+func TestKnownScenesAreKeyedBySiteID(t *testing.T) {
+	other := scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: "other", ID: "12564"}: true}}
+	if ids, stopped := collectRSI(t, other); len(ids) != 2 || stopped {
+		t.Errorf("a scene stored under another site must not match: scenes=%v stopped=%v", ids, stopped)
+	}
+	own := scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: "test-rsi", ID: "13986"}: true}}
+	if ids, stopped := collectRSI(t, own); len(ids) != 1 || ids[0] != "12564" || !stopped {
+		t.Errorf("scenes=%v stopped=%v, want [12564] and a stop", ids, stopped)
 	}
 }
 

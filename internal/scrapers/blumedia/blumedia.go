@@ -104,7 +104,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, _ string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, opts, out) })
 	return out, nil
 }
 
@@ -340,8 +340,6 @@ func firstText(body []byte, res ...*regexp.Regexp) string {
 }
 
 func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	now := time.Now().UTC()
 	scraper.Debugf(1, "%s: scraping episodes listing", s.cfg.SiteID)
 
@@ -364,8 +362,17 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 			total = maxPageNum(body) * len(items)
 		}
 
-		scenes := s.fetchDetails(ctx, items, opts, now)
-		return scraper.PageResult{Scenes: scenes, Total: total}, nil
+		scenes, derrs, hitKnown := s.fetchDetails(ctx, items, opts, now)
+		if hitKnown {
+			// Known scenes are dropped here, so Paginate cannot see them and
+			// the walk is ended and reported from this page.
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+		}
+		// The only mode is the whole catalogue, which is never empty.
+		return scraper.PageResult{Scenes: scenes, Total: total, Done: hitKnown, DetailErrors: derrs, ExpectScenes: true}, nil
 	})
 }
 
@@ -384,16 +391,15 @@ func maxPageNum(body []byte) int {
 }
 
 // fetchDetails enriches each listing item from its detail page with a worker
-// pool. Order is preserved so Paginate's KnownIDs early-stop fires on the
-// right scene; known IDs become lightweight stubs (no detail fetch).
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) []models.Scene {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+// pool. Known scenes are skipped before their detail request and left out of
+// the result; a scene whose detail failed is kept from its card and listed in
+// the error map.
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) (scenes []models.Scene, derrs map[string]error, hitKnown bool) {
+	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
 
 	results := make([]models.Scene, len(items))
+	errs := make([]error, len(items))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 
@@ -401,15 +407,19 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		if ctx.Err() != nil {
 			break
 		}
-		if opts.KnownIDs[it.id] {
-			results[i] = models.Scene{ID: it.id, SiteID: s.cfg.SiteID}
+		if opts.Known(s.cfg.SiteID, it.id) {
+			hitKnown = true
 			continue
 		}
 		wg.Add(1)
 		go func(idx int, item listItem) {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
 
 			if !scraper.Pace(ctx, opts.Delay) {
 				// Leaving results[idx] unwritten is deliberate: the zero value has an
@@ -420,8 +430,12 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			}
 
 			var d detailData
-			if body, err := s.fetchPage(ctx, s.base+item.playURL()); err != nil {
-				scraper.Debugf(1, "%s: detail %s failed: %v (using card data)", s.cfg.SiteID, item.id, err)
+			body, err := s.fetchPage(ctx, s.base+item.playURL())
+			if err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				errs[idx] = fmt.Errorf("detail %s: %w", item.id, err)
 			} else {
 				d = parseDetail(body)
 			}
@@ -430,14 +444,19 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 	}
 	wg.Wait()
 
-	scenes := make([]models.Scene, 0, len(results))
-	for _, sc := range results {
+	for i, sc := range results {
 		if sc.ID == "" {
 			continue
 		}
 		scenes = append(scenes, sc)
+		if errs[i] != nil {
+			if derrs == nil {
+				derrs = map[string]error{}
+			}
+			derrs[sc.ID] = errs[i]
+		}
 	}
-	return scenes
+	return scenes, derrs, hitKnown
 }
 
 // playURL is the scene's public URL. The episode-card template has no slug, so

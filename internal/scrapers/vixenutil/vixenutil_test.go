@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -478,5 +479,109 @@ func TestUpcomingScenesAreSkippedOnPerformerPage(t *testing.T) {
 	}
 	if ids, stopped := run(map[string]bool{"601": true}); len(ids) != 0 || !stopped {
 		t.Errorf("known run: scenes = %v, stopped = %v, want none and stopped", ids, stopped)
+	}
+}
+
+type vixenRun struct {
+	ids     []string
+	stopped bool
+	errs    []error
+	scenes  map[string]scraper.SceneResult
+	fetched map[string]bool
+}
+
+func runVixen(t *testing.T, path string, opts scraper.ListOpts, listHTML string, details map[string]string) vixenRun {
+	t.Helper()
+	var mu sync.Mutex
+	fetched := map[string]bool{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if slug, ok := strings.CutPrefix(r.URL.Path, "/videos/"); ok {
+			mu.Lock()
+			fetched[slug] = true
+			mu.Unlock()
+			if d, ok := details[slug]; ok {
+				_, _ = fmt.Fprint(w, d)
+				return
+			}
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		_, _ = fmt.Fprint(w, listHTML)
+	}))
+	defer ts.Close()
+
+	s := New(SiteConfig{SiteID: "testsite", Domain: "example.com", StudioName: "Test"})
+	s.base = ts.URL
+	ch, err := s.ListScenes(context.Background(), ts.URL+path, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := vixenRun{scenes: map[string]scraper.SceneResult{}, fetched: fetched}
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			run.ids = append(run.ids, r.Scene.ID)
+			run.scenes[r.Scene.ID] = r
+		case scraper.KindStoppedEarly:
+			run.stopped = true
+		case scraper.KindError:
+			run.errs = append(run.errs, r.Err)
+		}
+	}
+	return run
+}
+
+func TestKnownSceneFinishesThePage(t *testing.T) {
+	a := testNode("1", "A", "a", "2026-03-03T00:00:00.000Z", nil)
+	b := testNode("2", "B", "b", "2026-03-02T00:00:00.000Z", nil)
+	c := testNode("3", "C", "c", "2026-03-01T00:00:00.000Z", nil)
+	details := map[string]string{
+		"a": makeDetailJSON(video{VideoID: "1", Slug: "a"}),
+		"c": makeDetailJSON(video{VideoID: "3", Slug: "c"}),
+	}
+	known := scraper.ListOpts{KnownIDs: map[string]bool{"2": true}}
+
+	got := runVixen(t, "/videos", known, makeListingJSON([]node{a, b, c}, 3, 1), details)
+	if len(got.ids) != 2 || !got.stopped || got.fetched["b"] {
+		t.Errorf("listing: ids=%v stopped=%v fetched b=%v, want scenes 1 and 3, a stop, no detail for 2", got.ids, got.stopped, got.fetched["b"])
+	}
+
+	got = runVixen(t, "/performers/star", known, makePerformerJSON([]node{a, b, c}, 3), nil)
+	if len(got.ids) != 2 || !got.stopped {
+		t.Errorf("performer: ids=%v stopped=%v, want scenes 1 and 3 and a stop", got.ids, got.stopped)
+	}
+}
+
+func TestKnownLookupUsesTheSiteID(t *testing.T) {
+	a := testNode("1", "A", "a", "2026-03-03T00:00:00.000Z", nil)
+	b := testNode("2", "B", "b", "2026-03-02T00:00:00.000Z", nil)
+	details := map[string]string{"a": makeDetailJSON(video{VideoID: "1", Slug: "a"})}
+	opts := scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{
+		{SiteID: "testsite", ID: "2"}:  true,
+		{SiteID: "othersite", ID: "1"}: true,
+	}}
+
+	got := runVixen(t, "/videos", opts, makeListingJSON([]node{a, b}, 2, 1), details)
+	if len(got.ids) != 1 || got.ids[0] != "1" || !got.stopped || got.fetched["b"] {
+		t.Errorf("ids=%v stopped=%v fetched b=%v", got.ids, got.stopped, got.fetched["b"])
+	}
+}
+
+func TestFailedDetailKeepsTheListingScene(t *testing.T) {
+	a := testNode("1", "A", "a", "2026-03-03T00:00:00.000Z", []string{"P"})
+	got := runVixen(t, "/videos", scraper.ListOpts{}, makeListingJSON([]node{a}, 1, 1), nil)
+	r, ok := got.scenes["1"]
+	if !ok || r.Err == nil || !r.Scene.DetailMissing || r.Scene.Title != "A" {
+		t.Errorf("scene = %+v err = %v, want the listing scene marked DetailMissing with the error", r.Scene, r.Err)
+	}
+	if len(got.errs) != 0 {
+		t.Errorf("extra error results: %v", got.errs)
+	}
+}
+
+func TestEmptyFirstListingPageIsReported(t *testing.T) {
+	got := runVixen(t, "/videos", scraper.ListOpts{}, makeListingJSON(nil, 0, 1), nil)
+	if len(got.errs) == 0 || scraper.Classify(got.errs[0]) != scraper.FailureParse {
+		t.Errorf("errs = %v, want a parse error for an empty catalogue page", got.errs)
 	}
 }

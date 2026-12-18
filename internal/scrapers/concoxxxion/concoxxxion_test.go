@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -364,13 +365,75 @@ func TestDetailFailureIsNotFatal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scenes := testutil.CollectScenes(t, ch)
-	if len(scenes) != 3 {
-		t.Fatalf("got %d scenes, want 3", len(scenes))
+	var scenes []models.Scene
+	errs := 0
+	for r := range ch {
+		if r.Err != nil {
+			errs++
+		}
+		if r.Kind == scraper.KindScene {
+			if !r.Scene.DetailMissing {
+				t.Errorf("scene %s not marked detailMissing", r.Scene.ID)
+			}
+			scenes = append(scenes, r.Scene)
+		}
+	}
+	if len(scenes) != 3 || errs != 3 {
+		t.Fatalf("got %d scenes, %d errors, want 3 and 3", len(scenes), errs)
 	}
 	for _, sc := range scenes {
 		if sc.Title == "" || len(sc.Performers) == 0 || sc.Duration == 0 {
 			t.Errorf("scene %s lost its card data", sc.ID)
+		}
+	}
+}
+
+func TestKnownSceneStopsAfterPageWithoutDetail(t *testing.T) {
+	list := readFixture(t, "listing_hh.html")
+	var mu sync.Mutex
+	var detailPaths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "-streaming-scene-video.html") {
+			mu.Lock()
+			detailPaths = append(detailPaths, r.URL.Path)
+			mu.Unlock()
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.URL.Query().Get("page") == "1" {
+			_, _ = w.Write(list)
+			return
+		}
+		t.Errorf("walk went past page 1: %s", r.URL)
+	}))
+	defer srv.Close()
+	orig := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = orig }()
+
+	items := parseListing(list, srv.URL)
+	known := map[scraper.SceneKey]bool{{SiteID: siteID, ID: items[0].id}: true}
+	s := New()
+	s.Client = srv.Client()
+	ch, err := s.ListScenes(context.Background(), "https://hornyhousehold.com/", scraper.ListOpts{KnownScenes: known})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, stopped := 0, false
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			n++
+		case scraper.KindStoppedEarly:
+			stopped = true
+		}
+	}
+	if n != len(items)-1 || !stopped {
+		t.Errorf("scenes=%d stopped=%v, want %d and true (page finished, then stop)", n, stopped, len(items)-1)
+	}
+	for _, p := range detailPaths {
+		if strings.Contains(p, "/"+items[0].id+"/") {
+			t.Errorf("detail fetched for known scene: %s", p)
 		}
 	}
 }

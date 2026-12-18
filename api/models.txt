@@ -1,0 +1,61 @@
+# Exported API of github.com/Anastylosis/FSS/models. Generated: make api
+const ExternalIAFD = "iafd"
+const ExternalIndexxx = "indexxx"
+const ExternalStashDB = "stashdb"
+const ExternalTPDB = "tpdb"
+const StoreSchemaVersion = 1
+field PriceSnapshot.Currency string `json:"currency,omitempty"`
+field PriceSnapshot.Date time.Time `json:"date"`
+field PriceSnapshot.DiscountPercent int `json:"discountPercent,omitempty"`
+field PriceSnapshot.Discounted float64 `json:"discounted,omitempty"`
+field PriceSnapshot.IsFree bool `json:"isFree"`
+field PriceSnapshot.IsOnSale bool `json:"isOnSale"`
+field PriceSnapshot.Regular float64 `json:"regular"`
+field Scene.Categories []string `json:"categories,omitempty"`
+field Scene.Comments int `json:"comments,omitempty"`
+field Scene.Date time.Time `json:"date,omitzero"`
+field Scene.DeletedAt *time.Time `json:"deletedAt,omitempty"`
+field Scene.Description string `json:"description,omitempty"`
+field Scene.DetailMissing bool `json:"detailMissing,omitempty"`
+field Scene.Director string `json:"director,omitempty"`
+field Scene.Duration int `json:"duration,omitempty"`
+field Scene.ExternalIDs map[string]string `json:"externalIds,omitempty"`
+field Scene.FirstSeenAt time.Time `json:"firstSeenAt,omitzero"`
+field Scene.Format string `json:"format,omitempty"`
+field Scene.Height int `json:"height,omitempty"`
+field Scene.ID string `json:"id"`
+field Scene.Likes int `json:"likes,omitempty"`
+field Scene.LowestPrice float64 `json:"lowestPrice,omitempty"`
+field Scene.LowestPriceDate *time.Time `json:"lowestPriceDate,omitempty"`
+field Scene.Performers []string `json:"performers,omitempty"`
+field Scene.Preview string `json:"preview,omitempty"`
+field Scene.PriceHistory []PriceSnapshot `json:"priceHistory,omitempty"`
+field Scene.Resolution string `json:"resolution,omitempty"`
+field Scene.ScrapedAt time.Time `json:"scrapedAt"`
+field Scene.Series string `json:"series,omitempty"`
+field Scene.SeriesPart int `json:"seriesPart,omitempty"`
+field Scene.SiteID string `json:"siteId"`
+field Scene.Studio string `json:"studio,omitempty"`
+field Scene.StudioURL string `json:"studioUrl"`
+field Scene.Tags []string `json:"tags,omitempty"`
+field Scene.Thumbnail string `json:"thumbnail,omitempty"`
+field Scene.Title string `json:"title"`
+field Scene.URL string `json:"url"`
+field Scene.Views int `json:"views,omitempty"`
+field Scene.Width int `json:"width,omitempty"`
+field Studio.AddedAt time.Time
+field Studio.LastScrapedAt *time.Time
+field Studio.Name string
+field Studio.SiteID string
+field Studio.URL string
+field StudioFile.SceneCount int `json:"sceneCount"`
+field StudioFile.Scenes []Scene `json:"scenes"`
+field StudioFile.SchemaVersion int `json:"schemaVersion"`
+field StudioFile.ScrapedAt time.Time `json:"scrapedAt"`
+field StudioFile.StudioURL string `json:"studioUrl"`
+method *Scene.AddPrice(PriceSnapshot)
+method PriceSnapshot.Effective() float64
+type PriceSnapshot struct
+type Scene struct
+type Studio struct
+type StudioFile struct

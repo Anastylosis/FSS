@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -57,13 +56,11 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	if m := modelRe.FindStringSubmatch(studioURL); m != nil {
 		scraper.Debugf(1, "%s: scraping model page %s", siteID, m[1])
 		s.runModel(ctx, studioURL, opts, out)
@@ -75,113 +72,32 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 func (s *Scraper) runListing(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-
-	work := make(chan listingScene)
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for ls := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, err := s.fetchDetail(ctx, ls, studioURL)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingScene]{
+		SiteID:  siteID,
+		Workers: 4,
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listingScene], error) {
+			u := s.base + "/categories/Movies.html"
+			if page > 1 {
+				u = fmt.Sprintf("%s/categories/Movies_%d_d.html", s.base, page)
 			}
-		}()
-	}
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer close(work)
-		s.enqueuePages(ctx, studioURL, opts, out, work)
-	}()
-
-	wg.Wait()
-}
-
-func (s *Scraper) enqueuePages(ctx context.Context, _ string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listingScene) {
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			return
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			return
-		}
-		scraper.Debugf(1, "%s: fetching page %d", siteID, page)
-
-		u := s.base + "/categories/Movies.html"
-		if page > 1 {
-			u = fmt.Sprintf("%s/categories/Movies_%d_d.html", s.base, page)
-		}
-
-		body, err := s.fetchPage(ctx, u)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
+			body, err := s.fetchPage(ctx, u)
+			if err != nil {
+				return scraper.CrawlPage[listingScene]{}, err
 			}
-			return
-		}
-
-		scenes, cards := parseListing(body, s.base)
-		if cards == 0 {
-			return
-		}
-
-		if page == 1 {
-			maxPage := parseMaxPage(body)
-			if maxPage > 0 {
-				total := maxPage * cards
-				scraper.Debugf(1, "%s: ~%d total scenes (%d pages)", siteID, total, maxPage)
-				select {
-				case out <- scraper.Progress(total):
-				case <-ctx.Done():
-					return
-				}
+			scenes, cards := parseListing(body, s.base)
+			// Photo-set cards are dropped from scenes, so a short scene count
+			// does not mean a short page.
+			total := 0
+			if page == 1 {
+				total = parseMaxPage(body) * cards
 			}
-		}
-
-		for _, ls := range scenes {
-			if opts.KnownIDs != nil && opts.KnownIDs[ls.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, ls.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
-			}
-			select {
-			case work <- ls:
-			case <-ctx.Done():
-				return
-			}
-		}
-
-		// Photo-set cards are dropped from scenes, so a short scene count does
-		// not mean a short page.
-		if cards < pageSize {
-			return
-		}
-	}
+			return scraper.CrawlPage[listingScene]{Cards: scenes, Raw: cards, Total: total, Done: cards < pageSize}, nil
+		},
+		CardID: func(ls listingScene) string { return ls.id },
+		Detail: func(ctx context.Context, ls listingScene) (models.Scene, error) {
+			return s.fetchDetail(ctx, ls, studioURL)
+		},
+	})
 }
 
 func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -198,10 +114,14 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.L
 
 	modelName := parseModelName(body)
 	modelID := parseModelID(body)
-	scenes := parseListingPage(body, s.base)
+	scenes, raw := parseListing(body, s.base)
 	scraper.Debugf(1, "%s: model %s, page 1: %d scenes", siteID, modelName, len(scenes))
 
-	if modelID != "" {
+	if modelID != "" && raw > 0 {
+		seen := map[string]bool{}
+		for _, ls := range scenes {
+			seen[ls.id] = true
+		}
 		for page := 2; ; page++ {
 			if ctx.Err() != nil {
 				return
@@ -213,19 +133,32 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.L
 			u := fmt.Sprintf("%s/sets.php?id=%s&page=%d&sw=&s=", s.base, modelID, page)
 			body, err := s.fetchPage(ctx, u)
 			if err != nil {
+				// What was collected is still emitted below.
 				select {
-				case out <- scraper.Error(err):
+				case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
 				case <-ctx.Done():
+					return
 				}
-				return
+				break
 			}
 
-			pageScenes := parseListingPage(body, s.base)
-			if len(pageScenes) == 0 {
+			pageScenes, raw := parseListing(body, s.base)
+			if raw == 0 {
 				break
 			}
 			scraper.Debugf(1, "%s: model %s, page %d: %d scenes", siteID, modelName, page, len(pageScenes))
-			scenes = append(scenes, pageScenes...)
+			fresh := 0
+			for _, ls := range pageScenes {
+				if !seen[ls.id] {
+					seen[ls.id] = true
+					scenes = append(scenes, ls)
+					fresh++
+				}
+			}
+			// A page of only photo sets adds nothing but is not a repeat.
+			if fresh == 0 && len(pageScenes) > 0 {
+				break
+			}
 		}
 	}
 
@@ -237,34 +170,40 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.L
 		}
 	}
 
+	skipped := 0
 	for _, ls := range scenes {
-		if opts.KnownIDs != nil && opts.KnownIDs[ls.id] {
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
-		}
-
-		scene := models.Scene{
-			ID:         ls.id,
-			SiteID:     siteID,
-			StudioURL:  studioURL,
-			Title:      ls.title,
-			URL:        ls.url,
-			Studio:     "Girls Out West",
-			Thumbnail:  ls.thumb,
-			Duration:   ls.duration,
-			Date:       ls.date,
-			Performers: ls.performers,
-			Likes:      ls.rating,
-			ScrapedAt:  now,
+		if opts.Known(siteID, ls.id) {
+			skipped++
+			continue
 		}
 		select {
-		case out <- scraper.Scene(scene):
+		case out <- scraper.Scene(listingToScene(ls, studioURL, now)):
 		case <-ctx.Done():
 			return
 		}
+	}
+	if skipped > 0 {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
+}
+
+func listingToScene(ls listingScene, studioURL string, now time.Time) models.Scene {
+	return models.Scene{
+		ID:         ls.id,
+		SiteID:     siteID,
+		StudioURL:  studioURL,
+		Title:      ls.title,
+		URL:        ls.url,
+		Studio:     "Girls Out West",
+		Thumbnail:  ls.thumb,
+		Duration:   ls.duration,
+		Date:       ls.date,
+		Performers: ls.performers,
+		Likes:      ls.rating,
+		ScrapedAt:  now,
 	}
 }
 
@@ -282,28 +221,16 @@ func (s *Scraper) fetchPage(ctx context.Context, u string) ([]byte, error) {
 	return httpx.ReadBody(resp.Body)
 }
 
+// fetchDetail returns the listing's scene with the detail page's fields added;
+// on failure it returns the listing-only scene with the error.
 func (s *Scraper) fetchDetail(ctx context.Context, ls listingScene, studioURL string) (models.Scene, error) {
+	scene := listingToScene(ls, studioURL, time.Now().UTC())
 	body, err := s.fetchPage(ctx, ls.url)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", ls.id, err)
+		return scene, fmt.Errorf("detail %s: %w", ls.id, err)
 	}
 
 	det := parseDetailPage(body)
-
-	scene := models.Scene{
-		ID:         ls.id,
-		SiteID:     siteID,
-		StudioURL:  studioURL,
-		Title:      ls.title,
-		URL:        ls.url,
-		Studio:     "Girls Out West",
-		Thumbnail:  ls.thumb,
-		Duration:   ls.duration,
-		Date:       ls.date,
-		Performers: ls.performers,
-		Likes:      ls.rating,
-		ScrapedAt:  time.Now().UTC(),
-	}
 
 	if det.description != "" {
 		scene.Description = det.description

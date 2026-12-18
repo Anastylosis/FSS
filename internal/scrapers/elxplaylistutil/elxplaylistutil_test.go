@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -145,5 +146,141 @@ func TestListScenesListingOnly(t *testing.T) {
 	dated, scenes := collect(t, s)
 	if scenes != 3 || dated != 0 {
 		t.Errorf("scenes = %d, dated = %d, want 3, 0", scenes, dated)
+	}
+}
+
+type walk struct {
+	scenes  []scraper.SceneResult
+	errs    []error
+	stopped bool
+}
+
+func run(t *testing.T, s *Scraper, studioURL string, opts scraper.ListOpts) walk {
+	t.Helper()
+	ch, err := s.ListScenes(context.Background(), studioURL, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w walk
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			w.scenes = append(w.scenes, r)
+		case scraper.KindError:
+			w.errs = append(w.errs, r.Err)
+		case scraper.KindStoppedEarly:
+			w.stopped = true
+		}
+	}
+	return w
+}
+
+// A detail page that fails (not a 404) used to fail the whole listing page:
+// its scenes were dropped. Each now keeps its card data, marked and reported.
+func TestFailedDetailKeepsTheScene(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch p := r.URL.Path; {
+		case p == "/categories/movies_1_d.html":
+			_, _ = w.Write([]byte(fixture(t, "lost1.html")))
+		case strings.HasPrefix(p, "/categories/"):
+			_, _ = w.Write([]byte("<html></html>"))
+		case strings.Contains(p, "bella-modele"):
+			http.Error(w, "no", http.StatusForbidden)
+		default:
+			_, _ = w.Write([]byte(fixture(t, "lost_detail.html")))
+		}
+	}))
+	defer srv.Close()
+	s := New(lostCfg)
+	s.base = srv.URL
+
+	w := run(t, s, srv.URL+"/", scraper.ListOpts{})
+	if len(w.scenes) != 2 {
+		t.Fatalf("got %d scenes, want 2", len(w.scenes))
+	}
+	var missing, dated int
+	for _, r := range w.scenes {
+		if r.Scene.DetailMissing {
+			missing++
+			if r.Err == nil {
+				t.Error("a scene without detail carries no error")
+			}
+		}
+		if !r.Scene.Date.IsZero() {
+			dated++
+		}
+	}
+	if missing != 1 || dated != 1 || len(w.errs) != 0 {
+		t.Errorf("missing=%d dated=%d separate errors=%v, want 1, 1, none", missing, dated, w.errs)
+	}
+}
+
+func TestKnownSceneGetsNoDetailRequest(t *testing.T) {
+	var details []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch p := r.URL.Path; {
+		case p == "/categories/movies_1_d.html":
+			_, _ = w.Write([]byte(fixture(t, "lost1.html")))
+		case strings.HasPrefix(p, "/categories/"):
+			_, _ = w.Write([]byte("<html></html>"))
+		default:
+			mu.Lock()
+			details = append(details, p)
+			mu.Unlock()
+			_, _ = w.Write([]byte(fixture(t, "lost_detail.html")))
+		}
+	}))
+	defer srv.Close()
+	s := New(lostCfg)
+	s.base = srv.URL
+
+	w := run(t, s, srv.URL+"/", scraper.ListOpts{
+		KnownIDs: map[string]bool{"only3xlost_bella_modele_0035": true},
+	})
+	if len(w.scenes) != 1 || !w.stopped || len(details) != 1 || strings.Contains(details[0], "bella") {
+		t.Errorf("scenes=%d stopped=%v detail requests=%v", len(w.scenes), w.stopped, details)
+	}
+}
+
+func TestEmptyCatalogueIsAParseErrorButACategoryIsNot(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<html></html>"))
+	}))
+	defer srv.Close()
+	s := New(lostCfg)
+	s.base = srv.URL
+
+	w := run(t, s, srv.URL+"/", scraper.ListOpts{})
+	if len(w.errs) != 1 || scraper.Classify(w.errs[0]) != scraper.FailureParse {
+		t.Errorf("catalogue: errors = %v, want one parse error", w.errs)
+	}
+	w = run(t, s, srv.URL+"/categories/blondes.html", scraper.ListOpts{})
+	if len(w.errs) != 0 {
+		t.Errorf("category: errors = %v, want none", w.errs)
+	}
+}
+
+// Cards that fail to parse are not the end of the listing.
+func TestUnparsableCardsDoNotEndTheWalk(t *testing.T) {
+	bad := `<div class="mpp-playlist-item" data-link="/updates/x.html">`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/categories/movies_1_d.html":
+			_, _ = w.Write([]byte(bad))
+		case "/categories/movies_2_d.html":
+			_, _ = w.Write([]byte(fixture(t, "lost2.html")))
+		default:
+			_, _ = w.Write([]byte("<html></html>"))
+		}
+	}))
+	defer srv.Close()
+	cfg := lostCfg
+	cfg.ListingOnly = true
+	s := New(cfg)
+	s.base = srv.URL
+
+	if w := run(t, s, srv.URL+"/", scraper.ListOpts{}); len(w.scenes) != 1 || len(w.errs) != 0 {
+		t.Errorf("scenes=%d errors=%v, want 1 scene from page 2", len(w.scenes), w.errs)
 	}
 }

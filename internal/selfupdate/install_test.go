@@ -69,6 +69,50 @@ func TestDetectUsrLocalBinIsNotPackageOwned(t *testing.T) {
 	}
 }
 
+func TestDetectScoop(t *testing.T) {
+	has := func(files ...string) func(string) bool {
+		return func(p string) bool {
+			for _, f := range files {
+				if p == f {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	// Linux-style separators so the fake filesystem is the same on every OS.
+	if runtime.GOOS == "windows" {
+		t.Skip("marker paths are compared in slash form")
+	}
+	cases := []struct {
+		name string
+		path string
+		have func(string) bool
+		want bool
+	}{
+		{"current junction", `C:\Users\U\scoop\apps\fss\current\fss.exe`, has("C:/Users/U/scoop/apps/fss/current/install.json"), true},
+		{"version folder, manifest marker", `D:\tools\scoop\apps\fss\1.37.0\fss.exe`, has("D:/tools/scoop/apps/fss/1.37.0/manifest.json"), true},
+		{"global root, any case, forward slashes", `C:/ProgramData/Scoop/APPS/FSS/Current/fss.exe`, has("C:/ProgramData/Scoop/APPS/FSS/Current/install.json"), true},
+		{"extended-length prefix", `\\?\C:\Users\U\scoop\apps\fss\1.37.0\fss.exe`, has("//?/C:/Users/U/scoop/apps/fss/1.37.0/install.json"), true},
+		{"path shape without a marker", `C:\Users\U\scoop\apps\fss\current\fss.exe`, has(), false},
+		{"nil FileExists", `C:\Users\U\scoop\apps\fss\current\fss.exe`, nil, false},
+		{"marker without the path shape", `C:\Users\U\bin\fss.exe`, has("C:/Users/U/bin/install.json"), false},
+		{"another app", `C:\Users\U\scoop\apps\someapp\current\fss.exe`, has("C:/Users/U/scoop/apps/someapp/current/install.json"), false},
+		{"binary directly in apps\\fss", `C:\scoop\apps\fss\fss.exe`, has("C:/scoop/apps/fss/install.json"), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := Detect(Env{Path: c.path, Channel: "release", Version: "v1.37.0", FileExists: c.have})
+			if (got.Method == MethodScoop) != c.want || got.Managed() != c.want {
+				t.Fatalf("Method = %q, Managed = %v, want scoop = %v", got.Method, got.Managed(), c.want)
+			}
+			if c.want && got.Advice != "scoop update fss" {
+				t.Errorf("Advice = %q", got.Advice)
+			}
+		})
+	}
+}
+
 func TestArchiveName(t *testing.T) {
 	cases := []struct{ goos, goarch, want string }{
 		{"linux", "amd64", "fss-v1.31.0-linux-amd64.tar.gz"},

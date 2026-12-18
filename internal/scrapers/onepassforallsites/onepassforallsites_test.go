@@ -291,8 +291,9 @@ func TestKnownIDsStopsEarly(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(results) != 1 {
-		t.Fatalf("got %d scenes, want 1", len(results))
+	// The known scene is skipped and the page finished: 3 and 1 are both new.
+	if len(results) != 2 {
+		t.Fatalf("got %d scenes, want 2", len(results))
 	}
 }
 

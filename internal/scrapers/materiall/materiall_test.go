@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -94,5 +95,84 @@ func TestMatchesURL(t *testing.T) {
 	s := New()
 	if !s.MatchesURL("https://materiall.jp/") || !s.MatchesURL("https://materiall.jp/works/x/") || s.MatchesURL("https://example.com/") {
 		t.Error("MatchesURL")
+	}
+}
+
+func worksServer(t *testing.T, detailStatus int, detailHits *atomic.Int32) *httptest.Server {
+	t.Helper()
+	page := detailHTML(t)
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/works/"):
+			detailHits.Add(1)
+			if detailStatus != http.StatusOK {
+				w.WriteHeader(detailStatus)
+				return
+			}
+			_, _ = w.Write([]byte(page))
+		case strings.Contains(r.URL.RawQuery, "wp/v2/tags"):
+			_, _ = w.Write([]byte(`[]`))
+		case strings.Contains(r.URL.RawQuery, "wp/v2/works"):
+			if !strings.Contains(r.URL.RawQuery, "page=1") {
+				t.Errorf("walk went past page 1: %s", r.URL.RawQuery)
+			}
+			w.Header().Set("X-WP-TotalPages", "2")
+			_, _ = w.Write([]byte(`[` +
+				`{"id":1,"date_gmt":"2026-03-26T02:36:26","slug":"a-1","link":"` + srv.URL + `/works/a-1/","title":{"rendered":"A"},"tags":[]},` +
+				`{"id":2,"date_gmt":"2026-03-25T02:36:26","slug":"b-2","link":"` + srv.URL + `/works/b-2/","title":{"rendered":"B"},"tags":[]},` +
+				`{"id":3,"date_gmt":"2026-03-24T02:36:26","slug":"c-3","link":"` + srv.URL + `/works/c-3/","title":{"rendered":"C"},"tags":[]}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	old := siteBase
+	siteBase = srv.URL
+	t.Cleanup(func() { siteBase = old })
+	return srv
+}
+
+func TestKnownSceneSkipsDetailAndStopsAfterPage(t *testing.T) {
+	var hits atomic.Int32
+	srv := worksServer(t, http.StatusOK, &hits)
+	s := &Scraper{Client: srv.Client()}
+	known := map[scraper.SceneKey]bool{{SiteID: siteID, ID: "b-2"}: true}
+	ch, _ := s.ListScenes(context.Background(), "https://materiall.jp/", scraper.ListOpts{KnownScenes: known})
+	n, stopped := 0, false
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			n++
+		case scraper.KindStoppedEarly:
+			stopped = true
+		case scraper.KindError:
+			t.Errorf("error: %v", r.Err)
+		}
+	}
+	if n != 2 || !stopped || hits.Load() != 2 {
+		t.Errorf("scenes=%d stopped=%v detail requests=%d, want 2, true, 2", n, stopped, hits.Load())
+	}
+}
+
+func TestFailedDetailKeepsMarkedScene(t *testing.T) {
+	var hits atomic.Int32
+	srv := worksServer(t, http.StatusNotFound, &hits)
+	s := &Scraper{Client: srv.Client()}
+	ch, _ := s.ListScenes(context.Background(), "https://materiall.jp/", scraper.ListOpts{})
+	n, errs := 0, 0
+	for r := range ch {
+		if r.Err != nil {
+			errs++
+		}
+		if r.Kind == scraper.KindScene {
+			n++
+			if !r.Scene.DetailMissing || r.Scene.Title == "" || r.Scene.Date.IsZero() {
+				t.Errorf("scene = %+v", r.Scene)
+			}
+		}
+	}
+	if n != 3 || errs != 3 {
+		t.Errorf("scenes=%d errors=%d, want 3 and 3", n, errs)
 	}
 }

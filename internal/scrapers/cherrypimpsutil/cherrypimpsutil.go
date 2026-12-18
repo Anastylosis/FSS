@@ -47,7 +47,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -82,6 +82,7 @@ type sceneItem struct {
 	date       time.Time
 	duration   int
 	performers []string
+	dateErr    error
 }
 
 func parseListingPage(body []byte) []sceneItem {
@@ -128,6 +129,8 @@ func parseListingPage(body []byte) []sceneItem {
 				if sm := dateRe.FindStringSubmatch(dateSection); sm != nil {
 					if t, err := time.Parse("January 2, 2006", sm[1]); err == nil {
 						item.date = t.UTC()
+					} else {
+						item.dateErr = err
 					}
 				}
 			}
@@ -149,6 +152,33 @@ func parseListingPage(body []byte) []sceneItem {
 		items = append(items, item)
 	}
 	return items
+}
+
+// listingItems parses a listing page. Cards that were found but none of which
+// parsed mean the markup changed, which is an error and not an empty page.
+func listingItems(pageURL string, body []byte) ([]sceneItem, error) {
+	items := parseListingPage(body)
+	if len(items) == 0 {
+		if n := len(cardStartRe.FindAllIndex(body, -1)); n > 0 {
+			return nil, scraper.ParseError(pageURL, fmt.Errorf("%d cards on the page, none could be parsed", n))
+		}
+	}
+	return items, nil
+}
+
+func sendDateErrors(ctx context.Context, out chan<- scraper.SceneResult, items []sceneItem) bool {
+	for _, item := range items {
+		if item.dateErr == nil {
+			continue
+		}
+		err := scraper.ParseError(item.url, fmt.Errorf("scene %s: date: %w", item.id, item.dateErr))
+		select {
+		case out <- scraper.Error(err):
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
 }
 
 func estimateTotal(body []byte, perPage int) int {
@@ -212,8 +242,6 @@ func (lc listingConfig) pageURL(base string, page int) string {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	lc := parseStudioURL(studioURL)
 	now := time.Now().UTC()
 
@@ -250,7 +278,14 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, studioURL string, opts s
 		return
 	}
 
-	scenes := parseListingPage(body)
+	scenes, err := listingItems(pageURL, body)
+	if err != nil {
+		select {
+		case out <- scraper.Error(err):
+		case <-ctx.Done():
+		}
+		return
+	}
 	if len(scenes) == 0 {
 		return
 	}
@@ -261,20 +296,27 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, studioURL string, opts s
 	case <-ctx.Done():
 		return
 	}
+	if !sendDateErrors(ctx, out, scenes) {
+		return
+	}
 
+	skipped := 0
 	for _, item := range scenes {
-		if opts.KnownIDs[item.id] {
-			scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.ID, item.id)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(s.cfg.ID, item.id) {
+			skipped++
+			continue
 		}
 		select {
 		case out <- scraper.Scene(item.toScene(s.cfg.ID, s.cfg.SiteBase, studioURL, s.cfg.Studio, now)):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if skipped > 0 {
+		scraper.Debugf(1, "%s: skipped %d stored scenes, stopping", s.cfg.ID, skipped)
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }
@@ -288,7 +330,13 @@ func (s *Scraper) scrapeListingPages(ctx context.Context, studioURL string, lc l
 			return scraper.PageResult{}, err
 		}
 
-		items := parseListingPage(body)
+		items, err := listingItems(pageURL, body)
+		if err != nil {
+			return scraper.PageResult{}, err
+		}
+		if !sendDateErrors(ctx, out, items) {
+			return scraper.PageResult{}, ctx.Err()
+		}
 
 		total := 0
 		if page == 1 {
@@ -303,6 +351,9 @@ func (s *Scraper) scrapeListingPages(ctx context.Context, studioURL string, lc l
 		return scraper.PageResult{
 			Scenes: scenes,
 			Total:  total,
+			// Only the studio's own catalogue is never empty; a series or
+			// category page may be.
+			ExpectScenes: lc.mode == modeFullCatalog,
 		}, nil
 	})
 }
@@ -363,7 +414,7 @@ func (s *Scraper) collectDVDURLs(ctx context.Context, opts scraper.ListOpts) ([]
 
 		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
-			return nil, fmt.Errorf("dvd listing page %d: %w", page, err)
+			return allDVDs, fmt.Errorf("dvd listing page %d: %w", page, err)
 		}
 
 		dvds := parseDVDCards(body)
@@ -380,16 +431,19 @@ func (s *Scraper) collectDVDURLs(ctx context.Context, opts scraper.ListOpts) ([]
 }
 
 func (s *Scraper) scrapeDVDListing(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, now time.Time) {
-	allDVDs, err := s.collectDVDURLs(ctx, opts)
-	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
-		return
+	// A late listing page that fails must not discard the DVDs already
+	// found: they are walked first and the error is sent after.
+	allDVDs, listErr := s.collectDVDURLs(ctx, opts)
+	if listErr != nil && ctx.Err() == nil {
+		defer func() {
+			select {
+			case out <- scraper.Error(listErr):
+			case <-ctx.Done():
+			}
+		}()
 	}
 
-	if len(allDVDs) == 0 {
+	if len(allDVDs) == 0 || ctx.Err() != nil {
 		return
 	}
 
@@ -417,11 +471,12 @@ func (s *Scraper) scrapeDVDListing(ctx context.Context, studioURL string, opts s
 			return scraper.PageResult{}, fmt.Errorf("dvd %s: %w", allDVDs[idx], err)
 		}
 
-		items := parseListingPage(body)
-
-		total := 0
-		if page == 1 {
-			total = len(items) * len(allDVDs)
+		items, err := listingItems(allDVDs[idx], body)
+		if err != nil {
+			return scraper.PageResult{}, err
+		}
+		if !sendDateErrors(ctx, out, items) {
+			return scraper.PageResult{}, ctx.Err()
 		}
 
 		scenes := make([]models.Scene, 0, len(items))
@@ -429,7 +484,7 @@ func (s *Scraper) scrapeDVDListing(ctx context.Context, studioURL string, opts s
 			if seen[item.id] {
 				continue
 			}
-			if opts.KnownIDs[item.id] {
+			if opts.Known(s.cfg.ID, item.id) {
 				seen[item.id] = true
 				skipped++
 				continue
@@ -440,7 +495,6 @@ func (s *Scraper) scrapeDVDListing(ctx context.Context, studioURL string, opts s
 
 		return scraper.PageResult{
 			Scenes: scenes,
-			Total:  total,
 			// Fixed walk over the DVD list: an empty, photo-only or
 			// wholly-known DVD must not abort the walk — only exhausting the
 			// list (Done) ends it.

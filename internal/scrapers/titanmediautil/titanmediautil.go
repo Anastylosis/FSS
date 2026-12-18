@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -53,7 +52,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.cfg.MatchRe.MatchString(u
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -64,32 +63,28 @@ var (
 	tagRe      = lazyre.New(`categories/([A-Za-z0-9_]+)_1_d\.html`)
 	handleRe   = lazyre.New(`@([A-Za-z0-9_]+)`)
 	tagStripRe = lazyre.New(`<[^>]+>`)
+	// Some titles carry a note after the date, e.g. "Dec. 1, 2026 (Interview Only)".
+	noteRe = lazyre.New(`\s*\([^)]*\)\s*$`)
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	now := time.Now().UTC()
-	seen := make(map[string]bool)
-	scraper.Paginate(ctx, opts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		pageURL := fmt.Sprintf("%s/updates/page_%d.html", s.cfg.SiteBase, page)
-		items, err := s.fetchListing(ctx, pageURL)
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
-		// Pages past the end repeat the last page — stop when nothing is new.
-		fresh := items[:0]
-		for _, it := range items {
-			if !seen[it.id] {
-				seen[it.id] = true
-				fresh = append(fresh, it)
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listItem]{
+		SiteID:  s.cfg.ID,
+		Workers: detailWorkers,
+		CardID:  func(it listItem) string { return it.id },
+		// Pages past the end repeat the last page.
+		ClampsPastEnd: true,
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listItem], error) {
+			items, err := s.fetchListing(ctx, fmt.Sprintf("%s/updates/page_%d.html", s.cfg.SiteBase, page))
+			if err != nil {
+				return scraper.CrawlPage[listItem]{}, err
 			}
-		}
-		if len(fresh) == 0 {
-			return scraper.PageResult{Done: true}, nil
-		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
-		return scraper.PageResult{Scenes: scenes}, nil
+			return scraper.CrawlPage[listItem]{Cards: items}, nil
+		},
+		Detail: func(ctx context.Context, it listItem) (models.Scene, error) {
+			return s.toScene(ctx, studioURL, it, now)
+		},
 	})
 }
 
@@ -110,40 +105,12 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem,
 	return items, nil
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
-	scenes := make([]models.Scene, len(items))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
-	for i, it := range items {
-		wg.Add(1)
-		go func(i int, it listItem) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				return
-			}
-			if !scraper.Pace(ctx, delay) {
-				return
-			}
-			scenes[i] = s.toScene(ctx, studioURL, it, now)
-		}(i, it)
-	}
-	wg.Wait()
-	// Drop any scenes left zero-valued by a cancelled context.
-	out := scenes[:0]
-	for _, sc := range scenes {
-		if sc.ID != "" {
-			out = append(out, sc)
-		}
-	}
-	return out
-}
-
-func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) (models.Scene, error) {
 	poster := it.poster
-	if !strings.HasPrefix(poster, "http") {
+	switch {
+	case strings.HasPrefix(poster, "//"):
+		poster = "https:" + poster
+	case !strings.HasPrefix(poster, "http"):
 		poster = s.siteRoot() + "/" + strings.TrimPrefix(poster, "/")
 	}
 	scene := models.Scene{
@@ -156,36 +123,38 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 		Studio:    s.cfg.Studio,
 		ScrapedAt: now,
 	}
-	if d, err := parseutil.TryParseDate(strings.TrimSpace(it.date), "Jan. 2, 2006", "Jan 2, 2006"); err == nil {
+	if d, err := parseutil.TryParseDate(noteRe.ReplaceAllString(strings.TrimSpace(html.UnescapeString(it.date)), ""), "Jan. 2, 2006", "Jan 2, 2006"); err == nil {
 		scene.Date = d
 	}
 
-	if body, err := s.get(ctx, it.url); err == nil {
-		detail := string(body)
-		if m := runtimeRe.FindStringSubmatch(detail); m != nil {
-			scene.Duration = parseutil.ParseDurationColon(m[1])
-		}
-		if m := descRe.FindStringSubmatch(detail); m != nil {
-			scene.Description = cleanText(m[1])
-			seen := map[string]bool{}
-			for _, h := range handleRe.FindAllStringSubmatch(m[1], -1) {
-				if !seen[h[1]] {
-					seen[h[1]] = true
-					scene.Performers = append(scene.Performers, h[1])
-				}
-			}
-		}
-		var tags []string
-		tseen := map[string]bool{}
-		for _, t := range tagRe.FindAllStringSubmatch(detail, -1) {
-			if !tseen[t[1]] {
-				tseen[t[1]] = true
-				tags = append(tags, t[1])
-			}
-		}
-		scene.Tags = tags
+	body, err := s.get(ctx, it.url)
+	if err != nil {
+		return scene, fmt.Errorf("detail %s: %w", it.id, err)
 	}
-	return scene
+	detail := string(body)
+	if m := runtimeRe.FindStringSubmatch(detail); m != nil {
+		scene.Duration = parseutil.ParseDurationColon(m[1])
+	}
+	if m := descRe.FindStringSubmatch(detail); m != nil {
+		scene.Description = cleanText(m[1])
+		seen := map[string]bool{}
+		for _, h := range handleRe.FindAllStringSubmatch(m[1], -1) {
+			if !seen[h[1]] {
+				seen[h[1]] = true
+				scene.Performers = append(scene.Performers, h[1])
+			}
+		}
+	}
+	var tags []string
+	tseen := map[string]bool{}
+	for _, t := range tagRe.FindAllStringSubmatch(detail, -1) {
+		if !tseen[t[1]] {
+			tseen[t[1]] = true
+			tags = append(tags, t[1])
+		}
+	}
+	scene.Tags = tags
+	return scene, nil
 }
 
 // siteRoot strips a trailing /tour so root-absolute poster paths (which already

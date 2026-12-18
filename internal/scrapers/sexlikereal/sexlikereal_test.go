@@ -678,6 +678,9 @@ func TestDetailFailureKeepsTheListingScene(t *testing.T) {
 			if r.Scene.ID != "7" || r.Scene.Title != "Kept" {
 				t.Errorf("scene = %+v", r.Scene)
 			}
+			if r.Err != nil && r.Scene.DetailMissing {
+				errs++
+			}
 		case scraper.KindError:
 			errs++
 		}
@@ -687,5 +690,69 @@ func TestDetailFailureKeepsTheListingScene(t *testing.T) {
 	}
 	if errs == 0 {
 		t.Error("the detail failure must still be reported")
+	}
+}
+
+func TestKnownMidPageFinishesPageAndStops(t *testing.T) {
+	var details int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v3/scenes" {
+			_, _ = fmt.Fprint(w, `{"data":[{"id":3,"title":"C","label":"c"},{"id":2,"title":"B","label":"b"},{"id":1,"title":"A","label":"a"}],`+
+				`"meta":{"pagination":{"page":1,"perPage":36,"totalCount":6,"totalPages":2}}}`)
+			return
+		}
+		atomic.AddInt32(&details, 1)
+		_, _ = fmt.Fprint(w, `{"data":{"categories":[],"price":{"amount":0}}}`)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), apiBaseURL: ts.URL}
+	ch, err := s.ListScenes(context.Background(), "https://www.sexlikereal.com/scenes", scraper.ListOpts{
+		Workers: 1, KnownIDs: map[string]bool{"3": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, stopped := 0, 0
+	for _, r := range collect(ch) {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindStoppedEarly:
+			stopped++
+		}
+	}
+	if scenes != 2 || stopped != 1 || atomic.LoadInt32(&details) != 2 {
+		t.Errorf("scenes = %d stopped = %d details = %d, want 2, 1, 2", scenes, stopped, details)
+	}
+}
+
+func TestFailedDetailIsOneMarkedScene(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v3/scenes" {
+			_, _ = fmt.Fprint(w, `{"data":[{"id":7,"title":"Kept","label":"kept"}],`+
+				`"meta":{"pagination":{"page":1,"perPage":36,"totalCount":1,"totalPages":1}}}`)
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), apiBaseURL: ts.URL}
+	ch, err := s.ListScenes(context.Background(), "https://www.sexlikereal.com/scenes", scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked, errs := 0, 0
+	for _, r := range collect(ch) {
+		switch {
+		case r.Kind == scraper.KindScene && r.Scene.DetailMissing && r.Err != nil:
+			marked++
+		case r.Kind == scraper.KindError:
+			errs++
+		}
+	}
+	if marked != 1 || errs != 0 {
+		t.Errorf("marked = %d errors = %d, want 1 and 0", marked, errs)
 	}
 }

@@ -2,12 +2,15 @@ package kellymadison
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -319,16 +322,248 @@ func TestFidelityFailedDetailIsReported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var scenes, errs int
+	var missing, full, errs int
 	for r := range ch {
 		switch r.Kind {
 		case scraper.KindScene:
-			scenes++
+			if r.Scene.DetailMissing {
+				missing++
+				if r.Err == nil || r.Scene.ID != "803446345" || r.Scene.Title == "" {
+					t.Errorf("degraded scene = %+v, err = %v; want the listing fields and the error", r.Scene, r.Err)
+				}
+			} else {
+				full++
+			}
 		case scraper.KindError:
 			errs++
 		}
 	}
-	if scenes != 1 || errs != 1 {
-		t.Errorf("scenes = %d, errors = %d, want 1 and 1", scenes, errs)
+	if missing != 1 || full != 1 || errs != 0 {
+		t.Errorf("degraded = %d, full = %d, errors = %d, want 1, 1 and 0", missing, full, errs)
+	}
+}
+
+// A page whose details all fail must not end the walk (both walks keep the
+// listing-only scenes and go on).
+func TestFidelityWalkContinuesAfterFailedDetails(t *testing.T) {
+	listing := readFixture(t, "fidelity_listing.html")
+	page2 := []byte(`<a href="https://x/episodes/111" class="video-card">`)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/episodes" && r.URL.Query().Get("page") == "":
+			_, _ = w.Write(listing)
+		case r.URL.Path == "/episodes" && r.URL.Query().Get("page") == "2":
+			_, _ = w.Write(page2)
+		case r.URL.Path == "/episodes":
+			_, _ = w.Write([]byte("<html></html>"))
+		case r.URL.Path == "/episodes/111":
+			_, _ = w.Write([]byte("<html></html>"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	s := newFor("pornfidelity")
+	s.Client = srv.Client()
+	s.base = srv.URL
+
+	ch, _ := s.ListScenes(context.Background(), srv.URL+"/", scraper.ListOpts{})
+	ids := map[string]bool{}
+	for r := range ch {
+		if r.Kind == scraper.KindScene {
+			ids[r.Scene.ID] = true
+		}
+	}
+	if len(ids) != 3 || !ids["111"] {
+		t.Errorf("scene IDs = %v, want both page-1 cards (details failed) and page 2's 111", ids)
+	}
+}
+
+func TestFidelityKnownByKnownScenes(t *testing.T) {
+	listing := readFixture(t, "fidelity_listing.html")
+	detailHits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/episodes":
+			_, _ = w.Write(listing)
+		case strings.HasPrefix(r.URL.Path, "/episodes/"):
+			detailHits++
+			_, _ = w.Write([]byte("<html></html>"))
+		}
+	}))
+	defer srv.Close()
+
+	s := newFor("teenfidelity")
+	s.Client = srv.Client()
+	s.base = srv.URL
+
+	// Only KnownScenes is set, as for a studio whose scenes span site IDs.
+	ch, _ := s.ListScenes(context.Background(), srv.URL+"/", scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "teenfidelity", ID: "519065870"}: true},
+	})
+	var ids []string
+	stopped := false
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			ids = append(ids, r.Scene.ID)
+		case scraper.KindStoppedEarly:
+			stopped = true
+		}
+	}
+	if len(ids) != 1 || ids[0] != "803446345" || !stopped || detailHits != 1 {
+		t.Errorf("ids = %v, stopped = %v, detail fetches = %d; want [803446345], true, 1", ids, stopped, detailHits)
+	}
+}
+
+// ---- Ultra CMS walk ----
+
+func ultraCard(id string) string {
+	return "<!-- BEGIN an episode -->\n<a href=\"/episodes/" + id + "\">x</a>\n<!-- END an episode -->"
+}
+
+func ultraPage(ids ...string) string {
+	var b strings.Builder
+	for _, id := range ids {
+		b.WriteString(ultraCard(id))
+	}
+	j, _ := json.Marshal(map[string]any{"total": len(ids), "html": b.String()})
+	return string(j)
+}
+
+func ultraServer(t *testing.T, pages func(page string) string, detailHits *atomic.Int32, failDetail bool) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/episodes/search":
+			_, _ = w.Write([]byte(pages(r.URL.Query().Get("page"))))
+		case strings.HasPrefix(r.URL.Path, "/episodes/"):
+			detailHits.Add(1)
+			if failDetail {
+				http.Error(w, "no", http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte("<html></html>"))
+		}
+	}))
+}
+
+func runUltraTest(t *testing.T, srv *httptest.Server, site string, opts scraper.ListOpts) (scenes []scraper.SceneResult, errs []error, stopped bool) {
+	t.Helper()
+	s := newFor(site)
+	s.Client = srv.Client()
+	s.base = srv.URL
+	s.catalogueBase = srv.URL
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ch, _ := s.ListScenes(ctx, srv.URL+"/", opts)
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes = append(scenes, r)
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		case scraper.KindStoppedEarly:
+			stopped = true
+		}
+	}
+	if ctx.Err() != nil {
+		t.Fatal("walk did not end")
+	}
+	return scenes, errs, stopped
+}
+
+func TestUltraKnownScenesFinishPage(t *testing.T) {
+	var hits atomic.Int32
+	srv := ultraServer(t, func(p string) string {
+		if p == "1" {
+			return ultraPage("8KM/3", "8KM/2", "8KM/1")
+		}
+		return ultraPage("8KM/0")
+	}, &hits, false)
+	defer srv.Close()
+
+	scenes, errs, stopped := runUltraTest(t, srv, "8kmilfs", scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "8kmilfs", ID: "8KM/2"}: true},
+	})
+	var ids []string
+	for _, r := range scenes {
+		ids = append(ids, r.Scene.ID)
+	}
+	if len(errs) != 0 || !stopped || len(ids) != 2 || hits.Load() != 2 {
+		t.Errorf("ids = %v, errors = %v, stopped = %v, detail fetches = %d; want 8KM/3 and 8KM/1, no errors, stopped, 2", ids, errs, stopped, hits.Load())
+	}
+}
+
+func TestUltraFailedDetailKeepsMarkedScene(t *testing.T) {
+	var hits atomic.Int32
+	srv := ultraServer(t, func(p string) string {
+		if p == "1" {
+			return ultraPage("8KM/1")
+		}
+		return ultraPage()
+	}, &hits, true)
+	defer srv.Close()
+
+	scenes, errs, _ := runUltraTest(t, srv, "8kmilfs", scraper.ListOpts{})
+	if len(errs) != 0 || len(scenes) != 1 || !scenes[0].Scene.DetailMissing || scenes[0].Err == nil {
+		t.Errorf("scenes = %+v, errors = %v; want one scene marked detail-missing with its error", scenes, errs)
+	}
+}
+
+func TestUltraClampedCatalogueEnds(t *testing.T) {
+	for name, ids := range map[string][]string{"own brand": {"8KM/1"}, "other brand": {"8KT/1"}} {
+		t.Run(name, func(t *testing.T) {
+			var hits atomic.Int32
+			srv := ultraServer(t, func(string) string { return ultraPage(ids...) }, &hits, false)
+			defer srv.Close()
+			runUltraTest(t, srv, "8kmilfs", scraper.ListOpts{})
+		})
+	}
+}
+
+func TestUltraSkipsPagesOfOtherBrands(t *testing.T) {
+	var hits atomic.Int32
+	srv := ultraServer(t, func(p string) string {
+		switch p {
+		case "1", "2", "3", "4":
+			return ultraPage("8KT/" + p)
+		case "5":
+			return ultraPage("8KM/9")
+		}
+		return ultraPage()
+	}, &hits, false)
+	defer srv.Close()
+
+	scenes, errs, _ := runUltraTest(t, srv, "8kmilfs", scraper.ListOpts{})
+	if len(errs) != 0 || len(scenes) != 1 || scenes[0].Scene.ID != "8KM/9" {
+		t.Errorf("scenes = %+v, errors = %v; want only 8KM/9", scenes, errs)
+	}
+}
+
+func TestUltraUnparsableCardsAreAnError(t *testing.T) {
+	var hits atomic.Int32
+	srv := ultraServer(t, func(string) string {
+		j, _ := json.Marshal(map[string]any{"total": 5, "html": "<!-- BEGIN an episode -->nothing<!-- END an episode -->"})
+		return string(j)
+	}, &hits, false)
+	defer srv.Close()
+
+	scenes, errs, _ := runUltraTest(t, srv, "8kmilfs", scraper.ListOpts{})
+	if len(scenes) != 0 || len(errs) != 1 {
+		t.Errorf("scenes = %d, errors = %v; want 0 scenes and one error", len(scenes), errs)
+	}
+}
+
+func TestUltraEmptyFirstPageIsAnError(t *testing.T) {
+	var hits atomic.Int32
+	srv := ultraServer(t, func(string) string { return ultraPage() }, &hits, false)
+	defer srv.Close()
+
+	_, errs, _ := runUltraTest(t, srv, "8kmilfs", scraper.ListOpts{})
+	if len(errs) != 1 {
+		t.Errorf("errors = %v, want one", errs)
 	}
 }

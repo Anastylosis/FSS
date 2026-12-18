@@ -20,7 +20,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -94,7 +93,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -133,24 +132,39 @@ type detailResponse struct {
 }
 
 func (s *Scraper) run(ctx context.Context, _ string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	now := time.Now().UTC()
 	scraper.Debugf(1, "%s: scraping video listing via %s/api/videos", s.cfg.SiteID, s.apiBase)
 
-	scraper.Paginate(ctx, opts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		lr, err := s.fetchListing(ctx, page)
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
-		if len(lr.Videos.Data) == 0 {
-			return scraper.PageResult{}, nil
-		}
-
-		total := lr.Videos.Total
-		scenes := s.fetchDetails(ctx, lr.Videos.Data, opts, now)
-		done := lr.Videos.LastPage > 0 && lr.Videos.CurrentPage >= lr.Videos.LastPage
-		return scraper.PageResult{Scenes: scenes, Total: total, Done: done}, nil
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[apiVideo]{
+		SiteID:  s.cfg.SiteID,
+		Workers: 4,
+		CardID:  func(v apiVideo) string { return idStr(v.ID) },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[apiVideo], error) {
+			lr, err := s.fetchListing(ctx, page)
+			if err != nil {
+				return scraper.CrawlPage[apiVideo]{}, err
+			}
+			return scraper.CrawlPage[apiVideo]{
+				Cards:        lr.Videos.Data,
+				Total:        lr.Videos.Total,
+				Done:         lr.Videos.LastPage > 0 && lr.Videos.CurrentPage >= lr.Videos.LastPage,
+				ExpectScenes: true,
+			}, nil
+		},
+		Detail: func(ctx context.Context, item apiVideo) (models.Scene, error) {
+			detail, err := s.fetchDetail(ctx, item.Slug)
+			if err != nil {
+				return s.toScene(item, nil, now), fmt.Errorf("detail %s: %w", item.Slug, err)
+			}
+			sc := s.toScene(detail.Video, detail.Tags, now)
+			if raw := strings.TrimSpace(detail.Video.DateRelease); sc.Date.IsZero() && raw != "" {
+				select {
+				case out <- scraper.Error(scraper.ParseError(sc.URL, fmt.Errorf("unparsable release date %q", raw))):
+				case <-ctx.Done():
+				}
+			}
+			return sc, nil
+		},
 	})
 }
 
@@ -161,65 +175,6 @@ func (s *Scraper) fetchListing(ctx context.Context, page int) (listResponse, err
 		return listResponse{}, err
 	}
 	return lr, nil
-}
-
-// fetchDetails enriches each listing entry with its detail page (description +
-// tags) using a worker pool. Order is preserved so Paginate's KnownIDs
-// early-stop works: known IDs become lightweight stubs (no detail fetch), and
-// detail-fetch failures fall back to a scene built from the listing row alone.
-func (s *Scraper) fetchDetails(ctx context.Context, items []apiVideo, opts scraper.ListOpts, now time.Time) []models.Scene {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
-
-	results := make([]models.Scene, len(items))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
-
-	for i, it := range items {
-		if ctx.Err() != nil {
-			break
-		}
-		id := idStr(it.ID)
-		if opts.KnownIDs[id] {
-			results[i] = models.Scene{ID: id, SiteID: s.cfg.SiteID}
-			continue
-		}
-		wg.Add(1)
-		go func(idx int, item apiVideo) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			if !scraper.Pace(ctx, opts.Delay) {
-				// Leaving results[idx] unwritten is deliberate: the zero value has an
-				// empty ID and the consumer below skips those, so a cancelled fetch
-				// contributes no scene. Do not "fix" this by writing a stub here —
-				// a populated slot is emitted as a real scene with no title or URL.
-				return
-			}
-
-			detail, err := s.fetchDetail(ctx, item.Slug)
-			if err != nil {
-				scraper.Debugf(1, "%s: detail %s failed: %v (using listing data)", s.cfg.SiteID, item.Slug, err)
-				results[idx] = s.toScene(item, nil, now)
-				return
-			}
-			results[idx] = s.toScene(detail.Video, detail.Tags, now)
-		}(i, it)
-	}
-	wg.Wait()
-
-	scenes := make([]models.Scene, 0, len(results))
-	for _, sc := range results {
-		if sc.ID == "" { // ctx cancelled before this slot was filled
-			continue
-		}
-		scenes = append(scenes, sc)
-	}
-	return scenes
 }
 
 func (s *Scraper) fetchDetail(ctx context.Context, slug string) (detailResponse, error) {

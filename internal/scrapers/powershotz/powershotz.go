@@ -62,7 +62,7 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -91,8 +91,6 @@ type star struct {
 var catalogPaths = map[string]bool{"": true, "videos": true}
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	model, err := modelFromURL(studioURL)
 	if err != nil {
 		send(ctx, out, scraper.Error(err))
@@ -119,24 +117,21 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	var fresh []product
 	for _, c := range clips {
-		if !opts.KnownIDs[c.ID] {
+		if !opts.Known(siteID, c.ID) {
 			fresh = append(fresh, c)
 		}
 	}
 	skipped := len(clips) - len(fresh)
 
-	var stars map[string][]string
+	var stars lookup
 	if len(fresh) > 0 {
-		stars = s.performers(ctx, fresh, opts, out)
+		stars = s.performers(ctx, fresh, opts)
 		if ctx.Err() != nil {
 			return
 		}
 	}
-	now := time.Now().UTC()
-	for _, c := range fresh {
-		if !send(ctx, out, scraper.Scene(s.toScene(studioURL, c, stars[c.ID], now))) {
-			return
-		}
+	if !s.sendClips(ctx, out, studioURL, fresh, stars) {
+		return
 	}
 	if skipped > 0 {
 		scraper.Debugf(1, "%s: skipped %d already-stored clips", siteID, skipped)
@@ -185,16 +180,28 @@ func (s *Scraper) runModel(ctx context.Context, studioURL, model string, clips [
 		return
 	}
 	// Per-clip lookups, so co-stars are credited too.
-	stars := s.performersByClip(ctx, mine, opts, out)
+	stars := s.performersByClip(ctx, mine, opts)
 	if ctx.Err() != nil {
 		return
 	}
+	s.sendClips(ctx, out, studioURL, mine, stars)
+}
+
+// sendClips sends one scene per clip. A clip whose performer lookup failed is
+// sent without its cast, marked as missing it, with the lookup's error.
+func (s *Scraper) sendClips(ctx context.Context, out chan<- scraper.SceneResult, studioURL string, clips []product, stars lookup) bool {
 	now := time.Now().UTC()
-	for _, c := range mine {
-		if !send(ctx, out, scraper.Scene(s.toScene(studioURL, c, stars[c.ID], now))) {
-			return
+	for _, c := range clips {
+		sc := s.toScene(studioURL, c, stars.names[c.ID], now)
+		res := scraper.Scene(sc)
+		if err := stars.errFor(c.ID); err != nil {
+			res = scraper.SceneWithoutDetail(sc, err)
+		}
+		if !send(ctx, out, res) {
+			return false
 		}
 	}
+	return true
 }
 
 // modelFromURL returns the model name a studio URL filters on, or "" for the
@@ -216,29 +223,47 @@ func modelFromURL(studioURL string) (string, error) {
 
 var clipIDRe = lazyre.New(`(?i)^(?:\d+|pzv\d+)$`)
 
+// lookup is the result of the performer lookups: the names found per clip and
+// why a clip's names are incomplete.
+type lookup struct {
+	names  map[string][]string
+	failed map[string]error
+	// all is set when a lookup shared by every clip failed.
+	all error
+}
+
+func (l lookup) errFor(id string) error {
+	if l.all != nil {
+		return l.all
+	}
+	return l.failed[id]
+}
+
 // performers maps clip ID to performer names for the given clips. The stars
 // endpoint answers per clip or per model; whichever needs fewer requests wins.
-func (s *Scraper) performers(ctx context.Context, clips []product, opts scraper.ListOpts, out chan<- scraper.SceneResult) map[string][]string {
+func (s *Scraper) performers(ctx context.Context, clips []product, opts scraper.ListOpts) lookup {
 	sets, err := s.fetchStream(ctx, "photos")
 	if err != nil {
-		send(ctx, out, scraper.Error(err))
-		return nil
+		return lookup{all: fmt.Errorf("model list: %w", err)}
 	}
 	if len(clips) <= len(sets) {
-		return s.performersByClip(ctx, clips, opts, out)
+		return s.performersByClip(ctx, clips, opts)
 	}
 	scraper.Debugf(1, "%s: fetching stars for %d models with %d workers", siteID, len(sets), scraper.WorkerCount(opts, defaultWorkers))
 	byClip := map[string][]string{}
 	var mu sync.Mutex
+	var first error
 	s.pool(ctx, len(sets), opts, func(i int) {
 		m := sets[i]
 		rows, err := s.fetchStars(ctx, m.ID, m.Title)
-		if err != nil {
-			send(ctx, out, scraper.Error(err))
-			return
-		}
 		mu.Lock()
 		defer mu.Unlock()
+		if err != nil {
+			if first == nil {
+				first = fmt.Errorf("stars for model %q: %w", m.Title, err)
+			}
+			return
+		}
 		for _, r := range rows {
 			if r.ModelName == m.Title {
 				byClip[r.VidID] = append(byClip[r.VidID], r.ModelName)
@@ -250,18 +275,21 @@ func (s *Scraper) performers(ctx context.Context, clips []product, opts scraper.
 		slices.Sort(names)
 		byClip[id] = normalizePerformers(names)
 	}
-	return byClip
+	// A failed model could have starred in any clip, so none can be trusted.
+	return lookup{names: byClip, all: first}
 }
 
-func (s *Scraper) performersByClip(ctx context.Context, clips []product, opts scraper.ListOpts, out chan<- scraper.SceneResult) map[string][]string {
+func (s *Scraper) performersByClip(ctx context.Context, clips []product, opts scraper.ListOpts) lookup {
 	scraper.Debugf(1, "%s: fetching stars for %d clips with %d workers", siteID, len(clips), scraper.WorkerCount(opts, defaultWorkers))
-	byClip := map[string][]string{}
+	l := lookup{names: map[string][]string{}, failed: map[string]error{}}
 	var mu sync.Mutex
 	s.pool(ctx, len(clips), opts, func(i int) {
 		c := clips[i]
 		rows, err := s.fetchStars(ctx, c.ID, c.ID)
 		if err != nil {
-			send(ctx, out, scraper.Error(err))
+			mu.Lock()
+			l.failed[c.ID] = fmt.Errorf("stars for clip %s: %w", c.ID, err)
+			mu.Unlock()
 			return
 		}
 		var names []string
@@ -272,10 +300,10 @@ func (s *Scraper) performersByClip(ctx context.Context, clips []product, opts sc
 		}
 		slices.Sort(names)
 		mu.Lock()
-		byClip[c.ID] = normalizePerformers(names)
+		l.names[c.ID] = normalizePerformers(names)
 		mu.Unlock()
 	})
-	return byClip
+	return l
 }
 
 // pool runs fn for 0..n-1 on a paced worker pool.

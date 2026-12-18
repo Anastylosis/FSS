@@ -249,8 +249,8 @@ func TestRunKnownIDs(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(results) != 1 {
-		t.Fatalf("got %d scenes, want 1", len(results))
+	if len(results) != 2 {
+		t.Fatalf("got %d scenes, want 2: the page finishes after the known scene", len(results))
 	}
 }
 

@@ -25,8 +25,7 @@ type CrawlPage[C any] struct {
 	// len(Cards).
 	Raw int
 	// Total is the listing's scene count, for progress; zero if unknown. Only
-	// the first nonzero value counts. It also lets the repeat guard end a walk
-	// quietly once that many distinct cards have been handled.
+	// the first nonzero value counts.
 	Total int
 	// Done marks the last page.
 	Done bool
@@ -67,6 +66,14 @@ type CrawlConfig[C any] struct {
 	// the walk. By default, as in Paginate, the page holding any newly known
 	// card is the last.
 	EndOnAllKnownPage bool
+	// ClampsPastEnd declares that the listing answers page numbers past its end
+	// with its last page again. A page identical to the previous one is then
+	// the normal end of the listing and ends the walk quietly. Only a repeat of
+	// the immediately preceding page is quiet: a repeat of an older page (A,B,A)
+	// still warns. A one-page listing that clamps repeats page 1 on page 2,
+	// which looks the same as a site ignoring the page number, so that is quiet
+	// too.
+	ClampsPastEnd bool
 }
 
 // Crawl walks a page-numbered listing and enriches each card in a pool of
@@ -82,8 +89,8 @@ type CrawlConfig[C any] struct {
 // listing error, after the page that held a known card (see
 // EndOnAllKnownPage), after too many pages in a row with no usable card (see
 // [CrawlPage.Raw]), and on a page whose ordered card IDs equal one of the
-// last few pages', as in Paginate. That repeat is quiet once Total distinct
-// cards were handled and a warning otherwise. Scenes are sent as their detail
+// last few pages', as in Paginate. That repeat is a warning, except that a
+// repeat of the previous page is quiet when [CrawlConfig.ClampsPastEnd] is set. Scenes are sent as their detail
 // fetch completes, so with more than one worker they do not keep listing
 // order.
 //
@@ -144,7 +151,7 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 	}()
 
 	progressSent := false
-	total := 0
+	prevKey := ""
 	expect := false
 	sawRaw := false
 	empty := 0
@@ -200,9 +207,12 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 			for i, c := range res.Cards {
 				ids[i] = cfg.CardID(c)
 			}
-			if recent.repeats(idsKey(ids)) {
-				if total > 0 && len(seen) >= total {
-					Debugf(1, "%s: page %d repeats a recent page after all %d scenes, stopping", cfg.SiteID, page, total)
+			key := idsKey(ids)
+			last := prevKey
+			prevKey = key
+			if recent.repeats(key) {
+				if cfg.ClampsPastEnd && key == last {
+					Debugf(1, "%s: page %d repeats the previous page, the listing's end", cfg.SiteID, page)
 					return skipped, failed
 				}
 				Debugf(1, "%s: page %d repeats a recent page, stopping", cfg.SiteID, page)
@@ -214,7 +224,6 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 
 		if !progressSent && res.Total > 0 {
 			progressSent = true
-			total = res.Total
 			Debugf(1, "%s: %d total scenes", cfg.SiteID, res.Total)
 			select {
 			case out <- Progress(res.Total):

@@ -21,6 +21,7 @@ const (
 	MethodAUR      Method = "aur"
 	MethodDocker   Method = "docker"
 	MethodHomebrew Method = "homebrew"
+	MethodScoop    Method = "scoop"
 	MethodUnknown  Method = "unknown"
 )
 
@@ -38,6 +39,9 @@ type Env struct {
 	// InDocker reports whether this process is running inside a container. It
 	// only matters for a pre-stamp image; the channel stamp decides otherwise.
 	InDocker bool
+	// FileExists answers whether a file is there; nil means nothing is. It is
+	// injected so detection stays a pure function of strings.
+	FileExists func(path string) bool
 }
 
 // Install is what detection concluded.
@@ -78,6 +82,10 @@ func Detect(env Env) Install {
 		return Install{Method: MethodHomebrew, Path: path,
 			Advice: "brew upgrade fss"}
 
+	case inScoopApp(path, env.FileExists):
+		return Install{Method: MethodScoop, Path: path,
+			Advice: "scoop update fss"}
+
 	case channel == string(MethodDeb) && systemOwned(path):
 		return Install{Method: MethodDeb, Path: path,
 			Advice: PackageInstallCommand(MethodDeb, "<downloaded .deb>")}
@@ -106,6 +114,33 @@ func inHomebrewCellar(path string) bool {
 	for _, seg := range strings.Split(filepath.ToSlash(path), "/") {
 		if seg == "Cellar" {
 			return true
+		}
+	}
+	return false
+}
+
+// scoopMarkers are written by Scoop into the version directory of every app it
+// installs; a hand-made apps\\fss folder has neither.
+var scoopMarkers = []string{"install.json", "manifest.json"}
+
+// inScoopApp reports whether path is <root>\apps\fss\<version or current>\...
+// with one of Scoop's marker files in that version directory. The root is not
+// checked: SCOOP and SCOOP_GLOBAL can point anywhere. Matching ignores case and
+// accepts either separator, so it behaves the same on every OS.
+func inScoopApp(path string, exists func(string) bool) bool {
+	if exists == nil {
+		return false
+	}
+	segs := strings.Split(strings.ReplaceAll(path, `\`, "/"), "/")
+	for i := 0; i+3 < len(segs); i++ {
+		if !strings.EqualFold(segs[i], "apps") || !strings.EqualFold(segs[i+1], "fss") || segs[i+2] == "" {
+			continue
+		}
+		dir := strings.Join(segs[:i+3], "/")
+		for _, m := range scoopMarkers {
+			if exists(filepath.FromSlash(dir + "/" + m)) {
+				return true
+			}
 		}
 	}
 	return false

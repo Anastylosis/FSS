@@ -140,6 +140,9 @@ func collect(t *testing.T, s *Scraper, studioURL string, opts scraper.ListOpts) 
 		switch res.Kind {
 		case scraper.KindScene:
 			scenes = append(scenes, res.Scene)
+			if res.Err != nil {
+				errs = append(errs, res.Err)
+			}
 		case scraper.KindError:
 			errs = append(errs, res.Err)
 		case scraper.KindTotal:
@@ -353,11 +356,73 @@ func TestDetailFailureKeepsTheSceneAndReportsTheError(t *testing.T) {
 	if len(scenes) != 1 {
 		t.Fatalf("got %d scenes, want the card-only scene", len(scenes))
 	}
+	if !scenes[0].DetailMissing {
+		t.Error("the card-only scene is not marked DetailMissing")
+	}
 	if scenes[0].Title != "Pounding Pamela" || scenes[0].ID != "kill499" {
 		t.Errorf("card fields lost: %+v", scenes[0])
 	}
-	if len(errs) == 0 {
-		t.Error("the failed detail fetch was not reported")
+	if len(errs) != 1 {
+		t.Errorf("got %d errors, want exactly the one the scene result carries", len(errs))
+	}
+}
+
+// A stored scene is skipped before its detail request; its page is finished and
+// the walk ends there.
+func TestKnownSceneIsSkippedAndThePageFinished(t *testing.T) {
+	site := catalogueServer(t)
+	defer site.Close()
+
+	s := newTestScraper(site.Server)
+	ch, err := s.ListScenes(context.Background(), "https://trans500.com/", scraper.ListOpts{
+		Workers:     1,
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "trans500", ID: "kill499"}: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	stopped := false
+	for res := range ch {
+		switch res.Kind {
+		case scraper.KindScene:
+			ids = append(ids, res.Scene.ID)
+		case scraper.KindStoppedEarly:
+			stopped = true
+		}
+	}
+	if len(ids) != 1 || ids[0] != "tap411" || !stopped {
+		t.Errorf("ids=%v stopped=%v, want [tap411] and a stop", ids, stopped)
+	}
+	if site.detail("Pounding-Pamela") != 0 {
+		t.Error("the stored scene's detail page was fetched")
+	}
+	if got := site.listing(catalogueCategory); got != 1 {
+		t.Errorf("fetched %d listing pages, want 1", got)
+	}
+}
+
+// A listing page that fails late must not cost the scenes of the pages before
+// it: they are streamed to the detail pool as they are found.
+func TestLateListingFailureKeepsEarlierScenes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/tour3/category.php" && r.URL.Query().Get("page") == "1":
+			_, _ = fmt.Fprint(w, "<html><body>"+
+				card("kill499", "Pounding-Pamela", "Pounding Pamela", "August 6, 2026", "Pamela Levinski", 3)+
+				"</body></html>")
+		case r.URL.Path == "/tour3/category.php":
+			http.Error(w, "boom", http.StatusInternalServerError)
+		default:
+			_, _ = fmt.Fprint(w, detailHTML("Pounding Pamela", "I Kill It TS", "Pamela is back.", "kill499"))
+		}
+	}))
+	defer srv.Close()
+
+	s := newTestScraper(srv)
+	scenes, errs, _ := collect(t, s, "https://trans500.com/", scraper.ListOpts{Workers: 1})
+	if len(scenes) != 1 || len(errs) != 1 {
+		t.Fatalf("scenes=%d errs=%v, want the first page's scene and the listing error", len(scenes), errs)
 	}
 }
 

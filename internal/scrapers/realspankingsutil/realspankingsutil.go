@@ -63,7 +63,7 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -76,8 +76,6 @@ type listingItem struct {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	scraper.Debugf(1, "%s: starting scrape (type=%d)", s.cfg.SiteID, s.cfg.Type)
 	switch s.cfg.Type {
 	case TypeRSI:
@@ -163,6 +161,9 @@ func (s *Scraper) runYears(ctx context.Context, studioURL string, opts scraper.L
 
 		items := parseSTB(body, s.base)
 		if len(items) == 0 {
+			if !scraper.Pace(ctx, opts.Delay) {
+				return
+			}
 			continue
 		}
 
@@ -194,15 +195,15 @@ func (s *Scraper) runSingle(ctx context.Context, studioURL string, opts scraper.
 // found: these sites publish no per-scene page, so it becomes the scene URL
 // with the scene's own id as the anchor — the same shape the other
 // listing-only scrapers here use. See docs/scrapers.md.
+//
+// A stored scene is skipped and the page finished, then StoppedEarly ends the
+// walk: the false return means stop walking.
 func (s *Scraper) sendItems(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, items []listingItem, pageURL string) bool {
+	hitKnown := false
 	for _, item := range items {
-		if opts.KnownIDs[item.id] {
-			scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return false
+		if opts.Known(s.cfg.SiteID, item.id) {
+			hitKnown = true
+			continue
 		}
 		scene := s.buildScene(item, pageURL, studioURL)
 		select {
@@ -210,6 +211,14 @@ func (s *Scraper) sendItems(ctx context.Context, studioURL string, opts scraper.
 		case <-ctx.Done():
 			return false
 		}
+	}
+	if hitKnown {
+		scraper.Debugf(1, "%s: reached stored scenes, stopping", s.cfg.SiteID)
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+		return false
 	}
 	return true
 }

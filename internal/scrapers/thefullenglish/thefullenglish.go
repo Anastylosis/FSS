@@ -64,7 +64,7 @@ func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -73,35 +73,83 @@ type card struct {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
 	now := time.Now().UTC()
 	var cast map[string][]string
+	seen := map[string]bool{}
+	skipped, failed := 0, false
+	report := func(err error) {
+		select {
+		case out <- scraper.Error(err):
+		case <-ctx.Done():
+		}
+	}
 
 	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		body, err := s.fetch(ctx, fmt.Sprintf("%s/updates?page=%d", siteBase, page))
 		if err != nil {
+			failed = true
 			return scraper.PageResult{}, err
 		}
 		cards, hasNext := parseListing(body)
-		var scenes []models.Scene
-		for _, c := range cards {
-			sc := toScene(c, studioURL, now)
-			if !opts.KnownIDs[c.id] {
-				if cast == nil {
-					scraper.Debugf(1, "%s: loading model pages for cast", siteID)
-					cast = s.fetchCast(ctx, opts)
-				}
-				if scraper.Pace(ctx, opts.Delay) {
-					s.enrich(ctx, &sc, onSiteBase(c.url))
-				}
-				sc.Performers = cast[c.id]
+		// Raw articles, photosets included: a page that adds none is the CMS
+		// repeating its last page.
+		fresh := 0
+		raw := articleRe.FindAllSubmatch(body, -1)
+		for _, m := range raw {
+			if id := string(m[1]); !seen[id] {
+				seen[id] = true
+				fresh++
 			}
+		}
+		if len(raw) == 0 {
+			return scraper.PageResult{ExpectScenes: true}, nil
+		}
+		if fresh == 0 {
+			return scraper.PageResult{Done: true}, nil
+		}
+
+		var scenes []models.Scene
+		detailErrs := map[string]error{}
+		known := 0
+		for _, c := range cards {
+			if opts.Known(siteID, c.id) {
+				known++
+				continue
+			}
+			if cast == nil {
+				scraper.Debugf(1, "%s: loading model pages for cast", siteID)
+				var cerr error
+				if cast, cerr = s.fetchCast(ctx, opts); cerr != nil && ctx.Err() == nil {
+					report(cerr)
+				}
+			}
+			if !scraper.Pace(ctx, opts.Delay) {
+				return scraper.PageResult{Done: true}, nil
+			}
+			sc, dateErr := toScene(c, studioURL, now)
+			if dateErr != nil {
+				report(scraper.ParseError(c.url, dateErr))
+			}
+			if err := s.enrich(ctx, &sc, onSiteBase(c.url)); err != nil {
+				detailErrs[sc.ID] = err
+			}
+			sc.Performers = cast[c.id]
 			scenes = append(scenes, sc)
 		}
+		if ctx.Err() != nil {
+			return scraper.PageResult{Done: true}, nil
+		}
+		skipped += known
 		// A page of photosets alone is still a page, so only the listing's own
 		// "next" link ends the walk.
-		return scraper.PageResult{Scenes: scenes, Done: !hasNext, Continue: hasNext}, nil
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs, Done: !hasNext || known > 0, Continue: hasNext && known == 0}, nil
 	})
+	if skipped > 0 && !failed && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 func (s *Scraper) fetch(ctx context.Context, u string) ([]byte, error) {
@@ -138,15 +186,15 @@ func parseListing(body []byte) (cards []card, hasNext bool) {
 	return cards, nextRe.Match(body)
 }
 
-func (s *Scraper) enrich(ctx context.Context, sc *models.Scene, u string) {
+func (s *Scraper) enrich(ctx context.Context, sc *models.Scene, u string) error {
 	body, err := s.fetch(ctx, u)
 	if err != nil {
-		scraper.Debugf(1, "%s: detail %s: %v", siteID, u, err)
-		return
+		return fmt.Errorf("detail %s: %w", u, err)
 	}
 	if d := parseDetail(body); d != "" {
 		sc.Description = d
 	}
+	return nil
 }
 
 func parseDetail(body []byte) string {
@@ -158,20 +206,21 @@ func parseDetail(body []byte) string {
 	return clean(text)
 }
 
-// fetchCast maps update post ID to the models whose pages list it. A failure
-// only costs the cast, so it is logged rather than failing the scrape.
-func (s *Scraper) fetchCast(ctx context.Context, opts scraper.ListOpts) map[string][]string {
+// fetchCast maps update post ID to the models whose pages list it. A failed
+// model page costs only that model's cast; the first failure is returned with
+// what was collected.
+func (s *Scraper) fetchCast(ctx context.Context, opts scraper.ListOpts) (map[string][]string, error) {
 	cast := map[string][]string{}
+	var firstErr error
 	body, err := s.fetch(ctx, siteBase+"/models")
 	if err != nil {
-		scraper.Debugf(1, "%s: model list: %v", siteID, err)
-		return cast
+		return cast, fmt.Errorf("model list: %w", err)
 	}
 	for _, m := range modelLinkRe.FindAllSubmatch(body, -1) {
 		name := clean(string(m[2]))
 		for page := 1; ; page++ {
 			if !scraper.Pace(ctx, opts.Delay) {
-				return cast
+				return cast, firstErr
 			}
 			u := fmt.Sprintf("%s/models/%s", siteBase, m[1])
 			if page > 1 {
@@ -179,7 +228,9 @@ func (s *Scraper) fetchCast(ctx context.Context, opts scraper.ListOpts) map[stri
 			}
 			pb, err := s.fetch(ctx, u)
 			if err != nil {
-				scraper.Debugf(1, "%s: model %s: %v", siteID, m[1], err)
+				if firstErr == nil {
+					firstErr = fmt.Errorf("model %s: %w", m[1], err)
+				}
 				break
 			}
 			for _, a := range articleRe.FindAllSubmatch(pb, -1) {
@@ -191,10 +242,10 @@ func (s *Scraper) fetchCast(ctx context.Context, opts scraper.ListOpts) map[stri
 			}
 		}
 	}
-	return cast
+	return cast, firstErr
 }
 
-func toScene(c card, studioURL string, now time.Time) models.Scene {
+func toScene(c card, studioURL string, now time.Time) (models.Scene, error) {
 	sc := models.Scene{
 		ID:          c.id,
 		SiteID:      siteID,
@@ -206,10 +257,13 @@ func toScene(c card, studioURL string, now time.Time) models.Scene {
 		Studio:      studioName,
 		ScrapedAt:   now,
 	}
+	var dateErr error
 	if d, err := parseutil.TryParseDate(c.date, "January 2, 2006"); err == nil {
 		sc.Date = d.UTC()
+	} else if c.date != "" {
+		dateErr = err
 	}
-	return sc
+	return sc, dateErr
 }
 
 func clean(s string) string {

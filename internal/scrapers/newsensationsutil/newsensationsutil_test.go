@@ -445,11 +445,13 @@ func TestKnownIDs(t *testing.T) {
 	if !stopped {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(got) != 1 {
-		t.Fatalf("got %d scenes, want 1", len(got))
+	if len(got) != 2 {
+		t.Fatalf("got %d scenes, want 2 (the page is finished, the known scene skipped)", len(got))
 	}
-	if got[0].ID != "100" {
-		t.Errorf("expected scene 100, got %q", got[0].ID)
+	for _, sc := range got {
+		if sc.ID == "200" {
+			t.Errorf("known scene 200 was emitted")
+		}
 	}
 }
 
@@ -462,7 +464,7 @@ func TestCategorySortGatesKnownIDs(t *testing.T) {
 		wantScenes  int
 		wantStopped bool
 	}{
-		{"d", 1, true},
+		{"d", 2, true},
 		{"n", 3, false},
 		{"p", 3, false},
 	}

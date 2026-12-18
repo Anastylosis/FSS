@@ -95,7 +95,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -132,8 +132,6 @@ func (s *Scraper) filter(studioURL string) (section, slug string, ok bool) {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	// A failure past page 1 leaves a truncated catalogue: report it and still
 	// deliver what was collected.
 	scenes, err := s.fetchSitemap(ctx, studioURL, opts)
@@ -166,25 +164,30 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	var fresh []models.Scene
 	for _, sc := range scenes {
-		if !opts.KnownIDs[sc.ID] {
+		if !opts.Known(s.cfg.SiteID, sc.ID) {
 			fresh = append(fresh, sc)
-		}
-	}
-	if len(fresh) < len(scenes) {
-		if !send(ctx, out, scraper.StoppedEarly()) {
-			return
 		}
 	}
 	workers := scraper.WorkerCount(opts, detailWorkers)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(fresh), workers)
 	for start := 0; start < len(fresh); start += batchSize {
 		batch := fresh[start:min(start+batchSize, len(fresh))]
-		s.enrich(ctx, batch, opts, workers, out)
-		for _, sc := range batch {
-			if !send(ctx, out, scraper.Scene(sc)) {
+		errs := s.enrich(ctx, batch, opts, workers)
+		if ctx.Err() != nil {
+			return
+		}
+		for i, sc := range batch {
+			r := scraper.Scene(sc)
+			if errs[i] != nil {
+				r = scraper.SceneWithoutDetail(sc, errs[i])
+			}
+			if !send(ctx, out, r) {
 				return
 			}
 		}
+	}
+	if len(fresh) < len(scenes) {
+		send(ctx, out, scraper.StoppedEarly())
 	}
 }
 
@@ -206,20 +209,26 @@ func (s *Scraper) fetchSitemap(ctx context.Context, studioURL string, opts scrap
 			}
 			return all, err
 		}
-		scenes, err := s.parseSitemap(body, studioURL, now)
+		scenes, raw, err := s.parseEntries(body, studioURL, now)
 		if err != nil {
 			if page > 1 && errors.Is(err, errNoEntries) {
 				return all, nil
 			}
 			return all, scraper.ParseError(smURL, err)
 		}
+		added := 0
 		for _, sc := range scenes {
 			if !seen[sc.ID] {
 				seen[sc.ID] = true
 				all = append(all, sc)
+				added++
 			}
 		}
-		if len(scenes) < sitemapPageSize {
+		if page == 1 && added == 0 {
+			return all, scraper.ParseError(smURL, errors.New("no entry carries a video ID"))
+		}
+		// A page with nothing new is a CMS clamping to its last page.
+		if raw < sitemapPageSize || added == 0 {
 			return all, nil
 		}
 	}
@@ -234,14 +243,20 @@ func isPastEnd(err error) bool {
 	return errors.As(err, &se) && se.StatusCode == http.StatusNotFound
 }
 
-// parseSitemap builds the base scenes in sitemap order.
 func (s *Scraper) parseSitemap(data []byte, studioURL string, now time.Time) ([]models.Scene, error) {
+	scenes, _, err := s.parseEntries(data, studioURL, now)
+	return scenes, err
+}
+
+// parseEntries builds the base scenes in sitemap order and also returns the
+// raw entry count, which is what tells a full page from the last one.
+func (s *Scraper) parseEntries(data []byte, studioURL string, now time.Time) ([]models.Scene, int, error) {
 	var sm sitemap
 	if err := xml.Unmarshal(data, &sm); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if len(sm.URLs) == 0 {
-		return nil, errNoEntries
+		return nil, 0, errNoEntries
 	}
 	scenes := make([]models.Scene, 0, len(sm.URLs))
 	for _, e := range sm.URLs {
@@ -271,7 +286,7 @@ func (s *Scraper) parseSitemap(data []byte, studioURL string, now time.Time) ([]
 		}
 		scenes = append(scenes, sc)
 	}
-	return scenes, nil
+	return scenes, len(sm.URLs), nil
 }
 
 // filterIDs walks a model/tag/category listing and returns the video IDs on
@@ -283,7 +298,7 @@ func (s *Scraper) filterIDs(ctx context.Context, section, slug string, opts scra
 		if err := ctx.Err(); err != nil {
 			return ids, err
 		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
+		if !scraper.Pace(ctx, opts.Delay) {
 			return ids, ctx.Err()
 		}
 		u := fmt.Sprintf("%s/%s/%s/", s.cfg.Base, section, slug)
@@ -296,6 +311,9 @@ func (s *Scraper) filterIDs(ctx context.Context, section, slug string, opts scra
 				return ids, nil
 			}
 			return ids, err
+		}
+		if page == 1 && !listStartRe.MatchString(string(body)) {
+			return ids, scraper.ParseError(u, errors.New("no video list on the page"))
 		}
 		added := 0
 		for _, id := range listingIDs(string(body)) {
@@ -332,13 +350,21 @@ func listingIDs(page string) []string {
 	return ids
 }
 
-func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts, workers int, out chan<- scraper.SceneResult) {
+// enrich fills the scenes from their detail pages; errs[i] is why scene i has
+// none.
+func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts, workers int) []error {
+	errs := make([]error, len(scenes))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 	for i := range scenes {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
+			defer func() {
+				if r := recover(); r != nil {
+					errs[i] = fmt.Errorf("scraper panicked: %v", r)
+				}
+			}()
 			select {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
@@ -350,13 +376,14 @@ func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scrape
 			}
 			body, err := s.fetch(ctx, scenes[i].URL)
 			if err != nil {
-				send(ctx, out, scraper.Error(err))
+				errs[i] = err
 				return
 			}
 			s.applyDetail(&scenes[i], string(body))
 		}(i)
 	}
 	wg.Wait()
+	return errs
 }
 
 // applyDetail adds the performers and tags only the detail page carries.

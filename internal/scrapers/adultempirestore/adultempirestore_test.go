@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -468,5 +469,19 @@ func TestFetchChunkDropsSlotsNeverFilled(t *testing.T) {
 		if sc.ID == "" {
 			t.Error("a scene with an empty ID was returned")
 		}
+	}
+}
+
+// A slot whose pacing wait is cut short holds only a listing card; on cancel it
+// is dropped, not emitted beside an error.
+func TestFetchChunkDropsSlotsCancelledWhilePacing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	time.AfterFunc(100*time.Millisecond, cancel)
+	s := New(sites[0])
+	refs := []sceneRef{{id: "1", url: "http://127.0.0.1:1/1/x.html"}, {id: "2", url: "http://127.0.0.1:1/2/x.html"}}
+	out := make(chan scraper.SceneResult, 8)
+	if scenes := s.fetchChunk(ctx, refs, "https://example.com/", 1, time.Hour, out); len(scenes) != 0 {
+		t.Errorf("got %d scenes, want none", len(scenes))
 	}
 }

@@ -156,15 +156,12 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		now := time.Now().UTC()
+		hitKnown := false
 		for _, hit := range hits {
 			id := strconv.Itoa(hit.ClipID)
-			if opts.KnownIDs[id] {
-				scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(s.cfg.SiteID, id) {
+				hitKnown = true
+				continue
 			}
 
 			scene := ToScene(s.cfg, studioURL, hit, now)
@@ -173,6 +170,15 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 			case <-ctx.Done():
 				return
 			}
+		}
+		// A known scene ends the walk at the end of the page, never mid-page.
+		if hitKnown {
+			scraper.Debugf(1, "%s: page %d reached stored scenes, stopping", s.cfg.SiteID, page)
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 
 		if (page+1)*HitsPerPage >= total {

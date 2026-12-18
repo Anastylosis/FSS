@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -15,6 +14,8 @@ import (
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
+
+const siteID = "nakednews"
 
 type Scraper struct {
 	client *http.Client
@@ -33,7 +34,7 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 
 func init() { scraper.Register(New()) }
 
-func (s *Scraper) ID() string { return "nakednews" }
+func (s *Scraper) ID() string { return siteID }
 
 func (s *Scraper) Patterns() []string {
 	return []string{
@@ -178,7 +179,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 		return nil, err
 	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -189,131 +190,53 @@ const (
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	delay := opts.Delay
 	scraper.WarnDelayBelow("nakednews", opts.Delay, RecommendedDelay)
 
 	cfg, _ := parseMode(studioURL)
 	base := apiBase(studioURL)
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-
-	work := make(chan listItem)
-	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range work {
-				scene, err := s.fetchDetail(ctx, studioURL, base, item, delay)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer close(work)
-
-		seen := make(map[int]bool)
-
-		for page := 0; ; page++ {
-			if page > 0 && !scraper.Pace(ctx, delay) {
-				return
-			}
-			scraper.Debugf(1, "nakednews: fetching page %d", page)
-
-			items, total, err := s.fetchPage(ctx, base, cfg, page)
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listItem]{
+		SiteID:  siteID,
+		Workers: 4,
+		CardID:  func(it listItem) string { return strconv.Itoa(it.ProgramSegmentID) },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listItem], error) {
+			// The API counts pages from 0.
+			items, total, err := s.fetchPage(ctx, base, cfg, page-1)
 			if err != nil {
-				select {
-				case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-				case <-ctx.Done():
-				}
-				return
+				return scraper.CrawlPage[listItem]{}, err
 			}
-
-			if len(items) == 0 {
-				return
-			}
-
-			if page == 0 {
-				t := total
-				if t <= 0 {
-					t = len(items)
-				}
-				scraper.Debugf(1, "nakednews: %d total scenes", t)
-				select {
-				case out <- scraper.Progress(t):
-				case <-ctx.Done():
-					return
+			var cards []listItem
+			for _, it := range items {
+				if it.ProgramSegmentID != 0 {
+					cards = append(cards, it)
 				}
 			}
-
-			newCount := 0
-			for _, item := range items {
-				if item.ProgramSegmentID == 0 || seen[item.ProgramSegmentID] {
-					continue
-				}
-				seen[item.ProgramSegmentID] = true
-				newCount++
-
-				id := strconv.Itoa(item.ProgramSegmentID)
-				if opts.KnownIDs[id] {
-					scraper.Debugf(1, "nakednews: hit known ID, stopping early")
-					select {
-					case out <- scraper.StoppedEarly():
-					case <-ctx.Done():
-					}
-					return
-				}
-
-				select {
-				case work <- item:
-				case <-ctx.Done():
-					return
-				}
+			done := len(items) < pageSize
+			if total > 0 {
+				done = page*pageSize >= total
 			}
-
-			if total > 0 && (page+1)*pageSize >= total {
-				return
-			}
-			if total <= 0 && (len(items) < pageSize || newCount == 0) {
-				return
-			}
-		}
-	}()
-
-	wg.Wait()
+			return scraper.CrawlPage[listItem]{
+				Cards: cards,
+				Raw:   len(items),
+				Total: max(total, 0),
+				Done:  len(items) > 0 && done,
+			}, nil
+		},
+		Detail: func(ctx context.Context, item listItem) (models.Scene, error) {
+			return s.fetchDetail(ctx, studioURL, base, item)
+		},
+	})
 }
 
 // ---- detail fetching ----
 
-func (s *Scraper) fetchDetail(ctx context.Context, studioURL, base string, item listItem, delay time.Duration) (models.Scene, error) {
-	if !scraper.Pace(ctx, delay) {
-		return models.Scene{}, ctx.Err()
-	}
-
+// fetchDetail returns the listing-only scene with the error when the detail
+// call fails.
+func (s *Scraper) fetchDetail(ctx context.Context, studioURL, base string, item listItem) (models.Scene, error) {
 	var d detail
 	apiURL := fmt.Sprintf("%s/v1/program/programSegment/%d", base, item.ProgramSegmentID)
 	if err := s.fetchJSON(ctx, apiURL, &d); err != nil {
-		return models.Scene{}, fmt.Errorf("detail %d: %w", item.ProgramSegmentID, err)
+		return toScene(studioURL, item, nil), fmt.Errorf("detail %d: %w", item.ProgramSegmentID, err)
 	}
 
 	return toScene(studioURL, item, &d), nil
@@ -324,7 +247,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL, base string, item 
 func toScene(studioURL string, item listItem, d *detail) models.Scene {
 	scene := models.Scene{
 		ID:        strconv.Itoa(item.ProgramSegmentID),
-		SiteID:    "nakednews",
+		SiteID:    siteID,
 		StudioURL: studioURL,
 		Title:     item.Title,
 		URL:       buildSceneURL(studioURL, item.Slug),

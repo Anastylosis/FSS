@@ -8,6 +8,7 @@ package concoxxxion
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -132,13 +133,11 @@ func (t target) pageURL(page int) string {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	t := resolveTarget(studioURL)
 	switch t.mode {
 	case modeMovies:
@@ -148,30 +147,61 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	now := time.Now().UTC()
 	seen := make(map[string]bool)
+	skipped, failed, unparsed := 0, false, 0
 	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		body, err := s.fetchPage(ctx, t.pageURL(page))
 		if err != nil {
+			failed = true
 			return scraper.PageResult{}, err
 		}
 
 		var items []listItem
+		var raw int
 		if t.mode == modeMovies {
 			items = parseMovies(body, t.base)
+			raw = len(movieCardRe.FindAllIndex(body, -1))
 		} else {
 			items = parseListing(body, t.base)
+			raw = len(cardRe.FindAllIndex(body, -1))
 		}
-		fresh := items[:0]
-		for _, it := range items {
-			if !seen[it.id] {
-				seen[it.id] = true
-				fresh = append(fresh, it)
-			}
-		}
-		if len(fresh) == 0 {
+		if raw == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		return scraper.PageResult{Scenes: s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)}, nil
+		if len(items) == 0 {
+			if unparsed++; unparsed >= 3 {
+				failed = true
+				return scraper.PageResult{}, scraper.ParseError(t.pageURL(page), errors.New("pages in a row held cards but none could be parsed"))
+			}
+			return scraper.PageResult{Continue: true}, nil
+		}
+		unparsed = 0
+		var fresh []listItem
+		known := 0
+		for _, it := range items {
+			if seen[it.id] {
+				continue
+			}
+			seen[it.id] = true
+			if opts.Known(siteID, it.id) {
+				known++
+				continue
+			}
+			fresh = append(fresh, it)
+		}
+		skipped += known
+		// A page of only repeats is the CMS echoing its last page.
+		if len(fresh) == 0 && known == 0 {
+			return scraper.PageResult{Done: true}, nil
+		}
+		scenes, detailErrs := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs, Done: known > 0, Continue: len(scenes) == 0 && known == 0}, nil
 	})
+	if skipped > 0 && !failed && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 // ---- listing ----
@@ -272,8 +302,9 @@ func parseMovies(body []byte, base string) []listItem {
 
 // ---- detail enrichment ----
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
 	scenes := make([]models.Scene, len(items))
+	errs := make([]error, len(items))
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(items), workers)
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -290,18 +321,26 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			scenes[i] = s.toScene(ctx, studioURL, it, now)
+			scenes[i], errs[i] = s.toScene(ctx, studioURL, it, now)
 		}(i, it)
 	}
 	wg.Wait()
 
 	kept := scenes[:0]
-	for _, sc := range scenes {
-		if sc.ID != "" {
-			kept = append(kept, sc)
+	var detailErrs map[string]error
+	for i, sc := range scenes {
+		if sc.ID == "" {
+			continue
 		}
+		if errs[i] != nil {
+			if detailErrs == nil {
+				detailErrs = map[string]error{}
+			}
+			detailErrs[sc.ID] = errs[i]
+		}
+		kept = append(kept, sc)
 	}
-	return kept
+	return kept, detailErrs
 }
 
 var (
@@ -321,7 +360,7 @@ var (
 	minutesRe   = lazyre.New(`(\d+)\s*min`)
 )
 
-func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) (models.Scene, error) {
 	scene := models.Scene{
 		ID:         it.id,
 		SiteID:     siteID,
@@ -337,11 +376,13 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 
 	body, err := s.fetchPage(ctx, it.url)
 	if err != nil {
-		scraper.Debugf(1, "%s: detail %s: %v", siteID, it.url, err)
-		return scene
+		return scene, fmt.Errorf("detail %s: %w", it.url, err)
 	}
 	applyDetail(&scene, string(body))
-	return scene
+	if m := releasedRe.FindStringSubmatch(string(body)); m != nil && scene.Date.IsZero() {
+		return scene, scraper.ParseError(it.url, fmt.Errorf("unreadable release date %q", m[1]))
+	}
+	return scene, nil
 }
 
 func applyDetail(scene *models.Scene, detail string) {

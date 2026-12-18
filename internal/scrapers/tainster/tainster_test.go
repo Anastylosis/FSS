@@ -388,8 +388,10 @@ func TestDetailFailureKeepsTheListingScene(t *testing.T) {
 			if r.Scene.ID == "" || r.Scene.Title == "" {
 				t.Errorf("scene lost its card fields: %+v", r.Scene)
 			}
-		case scraper.KindError:
-			errs++
+			// The failure travels with the scene, which is marked.
+			if r.Err != nil && r.Scene.DetailMissing {
+				errs++
+			}
 		}
 	}
 	if scenes == 0 {

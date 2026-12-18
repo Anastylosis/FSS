@@ -55,7 +55,7 @@ func (s *Scraper) Patterns() []string {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.Run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.Run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -183,30 +183,31 @@ func ParseDetailPage(body []byte) DetailData {
 	return d
 }
 
+// Run walks the listing's newest ID down to 1, fetching each update page. It
+// does not close out; ListScenes launches it through scraper.Go.
 func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
+	send := func(r scraper.SceneResult) bool {
+		select {
+		case out <- r:
+			return true
+		case <-ctx.Done():
+			return false
+		}
 	}
 
+	if !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	scraper.Debugf(1, "%s: fetching listing page", s.cfg.SiteID)
 	body, err := s.FetchPage(ctx, s.Base+"/updates.html")
 	if err != nil {
-		select {
-		case out <- scraper.Error(fmt.Errorf("listing: %w", err)):
-		case <-ctx.Done():
-		}
+		send(scraper.Error(fmt.Errorf("listing: %w", err)))
 		return
 	}
 
 	entries := ParseListingPage(body)
 	if len(entries) == 0 {
-		select {
-		case out <- scraper.Error(fmt.Errorf("no scenes found on listing page")):
-		case <-ctx.Done():
-		}
+		send(scraper.Error(fmt.Errorf("no scenes found on listing page")))
 		return
 	}
 
@@ -217,16 +218,16 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	latestID, _ := strconv.Atoi(entries[0].ID)
 	if latestID <= 0 {
+		send(scraper.Error(fmt.Errorf("listing: unusable newest ID %q", entries[0].ID)))
 		return
 	}
 
 	scraper.Debugf(1, "%s: %d total scenes", s.cfg.SiteID, latestID)
-	select {
-	case out <- scraper.Progress(latestID):
-	case <-ctx.Done():
+	if !send(scraper.Progress(latestID)) {
 		return
 	}
 
+	workers := scraper.WorkerCount(opts, 4)
 	work := make(chan int)
 	var wg sync.WaitGroup
 	scraper.Debugf(1, "%s: fetching %d detail pages with %d workers", s.cfg.SiteID, latestID, workers)
@@ -236,49 +237,53 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 			defer wg.Done()
 			for id := range work {
 				scene, err := s.fetchScene(ctx, id, studioURL, enrichment, opts.Delay)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
+				if ctx.Err() != nil {
+					return
 				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
+				res := scraper.Scene(scene)
+				if err != nil {
+					res = scraper.Error(err)
+					if scene.ID != "" {
+						res = scraper.SceneWithoutDetail(scene, err)
+					}
+				}
+				if !send(res) {
 					return
 				}
 			}
 		}()
 	}
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer close(work)
-		for id := latestID; id >= 1; id-- {
-			idStr := strconv.Itoa(id)
-			if opts.KnownIDs[idStr] {
-				scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
-			}
-			select {
-			case work <- id:
-			case <-ctx.Done():
-				return
-			}
+	stopped := false
+	// Newest first, so the first stored ID means every older one is stored.
+	for id := latestID; id >= 1; id-- {
+		if opts.Known(s.cfg.SiteID, strconv.Itoa(id)) {
+			scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
+			stopped = true
+			break
 		}
-	}()
-
+		select {
+		case work <- id:
+			continue
+		case <-ctx.Done():
+		}
+		break
+	}
+	close(work)
 	wg.Wait()
+	if stopped && ctx.Err() == nil {
+		send(scraper.StoppedEarly())
+	}
 }
 
-func (s *Scraper) fetchScene(ctx context.Context, id int, studioURL string, enrichment map[string]ListingEntry, delay time.Duration) (models.Scene, error) {
+// fetchScene returns the finished scene, or on failure the error together with
+// the scene the listing alone gives (zero if the ID is not in the listing).
+func (s *Scraper) fetchScene(ctx context.Context, id int, studioURL string, enrichment map[string]ListingEntry, delay time.Duration) (scene models.Scene, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			scene, err = models.Scene{}, fmt.Errorf("detail %d: scraper panicked: %v", id, r)
+		}
+	}()
 	if !scraper.Pace(ctx, delay) {
 		return models.Scene{}, ctx.Err()
 	}
@@ -286,39 +291,49 @@ func (s *Scraper) fetchScene(ctx context.Context, id int, studioURL string, enri
 	idStr := strconv.Itoa(id)
 	url := fmt.Sprintf("%s/update/x-%d.html", s.Base, id)
 
+	scene = models.Scene{
+		ID:        idStr,
+		SiteID:    s.cfg.SiteID,
+		StudioURL: studioURL,
+		URL:       url,
+		Studio:    s.cfg.Studio,
+		ScrapedAt: time.Now().UTC(),
+	}
+	le, inListing := enrichment[idStr]
+	if inListing {
+		scene.Title = le.Name
+		scene.Performers = []string{le.Name}
+		scene.Date = le.Date
+		scene.Description = le.Desc
+		scene.Thumbnail = le.Thumb
+		scene.Duration = le.Duration
+		scene.Tags = le.Tags
+	}
+	// Without a listing entry there is nothing to keep, so no scene comes back.
+	failed := func(err error) (models.Scene, error) {
+		if !inListing {
+			return models.Scene{}, err
+		}
+		return scene, err
+	}
+
 	body, err := s.FetchPage(ctx, url)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %d: %w", id, err)
+		return failed(fmt.Errorf("detail %d: %w", id, err))
 	}
 
 	detail := ParseDetailPage(body)
 	if detail.Name == "" {
-		return models.Scene{}, fmt.Errorf("detail %d: empty page", id)
+		return failed(fmt.Errorf("detail %d: empty page", id))
 	}
 
-	now := time.Now().UTC()
-	scene := models.Scene{
-		ID:          idStr,
-		SiteID:      s.cfg.SiteID,
-		StudioURL:   studioURL,
-		URL:         url,
-		Title:       detail.Name,
-		Date:        detail.Date,
-		Description: detail.Desc,
-		Thumbnail:   detail.Thumb,
-		Performers:  []string{detail.Name},
-		Studio:      s.cfg.Studio,
-		ScrapedAt:   now,
+	scene.Title = detail.Name
+	scene.Performers = []string{detail.Name}
+	scene.Date = detail.Date
+	scene.Description = detail.Desc
+	if detail.Thumb != "" {
+		scene.Thumbnail = detail.Thumb
 	}
-
-	if le, ok := enrichment[idStr]; ok {
-		scene.Duration = le.Duration
-		scene.Tags = le.Tags
-		if scene.Thumbnail == "" {
-			scene.Thumbnail = le.Thumb
-		}
-	}
-
 	return scene, nil
 }
 

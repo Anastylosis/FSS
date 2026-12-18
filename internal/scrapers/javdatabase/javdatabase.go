@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -21,6 +20,8 @@ import (
 // origin cannot spin.
 const maxPages = 2000
 
+const siteID = "javdatabase"
+
 type Scraper struct {
 	client *http.Client
 }
@@ -33,7 +34,7 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 
 func init() { scraper.Register(New()) }
 
-func (s *Scraper) ID() string { return "javdatabase" }
+func (s *Scraper) ID() string { return siteID }
 
 func (s *Scraper) Patterns() []string {
 	return []string{
@@ -54,134 +55,39 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 // ---- runner ----
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-
-	work := make(chan listingItem)
-	var wg sync.WaitGroup
-
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range work {
-				scene, err := s.fetchDetail(ctx, item, studioURL, opts.Delay)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-	}
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer close(work)
-
-		seen := map[string]bool{}
-
-		// The walk already skips ids it has seen, but that alone does not end
-		// it: an origin that clamps `/page/N/` back to page 1 would serve the
-		// same items forever while the loop kept incrementing. A page with no
-		// id the walk has not already emitted is that clamp, and ends it;
-		// maxPages is the backstop for anything stranger.
-		for page := 1; page <= maxPages; page++ {
-			if ctx.Err() != nil {
-				return
-			}
-			if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-				return
-			}
-			scraper.Debugf(1, "javdatabase: fetching page %d", page)
-
-			pageURL := buildPageURL(studioURL, page)
-			body, err := s.fetchPage(ctx, pageURL)
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingItem]{
+		SiteID:   siteID,
+		Workers:  4,
+		MaxPages: maxPages,
+		// The origin may clamp `/page/N/` back to page 1.
+		ClampsPastEnd: true,
+		CardID:        func(it listingItem) string { return it.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listingItem], error) {
+			body, err := s.fetchPage(ctx, buildPageURL(studioURL, page))
 			if err != nil {
-				select {
-				case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-				case <-ctx.Done():
-				}
-				return
+				return scraper.CrawlPage[listingItem]{}, err
 			}
-
-			items := parseListingPage(body)
-			if len(items) == 0 {
-				return
-			}
-
-			if page == 1 {
-				total := parseTotal(body)
-				if total > 0 {
-					scraper.Debugf(1, "javdatabase: %d total scenes", total)
-					select {
-					case out <- scraper.Progress(total):
-					case <-ctx.Done():
-						return
-					}
-				}
-			}
-
-			fresh := 0
-			for _, item := range items {
-				if seen[item.id] {
-					continue
-				}
-				seen[item.id] = true
-				fresh++
-
-				if opts.KnownIDs[item.id] {
-					scraper.Debugf(1, "javdatabase: hit known ID, stopping early")
-					select {
-					case out <- scraper.StoppedEarly():
-					case <-ctx.Done():
-					}
-					return
-				}
-				select {
-				case work <- item:
-				case <-ctx.Done():
-					return
-				}
-			}
-
-			if fresh == 0 {
-				scraper.Debugf(1, "javdatabase: page %d repeated a page already seen, stopping", page)
-				return
-			}
-
-			if page == 1 && !hasPagination(body) {
-				return
-			}
-
-			lastPage := parseLastPage(body)
-			if lastPage > 0 && page >= lastPage {
-				return
-			}
-		}
-	}()
-
-	wg.Wait()
+			items, raw := parseListing(body)
+			last := parseLastPage(body)
+			return scraper.CrawlPage[listingItem]{
+				Cards: items,
+				Raw:   raw,
+				Total: parseTotal(body),
+				// An empty page is never "the last page" for the page-1 check below.
+				Done: raw > 0 && ((page == 1 && !hasPagination(body)) || (last > 0 && page >= last)),
+			}, nil
+		},
+		Detail: func(ctx context.Context, item listingItem) (models.Scene, error) {
+			return s.fetchDetail(ctx, item, studioURL, out)
+		},
+	})
 }
 
 // ---- URL helpers ----
@@ -240,8 +146,15 @@ var (
 )
 
 func parseListingPage(body []byte) []listingItem {
+	items, _ := parseListing(body)
+	return items
+}
+
+// parseListing also reports the raw card count, which ends the walk; the
+// parsed items leave out sponsored cards.
+func parseListing(body []byte) (items []listingItem, raw int) {
 	locs := pcardRe.FindAllSubmatchIndex(body, -1)
-	var items []listingItem
+	raw = len(locs)
 
 	for i, loc := range locs {
 		url := string(body[loc[2]:loc[3]])
@@ -262,7 +175,7 @@ func parseListingPage(body []byte) []listingItem {
 			items = append(items, item)
 		}
 	}
-	return items
+	return items, raw
 }
 
 func parseCard(rawURL, label string, chunk []byte) listingItem {
@@ -338,14 +251,28 @@ var (
 	tagRe         = lazyre.New(`<[^>]+>`)
 )
 
-func (s *Scraper) fetchDetail(ctx context.Context, item listingItem, studioURL string, delay time.Duration) (models.Scene, error) {
-	if !scraper.Pace(ctx, delay) {
-		return models.Scene{}, ctx.Err()
+// fetchDetail returns the listing-only scene with the error when the detail
+// page cannot be fetched.
+func (s *Scraper) fetchDetail(ctx context.Context, item listingItem, studioURL string, out chan<- scraper.SceneResult) (models.Scene, error) {
+	scene := models.Scene{
+		ID:        item.id,
+		SiteID:    siteID,
+		StudioURL: studioURL,
+		URL:       item.url,
+		Thumbnail: item.thumb,
+		Title:     item.title,
+		Studio:    item.studio,
+		ScrapedAt: time.Now().UTC(),
 	}
+	if scene.Title == "" {
+		scene.Title = item.id
+	}
+	scene.AddPrice(models.PriceSnapshot{Date: scene.ScrapedAt, IsFree: true})
+	setDate(ctx, &scene, item.date, out)
 
 	body, err := s.fetchPage(ctx, item.url)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", item.id, err)
+		return scene, fmt.Errorf("detail %s: %w", item.id, err)
 	}
 
 	var info detailInfo
@@ -355,49 +282,37 @@ func (s *Scraper) fetchDetail(ctx context.Context, item listingItem, studioURL s
 		info = parseCensoredDetail(body)
 	}
 
-	scene := models.Scene{
-		ID:         item.id,
-		SiteID:     "javdatabase",
-		StudioURL:  studioURL,
-		URL:        item.url,
-		Thumbnail:  item.thumb,
-		Performers: info.performers,
-		Tags:       info.tags,
-		Duration:   info.duration,
-		Director:   info.director,
-		Series:     info.series,
-		ScrapedAt:  time.Now().UTC(),
+	scene.Performers = info.performers
+	scene.Tags = info.tags
+	scene.Duration = info.duration
+	scene.Director = info.director
+	scene.Series = info.series
+	if info.title != "" {
+		scene.Title = info.title
 	}
-
-	scene.Title = info.title
-	if scene.Title == "" {
-		scene.Title = item.title
+	if info.studio != "" {
+		scene.Studio = info.studio
 	}
-	if scene.Title == "" {
-		scene.Title = item.id
+	if info.date != "" {
+		setDate(ctx, &scene, info.date, out)
 	}
-
-	scene.Studio = info.studio
-	if scene.Studio == "" {
-		scene.Studio = item.studio
-	}
-
-	dateStr := info.date
-	if dateStr == "" {
-		dateStr = item.date
-	}
-	if dateStr != "" {
-		if t, err := time.Parse("2006-01-02", dateStr); err == nil {
-			scene.Date = t.UTC()
-		}
-	}
-
-	scene.AddPrice(models.PriceSnapshot{
-		Date:   scene.ScrapedAt,
-		IsFree: true,
-	})
-
 	return scene, nil
+}
+
+// setDate leaves scene.Date alone and reports a date that does not parse.
+func setDate(ctx context.Context, scene *models.Scene, dateStr string, out chan<- scraper.SceneResult) {
+	if dateStr == "" {
+		return
+	}
+	t, err := time.Parse("2006-01-02", dateStr)
+	if err != nil {
+		select {
+		case out <- scraper.Error(scraper.ParseError(scene.URL, fmt.Errorf("date %q: %w", dateStr, err))):
+		case <-ctx.Done():
+		}
+		return
+	}
+	scene.Date = t.UTC()
 }
 
 func parseCensoredDetail(body []byte) detailInfo {

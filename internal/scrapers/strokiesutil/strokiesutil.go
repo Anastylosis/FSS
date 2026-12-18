@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -52,7 +51,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.cfg.MatchRe.MatchString(u
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -73,32 +72,25 @@ var (
 )
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	now := time.Now().UTC()
-	seen := make(map[string]bool)
-	scraper.Paginate(ctx, opts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		pageURL := s.cfg.SiteBase + "/"
-		if page > 1 {
-			pageURL = fmt.Sprintf("%s/page%d/", s.cfg.SiteBase, page)
-		}
-		items, err := s.fetchListing(ctx, pageURL)
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
-		// A page beyond the last yields no cards; an empty slice stops Paginate.
-		fresh := items[:0]
-		for _, it := range items {
-			if !seen[it.id] {
-				seen[it.id] = true
-				fresh = append(fresh, it)
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listItem]{
+		SiteID:  s.cfg.ID,
+		Workers: detailWorkers,
+		CardID:  func(it listItem) string { return it.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listItem], error) {
+			pageURL := s.cfg.SiteBase + "/"
+			if page > 1 {
+				pageURL = fmt.Sprintf("%s/page%d/", s.cfg.SiteBase, page)
 			}
-		}
-		if len(fresh) == 0 {
-			return scraper.PageResult{Done: true}, nil
-		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
-		return scraper.PageResult{Scenes: scenes}, nil
+			items, err := s.fetchListing(ctx, pageURL)
+			if err != nil {
+				return scraper.CrawlPage[listItem]{}, err
+			}
+			return scraper.CrawlPage[listItem]{Cards: items}, nil
+		},
+		Detail: func(ctx context.Context, it listItem) (models.Scene, error) {
+			return s.toScene(ctx, studioURL, it, now)
+		},
 	})
 }
 
@@ -119,38 +111,7 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem,
 	return items, nil
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.ID, len(items), workers)
-	scenes := make([]models.Scene, len(items))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
-	for i, it := range items {
-		wg.Add(1)
-		go func(i int, it listItem) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				return
-			}
-			if !scraper.Pace(ctx, delay) {
-				return
-			}
-			scenes[i] = s.toScene(ctx, studioURL, it, now)
-		}(i, it)
-	}
-	wg.Wait()
-	out := scenes[:0]
-	for _, sc := range scenes {
-		if sc.ID != "" {
-			out = append(out, sc)
-		}
-	}
-	return out
-}
-
-func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) (models.Scene, error) {
 	scene := models.Scene{
 		ID:        it.id,
 		SiteID:    s.cfg.ID,
@@ -160,18 +121,20 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 		Studio:    s.cfg.Studio,
 		ScrapedAt: now,
 	}
-	if body, err := s.get(ctx, it.url); err == nil {
-		detail := string(body)
-		if m := titleRe.FindStringSubmatch(detail); m != nil {
-			scene.Title = cleanText(m[1])
-		}
-		if m := descRe.FindStringSubmatch(detail); m != nil {
-			scene.Description = cleanText(m[1])
-		}
-		scene.Performers = uniqueText(perfRe.FindAllStringSubmatch(detail, -1))
-		scene.Tags = uniqueText(tagRe.FindAllStringSubmatch(detail, -1))
+	body, err := s.get(ctx, it.url)
+	if err != nil {
+		return scene, fmt.Errorf("detail %s: %w", it.id, err)
 	}
-	return scene
+	detail := string(body)
+	if m := titleRe.FindStringSubmatch(detail); m != nil {
+		scene.Title = cleanText(m[1])
+	}
+	if m := descRe.FindStringSubmatch(detail); m != nil {
+		scene.Description = cleanText(m[1])
+	}
+	scene.Performers = uniqueText(perfRe.FindAllStringSubmatch(detail, -1))
+	scene.Tags = uniqueText(tagRe.FindAllStringSubmatch(detail, -1))
+	return scene, nil
 }
 
 // uniqueText collects de-duplicated, cleaned capture-group-1 values.

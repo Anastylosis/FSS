@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -79,7 +78,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.cfg.matchRe.MatchString(u
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
@@ -105,55 +104,46 @@ type video struct {
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
 	now := time.Now().UTC()
-	workers := scraper.WorkerCount(opts, 4)
 
-	scraper.Paginate(ctx, opts, s.cfg.siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		u := fmt.Sprintf("%s/wp-json/wp/v2/videos?per_page=%d&page=%d&_embed=1", s.base, perPage, page)
-		var vids []video
-		total, pages, err := s.getJSON(ctx, u, &vids)
-		if err != nil {
-			var se *httpx.StatusError
-			if page > 1 && errors.As(err, &se) && se.StatusCode == http.StatusBadRequest {
-				return scraper.PageResult{Done: true}, nil
-			}
-			return scraper.PageResult{}, err
-		}
-		scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.siteID, len(vids), workers)
-		scenes := make([]models.Scene, len(vids))
-		var wg sync.WaitGroup
-		sem := make(chan struct{}, workers)
-		for i, v := range vids {
-			scenes[i] = s.toScene(v, studioURL, now)
-			if opts.KnownIDs[scenes[i].ID] {
-				continue
-			}
-			wg.Add(1)
-			sem <- struct{}{}
-			go func() {
-				defer wg.Done()
-				defer func() { <-sem }()
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[video]{
+		SiteID:  s.cfg.siteID,
+		Workers: 4,
+		CardID:  func(v video) string { return strconv.Itoa(v.ID) },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[video], error) {
+			u := fmt.Sprintf("%s/wp-json/wp/v2/videos?per_page=%d&page=%d&_embed=1", s.base, perPage, page)
+			var vids []video
+			total, pages, err := s.getJSON(ctx, u, &vids)
+			if err != nil {
+				// WordPress answers a page past the end with 400.
+				var se *httpx.StatusError
+				if page > 1 && errors.As(err, &se) && se.StatusCode == http.StatusBadRequest {
+					return scraper.CrawlPage[video]{Done: true}, nil
 				}
-				body, err := s.fetchPage(ctx, v.Link)
-				if err != nil {
-					scraper.Debugf(1, "%s: detail %s: %v", s.cfg.siteID, v.Link, err)
-					return
+				return scraper.CrawlPage[video]{}, err
+			}
+			return scraper.CrawlPage[video]{
+				Cards:        vids,
+				Total:        total,
+				Done:         len(vids) < perPage || (pages > 0 && page >= pages),
+				ExpectScenes: true,
+			}, nil
+		},
+		Detail: func(ctx context.Context, v video) (models.Scene, error) {
+			sc := s.toScene(v, studioURL, now)
+			if v.DateGMT != "" && sc.Date.IsZero() {
+				select {
+				case out <- scraper.Error(scraper.ParseError(v.Link, fmt.Errorf("unparsable date_gmt %q", v.DateGMT))):
+				case <-ctx.Done():
 				}
-				scenes[i].Performers = s.parseCast(body)
-			}()
-		}
-		wg.Wait()
-		if err := ctx.Err(); err != nil {
-			return scraper.PageResult{}, err
-		}
-		res := scraper.PageResult{Scenes: scenes, Done: len(vids) < perPage || (pages > 0 && page >= pages)}
-		if page == 1 {
-			res.Total = total
-		}
-		return res, nil
+			}
+			body, err := s.fetchPage(ctx, v.Link)
+			if err != nil {
+				return sc, fmt.Errorf("detail %s: %w", v.Link, err)
+			}
+			sc.Performers = s.parseCast(body)
+			return sc, nil
+		},
 	})
 }
 
