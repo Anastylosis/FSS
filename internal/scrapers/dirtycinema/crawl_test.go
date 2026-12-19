@@ -98,3 +98,41 @@ func TestUnparsableDateIsReported(t *testing.T) {
 		t.Errorf("want 2 scenes and one error, got %+v", got)
 	}
 }
+
+func TestUnparsableDateKeepsSceneComplete(t *testing.T) {
+	var hits []string
+	srv := serve(strings.Replace(listJSON, "2026-11-14T18:12:50", "yesterday", 1), true, &hits)
+	defer srv.Close()
+	for _, r := range run(t, srv, scraper.ListOpts{}) {
+		if r.Kind == scraper.KindScene && r.Scene.DetailMissing {
+			t.Errorf("scene %s marked detailMissing for a bad date", r.Scene.ID)
+		}
+	}
+}
+
+func TestEmptyFirstPageIsParseError(t *testing.T) {
+	var hits []string
+	srv := serve(`[]`, true, &hits)
+	defer srv.Close()
+	got := run(t, srv, scraper.ListOpts{})
+	if count(got, scraper.KindScene) != 0 || count(got, scraper.KindError) != 1 {
+		t.Errorf("results = %+v", got)
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	var hits []string
+	srv := serve(listJSON, true, &hits)
+	defer srv.Close()
+	known := map[scraper.SceneKey]bool{}
+	for _, r := range run(t, srv, scraper.ListOpts{}) {
+		if r.Kind == scraper.KindScene {
+			known[scraper.SceneKey{SiteID: r.Scene.SiteID, ID: r.Scene.ID}] = true
+		}
+	}
+	hits = nil
+	got := run(t, srv, scraper.ListOpts{KnownScenes: known})
+	if len(known) != 2 || count(got, scraper.KindScene) != 0 || count(got, scraper.KindStoppedEarly) != 1 || len(hits) != 0 {
+		t.Errorf("known=%d results=%+v hits=%v", len(known), got, hits)
+	}
+}

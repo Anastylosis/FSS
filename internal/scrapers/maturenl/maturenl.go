@@ -72,6 +72,8 @@ const (
 var (
 	modelURLRe = lazyre.New(`/en/model/(\d+)`)
 	nicheURLRe = lazyre.New(`/en/niche/(\d+)`)
+	// updatesURLRe is the whole-catalogue listing, the one mode that cannot be empty.
+	updatesURLRe = lazyre.New(`^https?://[^/]+/en/updates(?:/|$|\?)`)
 )
 
 func classifyURL(u string) (urlKind, string) {
@@ -134,9 +136,17 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 
 		cards := parseListingCards(body)
 		if len(cards) == 0 {
-			if raw := len(gridItemRe.FindAllIndex(body, -1)); raw > 0 {
+			raw := len(gridItemRe.FindAllIndex(body, -1))
+			var perr error
+			switch {
+			case raw > 0:
+				perr = errors.New("grid items without an update link")
+			case page == 1 && updatesURLRe.MatchString(studioURL):
+				perr = errors.New("the catalogue listing returned no updates; the site's markup may have changed")
+			}
+			if perr != nil {
 				select {
-				case out <- scraper.Error(fmt.Errorf("page %d: %w", page, scraper.ParseError(pageURL(page), errors.New("grid items without an update link")))):
+				case out <- scraper.Error(fmt.Errorf("page %d: %w", page, scraper.ParseError(pageURL(page), perr))):
 				case <-ctx.Done():
 					return
 				}
@@ -179,7 +189,8 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 					return
 				}
 				if err != nil {
-					res = scraper.SceneWithoutDetail(cardToScene(c, studioURL, now), err)
+					// The card has no title, so there is nothing worth storing.
+					res = scraper.Error(err)
 				} else {
 					res = scraper.Scene(scene)
 				}
@@ -226,16 +237,17 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, modelID string
 		return
 	}
 
-	select {
-	case out <- scraper.Progress(len(ids)):
-	case <-ctx.Done():
-		return
-	}
-
 	fresh := ids[:0:0]
 	for _, id := range ids {
 		if !opts.Known(siteID, id) {
 			fresh = append(fresh, id)
+		}
+	}
+	if len(fresh) > 0 {
+		select {
+		case out <- scraper.Progress(len(fresh)):
+		case <-ctx.Done():
+			return
 		}
 	}
 	if len(fresh) < len(ids) {
@@ -266,13 +278,8 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, modelID string
 				}
 				res := scraper.Scene(scene)
 				if ferr != nil {
-					res = scraper.SceneWithoutDetail(models.Scene{
-						ID:        updateID,
-						SiteID:    siteID,
-						StudioURL: studioURL,
-						URL:       fmt.Sprintf("%s/en/update/%s", siteBase, updateID),
-						ScrapedAt: time.Now().UTC(),
-					}, ferr)
+					// The model page lists no titles, so only the error is sent.
+					res = scraper.Error(ferr)
 				}
 				select {
 				case out <- res:

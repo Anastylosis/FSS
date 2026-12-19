@@ -86,13 +86,53 @@ func TestKnownSceneSkippedBeforeDetail(t *testing.T) {
 	}
 }
 
-func TestMissingDateIsReported(t *testing.T) {
+func TestMissingDateIsNotAnError(t *testing.T) {
 	var hits []string
 	ts := serve(func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, "<html></html>") }, &hits)
 	defer ts.Close()
 	got := run(t, ts, "p", scraper.ListOpts{})
+	if count(got, scraper.KindScene) != 3 || count(got, scraper.KindError) != 0 {
+		t.Errorf("want 3 scenes and no error, got %+v", got)
+	}
+}
+
+func TestUnparsableDateIsReportedBesideCompleteScene(t *testing.T) {
+	var hits []string
+	ts := serve(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<ul class="videoInfo"><li>13/45/2019</li></ul>`)
+	}, &hits)
+	defer ts.Close()
+	got := run(t, ts, "p", scraper.ListOpts{})
 	if count(got, scraper.KindScene) != 3 || count(got, scraper.KindError) != 3 {
-		t.Errorf("want 3 scenes and one error each, got %+v", got)
+		t.Fatalf("want 3 scenes and one error each, got %+v", got)
+	}
+	for _, r := range got {
+		if r.Kind == scraper.KindScene && r.Scene.DetailMissing {
+			t.Errorf("scene %s marked detailMissing for a bad date", r.Scene.ID)
+		}
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	for _, sort := range []string{"p", "d"} {
+		var hits []string
+		ts := serve(func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, detailFixture) }, &hits)
+		first := run(t, ts, sort, scraper.ListOpts{})
+		known := map[scraper.SceneKey]bool{}
+		for _, r := range first {
+			if r.Kind == scraper.KindScene {
+				known[scraper.SceneKey{SiteID: r.Scene.SiteID, ID: r.Scene.ID}] = true
+			}
+		}
+		if len(known) != 3 {
+			t.Fatalf("%s: first run emitted %d scenes", sort, len(known))
+		}
+		hits = nil
+		got := run(t, ts, sort, scraper.ListOpts{KnownScenes: known})
+		if count(got, scraper.KindScene) != 0 || count(got, scraper.KindStoppedEarly) != 1 || len(hits) != 0 {
+			t.Errorf("%s: results = %+v, detail hits %v", sort, got, hits)
+		}
+		ts.Close()
 	}
 }
 

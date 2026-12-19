@@ -756,3 +756,74 @@ func TestFailedDetailIsOneMarkedScene(t *testing.T) {
 		t.Errorf("marked = %d errors = %d, want 1 and 0", marked, errs)
 	}
 }
+
+func TestEmptyCatalogueFirstPageIsParseErrorOnlyForCatalogue(t *testing.T) {
+	ts := newTestServer(map[int]string{1: fixtureEmpty}, nil)
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), apiBaseURL: ts.URL}
+	for _, tc := range []struct {
+		url  string
+		opts scraper.ListOpts
+		want int
+	}{
+		{"https://www.sexlikereal.com/scenes", scraper.ListOpts{}, 1},
+		{"https://www.sexlikereal.com/scenes", scraper.ListOpts{KnownIDs: map[string]bool{"1": true}}, 1},
+		{"https://www.sexlikereal.com/studios/x-224", scraper.ListOpts{}, 0},
+		{"https://www.sexlikereal.com/pornstars/x-5", scraper.ListOpts{KnownIDs: map[string]bool{"1": true}}, 0},
+	} {
+		ch, _ := s.ListScenes(context.Background(), tc.url, tc.opts)
+		errs := 0
+		for _, r := range collect(ch) {
+			if r.Kind == scraper.KindError {
+				errs++
+			}
+		}
+		if errs != tc.want {
+			t.Errorf("%s %+v: errors = %d, want %d", tc.url, tc.opts, errs, tc.want)
+		}
+	}
+}
+
+func TestKnownScenesRoundTripEveryMode(t *testing.T) {
+	var details atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v3/scenes" {
+			_, _ = fmt.Fprint(w, fixtureList)
+			return
+		}
+		details.Add(1)
+		_, _ = fmt.Fprint(w, fixtureDetail81236)
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), apiBaseURL: ts.URL}
+	for _, u := range []string{
+		"https://www.sexlikereal.com/scenes",
+		"https://www.sexlikereal.com/studios/x-224",
+		"https://www.sexlikereal.com/pornstars/x-5",
+	} {
+		ch, _ := s.ListScenes(context.Background(), u, scraper.ListOpts{})
+		known := map[scraper.SceneKey]bool{}
+		for _, r := range collect(ch) {
+			if r.Kind == scraper.KindScene {
+				known[scraper.SceneKey{SiteID: r.Scene.SiteID, ID: r.Scene.ID}] = true
+			}
+		}
+		if len(known) == 0 {
+			t.Fatalf("%s: first run emitted nothing", u)
+		}
+		details.Store(0)
+		ch, _ = s.ListScenes(context.Background(), u, scraper.ListOpts{KnownScenes: known})
+		scenes, stopped := 0, 0
+		for _, r := range collect(ch) {
+			switch r.Kind {
+			case scraper.KindScene:
+				scenes++
+			case scraper.KindStoppedEarly:
+				stopped++
+			}
+		}
+		if scenes != 0 || stopped != 1 || details.Load() != 0 {
+			t.Errorf("%s: scenes = %d stopped = %d detail requests = %d", u, scenes, stopped, details.Load())
+		}
+	}
+}

@@ -131,17 +131,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		},
 		Detail: func(ctx context.Context, v video) (models.Scene, error) {
 			sc := s.toScene(v, studioURL, now)
-			if v.DateGMT != "" && sc.Date.IsZero() {
-				select {
-				case out <- scraper.Error(scraper.ParseError(v.Link, fmt.Errorf("unparsable date_gmt %q", v.DateGMT))):
-				case <-ctx.Done():
-				}
-			}
 			body, err := s.fetchPage(ctx, v.Link)
 			if err != nil {
 				return sc, fmt.Errorf("detail %s: %w", v.Link, err)
 			}
 			sc.Performers = s.parseCast(body)
+			if v.DateGMT != "" && sc.Date.IsZero() {
+				return sc, scraper.NonFatal(scraper.ParseError(v.Link, fmt.Errorf("unparsable date_gmt %q", v.DateGMT)))
+			}
 			return sc, nil
 		},
 	})

@@ -75,6 +75,8 @@ const (
 var (
 	modelURLRe = lazyre.New(`/en/model/(\d+)`)
 	nicheURLRe = lazyre.New(`/en/niche/(\d+)`)
+	// updatesURLRe is the whole-catalogue listing.
+	updatesURLRe = lazyre.New(`^https?://[^/]+/en/updates(?:/|$|\?)`)
 )
 
 func classifyURL(u string) (urlKind, string) {
@@ -98,6 +100,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return fmt.Sprintf("%s/en/niche/%s/%d", s.base, id, page)
 		})
 	default:
+		// Only the real whole-catalogue URL can never be empty.
 		s.runPaginated(ctx, studioURL, opts, out, func(page int) string {
 			return fmt.Sprintf("%s/en/updates/%d", s.base, page)
 		})
@@ -107,6 +110,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // runPaginated walks paginated listing pages and fetches each unknown
 // update's detail page through scraper.Crawl.
 func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, pageURL func(int) string) {
+	expect := updatesURLRe.MatchString(studioURL)
 	s.crawl(ctx, studioURL, opts, out, func(ctx context.Context, page int) (scraper.CrawlPage[string], error) {
 		body, err := s.fetch(ctx, pageURL(page))
 		if err != nil {
@@ -118,6 +122,8 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 			Cards: ids,
 			Total: estimateTotal(body, len(ids)),
 			Done:  lastPage > 0 && page >= lastPage,
+
+			ExpectScenes: expect,
 		}, nil
 	})
 }
@@ -130,18 +136,10 @@ func (s *Scraper) crawl(ctx context.Context, studioURL string, opts scraper.List
 		ListPage: list,
 		CardID:   func(id string) string { return id },
 		Detail: func(ctx context.Context, id string) (models.Scene, error) {
-			scene, err := s.fetchDetailScene(ctx, studioURL, id)
-			if err != nil {
-				return models.Scene{
-					ID:        id,
-					SiteID:    siteID,
-					StudioURL: studioURL,
-					URL:       fmt.Sprintf("%s/en/update/%s", s.base, id),
-					ScrapedAt: time.Now().UTC(),
-				}, err
-			}
-			return scene, nil
+			return s.fetchDetailScene(ctx, studioURL, id)
 		},
+		// The listing carries only the ID, so a failed detail has no title.
+		DropOnDetailError: true,
 	})
 }
 
