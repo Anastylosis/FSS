@@ -81,7 +81,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				return scraper.CrawlPage[listingScene]{}, err
 			}
 			scenes := s.parseListing(body)
-			res := scraper.CrawlPage[listingScene]{Cards: scenes, Raw: rawCards(body)}
+			res := scraper.CrawlPage[listingScene]{Cards: scenes, Raw: rawCards(body), ExpectScenes: page == 1}
 			if page == 1 {
 				res.Total = estimateTotal(body, len(scenes))
 			}

@@ -1,6 +1,7 @@
 package empirestoreutil
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"html"
@@ -53,6 +54,9 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 	base := resolveBase(studioURL, s.cfg.Domain)
 	listingURL := resolveListingURL(studioURL, base, s.cfg.ListingURL)
 	scraper.Debugf(1, "%s: listing URL %s", s.cfg.SiteID, listingURL)
+	// Only the site's own catalogue cannot be empty; a studio or performer
+	// storefront the operator names may be.
+	wholeStore := listingURL == base+s.cfg.ListingURL
 
 	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingScene]{
 		SiteID:  s.cfg.SiteID,
@@ -63,7 +67,11 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 				return scraper.CrawlPage[listingScene]{}, err
 			}
 			cards := ParseListingPage(body, base)
-			res := scraper.CrawlPage[listingScene]{Cards: cards, Raw: len(cards)}
+			res := scraper.CrawlPage[listingScene]{
+				Cards:        cards,
+				Raw:          max(len(cards), bytes.Count(body, []byte(`data-scene-id="`))),
+				ExpectScenes: wholeStore && page == 1,
+			}
 			if page == 1 {
 				res.Total = ExtractTotal(body)
 			}
@@ -305,6 +313,9 @@ func (s *Scraper) fetchDetail(ctx context.Context, ls listingScene, studioURL st
 	if ls.URL != "" {
 		body, err := s.fetchPage(ctx, ls.URL)
 		if err != nil {
+			if scene.Title == "" {
+				return models.Scene{}, fmt.Errorf("detail %s: %w", ls.ID, err)
+			}
 			return scene, fmt.Errorf("detail %s: %w", ls.ID, err)
 		}
 		detail := ParseDetailPage(body)

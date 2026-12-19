@@ -76,11 +76,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		// Pages past the end repeat the last page.
 		ClampsPastEnd: true,
 		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listItem], error) {
-			items, err := s.fetchListing(ctx, fmt.Sprintf("%s/updates/page_%d.html", s.cfg.SiteBase, page))
+			items, raw, err := s.fetchListing(ctx, fmt.Sprintf("%s/updates/page_%d.html", s.cfg.SiteBase, page))
 			if err != nil {
 				return scraper.CrawlPage[listItem]{}, err
 			}
-			return scraper.CrawlPage[listItem]{Cards: items}, nil
+			return scraper.CrawlPage[listItem]{Cards: items, Raw: raw, ExpectScenes: page == 1}, nil
 		},
 		Detail: func(ctx context.Context, it listItem) (models.Scene, error) {
 			return s.toScene(ctx, studioURL, it, now)
@@ -92,17 +92,19 @@ type listItem struct {
 	id, poster, url, date string
 }
 
-func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem, error) {
+// fetchListing returns the page's cards and how many video entries it holds,
+// counted without the card pattern.
+func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem, int, error) {
 	body, err := s.get(ctx, pageURL)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	matches := cardRe.FindAllStringSubmatch(string(body), -1)
 	items := make([]listItem, 0, len(matches))
 	for _, m := range matches {
 		items = append(items, listItem{id: m[1], poster: m[2], url: m[3], date: m[4]})
 	}
-	return items, nil
+	return items, strings.Count(string(body), "data-videoid="), nil
 }
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) (models.Scene, error) {
