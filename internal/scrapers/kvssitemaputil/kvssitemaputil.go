@@ -191,6 +191,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 }
 
+// paceListing takes one pacer slot for a listing request. The run's first
+// request (page 1) is not delayed but still claims a slot, so the next waits.
+func paceListing(ctx context.Context, page int, delay time.Duration) bool {
+	if page > 1 {
+		return scraper.Pace(ctx, delay)
+	}
+	if p := scraper.PacerFrom(ctx); p != nil {
+		return p.Wait(ctx)
+	}
+	return ctx.Err() == nil
+}
+
 // fetchSitemap reads the sitemap pages in order; the first is mandatory and
 // each further one is requested only after a full page.
 func (s *Scraper) fetchSitemap(ctx context.Context, studioURL string, opts scraper.ListOpts) ([]models.Scene, error) {
@@ -198,7 +210,7 @@ func (s *Scraper) fetchSitemap(ctx context.Context, studioURL string, opts scrap
 	seen := map[string]bool{}
 	now := time.Now().UTC()
 	for page := 1; ; page++ {
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
+		if !paceListing(ctx, page, opts.Delay) {
 			return all, ctx.Err()
 		}
 		smURL := s.cfg.Base + sitemapPath + strconv.Itoa(page)

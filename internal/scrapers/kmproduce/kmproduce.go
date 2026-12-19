@@ -83,9 +83,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return
 		}
 		inList := map[string]bool{}
-		// The two catalogues only are never empty; a tag, label or query is.
-		unfiltered := !strings.Contains(listURL, "?") &&
-			(strings.Contains(listURL, "/works-vr/") || strings.Contains(listURL, "/works-sell/"))
+		// Only the VR catalogue is never empty; works-sell may have no works, and a tag, label or query may too.
+		unfiltered := !strings.Contains(listURL, "?") && strings.Contains(listURL, "/works-vr/")
 		crawlOut, relayed := relay(ctx, out, seen)
 		scraper.Crawl(ctx, opts, crawlOut, scraper.CrawlConfig[listingItem]{
 			SiteID:  "kmproduce",
@@ -270,7 +269,8 @@ var (
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem, detailURL string) (models.Scene, error) {
 	body, err := s.fetchPage(ctx, detailURL)
 	if err != nil {
-		return parseDetail(nil, studioURL, item, detailURL), fmt.Errorf("detail %s: %w", item.code, err)
+		// The listing gives no title, so a stub would be stored blank.
+		return models.Scene{}, fmt.Errorf("detail %s: %w", item.code, err)
 	}
 
 	scene := parseDetail(body, studioURL, item, detailURL)

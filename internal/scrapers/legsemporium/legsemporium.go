@@ -482,7 +482,13 @@ func paginateLeaf(ctx context.Context, sess *session, slug, tab string, opts scr
 			break
 		}
 		if len(entries) == 0 {
-			return all, false, unreadableTab{scraper.ParseError(sess.base+"/product-category/"+slug, fmt.Errorf("page %d: %d cards, none readable", page, raw))}
+			perr := scraper.ParseError(sess.base+"/product-category/"+slug, fmt.Errorf("page %d: %d cards, none readable", page, raw))
+			// Only a tab that never gave a card may be built that way; a later
+			// page losing its cards loses the rest of the tab.
+			if len(seen) > 0 {
+				return all, false, perr
+			}
+			return all, false, unreadableTab{perr}
 		}
 
 		fresh, stopped := 0, false

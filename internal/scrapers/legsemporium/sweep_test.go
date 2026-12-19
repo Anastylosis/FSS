@@ -174,3 +174,26 @@ func TestKnownScenesOnlyRoundTrip(t *testing.T) {
 		s.Close()
 	}
 }
+
+func TestLaterUnreadablePageOfAFilledTabIsAParseError(t *testing.T) {
+	ts := legsServer(func(r *http.Request, page string) (string, bool, int, int) {
+		if strings.HasSuffix(r.Form.Get("slug"), "/photo") {
+			return card("9", "Nine", "BASE"), true, 0, 0
+		}
+		if page == "1" {
+			return card("1", "One", "BASE"), false, 2, 0
+		}
+		return shotCard, true, 0, 0
+	}, 0, nil)
+	defer ts.Close()
+
+	var errs []error
+	for _, r := range runAll(t, ts, scraper.ListOpts{Workers: 1}) {
+		if r.Kind == scraper.KindError {
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Errorf("errs = %v, want one parse error for video page 2", errs)
+	}
+}

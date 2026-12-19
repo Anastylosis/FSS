@@ -211,7 +211,7 @@ func (s *Scraper) walkSerial(ctx context.Context, mode filterMode, filterID stri
 		if ctx.Err() != nil {
 			return
 		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
+		if !paceListing(ctx, page, opts.Delay) {
 			return
 		}
 		scraper.Debugf(1, "sexlikereal: fetching page %d", page)
@@ -285,6 +285,18 @@ func (s *Scraper) walkSerial(ctx context.Context, mode filterMode, filterID stri
 	}
 }
 
+// paceListing takes one pacer slot for a listing request. The run's first
+// request (page 1) is not delayed but still claims a slot, so the next waits.
+func paceListing(ctx context.Context, page int, delay time.Duration) bool {
+	if page > 1 {
+		return scraper.Pace(ctx, delay)
+	}
+	if p := scraper.PacerFrom(ctx); p != nil {
+		return p.Wait(ctx)
+	}
+	return ctx.Err() == nil
+}
+
 // sendEmptyCatalogue reports an empty page 1 of the whole catalogue, which is
 // never legitimately empty; a studio or model filter may be.
 func (s *Scraper) sendEmptyCatalogue(ctx context.Context, out chan<- scraper.SceneResult) {
@@ -312,6 +324,9 @@ func (s *Scraper) walkParallel(ctx context.Context, mode filterMode, filterID st
 		return true
 	}
 
+	if !paceListing(ctx, 1, opts.Delay) {
+		return
+	}
 	scraper.Debugf(1, "sexlikereal: fetching page 1")
 	var first listResponse
 	if err := s.fetchJSON(ctx, s.listURL(mode, filterID, 1), &first); err != nil {
