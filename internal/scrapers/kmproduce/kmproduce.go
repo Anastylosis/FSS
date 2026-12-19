@@ -70,7 +70,9 @@ type listingItem struct {
 
 // run walks each listing in turn. The lists are separate catalogues, each
 // date-descending, so a stored scene ends only its own list, which is why each
-// gets its own Crawl.
+// gets its own Crawl. A work already sent from an earlier list stays in the
+// later list's cards, so a page of such works still counts as parsed; relay
+// drops the scene its Detail stands in for.
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	listURLs, paginated := resolveListingURLs(studioURL)
 	seen := map[string]bool{}
@@ -84,7 +86,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		// The two catalogues only are never empty; a tag, label or query is.
 		unfiltered := !strings.Contains(listURL, "?") &&
 			(strings.Contains(listURL, "/works-vr/") || strings.Contains(listURL, "/works-sell/"))
-		scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingItem]{
+		crawlOut, relayed := relay(ctx, out, seen)
+		scraper.Crawl(ctx, opts, crawlOut, scraper.CrawlConfig[listingItem]{
 			SiteID:  "kmproduce",
 			Workers: 4,
 			CardID:  func(it listingItem) string { return it.code },
@@ -97,13 +100,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				if err != nil {
 					return scraper.CrawlPage[listingItem]{}, err
 				}
-				var cards []listingItem
-				for _, it := range parseListingItems(body) {
-					// A work listed in an earlier list is not sent twice.
-					if !seen[it.code] {
-						cards = append(cards, it)
-					}
-				}
+				cards := parseListingItems(body)
 				raw := len(cardImgRe.FindAllIndex(body, -1))
 				pg := scraper.CrawlPage[listingItem]{
 					Cards: cards,
@@ -121,12 +118,39 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				}
 				return pg, nil
 			},
+			NoRequest: func(it listingItem) bool { return seen[it.code] },
 			Detail: func(ctx context.Context, it listingItem) (models.Scene, error) {
-				return s.fetchDetail(ctx, out, studioURL, it, buildDetailURL(studioURL, it.code))
+				if seen[it.code] {
+					return models.Scene{ID: it.code}, nil
+				}
+				return s.fetchDetail(ctx, studioURL, it, buildDetailURL(studioURL, it.code))
 			},
 		})
+		close(crawlOut)
+		<-relayed
 		maps.Copy(seen, inList)
 	}
+}
+
+// relay forwards Crawl's results to out, dropping the bare scene Detail
+// returns for a work an earlier list already sent. The channel it returns
+// closes once the relay has drained.
+func relay(ctx context.Context, out chan<- scraper.SceneResult, earlier map[string]bool) (chan<- scraper.SceneResult, <-chan struct{}) {
+	in := make(chan scraper.SceneResult)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for r := range in {
+			if r.Kind == scraper.KindScene && r.Scene.URL == "" && earlier[r.Scene.ID] {
+				continue
+			}
+			select {
+			case out <- r:
+			case <-ctx.Done():
+			}
+		}
+	}()
+	return in, done
 }
 
 // ---- URL helpers ----
@@ -243,7 +267,7 @@ var (
 	linkTextRe   = lazyre.New(`<a[^>]*>([^<]+)</a>`)
 )
 
-func (s *Scraper) fetchDetail(ctx context.Context, out chan<- scraper.SceneResult, studioURL string, item listingItem, detailURL string) (models.Scene, error) {
+func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem, detailURL string) (models.Scene, error) {
 	body, err := s.fetchPage(ctx, detailURL)
 	if err != nil {
 		return parseDetail(nil, studioURL, item, detailURL), fmt.Errorf("detail %s: %w", item.code, err)
@@ -251,10 +275,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, out chan<- scraper.SceneResul
 
 	scene := parseDetail(body, studioURL, item, detailURL)
 	if m := dateRe.FindSubmatch(body); m != nil && scene.Date.IsZero() {
-		select {
-		case out <- scraper.Error(scraper.ParseError(detailURL, fmt.Errorf("unreadable date %q", m[0]))):
-		case <-ctx.Done():
-		}
+		return scene, scraper.NonFatal(scraper.ParseError(detailURL, fmt.Errorf("unreadable date %q", m[0])))
 	}
 	return scene, nil
 }

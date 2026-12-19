@@ -110,7 +110,7 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, studioURL, base string, 
 	scraper.Debugf(1, "%s: found %d works, fetching details", siteID, len(urls))
 	sendResult(ctx, out, scraper.Progress(len(urls)))
 
-	s.fetchDetails(ctx, studioURL, base, opts, out, func(emit func(string) bool) bool {
+	s.fetchDetails(ctx, studioURL, opts, out, func(emit func(string) bool) bool {
 		for _, u := range urls {
 			if !emit(u) {
 				break
@@ -132,7 +132,7 @@ func paceFirst(ctx context.Context, opts scraper.ListOpts) bool {
 // scrapeListing streams the works of each /work/ page into the detail pool as
 // the page arrives, so a listing failure part-way keeps what was fetched.
 func (s *Scraper) scrapeListing(ctx context.Context, studioURL, base string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	s.fetchDetails(ctx, studioURL, base, opts, out, func(emit func(string) bool) bool {
+	s.fetchDetails(ctx, studioURL, opts, out, func(emit func(string) bool) bool {
 		seen := map[string]bool{}
 		totalPages := 0
 
@@ -156,11 +156,7 @@ func (s *Scraper) scrapeListing(ctx context.Context, studioURL, base string, opt
 			if ctx.Err() != nil {
 				return true
 			}
-			paced := paceFirst(ctx, opts)
-			if page > 1 {
-				paced = scraper.Pace(ctx, opts.Delay)
-			}
-			if !paced {
+			if page == 1 && !paceFirst(ctx, opts) || page > 1 && !scraper.Pace(ctx, opts.Delay) {
 				return true
 			}
 
@@ -221,7 +217,7 @@ func (s *Scraper) scrapeListing(ctx context.Context, studioURL, base string, opt
 
 // fetchDetails runs the detail pool. feed emits each work URL it finds and
 // reports whether its walk failed, which withholds StoppedEarly.
-func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, opts scraper.ListOpts, out chan<- scraper.SceneResult, feed func(emit func(string) bool) (walkFailed bool)) {
+func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, feed func(emit func(string) bool) (walkFailed bool)) {
 	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: fetching details with %d workers", siteID, workers)
 
@@ -238,12 +234,14 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL, base string, opts
 					return
 				}
 
-				res, err := s.fetchAndParseDetail(ctx, detailURL, studioURL, base, now)
+				res, err := s.fetchAndParseDetail(ctx, opts, detailURL, studioURL, now)
 				if ctx.Err() != nil {
 					return
 				}
 				if err != nil {
-					if !sendResult(ctx, out, scraper.SceneWithoutDetail(res.scene, err)) {
+					// The listing gives a URL and no title, so there is nothing
+					// worth storing under it.
+					if !sendResult(ctx, out, scraper.Error(err)) {
 						return
 					}
 					continue
@@ -290,9 +288,8 @@ type detailResult struct {
 	dateErr error
 }
 
-// fetchAndParseDetail returns the work built from its detail page. On failure
-// it returns the scene the work URL alone gives, with the error.
-func (s *Scraper) fetchAndParseDetail(ctx context.Context, detailURL, studioURL, _ string, now time.Time) (detailResult, error) {
+// fetchAndParseDetail returns the work built from its detail page.
+func (s *Scraper) fetchAndParseDetail(ctx context.Context, opts scraper.ListOpts, detailURL, studioURL string, now time.Time) (detailResult, error) {
 	sc := models.Scene{
 		ID:        strings.ToUpper(codeFromURL(detailURL)),
 		SiteID:    siteID,
@@ -315,6 +312,9 @@ func (s *Scraper) fetchAndParseDetail(ctx context.Context, detailURL, studioURL,
 	if d.title == "" && (status == http.StatusTooManyRequests || status >= 500) {
 		// DoWithStatus does not retry, so a rate limit or an outage with no
 		// page behind it gets the retrying fetch instead.
+		if !scraper.Pace(ctx, opts.Delay) {
+			return listing, ctx.Err()
+		}
 		if body, err = s.fetchPage(ctx, detailURL); err != nil {
 			return listing, fmt.Errorf("detail %s: %w", detailURL, err)
 		}

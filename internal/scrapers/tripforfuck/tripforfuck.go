@@ -127,7 +127,7 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 		if ctx.Err() != nil {
 			return sent
 		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
+		if !paceListing(ctx, opts, page) {
 			return sent
 		}
 
@@ -189,6 +189,19 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 		}
 	}
 	return sent
+}
+
+// paceListing takes the pacer slot for listing page n. Page 1 takes the first
+// slot without waiting, so the request after it is a full delay behind; without
+// a shared pacer a library caller's first request is not delayed.
+func paceListing(ctx context.Context, opts scraper.ListOpts, page int) bool {
+	if page > 1 {
+		return scraper.Pace(ctx, opts.Delay)
+	}
+	if p := scraper.PacerFrom(ctx); p != nil {
+		return p.Wait(ctx)
+	}
+	return ctx.Err() == nil
 }
 
 func (s *Scraper) detailWorker(ctx context.Context, studioURL, base string, work <-chan listEntry, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
