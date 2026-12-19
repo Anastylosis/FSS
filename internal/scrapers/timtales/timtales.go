@@ -92,11 +92,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		},
 		Detail: func(ctx context.Context, it listItem) (models.Scene, error) {
 			sc, derr, dateErr := s.fetchScene(ctx, studioURL, it, now)
-			if dateErr != nil {
-				select {
-				case out <- scraper.Error(scraper.ParseError(it.url, dateErr)):
-				case <-ctx.Done():
-				}
+			if derr == nil && dateErr != nil {
+				return sc, scraper.NonFatal(scraper.ParseError(it.url, dateErr))
 			}
 			return sc, derr
 		},

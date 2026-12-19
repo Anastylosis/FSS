@@ -97,7 +97,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	clips, err := s.fetchStream(ctx, "clip")
+	clips, err := s.fetchStream(ctx, "clip", false)
 	if err != nil {
 		send(ctx, out, scraper.Error(err))
 		return
@@ -143,7 +143,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // title is the page path; its video list comes from the stars endpoint.
 func (s *Scraper) runModel(ctx context.Context, studioURL, model string, clips []product, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	scraper.Debugf(1, "%s: scraping model page %q", siteID, model)
-	sets, err := s.fetchStream(ctx, "photos")
+	sets, err := s.fetchStream(ctx, "photos", true)
 	if err != nil {
 		send(ctx, out, scraper.Error(err))
 		return
@@ -171,8 +171,13 @@ func (s *Scraper) runModel(ctx context.Context, studioURL, model string, clips [
 		}
 	}
 	var mine []product
+	skipped := 0
 	for _, c := range clips {
-		if ids[c.ID] {
+		switch {
+		case !ids[c.ID]:
+		case opts.Known(siteID, c.ID):
+			skipped++
+		default:
 			mine = append(mine, c)
 		}
 	}
@@ -184,7 +189,12 @@ func (s *Scraper) runModel(ctx context.Context, studioURL, model string, clips [
 	if ctx.Err() != nil {
 		return
 	}
-	s.sendClips(ctx, out, studioURL, mine, stars)
+	if !s.sendClips(ctx, out, studioURL, mine, stars) {
+		return
+	}
+	if skipped > 0 {
+		send(ctx, out, scraper.StoppedEarly())
+	}
 }
 
 // sendClips sends one scene per clip. A clip whose performer lookup failed is
@@ -228,23 +238,19 @@ var clipIDRe = lazyre.New(`(?i)^(?:\d+|pzv\d+)$`)
 type lookup struct {
 	names  map[string][]string
 	failed map[string]error
-	// all is set when a lookup shared by every clip failed.
-	all error
 }
 
-func (l lookup) errFor(id string) error {
-	if l.all != nil {
-		return l.all
-	}
-	return l.failed[id]
-}
+func (l lookup) errFor(id string) error { return l.failed[id] }
 
 // performers maps clip ID to performer names for the given clips. The stars
 // endpoint answers per clip or per model; whichever needs fewer requests wins.
 func (s *Scraper) performers(ctx context.Context, clips []product, opts scraper.ListOpts) lookup {
-	sets, err := s.fetchStream(ctx, "photos")
+	sets, err := s.fetchStream(ctx, "photos", true)
 	if err != nil {
-		return lookup{all: fmt.Errorf("model list: %w", err)}
+		// Without the model list a per-clip lookup still tells each clip's
+		// cast, and marks only the clips whose own lookup fails.
+		scraper.Debugf(1, "%s: model list failed (%v), looking stars up per clip", siteID, err)
+		return s.performersByClip(ctx, clips, opts)
 	}
 	if len(clips) <= len(sets) {
 		return s.performersByClip(ctx, clips, opts)
@@ -275,8 +281,14 @@ func (s *Scraper) performers(ctx context.Context, clips []product, opts scraper.
 		slices.Sort(names)
 		byClip[id] = normalizePerformers(names)
 	}
-	// A failed model could have starred in any clip, so none can be trusted.
-	return lookup{names: byClip, all: first}
+	if first != nil {
+		// A failed model could have starred in any clip, so no clip can be
+		// told apart: ask per clip instead, which marks exactly the clips
+		// whose own lookup fails.
+		scraper.Debugf(1, "%s: %v; looking stars up per clip", siteID, first)
+		return s.performersByClip(ctx, clips, opts)
+	}
+	return lookup{names: byClip}
 }
 
 func (s *Scraper) performersByClip(ctx context.Context, clips []product, opts scraper.ListOpts) lookup {
@@ -372,7 +384,8 @@ func (s *Scraper) headers() map[string]string {
 }
 
 // fetchStream reads one of the NDJSON product streams ("clip" or "photos").
-func (s *Scraper) fetchStream(ctx context.Context, kind string) ([]product, error) {
+// allowEmpty is for the model list, which may legitimately be empty.
+func (s *Scraper) fetchStream(ctx context.Context, kind string, allowEmpty bool) ([]product, error) {
 	u := s.dataBase + "/php/stream/gvop.php"
 	body, _ := json.Marshal(map[string]string{"st": kind})
 	scraper.Debugf(1, "%s: fetching %s stream", siteID, kind)
@@ -389,7 +402,7 @@ func (s *Scraper) fetchStream(ctx context.Context, kind string) ([]product, erro
 	if err != nil {
 		return nil, scraper.ParseError(u, err)
 	}
-	if len(items) == 0 {
+	if len(items) == 0 && !allowEmpty {
 		return nil, scraper.ParseError(u, fmt.Errorf("%s stream is empty", kind))
 	}
 	return items, nil

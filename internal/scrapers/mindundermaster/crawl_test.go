@@ -5,7 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -67,5 +72,89 @@ func TestFailedDetailKeepsMarkedScene(t *testing.T) {
 	}
 	if marked != 1 || plain != 1 {
 		t.Errorf("marked=%d plain=%d, want 1 and 1", marked, plain)
+	}
+}
+
+func TestIndexRequestsArePaced(t *testing.T) {
+	ts := newTestServer(t)
+	defer ts.Close()
+	var mu sync.Mutex
+	var times []time.Time
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		times = append(times, time.Now())
+		mu.Unlock()
+		req, _ := http.NewRequestWithContext(r.Context(), r.Method, ts.URL+r.URL.RequestURI(), nil)
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		defer func() { _ = resp.Body.Close() }()
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	defer front.Close()
+	const delay = 60 * time.Millisecond
+	ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
+	s := newTestScraper(front)
+	ch, _ := s.ListScenes(ctx, front.URL, scraper.ListOpts{Workers: 1, Delay: delay})
+	collect(ch)
+	slices.SortFunc(times, func(a, b time.Time) int { return a.Compare(b) })
+	if len(times) < 6 {
+		t.Fatalf("only %d requests", len(times))
+	}
+	for i := 1; i < len(times); i++ {
+		if gap := times[i].Sub(times[i-1]); gap < delay/2 {
+			t.Errorf("requests %d and %d only %v apart, want about %v", i-1, i, gap, delay)
+		}
+	}
+}
+
+func TestRoundTripKnownScenesOnly(t *testing.T) {
+	ts := newTestServer(t)
+	defer ts.Close()
+	var hits atomic.Int32
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.RequestURI()
+		for _, pre := range []string{"/channels/1/x/", "/search/tag/"} {
+			if strings.HasPrefix(r.URL.Path, pre) {
+				path = "/videos/" + strings.TrimPrefix(r.URL.Path, pre)
+			}
+		}
+		if strings.HasPrefix(r.URL.Path, "/video/") || r.URL.Path == "/rss" ||
+			strings.HasPrefix(r.URL.Path, "/models/") && r.URL.Path != "/models/payton-preslee-91.html" {
+			hits.Add(1)
+		}
+		req, _ := http.NewRequestWithContext(r.Context(), r.Method, ts.URL+path, nil)
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		defer func() { _ = resp.Body.Close() }()
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	defer front.Close()
+	s := newTestScraper(front)
+	for _, mode := range []string{"/", "/channels/1/x/", "/search/tag/", "/models/payton-preslee-91.html"} {
+		t.Run(mode, func(t *testing.T) {
+			ch, _ := s.ListScenes(context.Background(), front.URL+mode, scraper.ListOpts{Workers: 1})
+			first, _, _ := collect(ch)
+			if len(first) == 0 {
+				t.Fatal("first run emitted nothing")
+			}
+			known := map[scraper.SceneKey]bool{}
+			for _, sc := range first {
+				known[scraper.SceneKey{SiteID: sc.SiteID, ID: sc.ID}] = true
+			}
+			hits.Store(0)
+			ch, _ = s.ListScenes(context.Background(), front.URL+mode, scraper.ListOpts{Workers: 1, KnownScenes: known})
+			again, errs, stopped := collect(ch)
+			if len(again) != 0 || errs != 0 || stopped != 1 || hits.Load() != 0 {
+				t.Errorf("second run: %d scenes, %d errors, %d stopped, %d detail/index hits", len(again), errs, stopped, hits.Load())
+			}
+		})
 	}
 }

@@ -94,7 +94,8 @@ func TestScrapeListing(t *testing.T) {
 	s.Client = ts.Client()
 	s.apiBase = ts.URL
 
-	scenes, total, _ := collect(t, s, scraper.ListOpts{})
+	// One worker: the assertions below read the scenes in listing order.
+	scenes, total, _ := collect(t, s, scraper.ListOpts{Workers: 1})
 	if total != 2 {
 		t.Errorf("total = %d, want 2", total)
 	}

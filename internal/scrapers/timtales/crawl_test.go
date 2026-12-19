@@ -106,3 +106,46 @@ func TestKnownSceneSkippedBeforeDetail(t *testing.T) {
 		t.Errorf("ids=%v stopped=%v detailHits=%d", ids, stopped, hits.Load())
 	}
 }
+
+func TestRoundTripKnownScenesOnly(t *testing.T) {
+	var hits atomic.Int32
+	crawlServer(t, func(w http.ResponseWriter) {
+		_, _ = fmt.Fprint(w, detailHTML("Hot", "June 1, 2024", "1:00", "d"))
+	}, &hits)
+	known := map[scraper.SceneKey]bool{}
+	for _, r := range runAll(t, scraper.ListOpts{Workers: 1}) {
+		if r.Kind == scraper.KindScene {
+			known[scraper.SceneKey{SiteID: r.Scene.SiteID, ID: r.Scene.ID}] = true
+		}
+	}
+	if len(known) != 2 {
+		t.Fatalf("first run emitted %d scenes", len(known))
+	}
+	hits.Store(0)
+	scenes, errs, stopped := 0, 0, false
+	for _, r := range runAll(t, scraper.ListOpts{Workers: 1, KnownScenes: known}) {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			errs++
+		case scraper.KindStoppedEarly:
+			stopped = true
+		}
+	}
+	if scenes != 0 || errs != 0 || !stopped || hits.Load() != 0 {
+		t.Errorf("second run: %d scenes, %d errors, stopped=%v, %d detail hits", scenes, errs, stopped, hits.Load())
+	}
+}
+
+func TestBadDateErrorFollowsTheCompleteScene(t *testing.T) {
+	var hits atomic.Int32
+	crawlServer(t, func(w http.ResponseWriter) {
+		_, _ = fmt.Fprint(w, detailHTML("Hot", "Smarch 40, 2024", "24:13", "d"))
+	}, &hits)
+	for _, r := range runAll(t, scraper.ListOpts{Workers: 1}) {
+		if r.Kind == scraper.KindScene && (r.Err != nil || r.Scene.DetailMissing) {
+			t.Errorf("scene with a bad date was marked: %+v", r.Scene.ID)
+		}
+	}
+}
