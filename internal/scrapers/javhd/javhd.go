@@ -77,6 +77,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	// than page 1 — so a known scene says nothing about what follows it and
 	// the early-stop hint is dropped rather than truncating the walk.
 	opts.KnownIDs = nil
+	opts.KnownScenes = nil
 
 	now := time.Now().UTC()
 	seen := map[string]bool{}

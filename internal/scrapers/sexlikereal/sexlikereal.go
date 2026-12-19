@@ -2,6 +2,7 @@ package sexlikereal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -247,6 +248,9 @@ func (s *Scraper) walkSerial(ctx context.Context, mode filterMode, filterID stri
 		}
 
 		if len(resp.Data) == 0 {
+			if page == 1 && mode == filterAll {
+				s.sendEmptyCatalogue(ctx, out)
+			}
 			return
 		}
 
@@ -278,6 +282,16 @@ func (s *Scraper) walkSerial(ctx context.Context, mode filterMode, filterID stri
 		if page >= resp.Meta.Pagination.TotalPages {
 			return
 		}
+	}
+}
+
+// sendEmptyCatalogue reports an empty page 1 of the whole catalogue, which is
+// never legitimately empty; a studio or model filter may be.
+func (s *Scraper) sendEmptyCatalogue(ctx context.Context, out chan<- scraper.SceneResult) {
+	err := scraper.ParseError(s.listURL(filterAll, "", 1), errors.New("the catalogue listing returned no scenes, but it is never empty; the API may have changed"))
+	select {
+	case out <- scraper.Error(fmt.Errorf("page 1: %w", err)):
+	case <-ctx.Done():
 	}
 }
 
@@ -317,6 +331,9 @@ func (s *Scraper) walkParallel(ctx context.Context, mode filterMode, filterID st
 	}
 
 	if len(first.Data) == 0 {
+		if mode == filterAll {
+			s.sendEmptyCatalogue(ctx, out)
+		}
 		return
 	}
 	if !sendScenes(first.Data) {

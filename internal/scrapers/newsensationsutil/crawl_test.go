@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -207,5 +208,88 @@ func TestEmptyFirstPageOfMainListing(t *testing.T) {
 	r := runWalk(t, ts.URL+"/tour_ts/categories/movies_1_d.html", cfg, scraper.ListOpts{})
 	if len(r.errs) == 0 {
 		t.Error("empty main listing should be an error")
+	}
+}
+
+// pagedServer serves one scene per listing page for the given category and
+// sort, a model page with the same ids, and counts detail requests.
+func pagedServer(t *testing.T, ids []int, detail *atomic.Int32) (*httptest.Server, SiteConfig) {
+	t.Helper()
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var page int
+		switch {
+		case strings.Contains(r.URL.Path, "/models/"):
+			_, _ = fmt.Fprint(w, buildVideoBlocks(ts.URL, ids))
+		case strings.Contains(r.URL.Path, "/categories/"):
+			if _, err := fmt.Sscanf(r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:], "movies_%d_", &page); err != nil {
+				if _, err := fmt.Sscanf(r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:], "tag_%d_", &page); err != nil {
+					http.NotFound(w, r)
+					return
+				}
+			}
+			if page >= 1 && page <= len(ids) {
+				_, _ = fmt.Fprint(w, buildVideoBlocks(ts.URL, ids[page-1:page]))
+				return
+			}
+			_, _ = fmt.Fprint(w, "<html></html>")
+		case strings.Contains(r.URL.Path, "/updates/"):
+			detail.Add(1)
+			_, _ = fmt.Fprintf(w, detailPageTpl, 1)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	cfg := testCfg
+	cfg.SiteBase = ts.URL
+	return ts, cfg
+}
+
+func TestUnorderedSortWalksPastStoredPagesWithoutFetchingThem(t *testing.T) {
+	var detail atomic.Int32
+	ts, cfg := pagedServer(t, []int{10, 20, 30, 40, 50, 60}, &detail)
+	known := map[scraper.SceneKey]bool{}
+	for _, id := range []string{"20", "30", "40", "50"} {
+		known[scraper.SceneKey{SiteID: cfg.SiteID, ID: id}] = true
+	}
+	r := runWalk(t, ts.URL+"/tour_ts/categories/movies_1_n.html", cfg, scraper.ListOpts{KnownScenes: known})
+	if len(r.errs) != 0 || len(r.scenes) != 2 {
+		t.Fatalf("scenes=%d errs=%v, want the two unstored ones past four stored pages", len(r.scenes), r.errs)
+	}
+	if got := int(detail.Load()); got != 2 {
+		t.Errorf("%d detail requests, want 2", got)
+	}
+}
+
+func TestKnownScenesRoundTripEveryMode(t *testing.T) {
+	modes := []struct {
+		name        string
+		path        string
+		wantStopped bool
+	}{
+		{"catalogue", "/tour_ts/categories/movies_1_d.html", true},
+		{"category", "/tour_ts/categories/tag_1_d.html", true},
+		{"model", "/tour_ts/models/x.html", true},
+		{"alphabetical walk", "/tour_ts/categories/movies_1_n.html", false},
+	}
+	for _, m := range modes {
+		t.Run(m.name, func(t *testing.T) {
+			var detail atomic.Int32
+			ts, cfg := pagedServer(t, []int{10, 20}, &detail)
+			first := runWalk(t, ts.URL+m.path, cfg, scraper.ListOpts{})
+			if len(first.scenes) != 2 {
+				t.Fatalf("first run emitted %d scenes (errs %v)", len(first.scenes), first.errs)
+			}
+			known := map[scraper.SceneKey]bool{}
+			for _, sc := range first.scenes {
+				known[scraper.SceneKey{SiteID: sc.Scene.SiteID, ID: sc.Scene.ID}] = true
+			}
+			before := int(detail.Load())
+			r := runWalk(t, ts.URL+m.path, cfg, scraper.ListOpts{KnownScenes: known})
+			if len(r.scenes) != 0 || len(r.errs) != 0 || r.stopped != m.wantStopped || int(detail.Load()) != before {
+				t.Errorf("scenes=%d errs=%v stopped=%v (want %v) detail requests=%d", len(r.scenes), r.errs, r.stopped, m.wantStopped, int(detail.Load())-before)
+			}
+		})
 	}
 }

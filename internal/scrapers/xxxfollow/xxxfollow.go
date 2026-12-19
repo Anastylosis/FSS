@@ -121,6 +121,7 @@ func (s *Scraper) run(ctx context.Context, studioURL, username, sortBy string, o
 		// known ID can appear on page 1 with unseen older posts behind it, so
 		// the early-stop hint must not reach Paginate.
 		opts.KnownIDs = nil
+		opts.KnownScenes = nil
 	}
 
 	scraper.Paginate(ctx, opts, "xxxfollow", out, func(ctx context.Context, page int) (scraper.PageResult, error) {

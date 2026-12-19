@@ -29,6 +29,9 @@ type fakeSite struct {
 	streamHits atomic.Int32
 	// failStars makes the stars endpoint answer 404 for this path value.
 	failStars string
+	failAlso  string
+	// emptyPhotos serves an empty model list.
+	emptyPhotos bool
 }
 
 func newFakeSite(t *testing.T) *fakeSite {
@@ -56,11 +59,13 @@ func newFakeSite(t *testing.T) *fakeSite {
 			case "clip":
 				_, _ = w.Write(clips)
 			case "photos":
-				_, _ = w.Write(photos)
+				if !f.emptyPhotos {
+					_, _ = w.Write(photos)
+				}
 			}
 		case "/php/gsd_p.php":
 			f.starCalls.Add(1)
-			if f.failStars != "" && body["p"] == f.failStars {
+			if f.failStars != "" && body["p"] == f.failStars || f.failAlso != "" && body["p"] == f.failAlso {
 				http.NotFound(w, r)
 				return
 			}
@@ -275,30 +280,85 @@ func TestFailedPerformerLookupMarksTheScene(t *testing.T) {
 	}
 }
 
-// With per-model lookups a failed model could have starred in any clip, so
-// every scene is marked.
-func TestFailedModelLookupMarksEveryScene(t *testing.T) {
+// A failed per-model lookup falls back to per-clip lookups, so the clips
+// whose own lookup works are complete and unmarked.
+func TestFailedModelLookupFallsBackToPerClip(t *testing.T) {
 	f := newFakeSite(t)
 	f.failStars = "Emily"
+	f.failAlso = "19779401"
 	s := f.scraper()
 	ch, err := s.ListScenes(context.Background(), "https://powershotz.com/", scraper.ListOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	marked, plain, errsOnly := 0, 0, 0
+	marked, plain, errsOnly := map[string]bool{}, 0, 0
 	for r := range ch {
 		switch {
 		case r.Kind == scraper.KindScene && r.Scene.DetailMissing:
-			marked++
+			marked[r.Scene.ID] = true
 		case r.Kind == scraper.KindScene:
 			plain++
 		case r.Kind == scraper.KindError:
 			errsOnly++
 		}
 	}
-	if marked != 5 || plain != 0 || errsOnly != 0 {
-		t.Errorf("marked=%d plain=%d errors=%d, want 5 0 0", marked, plain, errsOnly)
+	if len(marked) != 1 || !marked["19779401"] || plain != 4 || errsOnly != 0 {
+		t.Errorf("marked=%v plain=%d errors=%d, want only 19779401 marked", marked, plain, errsOnly)
 	}
+}
+
+func TestEmptyModelListIsNotAFailure(t *testing.T) {
+	f := newFakeSite(t)
+	f.emptyPhotos = true
+	s := f.scraper()
+	ch, _ := s.ListScenes(context.Background(), "https://powershotz.com/", scraper.ListOpts{})
+	scenes, bad := 0, 0
+	for r := range ch {
+		switch {
+		case r.Kind == scraper.KindScene && r.Scene.DetailMissing:
+			bad++
+		case r.Kind == scraper.KindScene:
+			scenes++
+		case r.Kind == scraper.KindError:
+			bad++
+		}
+	}
+	if scenes != 5 || bad != 0 {
+		t.Errorf("scenes=%d bad=%d, want 5 and 0", scenes, bad)
+	}
+}
+
+func TestRoundTripKnownScenesOnly(t *testing.T) {
+	for _, u := range []string{"https://powershotz.com/", "https://powershotz.com/Aubry%20&%20Tatum"} {
+		t.Run(u, func(t *testing.T) {
+			f := newFakeSite(t)
+			s := f.scraper()
+			first, errs, _ := collect(t, s, u, scraper.ListOpts{})
+			if len(errs) > 0 || len(first) == 0 {
+				t.Fatalf("first run: %d scenes, errors %v", len(first), errs)
+			}
+			known := map[scraper.SceneKey]bool{}
+			for _, sc := range first {
+				known[scraper.SceneKey{SiteID: sc.SiteID, ID: sc.ID}] = true
+			}
+			f.starCalls.Store(0)
+			f.streamHits.Store(0)
+			scenes, errs, stopped := collect(t, s, u, scraper.ListOpts{KnownScenes: known})
+			wantStars := int32(0)
+			if len(scenes) != 0 || len(errs) != 0 || !stopped || f.starCalls.Load() != wantStars+modelPageStarCalls(u) {
+				t.Errorf("second run: %d scenes, %d errors, stopped=%v, star lookups=%d", len(scenes), len(errs), stopped, f.starCalls.Load())
+			}
+		})
+	}
+}
+
+// modelPageStarCalls is the one lookup a model page needs to learn which clips
+// are the model's.
+func modelPageStarCalls(u string) int32 {
+	if u == "https://powershotz.com/" {
+		return 0
+	}
+	return 1
 }
 
 func TestModelPage(t *testing.T) {

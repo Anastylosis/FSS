@@ -77,10 +77,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		CardID:  func(e listEntry) string { return e.slug },
 		Detail: func(ctx context.Context, e listEntry) (models.Scene, error) {
 			sc, err := s.fetchDetail(ctx, e, studioURL)
-			if err == nil && e.date != "" && sc.Date.IsZero() {
-				sendError(ctx, out, scraper.ParseError(sc.URL, fmt.Errorf("unreadable date %q", e.date)))
+			if err != nil {
+				if e.title == "" {
+					return models.Scene{}, err
+				}
+				return sc, err
 			}
-			return sc, err
+			if e.date != "" && sc.Date.IsZero() {
+				return sc, scraper.NonFatal(scraper.ParseError(sc.URL, fmt.Errorf("unreadable date %q", e.date)))
+			}
+			return sc, nil
 		},
 	}
 
@@ -123,13 +129,6 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 	}
 	scraper.Crawl(ctx, opts, out, cfg)
-}
-
-func sendError(ctx context.Context, out chan<- scraper.SceneResult, err error) {
-	select {
-	case out <- scraper.Error(err):
-	case <-ctx.Done():
-	}
 }
 
 var (

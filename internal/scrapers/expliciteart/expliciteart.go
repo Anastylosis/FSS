@@ -142,6 +142,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	// about what follows it: the early-stop hint is dropped rather than
 	// truncating the walk at an arbitrary point.
 	opts.KnownIDs = nil
+	opts.KnownScenes = nil
 
 	now := time.Now().UTC()
 	seen := map[string]bool{}

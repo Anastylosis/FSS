@@ -76,7 +76,7 @@ func TestKnownMidPageSkipsOnlyThatScene(t *testing.T) {
 	}
 }
 
-func TestFailedDetailKeepsMarkedScene(t *testing.T) {
+func TestFailedDetailSendsOnlyAnError(t *testing.T) {
 	var calls atomic.Int32
 	ts := updatesServer(t, func(id string) int {
 		if id == "2" {
@@ -86,20 +86,95 @@ func TestFailedDetailKeepsMarkedScene(t *testing.T) {
 	}, &calls)
 	defer ts.Close()
 
-	res := runUpdates(t, ts, scraper.ListOpts{Workers: 1})
-	marked, plain := 0, 0
-	for _, r := range res {
-		if r.Kind != scraper.KindScene {
-			continue
-		}
-		if r.Scene.DetailMissing && r.Err != nil && r.Scene.ID == "2" && r.Scene.URL != "" {
-			marked++
-		} else if r.Err == nil {
-			plain++
+	scenes, errs := 0, 0
+	for _, r := range runUpdates(t, ts, scraper.ListOpts{Workers: 1}) {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.ID == "2" || r.Scene.Title == "" {
+				t.Errorf("scene %s stored without a title", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs++
 		}
 	}
-	if marked != 1 || plain != 2 {
-		t.Errorf("marked = %d plain = %d, want 1 and 2", marked, plain)
+	if scenes != 2 || errs != 1 {
+		t.Errorf("scenes = %d errors = %d, want 2 and 1", scenes, errs)
+	}
+}
+
+func TestEmptyFirstPageOfCatalogueIsParseError(t *testing.T) {
+	var calls atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = fmt.Fprint(w, `<html></html>`)
+	}))
+	defer ts.Close()
+	errs := 0
+	for _, r := range runUpdates(t, ts, scraper.ListOpts{}) {
+		if r.Kind == scraper.KindError {
+			errs++
+		}
+	}
+	if errs != 1 {
+		t.Errorf("errors = %d, want 1", errs)
+	}
+}
+
+func TestEmptyNicheAndModelStayQuiet(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<html></html>`)
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	for _, u := range []string{ts.URL + "/en/niche/5/1/x", ts.URL + "/en/model/7/1/x"} {
+		res, _ := s.ListScenes(context.Background(), u, scraper.ListOpts{})
+		for r := range res {
+			t.Errorf("%s: unexpected result %+v", u, r)
+		}
+	}
+}
+
+func TestKnownScenesRoundTripEveryMode(t *testing.T) {
+	var calls atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/en/update/") {
+			calls.Add(1)
+			_, _ = fmt.Fprint(w, detailHTML)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/1") || strings.HasSuffix(r.URL.Path, "/1/x") {
+			_, _ = fmt.Fprint(w, `<a href="/en/update/1"></a><a href="/en/update/2"></a>`)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	collect := func(u string, opts scraper.ListOpts) (scenes int, stopped bool, known map[scraper.SceneKey]bool) {
+		known = map[scraper.SceneKey]bool{}
+		res, _ := s.ListScenes(context.Background(), u, opts)
+		for r := range res {
+			switch r.Kind {
+			case scraper.KindScene:
+				scenes++
+				known[scraper.SceneKey{SiteID: r.Scene.SiteID, ID: r.Scene.ID}] = true
+			case scraper.KindStoppedEarly:
+				stopped = true
+			}
+		}
+		return scenes, stopped, known
+	}
+	for _, path := range []string{"/en/updates", "/en/niche/5/1/x", "/en/model/7/1/x"} {
+		n, _, known := collect(ts.URL+path, scraper.ListOpts{})
+		if n != 2 {
+			t.Fatalf("%s: first run emitted %d scenes", path, n)
+		}
+		calls.Store(0)
+		n, stopped, _ := collect(ts.URL+path, scraper.ListOpts{KnownScenes: known})
+		if n != 0 || !stopped || calls.Load() != 0 {
+			t.Errorf("%s: scenes=%d stopped=%v details=%d", path, n, stopped, calls.Load())
+		}
 	}
 }
 

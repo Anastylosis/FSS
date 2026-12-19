@@ -166,8 +166,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		Detail: func(ctx context.Context, c card) (models.Scene, error) {
 			// Loaded on the first card that needs them, so a run that finds
 			// everything known pays for neither index.
-			datesOnce.Do(func() { dates = s.fetchDates(ctx) })
+			// The card's pacer slot goes to the feed request; the index walk
+			// paces its own requests, and the detail page then needs a slot.
+			loaded := false
+			datesOnce.Do(func() { loaded = true; dates = s.fetchDates(ctx) })
 			castOnce.Do(func() { cast = s.fetchCast(ctx, opts) })
+			if loaded && !scraper.Pace(ctx, opts.Delay) {
+				return models.Scene{}, ctx.Err()
+			}
 			sc := s.baseScene(c, studioURL, now, dates, cast)
 			body, err := s.fetch(ctx, sc.URL)
 			if err != nil {
@@ -340,7 +346,7 @@ func (s *Scraper) modelPaths(ctx context.Context, opts scraper.ListOpts) []strin
 		if ctx.Err() != nil {
 			return paths
 		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
+		if !scraper.Pace(ctx, opts.Delay) {
 			return paths
 		}
 		body, err := s.fetch(ctx, fmt.Sprintf("%s/models/page%d.html", s.base, page))

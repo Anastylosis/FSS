@@ -3,6 +3,22 @@
 //
 // It works on syntax only (go/parser), so it needs no network, no module
 // dependency and no compiling of the packages it describes.
+//
+// Lines are normalised so that formatting and naming choices do not read as
+// API changes: signatures print on one line without source positions,
+// parameter names are dropped, and type parameters are renamed T1, T2, ... in
+// declaration order (also in the fields and methods of a generic type).
+//
+// Breaks ignores a change of an untyped or typed constant's value alone (name
+// and type unchanged): it does not break an importer's build. The value stays
+// in the snapshot line so a review sees it.
+//
+// What a syntax-only snapshot cannot see, and so neither the snapshot test nor
+// Breaks reports:
+//   - fields and methods promoted from an unexported embedded type;
+//   - exported members of an unexported type returned by an exported func;
+//   - files excluded by build constraints for other GOOS (linux/amd64 only);
+//   - an interface gaining a method (breaks implementers, not callers).
 package apisnap
 
 import (
@@ -45,9 +61,9 @@ func Snapshot(dir string) ([]string, error) {
 		for _, d := range f.Decls {
 			switch d := d.(type) {
 			case *ast.FuncDecl:
-				lines = append(lines, funcLines(fset, d)...)
+				lines = append(lines, funcLines(d)...)
 			case *ast.GenDecl:
-				lines = append(lines, genLines(fset, d)...)
+				lines = append(lines, genLines(d)...)
 			}
 		}
 	}
@@ -55,10 +71,12 @@ func Snapshot(dir string) ([]string, error) {
 	return lines, nil
 }
 
-func render(fset *token.FileSet, n any) string {
+func render(n any) string {
 	var b bytes.Buffer
 	cfg := printer.Config{Mode: printer.UseSpaces, Tabwidth: 8}
-	if err := cfg.Fprint(&b, fset, n); err != nil {
+	// An empty file set drops positions, so line wrapping and trailing commas
+	// of the source do not reach the output.
+	if err := cfg.Fprint(&b, token.NewFileSet(), n); err != nil {
 		return "?"
 	}
 	return strings.Join(strings.Fields(b.String()), " ")
@@ -86,6 +104,84 @@ func stripNames(n ast.Node) {
 	})
 }
 
+// canonTypeParams renames the type parameters declared in names (in order) to
+// T1, T2, ... everywhere they are used as types under nodes, including the
+// declaring list itself.
+func canonTypeParams(names []*ast.Ident, nodes ...ast.Node) {
+	m := map[string]string{}
+	for i, id := range names {
+		if id.Name != "_" {
+			m[id.Name] = "T" + strconv.Itoa(i+1)
+		}
+	}
+	if len(m) == 0 {
+		return
+	}
+	var rename func(n ast.Node) bool
+	rename = func(n ast.Node) bool {
+		switch t := n.(type) {
+		case *ast.Ident:
+			if v, ok := m[t.Name]; ok {
+				t.Name = v
+			}
+		case *ast.SelectorExpr:
+			ast.Inspect(t.X, rename)
+			return false
+		case *ast.Field:
+			// Names are field, method or parameter names; type parameter
+			// declarations are renamed through names below.
+			if t.Type != nil {
+				ast.Inspect(t.Type, rename)
+			}
+			return false
+		}
+		return true
+	}
+	for _, n := range nodes {
+		ast.Inspect(n, rename)
+	}
+	for _, id := range names {
+		if v, ok := m[id.Name]; ok {
+			id.Name = v
+		}
+	}
+}
+
+func typeParamNames(fl *ast.FieldList) []*ast.Ident {
+	if fl == nil {
+		return nil
+	}
+	var out []*ast.Ident
+	for _, f := range fl.List {
+		out = append(out, f.Names...)
+	}
+	return out
+}
+
+// recvTypeParams returns the type parameter identifiers of a method receiver
+// such as *Set[K, V].
+func recvTypeParams(e ast.Expr) []*ast.Ident {
+	for {
+		switch t := e.(type) {
+		case *ast.StarExpr:
+			e = t.X
+		case *ast.ParenExpr:
+			e = t.X
+		case *ast.IndexExpr:
+			id, _ := t.Index.(*ast.Ident)
+			return []*ast.Ident{id}
+		case *ast.IndexListExpr:
+			out := make([]*ast.Ident, len(t.Indices))
+			for i, x := range t.Indices {
+				out[i], _ = x.(*ast.Ident)
+			}
+			return out
+		default:
+			return nil
+		}
+	}
+}
+
 func recvBase(e ast.Expr) (name string, ptr bool) {
 	for {
 		switch t := e.(type) {
@@ -105,7 +201,7 @@ func recvBase(e ast.Expr) (name string, ptr bool) {
 	}
 }
 
-func funcLines(fset *token.FileSet, d *ast.FuncDecl) []string {
+func funcLines(d *ast.FuncDecl) []string {
 	if !d.Name.IsExported() {
 		return nil
 	}
@@ -120,12 +216,28 @@ func funcLines(fset *token.FileSet, d *ast.FuncDecl) []string {
 		}
 		name, kind = base+"."+name, "method"
 	}
+	if tp := typeParamNames(d.Type.TypeParams); len(tp) > 0 {
+		canonTypeParams(tp, d.Type)
+	} else if d.Recv != nil && len(d.Recv.List) == 1 {
+		canonTypeParams(nonNil(recvTypeParams(d.Recv.List[0].Type)), d.Type)
+	}
 	stripNames(d.Type)
 	sig := &ast.FuncDecl{Name: ast.NewIdent(name), Type: d.Type}
-	return []string{kind + strings.TrimPrefix(render(fset, sig), "func")}
+	return []string{kind + strings.TrimPrefix(render(sig), "func")}
 }
 
-func genLines(fset *token.FileSet, d *ast.GenDecl) []string {
+func nonNil(ids []*ast.Ident) []*ast.Ident {
+	out := make([]*ast.Ident, len(ids))
+	for i, id := range ids {
+		if id == nil {
+			id = ast.NewIdent("_")
+		}
+		out[i] = id
+	}
+	return out
+}
+
+func genLines(d *ast.GenDecl) []string {
 	var out []string
 	var lastType ast.Expr
 	var lastVals []ast.Expr
@@ -133,7 +245,7 @@ func genLines(fset *token.FileSet, d *ast.GenDecl) []string {
 		switch s := s.(type) {
 		case *ast.TypeSpec:
 			if s.Name.IsExported() {
-				out = append(out, typeLines(fset, s)...)
+				out = append(out, typeLines(s)...)
 			}
 		case *ast.ValueSpec:
 			if d.Tok == token.CONST {
@@ -146,9 +258,9 @@ func genLines(fset *token.FileSet, d *ast.GenDecl) []string {
 					continue
 				}
 				if d.Tok == token.CONST {
-					out = append(out, constLine(fset, n.Name, lastType, lastVals, i, j))
+					out = append(out, constLine(n.Name, lastType, lastVals, i, j))
 				} else {
-					out = append(out, varLine(fset, n.Name, s, j))
+					out = append(out, varLine(n.Name, s, j))
 				}
 			}
 		}
@@ -156,13 +268,13 @@ func genLines(fset *token.FileSet, d *ast.GenDecl) []string {
 	return out
 }
 
-func constLine(fset *token.FileSet, name string, typ ast.Expr, vals []ast.Expr, idx, j int) string {
+func constLine(name string, typ ast.Expr, vals []ast.Expr, idx, j int) string {
 	l := "const " + name
 	if typ != nil {
-		l += " " + render(fset, typ)
+		l += " " + render(typ)
 	}
 	if j < len(vals) {
-		l += " = " + render(fset, vals[j])
+		l += " = " + render(vals[j])
 		usesIota := false
 		ast.Inspect(vals[j], func(n ast.Node) bool {
 			if id, ok := n.(*ast.Ident); ok && id.Name == "iota" {
@@ -179,11 +291,11 @@ func constLine(fset *token.FileSet, name string, typ ast.Expr, vals []ast.Expr, 
 
 // varLine records the declared type; without one it falls back to the type of
 // a composite literal, and otherwise leaves the type out (no type-checking).
-func varLine(fset *token.FileSet, name string, s *ast.ValueSpec, j int) string {
+func varLine(name string, s *ast.ValueSpec, j int) string {
 	l := "var " + name
 	switch {
 	case s.Type != nil:
-		l += " " + render(fset, s.Type)
+		l += " " + render(s.Type)
 	case j < len(s.Values):
 		e := s.Values[j]
 		prefix := ""
@@ -191,17 +303,18 @@ func varLine(fset *token.FileSet, name string, s *ast.ValueSpec, j int) string {
 			e, prefix = u.X, "*"
 		}
 		if cl, ok := e.(*ast.CompositeLit); ok && cl.Type != nil {
-			l += " " + prefix + render(fset, cl.Type)
+			l += " " + prefix + render(cl.Type)
 		}
 	}
 	return l
 }
 
-func typeLines(fset *token.FileSet, s *ast.TypeSpec) []string {
+func typeLines(s *ast.TypeSpec) []string {
 	head := "type " + s.Name.Name
 	if s.TypeParams != nil {
+		canonTypeParams(typeParamNames(s.TypeParams), s.TypeParams, s.Type)
 		decl := &ast.FuncDecl{Name: s.Name, Type: &ast.FuncType{TypeParams: s.TypeParams, Params: &ast.FieldList{}}}
-		head = "type " + strings.TrimSuffix(strings.TrimPrefix(render(fset, decl), "func "), "()")
+		head = "type " + strings.TrimSuffix(strings.TrimPrefix(render(decl), "func "), "()")
 	}
 	if s.Assign.IsValid() {
 		head += " ="
@@ -209,22 +322,22 @@ func typeLines(fset *token.FileSet, s *ast.TypeSpec) []string {
 	switch t := s.Type.(type) {
 	case *ast.StructType:
 		out := []string{head + " struct"}
-		return append(out, memberLines(fset, s.Name.Name, t.Fields, false)...)
+		return append(out, memberLines(s.Name.Name, t.Fields, false)...)
 	case *ast.InterfaceType:
 		stripNames(t)
 		out := []string{head + " interface"}
-		return append(out, memberLines(fset, s.Name.Name, t.Methods, true)...)
+		return append(out, memberLines(s.Name.Name, t.Methods, true)...)
 	default:
 		stripNames(t)
-		return []string{head + " " + render(fset, t)}
+		return []string{head + " " + render(t)}
 	}
 }
 
-func memberLines(fset *token.FileSet, owner string, fl *ast.FieldList, iface bool) []string {
+func memberLines(owner string, fl *ast.FieldList, iface bool) []string {
 	var out []string
 	for _, f := range fl.List {
 		stripNames(f.Type)
-		typ := render(fset, f.Type)
+		typ := render(f.Type)
 		if len(f.Names) == 0 {
 			// Embedded field, interface embed or type-set element.
 			if iface || embeddedExported(f.Type) {
@@ -294,8 +407,8 @@ func (b Break) String() string {
 }
 
 // Breaks reports every line of old that is missing from cur or differs from
-// the cur line with the same key. Additions are not breaks. Interface method
-// additions and struct changes that break unkeyed literals are not detected.
+// the cur line with the same key. Additions are not breaks, nor is a changed
+// constant value. See the package comment for what is not detected.
 func Breaks(old, cur []string) []Break {
 	curByKey := map[string]string{}
 	for _, l := range cur {
@@ -308,11 +421,22 @@ func Breaks(old, cur []string) []Break {
 		switch {
 		case !ok:
 			out = append(out, Break{k, l, ""})
+		case n != l && constHead(n) != "" && constHead(n) == constHead(l):
+			// Only the value of a constant changed.
 		case n != l:
 			out = append(out, Break{k, l, n})
 		}
 	}
 	return out
+}
+
+// constHead is a const line without its value, or "" for any other line.
+func constHead(line string) string {
+	if !strings.HasPrefix(line, "const ") {
+		return ""
+	}
+	head, _, _ := strings.Cut(line, " = ")
+	return head
 }
 
 // Exceptions are accepted breaks: package -> key -> reason.

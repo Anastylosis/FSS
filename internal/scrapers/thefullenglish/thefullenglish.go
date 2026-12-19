@@ -77,6 +77,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	var cast map[string][]string
 	seen := map[string]bool{}
 	skipped, failed := 0, false
+	var castErr error
+	marked := 0
 	report := func(err error) {
 		select {
 		case out <- scraper.Error(err):
@@ -118,9 +120,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 			if cast == nil {
 				scraper.Debugf(1, "%s: loading model pages for cast", siteID)
-				var cerr error
-				if cast, cerr = s.fetchCast(ctx, opts); cerr != nil && ctx.Err() == nil {
-					report(cerr)
+				cast, castErr = s.fetchCast(ctx, opts)
+				if ctx.Err() != nil {
+					castErr = nil
 				}
 			}
 			if !scraper.Pace(ctx, opts.Delay) {
@@ -134,6 +136,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				detailErrs[sc.ID] = err
 			}
 			sc.Performers = cast[c.id]
+			// A scene left without cast by a failed fetch is stored marked, so a
+			// later run fetches it again.
+			if castErr != nil && len(sc.Performers) == 0 {
+				marked++
+				if _, ok := detailErrs[sc.ID]; !ok {
+					detailErrs[sc.ID] = castErr
+				}
+			}
 			scenes = append(scenes, sc)
 		}
 		if ctx.Err() != nil {
@@ -144,6 +154,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		// "next" link ends the walk.
 		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs, Done: !hasNext || known > 0, Continue: hasNext && known == 0}, nil
 	})
+	if castErr != nil && marked == 0 {
+		report(castErr)
+	}
 	if skipped > 0 && !failed && ctx.Err() == nil {
 		select {
 		case out <- scraper.StoppedEarly():
@@ -212,6 +225,9 @@ func parseDetail(body []byte) string {
 func (s *Scraper) fetchCast(ctx context.Context, opts scraper.ListOpts) (map[string][]string, error) {
 	cast := map[string][]string{}
 	var firstErr error
+	if !scraper.Pace(ctx, opts.Delay) {
+		return cast, nil
+	}
 	body, err := s.fetch(ctx, siteBase+"/models")
 	if err != nil {
 		return cast, fmt.Errorf("model list: %w", err)

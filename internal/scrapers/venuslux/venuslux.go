@@ -6,6 +6,7 @@ package venuslux
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -76,17 +77,26 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	scraper.Debugf(1, "%s: scraping category %q", siteID, cat)
 	now := time.Now().UTC()
 
+	// The site gives no page count, so a 404 right after a page shorter than
+	// the fullest one seen is read as the end of the listing.
+	fullest, last := 0, 0
 	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[models.Scene]{
 		SiteID:  siteID,
 		Workers: 4,
 		CardID:  func(sc models.Scene) string { return sc.ID },
 		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[models.Scene], error) {
 			body, err := s.fetch(ctx, fmt.Sprintf("%s/categories/%s_%d_d.html", siteBase, cat, page))
+			var se *httpx.StatusError
+			if errors.As(err, &se) && se.StatusCode == http.StatusNotFound && page > 1 && last < fullest {
+				return scraper.CrawlPage[models.Scene]{}, nil
+			}
 			if err != nil {
 				return scraper.CrawlPage[models.Scene]{}, err
 			}
 			scenes := parseListing(string(body), studioURL, now)
-			return scraper.CrawlPage[models.Scene]{Cards: scenes, Raw: len(cardRe.FindAllStringIndex(string(body), -1))}, nil
+			raw := len(cardRe.FindAllStringIndex(string(body), -1))
+			last, fullest = raw, max(fullest, raw)
+			return scraper.CrawlPage[models.Scene]{Cards: scenes, Raw: raw}, nil
 		},
 		// The listing already names the scene, so a failed detail costs the
 		// description only; Crawl keeps the card and reports the error.

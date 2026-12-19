@@ -207,6 +207,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	// an incremental run paying for listing pages only.
 	paginateOpts := opts
 	paginateOpts.KnownIDs = nil
+	paginateOpts.KnownScenes = nil
 
 	scraper.Paginate(ctx, paginateOpts, "rawfuckclub", out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		u := pathBase

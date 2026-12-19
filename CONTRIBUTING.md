@@ -948,7 +948,7 @@ When triaging a new govulncheck warning:
 
 ### API stability
 
-The exported API of the eight public packages is checked in as `api/<package>.txt`, one sorted line per exported symbol. `TestAPISnapshot` (part of `make test`) fails with a diff when the code and the files disagree; run `make api` to regenerate them and commit the result with the change. `make api-compat` (part of `make ci`) compares the working tree with the last release tag and fails on a removed symbol or a changed signature, field type or struct tag. An addition passes. List a deliberate break in `api/except.txt` as `package | key | reason`, only when the break is intended and the release note says so; the entry is dead weight after the next tag. It is skipped when git has no tag.
+The exported API of the eight public packages is checked in as `api/<package>.txt`, one sorted line per exported symbol. `TestAPISnapshot` (part of `make test`) fails with a diff when the code and the files disagree; run `make api` to regenerate them and commit the result with the change. `make api-compat` (part of `make ci`) compares the working tree with the last release tag and fails on a removed symbol or a changed signature, field type or struct tag. An addition passes, and so does a changed constant value (the type is still compared). List a deliberate break in `api/except.txt` as `package | key | reason`, only when the break is intended and the release note says so; the entry is dead weight after the next tag. The Makefile skips it when git has no tag; with a tag set, a ref that does not resolve fails the check.
 
 ### AUR and Homebrew
 

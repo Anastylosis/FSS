@@ -121,22 +121,80 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		scraper.WarnURLFallthrough(s.cfg.SiteID, studioURL)
 	}
 
-	// A KnownIDs stop only means anything under a date sort; the template also
-	// offers `_n` (alphabetical) and `_p` (popularity), which would truncate
-	// the catalogue at whichever stored scene sorts first.
-	if sort != dateSort {
+	// A known-scene stop only means anything under a date sort; the template
+	// also offers `_n` (alphabetical) and `_p` (popularity), where it would
+	// truncate the catalogue at whichever stored scene sorts first. Those
+	// walks drop stored cards here instead, so the walk never stops on one.
+	walkAll := sort != dateSort
+	if walkAll {
 		scraper.Debugf(1, "%s: %q sort is not date-ordered, walking the whole listing", s.cfg.SiteID, sort)
+		known := opts
 		opts.KnownIDs = nil
 		opts.KnownScenes = nil
+		cfg.ListPage = s.unorderedPages(category, sort, known, opts.Delay)
+		scraper.Crawl(ctx, opts, out, cfg)
+		return
 	}
 
 	cfg.ListPage = func(ctx context.Context, page int) (scraper.CrawlPage[workItem], error) {
-		pageURL := fmt.Sprintf("%s/%s/categories/%s_%d_%s.html", s.cfg.SiteBase, s.cfg.TourPrefix, category, page, sort)
-		items, raw, err := s.parseListingPage(ctx, pageURL)
+		items, raw, err := s.parseListingPage(ctx, s.categoryURL(category, page, sort))
 		// "movies" is the studio's whole catalogue; other categories may be empty.
 		return scraper.CrawlPage[workItem]{Cards: items, Raw: raw, ExpectScenes: category == "movies"}, err
 	}
 	scraper.Crawl(ctx, opts, out, cfg)
+}
+
+func (s *Scraper) categoryURL(category string, page int, sort string) string {
+	return fmt.Sprintf("%s/%s/categories/%s_%d_%s.html", s.cfg.SiteBase, s.cfg.TourPrefix, category, page, sort)
+}
+
+// unorderedPages lists a category in a sort where a stored scene ends nothing.
+// A page whose cards are all stored is read through to the next one inside the
+// same call, so Crawl neither stops nor counts it as an unparseable page.
+func (s *Scraper) unorderedPages(category, sort string, known scraper.ListOpts, delay time.Duration) func(context.Context, int) (scraper.CrawlPage[workItem], error) {
+	next := 1
+	sawCards := false
+	seenPages := map[string]bool{}
+	return func(ctx context.Context, _ int) (scraper.CrawlPage[workItem], error) {
+		for first := true; ; first = false {
+			if !first && !scraper.Pace(ctx, delay) {
+				return scraper.CrawlPage[workItem]{}, ctx.Err()
+			}
+			page := next
+			next++
+			items, raw, err := s.parseListingPage(ctx, s.categoryURL(category, page, sort))
+			if err != nil {
+				return scraper.CrawlPage[workItem]{}, err
+			}
+			expect := category == "movies" && !sawCards
+			if raw == 0 {
+				return scraper.CrawlPage[workItem]{ExpectScenes: expect}, nil
+			}
+			sawCards = true
+			ids := make([]string, len(items))
+			for i, it := range items {
+				ids[i] = it.id
+			}
+			if key := strings.Join(ids, "\x00"); key != "" {
+				if seenPages[key] {
+					scraper.Debugf(1, "%s: page %d repeats an earlier page, the listing's end", s.cfg.SiteID, page)
+					return scraper.CrawlPage[workItem]{}, nil
+				}
+				seenPages[key] = true
+			}
+			fresh := items[:0:0]
+			for _, it := range items {
+				if !known.Known(s.cfg.SiteID, it.id) && !known.KnownIDs[it.id] {
+					fresh = append(fresh, it)
+				}
+			}
+			unparsed := raw - len(items)
+			if len(fresh) == 0 && unparsed == 0 {
+				continue
+			}
+			return scraper.CrawlPage[workItem]{Cards: fresh, Raw: len(fresh) + unparsed, ExpectScenes: expect}, nil
+		}
+	}
 }
 
 // dateSort is the ElevatedX listing suffix for newest-first.

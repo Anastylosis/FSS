@@ -485,3 +485,40 @@ func TestFetchChunkDropsSlotsCancelledWhilePacing(t *testing.T) {
 		t.Errorf("got %d scenes, want none", len(scenes))
 	}
 }
+
+// With only KnownScenes set, a rerun sends nothing, says it stopped early and
+// requests no detail page.
+func TestKnownScenesAloneStopTheRerun(t *testing.T) {
+	f := &fakeStore{pages: map[string]int{"93785": 3}, per: 3}
+	s := newTestScraper(t, sites[0], f)
+	url := "https://www.forbiddenfruitsfilms.com/"
+
+	first, _, errs := collect(t, s, url, scraper.ListOpts{})
+	if len(first) != 9 || len(errs) != 0 {
+		t.Fatalf("first run: %d scenes, errors %v", len(first), errs)
+	}
+	known := map[scraper.SceneKey]bool{}
+	for _, id := range first {
+		known[scraper.SceneKey{SiteID: sites[0].SiteID, ID: id}] = true
+	}
+	f.details = 0
+	f.listing = nil
+	ids, stopped, errs := collect(t, s, url, scraper.ListOpts{KnownScenes: known})
+	if len(ids) != 0 || len(errs) != 0 || !stopped || f.details != 0 {
+		t.Errorf("rerun: scenes %d, errors %v, stopped %v, detail requests %d", len(ids), errs, stopped, f.details)
+	}
+	if len(f.listing) != 1 {
+		t.Errorf("requested %d listing pages, want 1", len(f.listing))
+	}
+}
+
+// A page holding stored and new cards fetches details only for the new ones.
+func TestMixedPageFetchesOnlyNewDetails(t *testing.T) {
+	f := &fakeStore{pages: map[string]int{"93785": 1}, per: 3}
+	s := newTestScraper(t, sites[0], f)
+	ids, _, errs := collect(t, s, "https://www.forbiddenfruitsfilms.com/",
+		scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: sites[0].SiteID, ID: "9378510"}: true}})
+	if len(errs) != 0 || len(ids) != 2 || f.details != 2 {
+		t.Errorf("scenes %v, errors %v, detail requests %d; want 2 scenes and 2 details", ids, errs, f.details)
+	}
+}

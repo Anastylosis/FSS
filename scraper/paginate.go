@@ -71,12 +71,21 @@ type PageResult struct {
 	DetailErrors map[string]error
 	// ExpectScenes marks a listing that cannot legitimately be empty, such as
 	// a studio's full catalogue. When page 1 returns no Scenes with
-	// ExpectScenes set and neither Done nor Continue, Paginate sends a
-	// [ParseError] for page 1 instead of ending the walk quietly: the parser
-	// most likely stopped matching the markup. Only page 1 reads it. Leave it
-	// unset for listings that may be empty (a model, tag, DVD or storefront
-	// page), and when the site itself reports zero scenes.
+	// ExpectScenes set, Paginate sends a [ParseError] for page 1 instead of
+	// ending the walk quietly: the parser most likely stopped matching the
+	// markup. It wins over Done, which callbacks usually compute from the
+	// item count and an empty page satisfies; only Continue suppresses it.
+	// Only page 1 reads it. Leave it unset for listings that may be empty (a
+	// model, tag, DVD or storefront page), and on a page where the site itself
+	// states that there are zero scenes.
 	ExpectScenes bool
+}
+
+// knownScene is Paginate's known-scene test: the scene's own SiteID and ID
+// through [ListOpts.Known], or the bare ID in KnownIDs for a scene that names
+// no SiteID, as before KnownScenes existed.
+func knownScene(opts ListOpts, sc models.Scene) bool {
+	return opts.Known(sc.SiteID, sc.ID) || (sc.SiteID == "" && opts.KnownIDs[sc.ID])
 }
 
 // Paginate runs a page-numbered pagination loop, handling delay, context
@@ -90,7 +99,16 @@ type PageResult struct {
 // pageSize, page >= totalPages). An empty Scenes slice also stops the
 // loop, unless PageResult.Continue is set — see PageResult.Continue for
 // pages that yield zero scenes but are not the end of the listing. An empty
-// page 1 is an error only when the callback sets PageResult.ExpectScenes.
+// page 1 is an error only when the callback sets PageResult.ExpectScenes, and
+// then whether or not it also sets Done.
+//
+// A scene is known, and skipped, when [ListOpts.Known] reports its own
+// SiteID and ID: with KnownScenes set that map alone decides, so a scene
+// with the same ID on another site is not known; with only KnownIDs set the
+// bare ID decides, as it always has. A scene with an empty SiteID is looked
+// up under the empty site ID and, failing that, by bare ID in KnownIDs. To
+// walk a listing whose order makes an early stop unsafe, clear both
+// KnownIDs and KnownScenes in the opts passed here.
 //
 // The siteID string is used only for debug log messages.
 //
@@ -136,7 +154,7 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 		// going (a page that filtered to zero, or a fixed-list walk with an
 		// empty element). Such callbacks signal the true end via Done.
 		if len(result.Scenes) == 0 && !result.Continue {
-			if page == 1 && result.ExpectScenes && !result.Done {
+			if page == 1 && result.ExpectScenes {
 				select {
 				case out <- Error(fmt.Errorf("page %d: %w", page, ParseError("", errEmptyFirstPage))):
 				case <-ctx.Done():
@@ -178,7 +196,7 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 		// truncate a page.
 		hitKnown := false
 		for _, sc := range result.Scenes {
-			if opts.KnownIDs[sc.ID] {
+			if knownScene(opts, sc) {
 				hitKnown = true
 				continue
 			}

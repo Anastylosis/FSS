@@ -119,10 +119,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		// the remainder is already held.
 		Detail: func(ctx context.Context, c listCard) (models.Scene, error) {
 			sc, badDate, err := s.build(ctx, studioURL, base, c)
-			if badDate != "" {
-				send(ctx, out, scraper.Error(scraper.ParseError(sc.URL, fmt.Errorf("unreadable date %q", badDate))))
+			if err != nil {
+				if sc.Title == "" {
+					return models.Scene{}, err
+				}
+				return sc, err
 			}
-			return sc, err
+			if badDate != "" {
+				return sc, scraper.NonFatal(scraper.ParseError(sc.URL, fmt.Errorf("unreadable date %q", badDate)))
+			}
+			return sc, nil
 		},
 	})
 }
@@ -372,13 +378,4 @@ func parseDate(s string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return t.UTC(), true
-}
-
-func send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneResult) bool {
-	select {
-	case out <- r:
-		return true
-	case <-ctx.Done():
-		return false
-	}
 }

@@ -196,3 +196,66 @@ func TestFilterPageWithoutListIsAnError(t *testing.T) {
 		t.Error("a filter page without the video list ended the walk silently")
 	}
 }
+
+func TestSitemapPage2WithoutVideoIDsIsAnError(t *testing.T) {
+	ids := make([]string, sitemapPageSize)
+	for i := range ids {
+		ids[i] = strconv.Itoa(i + 1)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Query().Get("from_links_videos") == "1":
+			_, _ = fmt.Fprint(w, smPage(ids...))
+		case strings.HasPrefix(r.URL.Path, "/sitemap"):
+			_, _ = fmt.Fprint(w, smPage("", ""))
+		default:
+			_, _ = fmt.Fprint(w, "<html></html>")
+		}
+	}))
+	defer srv.Close()
+	s := New(testConfig(srv.URL))
+	s.Client = srv.Client()
+	o := run(t, s, srv.URL, scraper.ListOpts{KnownIDs: map[string]bool{"1": true}})
+	if len(o.errs) == 0 {
+		t.Error("a sitemap page 2 with no video IDs ended the walk quietly")
+	}
+}
+
+func TestKnownScenesRoundTripEveryMode(t *testing.T) {
+	var detail atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/sitemap"):
+			_, _ = fmt.Fprint(w, smPage("1", "2", "3"))
+		case strings.HasPrefix(r.URL.Path, "/models/"):
+			if strings.HasSuffix(r.URL.Path, "/2/") {
+				_, _ = fmt.Fprint(w, `<div id="list_videos_common_videos_list"></div>`)
+				return
+			}
+			_, _ = fmt.Fprint(w, `<div id="list_videos_common_videos_list"><a href="/videos/1/t/">a</a><a href="/videos/2/t/">b</a></div>`)
+		default:
+			detail.Add(1)
+			_, _ = fmt.Fprint(w, "<html></html>")
+		}
+	}))
+	defer srv.Close()
+	s := New(testConfig(srv.URL))
+	s.Client = srv.Client()
+	for name, url := range map[string]string{"catalogue": srv.URL, "model": srv.URL + "/models/x/"} {
+		t.Run(name, func(t *testing.T) {
+			first := run(t, s, url, scraper.ListOpts{})
+			if len(first.scenes) == 0 {
+				t.Fatal("first run emitted nothing")
+			}
+			known := map[scraper.SceneKey]bool{}
+			for _, r := range first.scenes {
+				known[scraper.SceneKey{SiteID: r.Scene.SiteID, ID: r.Scene.ID}] = true
+			}
+			before := detail.Load()
+			o := run(t, s, url, scraper.ListOpts{KnownScenes: known})
+			if len(o.scenes) != 0 || !o.stopped || detail.Load() != before {
+				t.Errorf("scenes=%d stopped=%v detail requests=%d", len(o.scenes), o.stopped, detail.Load()-before)
+			}
+		})
+	}
+}

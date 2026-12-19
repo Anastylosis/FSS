@@ -35,6 +35,8 @@ import (
 
 const detailWorkers = 4
 
+var cdnIDRe = lazyre.New(`cdn\.[^/"'\s]+/(?:preview|samples|tour)/([^/"'\s]+)/`)
+
 // SiteConfig describes one network site. parse turns a listing-page body into
 // scenes; detailParse (optional) enriches a scene from its own detail page.
 type SiteConfig struct {
@@ -94,16 +96,36 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 					cards = append(cards, sc)
 				}
 			}
-			return scraper.CrawlPage[models.Scene]{Cards: cards, Raw: len(parsed)}, nil
+			return scraper.CrawlPage[models.Scene]{
+				Cards:        cards,
+				Raw:          max(len(parsed), rawCards(body)),
+				ExpectScenes: page == 1,
+			}, nil
 		},
-		Detail: s.detail,
+		Detail:    s.detail,
+		NoRequest: s.noDetail,
 	})
+}
+
+// rawCards counts the distinct scene IDs in the CDN asset paths of a listing,
+// whatever the site's card markup looks like.
+func rawCards(body []byte) int {
+	seen := map[string]bool{}
+	for _, m := range cdnIDRe.FindAllSubmatch(body, -1) {
+		seen[string(m[1])] = true
+	}
+	return len(seen)
+}
+
+// noDetail reports that detail makes no request for this scene.
+func (s *Scraper) noDetail(sc models.Scene) bool {
+	return s.cfg.detailParse == nil || sc.URL == ""
 }
 
 // detail enriches a listing scene from its own page when the site has a
 // detailParse; on failure it returns the listing scene with the error.
 func (s *Scraper) detail(ctx context.Context, sc models.Scene) (models.Scene, error) {
-	if s.cfg.detailParse == nil || sc.URL == "" {
+	if s.noDetail(sc) {
 		return sc, nil
 	}
 	body, err := s.get(ctx, sc.URL)

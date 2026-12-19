@@ -193,11 +193,10 @@ opts := scraper.ListOpts{
         "existing-scene-id": true,
     },
 
-    // The same, keyed on (SiteID, ID). A scraper whose one studio URL lists
-    // several sites' scenes (teamskeetutil, treasureislandmedia) checks this
-    // through opts.Known(siteID, id) and ignores KnownIDs when it is set; fss
-    // passes it on every incremental run, also where it withholds KnownIDs.
-    // Other scrapers ignore it.
+    // The same, keyed on (SiteID, ID). When set it decides: opts.Known,
+    // Paginate and Crawl match on site ID and ID. fss passes it on every
+    // incremental run, also where it withholds KnownIDs. Only a scraper that
+    // reads KnownIDs directly ignores it.
     KnownScenes: map[scraper.SceneKey]bool{
         {SiteID: "site-a", ID: "existing-scene-id"}: true,
     },
@@ -210,11 +209,20 @@ opts := scraper.ListOpts{
 ```
 
 `KnownScenes` is `KnownIDs` keyed on `scraper.SceneKey` (site ID and scene ID).
-`opts.Known(siteID, id)` reports whether a scene is stored: it looks up
-`KnownScenes` when that is set and `KnownIDs` otherwise. A scraper that knows
-each scene's site ID uses `Known`, so it can still stop early on a studio whose
-stored scenes span several sites, where fss withholds `KnownIDs`. Any other
-scraper reads `KnownIDs`.
+`opts.Known(siteID, id)` reports whether a scene is stored: when `KnownScenes` is
+set it alone decides, so a scene with the same ID under another site ID is not
+known; otherwise it matches the bare ID in `KnownIDs`. Pass the `SiteID` the scene
+is sent with, since that is what stored scenes are keyed on. A library caller that
+sets only `KnownIDs` gets the bare-ID behaviour everywhere, as before.
+
+`Paginate` and `Crawl` both ask `Known`: `Paginate` with each returned scene's own
+`SiteID` and `ID`, `Crawl` with `CrawlConfig.SiteID` and the card ID. So both stop
+early on a studio whose stored scenes span several sites, where fss withholds
+`KnownIDs`. A `Paginate` scene with an empty `SiteID` is looked up under the empty
+site ID and then by bare ID in `KnownIDs`. A scraper whose listing order makes an
+early stop unsafe must clear **both** maps in the opts it hands to `Paginate` or
+`Crawl`; clearing `KnownIDs` alone no longer disables the stop. Only a hand-rolled
+walk that reads `KnownIDs` directly misses `KnownScenes`.
 
 Pass a language the site can actually serve — resolve it first rather than
 guessing:
@@ -246,7 +254,10 @@ ch, err := s.ListScenes(ctx, studioURL, opts)
 With that in place `Delay` is the run's request spacing regardless of
 `Workers`. A zero delay yields a `Pacer` that never blocks. `Paginate` claims a
 slot for page 1 without waiting, so page 2 waits a full `Delay` after page 1
-starts, as it does without a `Pacer`. It also stops when a page repeats any of
+starts, as it does without a `Pacer`. `Crawl` waits for its page-1 slot on the
+`Pacer` instead, which costs nothing on a fresh `Pacer` and keeps the spacing when
+a scraper runs several `Crawl` walks in a row; without a `Pacer` page 1 is not
+delayed. It also stops when a page repeats any of
 the last eight pages (a CMS that echoes or cycles), not just the previous one,
 and then writes a `[warn]` line to stderr naming the scraper and the page. The
 walk is still reported complete: the warning is the only sign.
@@ -356,15 +367,17 @@ for 30 days; see [usage.md](usage.md#resume-and-update-behaviour).
 By default an empty page 1 ends a `scraper.Paginate` walk quietly with no scenes, because
 `Paginate` cannot tell an empty listing from a parser that stopped matching the markup. A
 callback walking a listing that is never empty, such as a studio's full catalogue, sets
-`PageResult.ExpectScenes`. Then a page 1 that returns no `Scenes`, with neither `Done` nor
-`Continue` set, is sent as `page 1: parse: ...` (a `ParseError`, so the traversal is
-incomplete) and the walk ends. Page 1 counts as empty only when the callback returned no
+`PageResult.ExpectScenes`. Then a page 1 that returns no `Scenes` without `Continue` is
+sent as `page 1: parse: ...` (a `ParseError`, so the traversal is incomplete) and the walk
+ends. `ExpectScenes` wins over `Done`: callbacks usually compute `Done` from the item count,
+which an empty page satisfies, so `Done` cannot mean "the site says it is empty". Page 1 counts as empty only when the callback returned no
 scenes at all: a page of scenes that are all in `KnownIDs` is not empty. Only page 1 reads
 the field.
 
 The signal is the callback's, not something `Paginate` works out from the URL: a model, tag,
 DVD or storefront page can be empty, and so can a listing the operator filtered. Leave the field
-unset there, and when the site itself reports zero scenes. A field on `ListOpts` was rejected
+unset there, and on a page where the site itself states it has zero scenes (a total of zero
+from an API that reports one). A field on `ListOpts` was rejected
 because `ListOpts` comes from the caller, which does not know the mode, and a scraper that reuses
 its `opts` for a second walk would carry the flag into it. The `pornhub` scraper is the worked
 example: it sets the field for an unfiltered `/channels/{slug}` listing only.
@@ -414,8 +427,11 @@ scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[card]{
 What `Crawl` does, so the callbacks need not:
 
 - **Pacing and pool size.** `scraper.Pace` runs before every listing and detail request
-  (page 1 reserves its slot without waiting, as in `Paginate`); the pool is
-  `WorkerCount(opts, Workers)`. Do not pace inside the callbacks.
+  (page 1 waits only on a `Pacer` that has already handed out a slot; see
+  [Pacing the whole run](#pacing-the-whole-run)); the pool is `WorkerCount(opts, Workers)`.
+  Do not pace inside the callbacks. When `Detail` makes no request for some cards (a site
+  without detail pages, a card without a link), set `NoRequest` to report them: `Crawl`
+  then calls `Detail` for those cards without taking a pacer slot.
 - **Known scenes.** A card for which `opts.Known(SiteID, id)` is true is skipped before
   any detail request. By default the page is finished and the walk ends there, the
   `Paginate` rule. `EndOnAllKnownPage` instead ends the walk only after a page whose cards
@@ -431,18 +447,23 @@ What `Crawl` does, so the callbacks need not:
 - **Detail failures.** The error is always reported. When `Detail` returns a scene with
   an ID alongside the error, it is sent with `SceneWithoutDetail`; with no ID, or with
   `DropOnDetailError`, the error goes alone. Nothing is sent for a detail that failed
-  because the context ended.
+  because the context ended. A problem that leaves the scene complete (the detail page was
+  read but its date would not parse) is returned wrapped in `scraper.NonFatal(err)`: the
+  scene is sent unmarked, then the error as its own `Error` result, with or without
+  `DropOnDetailError`. The wrapper is transparent, so `errors.Is`/`As` and `Classify` see
+  the inner error and a `ParseError` stays a parse error.
 - **The end of the walk.** A page with no raw cards ends it (`Raw` counts the cards before
   parsing and filtering, so a page that filtered to nothing does not), as do `Done`,
   `MaxPages` and a listing error. So does a repeat, with `Paginate`'s rule: a page whose
   ordered card IDs equal those of one of the last few pages, a CMS clamping past-the-end
   pages or ignoring the page number. A page of only cards seen before, in another order or
-  mixed differently, is no repeat and the walk goes on. A repeat prints a
-  `[warn]` line, as in `Paginate`, unless the scraper sets `ClampsPastEnd`: a listing that
-  answers page numbers past its end with its last page again. A page identical to the
-  previous one then ends the walk quietly; a repeat of an older page (A,B,A) still warns.
-  A one-page listing that clamps repeats page 1 on page 2, which looks the same as a site
-  ignoring the page number, so under the flag it is quiet too. `Total` plays no part.
+  mixed differently, is no repeat and the walk goes on. A page identical to the immediately
+  previous one, after the walk has seen two different pages, ends it quietly (a debug line
+  only): the site honoured the page number, so it is answering a past-the-end page with its
+  last page. The second page repeating the first looks the same as a site ignoring the page
+  number, so it prints a `[warn]` line unless the scraper sets `ClampsPastEnd`, which
+  declares that even a one-page listing clamps. A repeat of an older page (A,B,A) always
+  warns. `Paginate` keeps its own rule: every repeat warns. `Total` plays no part.
 - **Cards that stop parsing.** A page with raw cards but no usable card is walked past, but
   several such pages in a row end the walk with a `ParseError` ("pages in a row held cards
   but none could be parsed"): the card wrapper still matches and the card parser no longer
@@ -450,9 +471,9 @@ What `Crawl` does, so the callbacks need not:
   error. A filter that can legitimately drop every card on several consecutive pages needs
   its own handling.
 - **Empty catalogues.** `CrawlPage.ExpectScenes` works as `PageResult.ExpectScenes` does,
-  and only page 1's value counts: an empty page 1 without `Done` is then a parse error, and
-  so is a walk that reaches `Done` or an empty page without a single usable card. Without
-  `ExpectScenes`, `Done` on a page with raw cards but none usable ends the walk quietly.
+  and only page 1's value counts: a walk that ends, on `Done` or on an empty page, without
+  a single usable card is then a parse error, an empty page 1 with `Done` included. Without
+  `ExpectScenes`, such a walk ends quietly.
 - **Progress, panics, cancellation.** `Progress` is sent once, from the first page with a
   `Total`. A panic in a callback becomes an `Error` result. On cancel `Crawl` returns
   once its workers have stopped, and every send selects on `ctx`.

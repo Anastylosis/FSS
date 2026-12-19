@@ -457,8 +457,12 @@ func TestListScenesWithoutTotalWalksToAnEmptyPage(t *testing.T) {
 	}
 }
 
+// A response with no totalCount and no scenes is the parser having lost the
+// data, not a stated empty catalogue.
 func TestListScenesEmptyFirstPageIsAnError(t *testing.T) {
-	ts := newTestServer(nil, 0, nil)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"status":true,"response":{"collection":[],"meta":{}}}`)
+	}))
 	defer ts.Close()
 
 	s := New(SiteConfig{SiteID: "test", SiteBase: ts.URL, StudioName: "Test"})
@@ -475,6 +479,62 @@ func TestListScenesEmptyFirstPageIsAnError(t *testing.T) {
 	}
 	if errs != 1 {
 		t.Errorf("errors = %d, want 1", errs)
+	}
+}
+
+// The API stating totalCount 0 is an empty catalogue, which ends quietly.
+func TestListScenesStatedZeroTotalEndsQuietly(t *testing.T) {
+	ts := newTestServer(nil, 0, nil)
+	defer ts.Close()
+
+	s := New(SiteConfig{SiteID: "test", SiteBase: ts.URL, StudioName: "Test"})
+	s.Client = ts.Client()
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/videos", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for res := range ch {
+		if res.Kind == scraper.KindError || res.Kind == scraper.KindScene {
+			t.Errorf("unexpected %v %v", res.Kind, res.Err)
+		}
+	}
+}
+
+// With only KnownScenes set, a rerun sends nothing, says it stopped early and
+// requests no detail page.
+func TestKnownScenesAloneStopTheRerun(t *testing.T) {
+	var details int
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if id := q.Get("filter[id][values][0]"); id != "" {
+			details++
+			n, _ := strconv.Atoi(id)
+			_, _ = w.Write(detailResponse(testScene{id: n, title: "T", length: 1, date: "2026-01-01 00:00:00"}))
+			return
+		}
+		_, _ = w.Write(listingResponse([]testScene{
+			{id: 1, title: "A", length: 1, date: "2026-01-01 00:00:00"},
+			{id: 2, title: "B", length: 1, date: "2026-01-01 00:00:00"},
+		}, 2))
+	}))
+	defer ts.Close()
+	s := New(SiteConfig{SiteID: "test", SiteBase: ts.URL, StudioName: "Test"})
+	s.Client = ts.Client()
+
+	ch, _ := s.ListScenes(context.Background(), ts.URL+"/videos", scraper.ListOpts{})
+	first := testutil.CollectScenes(t, ch)
+	if len(first) != 2 {
+		t.Fatalf("first run: %d scenes", len(first))
+	}
+	known := map[scraper.SceneKey]bool{}
+	for _, sc := range first {
+		known[scraper.SceneKey{SiteID: sc.SiteID, ID: sc.ID}] = true
+	}
+	details = 0
+	ch, _ = s.ListScenes(context.Background(), ts.URL+"/videos", scraper.ListOpts{KnownScenes: known})
+	got, stopped := testutil.CollectScenesWithStop(t, ch)
+	if len(got) != 0 || !stopped || details != 0 {
+		t.Errorf("rerun: scenes %d, stopped %v, detail requests %d", len(got), stopped, details)
 	}
 }
 

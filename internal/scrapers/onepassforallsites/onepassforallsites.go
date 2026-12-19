@@ -183,13 +183,16 @@ func (s *Scraper) crawl(ctx context.Context, base, studioURL string, opts scrape
 		},
 		Detail: func(ctx context.Context, it listItem) (models.Scene, error) {
 			sc, err := s.fetchDetail(ctx, it, studioURL)
-			if err == nil && it.date != "" && sc.Date.IsZero() {
-				select {
-				case out <- scraper.Error(scraper.ParseError(it.url, fmt.Errorf("unreadable date %q", it.date))):
-				case <-ctx.Done():
+			if err != nil {
+				if it.title == "" {
+					return models.Scene{}, err
 				}
+				return sc, err
 			}
-			return sc, err
+			if it.date != "" && sc.Date.IsZero() {
+				return sc, scraper.NonFatal(scraper.ParseError(it.url, fmt.Errorf("unreadable date %q", it.date)))
+			}
+			return sc, nil
 		},
 	})
 }

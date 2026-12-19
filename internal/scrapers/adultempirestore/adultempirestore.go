@@ -355,7 +355,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{}, scraper.ParseError(u, fmt.Errorf("no scene cards on the first listing page"))
 		}
 
-		scenes := s.fetchChunk(ctx, refs, studioURL, workers, opts.Delay, out)
+		scenes := s.chunkScenes(ctx, refs, studioURL, workers, opts, out)
 
 		w.advance(cards)
 		return scraper.PageResult{
@@ -404,6 +404,30 @@ func (w *walk) total() int {
 	}
 	perPage := w.counted / (w.page - 1)
 	return perPage * w.lastPage
+}
+
+// chunkScenes fetches the detail page of every card not stored yet. A stored
+// card keeps its listing data and costs no request; Paginate drops it.
+func (s *Scraper) chunkScenes(ctx context.Context, refs []sceneRef, studioURL string, workers int, opts scraper.ListOpts, out chan<- scraper.SceneResult) []models.Scene {
+	var fresh []sceneRef
+	for _, r := range refs {
+		if !opts.Known(s.cfg.SiteID, r.id) {
+			fresh = append(fresh, r)
+		}
+	}
+	fetched := map[string]models.Scene{}
+	for _, sc := range s.fetchChunk(ctx, fresh, studioURL, workers, opts.Delay, out) {
+		fetched[sc.ID] = sc
+	}
+	scenes := make([]models.Scene, 0, len(refs))
+	for _, r := range refs {
+		if opts.Known(s.cfg.SiteID, r.id) {
+			scenes = append(scenes, r.scene(studioURL, s.cfg.SiteID))
+		} else if sc, ok := fetched[r.id]; ok {
+			scenes = append(scenes, sc)
+		}
+	}
+	return scenes
 }
 
 func (s *Scraper) fetchChunk(ctx context.Context, refs []sceneRef, studioURL string, workers int, delay time.Duration, out chan<- scraper.SceneResult) (scenes []models.Scene) {

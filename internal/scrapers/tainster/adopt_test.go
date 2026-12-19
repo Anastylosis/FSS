@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -160,5 +161,161 @@ func TestBadDateIsReported(t *testing.T) {
 	}
 	if scenes == 0 || errs != scenes {
 		t.Errorf("scenes = %d errors = %d, want one error per scene", scenes, errs)
+	}
+}
+
+func scrapeURL(t *testing.T, ts *httptest.Server, studioURL string, opts scraper.ListOpts) []scraper.SceneResult {
+	t.Helper()
+	s := New()
+	s.Client = ts.Client()
+	s.baseURL = ts.URL
+	ch, err := s.ListScenes(context.Background(), studioURL, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []scraper.SceneResult
+	for r := range ch {
+		all = append(all, r)
+	}
+	return all
+}
+
+func kinds(rs []scraper.SceneResult, k scraper.ResultKind) (n int) {
+	for _, r := range rs {
+		if r.Kind == k {
+			n++
+		}
+	}
+	return n
+}
+
+// Cards that never parse and no pager must not walk forever.
+func TestUnparseableCardsEndWithParseError(t *testing.T) {
+	var listings atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if listings.Add(1) > 50 {
+			_, _ = fmt.Fprint(w, "<html></html>")
+			return
+		}
+		_, _ = fmt.Fprint(w, `<figure class=" video_item "><p>no link</p></figure><!-- video block end -->`)
+	}))
+	defer ts.Close()
+	got := scrape(t, ts, scraper.ListOpts{})
+	if kinds(got, scraper.KindError) != 1 || listings.Load() != 3 {
+		t.Errorf("errors = %d, listing requests = %d, want 1 and 3", kinds(got, scraper.KindError), listings.Load())
+	}
+}
+
+type panicTransport struct{ next http.RoundTripper }
+
+func (p panicTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.Contains(r.URL.Path, "/movie/12345/") {
+		panic("boom")
+	}
+	return p.next.RoundTrip(r)
+}
+
+// A panic in a pool worker becomes an Error and the other scene still arrives.
+func TestWorkerPanicBecomesError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/movie/") {
+			_, _ = fmt.Fprint(w, detailHTML)
+			return
+		}
+		_, _ = fmt.Fprint(w, lastPageLi.ReplaceAllString(listingHTML, ""))
+	}))
+	defer ts.Close()
+	s := New()
+	s.Client = &http.Client{Transport: panicTransport{ts.Client().Transport}}
+	s.baseURL = ts.URL
+	ch, _ := s.ListScenes(context.Background(), ts.URL+"/videos/all", scraper.ListOpts{Workers: 1})
+	var got []scraper.SceneResult
+	for r := range ch {
+		got = append(got, r)
+	}
+	if kinds(got, scraper.KindScene) != 1 || kinds(got, scraper.KindError) != 1 {
+		t.Errorf("results = %+v", got)
+	}
+}
+
+// A 404 before the page the pager named is a failure, not the end.
+func TestListing404BeforePagerLastPageIsError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/movie/") {
+			_, _ = fmt.Fprint(w, detailHTML)
+			return
+		}
+		if r.URL.Query().Get("page") == "1" {
+			_, _ = fmt.Fprint(w, listingHTML) // pager says 3 pages
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+	got := scrape(t, ts, scraper.ListOpts{})
+	if kinds(got, scraper.KindScene) != 2 || kinds(got, scraper.KindError) != 1 {
+		t.Errorf("results = %+v", got)
+	}
+}
+
+const seriesPage = `<a href="/Series-Vol-1" class="item--link"></a><a href="/Series-Vol-2" class="item--link"></a><li class="last-page"><a href="?page=1">1</a></li>`
+
+// A stored scene listed in a second sub-channel counts as known there, so that
+// sub-channel's walk ends at its first page.
+func TestSeriesKnownSceneInSecondSubChannelStopsIt(t *testing.T) {
+	var vol2pages atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/channel/"):
+			_, _ = fmt.Fprint(w, seriesPage)
+		case strings.Contains(r.URL.Path, "/movie/"):
+			_, _ = fmt.Fprint(w, detailHTML)
+		default:
+			if r.URL.Path == "/Series-Vol-2" {
+				vol2pages.Add(1)
+			}
+			p, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			// Both sub-channels list scene 12345 first, then fresh ones.
+			_, _ = fmt.Fprint(w, strings.ReplaceAll(strings.ReplaceAll(listingHTML, "12346", fmt.Sprint(20000+p+len(r.URL.Path))), "?page=3", "?page=9"))
+		}
+	}))
+	defer ts.Close()
+	known := map[scraper.SceneKey]bool{{SiteID: "tainster", ID: "12345"}: true}
+	scrapeURL(t, ts, "https://www.sinx.com/channel/Series/all", scraper.ListOpts{KnownScenes: known})
+	if vol2pages.Load() != 1 {
+		t.Errorf("Series-Vol-2 pages walked = %d, want 1", vol2pages.Load())
+	}
+}
+
+func TestKnownScenesRoundTripEveryMode(t *testing.T) {
+	var details atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/channel/"):
+			_, _ = fmt.Fprint(w, `<a href="/Series-Vol-1" class="item--link"></a><li class="last-page"><a href="?page=1">1</a></li>`)
+		case strings.Contains(r.URL.Path, "/movie/"):
+			details.Add(1)
+			_, _ = fmt.Fprint(w, detailHTML)
+		default:
+			_, _ = fmt.Fprint(w, listingHTML)
+		}
+	}))
+	defer ts.Close()
+	for _, path := range []string{"/videos/all", "/Some-Channel", "/channel/Series/all", "/girls/40-Jane-Doe", "/tag/1-party"} {
+		first := scrapeURL(t, ts, "https://www.sinx.com"+path, scraper.ListOpts{})
+		known := map[scraper.SceneKey]bool{}
+		for _, r := range first {
+			if r.Kind == scraper.KindScene {
+				known[scraper.SceneKey{SiteID: r.Scene.SiteID, ID: r.Scene.ID}] = true
+			}
+		}
+		if len(known) != 2 {
+			t.Fatalf("%s: first run emitted %d scenes", path, len(known))
+		}
+		details.Store(0)
+		got := scrapeURL(t, ts, "https://www.sinx.com"+path, scraper.ListOpts{KnownScenes: known})
+		if kinds(got, scraper.KindScene) != 0 || kinds(got, scraper.KindStoppedEarly) != 1 || details.Load() != 0 {
+			t.Errorf("%s: results = %+v, details = %d", path, got, details.Load())
+		}
 	}
 }

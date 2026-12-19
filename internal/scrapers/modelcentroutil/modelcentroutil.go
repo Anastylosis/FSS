@@ -58,16 +58,17 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		CardID:  func(item APIScene) string { return strconv.Itoa(item.ID) },
 		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[APIScene], error) {
 			offset := (page - 1) * PerPage
-			listing, total, err := s.FetchListing(ctx, offset)
+			listing, total, stated, err := s.fetchListing(ctx, offset)
 			if err != nil {
 				return scraper.CrawlPage[APIScene]{}, err
 			}
-			// Without a stated total the walk runs until an empty page.
+			// Without a stated total the walk runs until an empty page; a
+			// stated total of zero is the site saying the catalogue is empty.
 			return scraper.CrawlPage[APIScene]{
 				Cards:        listing,
 				Total:        total,
 				Done:         total > 0 && offset+len(listing) >= total,
-				ExpectScenes: true,
+				ExpectScenes: !stated || total > 0,
 			}, nil
 		},
 		// The listing already carries id, title, duration and date; a detail
@@ -98,6 +99,22 @@ type APIPayload struct {
 
 type APIMeta struct {
 	TotalCount int `json:"totalCount"`
+	// TotalStated tells a totalCount of 0 from one the response left out.
+	TotalStated bool `json:"-"`
+}
+
+func (m *APIMeta) UnmarshalJSON(b []byte) error {
+	var aux struct {
+		TotalCount *int `json:"totalCount"`
+	}
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	*m = APIMeta{}
+	if aux.TotalCount != nil {
+		m.TotalCount, m.TotalStated = *aux.TotalCount, true
+	}
+	return nil
 }
 
 type APIScene struct {
@@ -132,6 +149,11 @@ type apiTagEntry struct {
 }
 
 func (s *Scraper) FetchListing(ctx context.Context, offset int) ([]APIScene, int, error) {
+	scenes, total, _, err := s.fetchListing(ctx, offset)
+	return scenes, total, err
+}
+
+func (s *Scraper) fetchListing(ctx context.Context, offset int) (scenes []APIScene, total int, stated bool, err error) {
 	u := fmt.Sprintf("%s/api/content.load?_method=content.load&tz=2"+
 		"&fields[0]=id&fields[1]=title&fields[2]=length&fields[3]=sites.publishDate"+
 		"&fields[4]=_resources.primary.url"+
@@ -146,16 +168,16 @@ func (s *Scraper) FetchListing(ctx context.Context, offset int) ([]APIScene, int
 		Headers: jsonHeaders(),
 	})
 	if err != nil {
-		return nil, 0, fmt.Errorf("fetch listing offset %d: %w", offset, err)
+		return nil, 0, false, fmt.Errorf("fetch listing offset %d: %w", offset, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	var ar APIResponse
 	if err := httpx.DecodeJSON(resp.Body, &ar); err != nil {
-		return nil, 0, fmt.Errorf("parse listing: %w", err)
+		return nil, 0, false, fmt.Errorf("parse listing: %w", err)
 	}
 
-	return ar.Response.Collection, ar.Response.Meta.TotalCount, nil
+	return ar.Response.Collection, ar.Response.Meta.TotalCount, ar.Response.Meta.TotalStated, nil
 }
 
 func (s *Scraper) FetchDetail(ctx context.Context, id int) (*APIScene, error) {

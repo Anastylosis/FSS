@@ -276,10 +276,8 @@ func (s *Scraper) fetchSceneBySlug(ctx context.Context, slug, studioURL string) 
 	sceneURL := s.Base + "/video/" + slug + "/"
 	detailBody, err := s.fetchPage(ctx, sceneURL)
 	if err != nil {
-		return models.Scene{
-			ID: slug, SiteID: s.cfg.SiteID, StudioURL: studioURL, URL: sceneURL,
-			Title: slug, Studio: s.cfg.Studio, ScrapedAt: time.Now().UTC(),
-		}, fmt.Errorf("detail %s: %w", slug, err)
+		// The search page gives no title, so a failed detail stores nothing.
+		return models.Scene{}, fmt.Errorf("detail %s: %w", slug, err)
 	}
 
 	detail := ParseDetailPage(detailBody)

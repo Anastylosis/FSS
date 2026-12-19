@@ -7,16 +7,17 @@ const KindError ResultKind = iota (iota=1)
 const KindScene ResultKind = iota (iota=0)
 const KindStoppedEarly ResultKind = iota (iota=3)
 const KindTotal ResultKind = iota (iota=2)
-field CrawlConfig.CardID func(C) string
+field CrawlConfig.CardID func(T1) string
 field CrawlConfig.ClampsPastEnd bool
-field CrawlConfig.Detail func(context.Context, C) (models.Scene, error)
+field CrawlConfig.Detail func(context.Context, T1) (models.Scene, error)
 field CrawlConfig.DropOnDetailError bool
 field CrawlConfig.EndOnAllKnownPage bool
-field CrawlConfig.ListPage func(context.Context, int) (CrawlPage[C], error)
+field CrawlConfig.ListPage func(context.Context, int) (CrawlPage[T1], error)
 field CrawlConfig.MaxPages int
+field CrawlConfig.NoRequest func(T1) bool
 field CrawlConfig.SiteID string
 field CrawlConfig.Workers int
-field CrawlPage.Cards []C
+field CrawlPage.Cards []T1
 field CrawlPage.Done bool
 field CrawlPage.ExpectScenes bool
 field CrawlPage.Raw int
@@ -45,7 +46,7 @@ field ScrapeError.URL string
 func AbsentError(string, error) error
 func All() []StudioScraper
 func Classify(error) FailureKind
-func Crawl[C any](context.Context, ListOpts, chan<- SceneResult, CrawlConfig[C])
+func Crawl[T1 any](context.Context, ListOpts, chan<- SceneResult, CrawlConfig[T1])
 func Debugf(int, string, ...any)
 func Error(error) SceneResult
 func ForID(string) (StudioScraper, error)
@@ -54,10 +55,11 @@ func Go(context.Context, chan<- SceneResult, func())
 func HostMatches(string, ...string) bool
 func LanguagesFor(StudioScraper) []string
 func NewPacer(time.Duration) *Pacer
+func NonFatal(error) error
 func NormalizeLanguage(string) (string, error)
 func Pace(context.Context, time.Duration) bool
 func PacerFrom(context.Context) *Pacer
-func Paginate(context.Context, ListOpts, string, chan<- SceneResult, func(context.Context, int) (PageResult, error), )
+func Paginate(context.Context, ListOpts, string, chan<- SceneResult, func(context.Context, int) (PageResult, error))
 func ParseError(string, error) error
 func PatternMatchesURL(string, string) bool
 func PreferredStudioURL(string) string
@@ -93,8 +95,8 @@ method FailureKind.MissingData() bool
 method FailureKind.String() string
 method ListOpts.Known(string, string) bool
 method ResultKind.String() string
-type CrawlConfig[C any] struct
-type CrawlPage[C any] struct
+type CrawlConfig[T1 any] struct
+type CrawlPage[T1 any] struct
 type FailureKind int
 type ListOpts struct
 type MultiLingual interface

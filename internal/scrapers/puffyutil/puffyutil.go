@@ -128,7 +128,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			if err != nil {
 				return scraper.CrawlPage[card]{}, err
 			}
-			return scraper.CrawlPage[card]{Cards: s.parseListing(string(body))}, nil
+			return scraper.CrawlPage[card]{Cards: s.parseListing(string(body)), ExpectScenes: page == 1}, nil
 		},
 		Detail: func(ctx context.Context, c card) (models.Scene, error) {
 			return s.toScene(ctx, studioURL, c, now)

@@ -62,11 +62,12 @@ var (
 	// the older "video-card" theme (publichandjobs). tugcasting/publichandjobs
 	// still serve the asset under /tour_pics/{id}-…, but strokies.com dropped
 	// the "_pics" suffix (now /tour/{id}-…) — match both.
-	cardRe  = lazyre.New(`(?s)<a[^>]+href="([^"]*/video/[^"]+)"[^>]*>\s*<img[^>]+src="([^"]*tour(?:_pics)?/(\d+)-[^"]*)"`)
-	titleRe = lazyre.New(`<h1 class="video-title">([^<]*)</h1>`)
-	descRe  = lazyre.New(`(?s)<div class="video-description"[^>]*>(.*?)</div>`)
-	perfRe  = lazyre.New(`<a href="/model/[^"]+/">([^<]+)</a>`)
-	tagRe   = lazyre.New(`<a href="/search/[^"]+/tag">([^<]+)</a>`)
+	cardRe    = lazyre.New(`(?s)<a[^>]+href="([^"]*/video/[^"]+)"[^>]*>\s*<img[^>]+src="([^"]*tour(?:_pics)?/(\d+)-[^"]*)"`)
+	thumbIDRe = lazyre.New(`tour(?:_pics)?/(\d+)-`)
+	titleRe   = lazyre.New(`<h1 class="video-title">([^<]*)</h1>`)
+	descRe    = lazyre.New(`(?s)<div class="video-description"[^>]*>(.*?)</div>`)
+	perfRe    = lazyre.New(`<a href="/model/[^"]+/">([^<]+)</a>`)
+	tagRe     = lazyre.New(`<a href="/search/[^"]+/tag">([^<]+)</a>`)
 
 	tagStripRe = lazyre.New(`<[^>]+>`)
 )
@@ -82,11 +83,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			if page > 1 {
 				pageURL = fmt.Sprintf("%s/page%d/", s.cfg.SiteBase, page)
 			}
-			items, err := s.fetchListing(ctx, pageURL)
+			items, raw, err := s.fetchListing(ctx, pageURL)
 			if err != nil {
 				return scraper.CrawlPage[listItem]{}, err
 			}
-			return scraper.CrawlPage[listItem]{Cards: items}, nil
+			return scraper.CrawlPage[listItem]{Cards: items, Raw: raw, ExpectScenes: page == 1}, nil
 		},
 		Detail: func(ctx context.Context, it listItem) (models.Scene, error) {
 			return s.toScene(ctx, studioURL, it, now)
@@ -98,17 +99,23 @@ type listItem struct {
 	id, url, thumb string
 }
 
-func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem, error) {
+// fetchListing returns the page's cards and how many distinct scene IDs its
+// thumbnail paths hold, counted without the card pattern.
+func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem, int, error) {
 	body, err := s.get(ctx, pageURL)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	thumbIDs := map[string]bool{}
+	for _, m := range thumbIDRe.FindAllSubmatch(body, -1) {
+		thumbIDs[string(m[1])] = true
 	}
 	matches := cardRe.FindAllStringSubmatch(string(body), -1)
 	items := make([]listItem, 0, len(matches))
 	for _, m := range matches {
 		items = append(items, listItem{url: s.absURL(m[1]), thumb: s.absURL(m[2]), id: m[3]})
 	}
-	return items, nil
+	return items, len(thumbIDs), nil
 }
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) (models.Scene, error) {
@@ -123,7 +130,8 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 	}
 	body, err := s.get(ctx, it.url)
 	if err != nil {
-		return scene, fmt.Errorf("detail %s: %w", it.id, err)
+		// The listing carries no title, so there is no scene worth storing.
+		return models.Scene{}, fmt.Errorf("detail %s: %w", it.id, err)
 	}
 	detail := string(body)
 	if m := titleRe.FindStringSubmatch(detail); m != nil {

@@ -159,3 +159,75 @@ func TestModelClampedSetsPageDoesNotLoop(t *testing.T) {
 		t.Errorf("scenes = %d sets requests = %d, want 2 and 1", count(res, scraper.KindScene), hits.Load())
 	}
 }
+
+func TestEmptyCatalogueFirstPageIsParseError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<html></html>`)
+	}))
+	defer ts.Close()
+	s := New()
+	s.Client, s.base = ts.Client(), ts.URL
+	res := collect(t, s, ts.URL+"/", scraper.ListOpts{})
+	if count(res, scraper.KindError) != 1 || count(res, scraper.KindScene) != 0 {
+		t.Errorf("results = %+v", res)
+	}
+}
+
+func TestModelFirstRequestTakesPacerSlot(t *testing.T) {
+	var first atomic.Int64
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		first.CompareAndSwap(0, time.Now().UnixNano())
+		_, _ = fmt.Fprint(w, `<html></html>`)
+	}))
+	defer ts.Close()
+	s := New()
+	s.Client, s.base = ts.Client(), ts.URL
+
+	const delay = 300 * time.Millisecond
+	p := scraper.NewPacer(delay)
+	ctx := scraper.WithPacer(context.Background(), p)
+	p.Wait(ctx) // an earlier request of the run
+	start := time.Now()
+	ch, _ := s.ListScenes(ctx, ts.URL+"/models/M.html", scraper.ListOpts{Delay: delay})
+	for range ch {
+	}
+	if got := time.Duration(first.Load() - start.UnixNano()); got < delay*2/3 {
+		t.Errorf("model page requested %v after the previous request, want about %v", got, delay)
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	var details atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/categories/Movies.html":
+			_, _ = fmt.Fprint(w, three())
+		case r.URL.Path == "/models/M.html":
+			_, _ = fmt.Fprint(w, three())
+		case strings.HasPrefix(r.URL.Path, "/trailers/"):
+			details.Add(1)
+			_, _ = fmt.Fprint(w, `<html></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	s := New()
+	s.Client, s.base = ts.Client(), ts.URL
+	for _, path := range []string{"/", "/models/M.html"} {
+		known := map[scraper.SceneKey]bool{}
+		for _, r := range collect(t, s, ts.URL+path, scraper.ListOpts{}) {
+			if r.Kind == scraper.KindScene {
+				known[scraper.SceneKey{SiteID: r.Scene.SiteID, ID: r.Scene.ID}] = true
+			}
+		}
+		if len(known) != 3 {
+			t.Fatalf("%s: first run emitted %d scenes", path, len(known))
+		}
+		details.Store(0)
+		res := collect(t, s, ts.URL+path, scraper.ListOpts{KnownScenes: known})
+		if count(res, scraper.KindScene) != 0 || count(res, scraper.KindStoppedEarly) != 1 || details.Load() != 0 {
+			t.Errorf("%s: results = %+v details = %d", path, res, details.Load())
+		}
+	}
+}

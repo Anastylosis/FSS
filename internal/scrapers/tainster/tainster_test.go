@@ -415,7 +415,8 @@ func TestListing404(t *testing.T) {
 				http.NotFound(w, r)
 				return
 			}
-			_, _ = fmt.Fprint(w, listingHTML)
+			// No pager: the listing does not promise a page 2.
+			_, _ = fmt.Fprint(w, lastPageLi.ReplaceAllString(listingHTML, ""))
 		}))
 		defer ts.Close()
 

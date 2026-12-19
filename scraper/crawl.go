@@ -2,10 +2,10 @@ package scraper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"sync"
-	"time"
 
 	"github.com/Anastylosis/FSS/models"
 )
@@ -19,10 +19,9 @@ type CrawlPage[C any] struct {
 	// ends the walk; a page whose cards all filtered out does not, but
 	// maxEmptyPages such pages in a row end it with a [ParseError]: the card
 	// wrapper still matches and the card parser no longer does. With page 1's
-	// ExpectScenes set, a walk that reaches Done or an empty page without a
-	// single usable card is the same parse error; without it, Done on such a
-	// page ends the walk quietly. A value below len(Cards) is read as
-	// len(Cards).
+	// ExpectScenes set, a walk that ends (on Done or an empty page) without a
+	// single usable card is the same parse error, Done or not. A value below
+	// len(Cards) is read as len(Cards).
 	Raw int
 	// Total is the listing's scene count, for progress; zero if unknown. Only
 	// the first nonzero value counts.
@@ -30,9 +29,12 @@ type CrawlPage[C any] struct {
 	// Done marks the last page.
 	Done bool
 	// ExpectScenes marks a listing that cannot legitimately be empty, as
-	// [PageResult.ExpectScenes] does for Paginate: a page 1 with no raw cards
-	// and no Done, or a walk that ends without one usable card (see Raw), is
-	// then reported as a [ParseError]. Only page 1 reads it.
+	// [PageResult.ExpectScenes] does for Paginate: a walk that ends without one
+	// usable card (see Raw), an empty page 1 included, is then reported as a
+	// [ParseError], whether or not Done is set. It wins over Done because Done
+	// is usually computed from the card count, which an empty page satisfies.
+	// Leave it unset on a page where the site itself states that the listing
+	// is empty. Only page 1 reads it.
 	ExpectScenes bool
 }
 
@@ -54,8 +56,14 @@ type CrawlConfig[C any] struct {
 	// Detail fetches a card's detail page and returns the finished scene. On
 	// failure it returns the error together with the scene the card alone
 	// gives (ID set), which Crawl sends with [SceneWithoutDetail]; a scene
-	// with no ID sends the error alone.
+	// with no ID sends the error alone. An error wrapped with [NonFatal] says
+	// the scene is complete despite it (a field that would not parse): Crawl
+	// sends the scene unmarked, then the error, even with DropOnDetailError.
 	Detail func(ctx context.Context, card C) (models.Scene, error)
+	// NoRequest, when set, reports that Detail makes no request for this card
+	// (a site without detail pages, a card without a link). Crawl then calls
+	// Detail without taking a pacer slot.
+	NoRequest func(card C) bool
 	// DropOnDetailError sends only the error when Detail fails, never the
 	// listing-only scene.
 	DropOnDetailError bool
@@ -67,12 +75,13 @@ type CrawlConfig[C any] struct {
 	// card is the last.
 	EndOnAllKnownPage bool
 	// ClampsPastEnd declares that the listing answers page numbers past its end
-	// with its last page again. A page identical to the previous one is then
-	// the normal end of the listing and ends the walk quietly. Only a repeat of
-	// the immediately preceding page is quiet: a repeat of an older page (A,B,A)
-	// still warns. A one-page listing that clamps repeats page 1 on page 2,
-	// which looks the same as a site ignoring the page number, so that is quiet
-	// too.
+	// with its last page again, even when it has a single page. A page
+	// identical to the immediately preceding one ends the walk quietly once
+	// the walk has seen two different pages, flag or not: the site honoured the
+	// page number, so it is clamping. Only the second page repeating the
+	// first is ambiguous, since a site ignoring the page number looks the same;
+	// that warns unless this is set. A repeat of an older page (A,B,A) always
+	// warns.
 	ClampsPastEnd bool
 }
 
@@ -89,10 +98,15 @@ type CrawlConfig[C any] struct {
 // listing error, after the page that held a known card (see
 // EndOnAllKnownPage), after too many pages in a row with no usable card (see
 // [CrawlPage.Raw]), and on a page whose ordered card IDs equal one of the
-// last few pages', as in Paginate. That repeat is a warning, except that a
-// repeat of the previous page is quiet when [CrawlConfig.ClampsPastEnd] is set. Scenes are sent as their detail
-// fetch completes, so with more than one worker they do not keep listing
-// order.
+// last few pages', as in Paginate. That repeat is a warning, except a repeat
+// of the previous page after two different pages, or on the second page with
+// [CrawlConfig.ClampsPastEnd] set, which is a clamped listing's end. Scenes
+// are sent as their detail fetch completes, so with more than one worker they
+// do not keep listing order.
+//
+// The first listing request takes the run's pacer slot without waiting only
+// if the pacer has handed out none yet, so a scraper running several Crawls
+// in a row keeps its spacing; without a pacer on ctx it is not delayed.
 //
 // Crawl returns once every worker has stopped and does not close out.
 func Crawl[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult, cfg CrawlConfig[C]) {
@@ -152,8 +166,8 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 
 	progressSent := false
 	prevKey := ""
+	keyed := 0
 	expect := false
-	sawRaw := false
 	empty := 0
 	var recent recentPages
 	seen := map[string]bool{}
@@ -166,7 +180,9 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 			return skipped, failed
 		}
 		if page == 1 {
-			PacerFrom(ctx).reserve(time.Now())
+			if p := PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+				return skipped, failed
+			}
 		} else if !Pace(ctx, opts.Delay) {
 			return skipped, failed
 		}
@@ -188,12 +204,11 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 		}
 		raw := max(res.Raw, len(res.Cards))
 		if raw == 0 {
-			if expect && len(seen) == 0 && (sawRaw || !res.Done) {
+			if expect && len(seen) == 0 {
 				fail(fmt.Errorf("page %d: %w", page, ParseError("", errEmptyFirstPage)))
 			}
 			return skipped, failed
 		}
-		sawRaw = true
 
 		if len(res.Cards) == 0 {
 			empty++
@@ -208,10 +223,11 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 				ids[i] = cfg.CardID(c)
 			}
 			key := idsKey(ids)
-			last := prevKey
+			last, before := prevKey, keyed
 			prevKey = key
+			keyed++
 			if recent.repeats(key) {
-				if cfg.ClampsPastEnd && key == last {
+				if key == last && (before >= 2 || cfg.ClampsPastEnd) {
 					Debugf(1, "%s: page %d repeats the previous page, the listing's end", cfg.SiteID, page)
 					return skipped, failed
 				}
@@ -268,26 +284,55 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 // crawlDetail enriches one card and sends the result, reporting false once
 // ctx has ended.
 func crawlDetail[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult, cfg CrawlConfig[C], card C) bool {
-	if !Pace(ctx, opts.Delay) {
+	send := func(res SceneResult) bool {
+		select {
+		case out <- res:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	noRequest, err := callNoRequest(cfg.NoRequest, card)
+	if err != nil {
+		return send(Error(err))
+	}
+	if !noRequest && !Pace(ctx, opts.Delay) {
 		return false
 	}
 	sc, err := callDetail(ctx, cfg.Detail, card)
 	if ctx.Err() != nil {
 		return false
 	}
-	res := Scene(sc)
-	if err != nil {
-		res = Error(err)
-		if sc.ID != "" && !cfg.DropOnDetailError {
-			res = SceneWithoutDetail(sc, err)
+	var nf *nonFatalError
+	switch {
+	case err == nil:
+		return send(Scene(sc))
+	case errors.As(err, &nf):
+		if outer, ok := err.(*nonFatalError); ok { //nolint:errorlint // strips only an outermost wrapper
+			err = outer.err
 		}
+		if sc.ID != "" && !send(Scene(sc)) {
+			return false
+		}
+		return send(Error(err))
+	case sc.ID != "" && !cfg.DropOnDetailError:
+		return send(SceneWithoutDetail(sc, err))
+	default:
+		return send(Error(err))
 	}
-	select {
-	case out <- res:
-		return true
-	case <-ctx.Done():
-		return false
+}
+
+func callNoRequest[C any](noRequest func(C) bool, card C) (skip bool, err error) {
+	if noRequest == nil {
+		return false, nil
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			Debugf(1, "panic in no-request callback: %v\n%s", r, debug.Stack())
+			skip, err = false, panicError(r)
+		}
+	}()
+	return noRequest(card), nil
 }
 
 func callDetail[C any](ctx context.Context, detail func(context.Context, C) (models.Scene, error), card C) (sc models.Scene, err error) {

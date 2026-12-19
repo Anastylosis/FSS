@@ -31,7 +31,8 @@ func collect(t *testing.T, s *Scraper, base string, opts scraper.ListOpts) (scen
 	return scenes, errs, stopped
 }
 
-func TestFailedDetailKeepsMarkedScene(t *testing.T) {
+// The listing has no title, so a failed detail sends the error alone.
+func TestFailedDetailSendsOnlyTheError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/":
@@ -49,16 +50,12 @@ func TestFailedDetailKeepsMarkedScene(t *testing.T) {
 	defer srv.Close()
 
 	scenes, errs, _ := collect(t, New(testConfig(srv.URL)), srv.URL, scraper.ListOpts{})
-	if len(scenes) != 3 || len(errs) != 0 {
-		t.Fatalf("scenes=%d errs=%v, want 3 scenes and no separate error", len(scenes), errs)
+	if len(scenes) != 2 || len(errs) != 1 {
+		t.Fatalf("scenes=%d errs=%v, want 2 scenes and the failed one's error", len(scenes), errs)
 	}
 	for _, r := range scenes {
-		failed := r.Scene.ID == "3771"
-		if (r.Err != nil) != failed || r.Scene.DetailMissing != failed {
+		if r.Scene.ID == "3771" || r.Err != nil || r.Scene.DetailMissing {
 			t.Errorf("scene %s: err=%v missing=%v", r.Scene.ID, r.Err, r.Scene.DetailMissing)
-		}
-		if failed && (r.Scene.Thumbnail == "" || r.Scene.URL == "") {
-			t.Errorf("listing fields lost: %+v", r.Scene)
 		}
 	}
 }

@@ -210,6 +210,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	// See the package doc: this listing has no date and no dependable order, so
 	// there is no position at which stopping early is safe.
 	opts.KnownIDs = nil
+	opts.KnownScenes = nil
 
 	now := time.Now().UTC()
 	var firstPageSize int

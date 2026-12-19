@@ -278,7 +278,7 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 
 		items := s.parseListing(body)
 		if len(items) == 0 {
-			return scraper.PageResult{}, nil
+			return scraper.PageResult{ExpectScenes: true}, nil
 		}
 
 		total := 0
@@ -287,12 +287,10 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 			total = maxPageNum(body) * len(items)
 		}
 
-		scenes, derrs, hitKnown := s.fetchDetails(ctx, items, opts, out, now)
-		if hitKnown {
-			sendStoppedEarly(ctx, out)
-		}
+		// Known cards come back as stubs for Paginate to drop and report.
+		scenes, derrs := s.fetchDetails(ctx, items, opts, out, now)
 		// The whole catalogue is never empty.
-		return scraper.PageResult{Scenes: scenes, Total: total, Done: hitKnown, DetailErrors: derrs, ExpectScenes: true}, nil
+		return scraper.PageResult{Scenes: scenes, Total: total, DetailErrors: derrs, ExpectScenes: true}, nil
 	})
 }
 
@@ -326,8 +324,13 @@ func (s *Scraper) runSinglePage(ctx context.Context, opts scraper.ListOpts, out 
 		return
 	}
 
-	scenes, derrs, hitKnown := s.fetchDetails(ctx, items, opts, out, now)
+	scenes, derrs := s.fetchDetails(ctx, items, opts, out, now)
+	hitKnown := false
 	for _, sc := range scenes {
+		if opts.Known(sc.SiteID, sc.ID) {
+			hitKnown = true
+			continue
+		}
 		res := scraper.Scene(sc)
 		if derr, ok := derrs[sc.ID]; ok {
 			res = scraper.SceneWithoutDetail(sc, derr)
@@ -365,10 +368,10 @@ func maxPageNum(body []byte) int {
 }
 
 // fetchDetails enriches each listing item from its detail page with a worker
-// pool. Known scenes are skipped before their detail request and left out of
-// the result; a scene whose detail failed is kept from its card and listed in
+// pool. Known scenes are skipped before their detail request and returned as
+// listing-only stubs; a scene whose detail failed is kept from its card and listed in
 // the error map.
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, out chan<- scraper.SceneResult, now time.Time) (scenes []models.Scene, derrs map[string]error, hitKnown bool) {
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, out chan<- scraper.SceneResult, now time.Time) (scenes []models.Scene, derrs map[string]error) {
 	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
 
@@ -382,7 +385,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			break
 		}
 		if opts.Known(s.cfg.SiteID, it.id) {
-			hitKnown = true
+			results[i] = s.toScene(it, detailData{}, now)
 			continue
 		}
 		wg.Add(1)
@@ -409,7 +412,16 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 				if ctx.Err() != nil {
 					return
 				}
-				errs[idx] = fmt.Errorf("detail %s: %w", item.id, err)
+				derr := fmt.Errorf("detail %s: %w", item.id, err)
+				if item.title == "" {
+					// Nothing worth storing without the detail page.
+					select {
+					case out <- scraper.Error(derr):
+					case <-ctx.Done():
+					}
+					return
+				}
+				errs[idx] = derr
 			} else {
 				d = parseDetail(body)
 				if d.dateErr != nil {
@@ -437,7 +449,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			derrs[sc.ID] = errs[i]
 		}
 	}
-	return scenes, derrs, hitKnown
+	return scenes, derrs
 }
 
 // sceneURL builds the detail-page URL for a scene id. Colette uses a trailing

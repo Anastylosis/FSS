@@ -362,7 +362,8 @@ func TestCrawl_repeatGuard(t *testing.T) {
 	if calls.Load() != 3 {
 		t.Errorf("listing calls = %d, want 3", calls.Load())
 	}
-	if !strings.Contains(warned.String(), "page 3 repeats") {
+	// Page 2 was a new page, so page 3 repeating it is a clamped end: quiet.
+	if warned.Len() != 0 {
 		t.Errorf("warning = %q", warned.String())
 	}
 }
@@ -388,7 +389,7 @@ func TestCrawl_expectScenesOnEmptyFirstPage(t *testing.T) {
 	for _, tc := range []struct {
 		expect, done bool
 		wantErr      bool
-	}{{true, false, true}, {false, false, false}, {true, true, false}} {
+	}{{true, false, true}, {false, false, false}, {true, true, true}, {false, true, false}} {
 		cfg := CrawlConfig[tcard]{
 			SiteID: "site",
 			CardID: func(c tcard) string { return c.id },
@@ -663,7 +664,10 @@ func TestCrawl_clampsPastEnd(t *testing.T) {
 		warn  bool
 	}{
 		{"previous page, flag", true, []CrawlPage[tcard]{{Cards: cards("1", "2"), Total: 4}, {Cards: cards("3", "4")}, {Cards: cards("3", "4")}}, 4, false},
-		{"previous page, no flag", false, []CrawlPage[tcard]{{Cards: cards("1", "2"), Total: 4}, {Cards: cards("3", "4")}, {Cards: cards("3", "4")}}, 4, true},
+		{"previous page, no flag", false, []CrawlPage[tcard]{{Cards: cards("1", "2"), Total: 4}, {Cards: cards("3", "4")}, {Cards: cards("3", "4")}}, 4, false},
+		{"page 2 repeats page 1, no flag", false, []CrawlPage[tcard]{{Cards: cards("1", "2")}, {Cards: cards("1", "2")}}, 2, true},
+		{"older page, no flag", false, []CrawlPage[tcard]{{Cards: cards("1", "2")}, {Cards: cards("3", "4")}, {Cards: cards("1", "2")}}, 4, true},
+		{"one keyed page before the repeat, no flag", false, []CrawlPage[tcard]{{Raw: 2}, {Cards: cards("1", "2")}, {Cards: cards("1", "2")}}, 2, true},
 		{"older page, flag", true, []CrawlPage[tcard]{{Cards: cards("1", "2")}, {Cards: cards("3", "4")}, {Cards: cards("1", "2")}}, 4, true},
 		{"one-page listing, flag", true, []CrawlPage[tcard]{{Cards: cards("1", "2")}, {Cards: cards("1", "2")}}, 2, false},
 	} {

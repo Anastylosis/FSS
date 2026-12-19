@@ -91,7 +91,7 @@ func (s *Scraper) runListing(ctx context.Context, studioURL string, opts scraper
 			if page == 1 {
 				total = parseMaxPage(body) * cards
 			}
-			return scraper.CrawlPage[listingScene]{Cards: scenes, Raw: cards, Total: total, Done: cards < pageSize}, nil
+			return scraper.CrawlPage[listingScene]{Cards: scenes, Raw: cards, Total: total, Done: cards < pageSize, ExpectScenes: true}, nil
 		},
 		CardID: func(ls listingScene) string { return ls.id },
 		Detail: func(ctx context.Context, ls listingScene) (models.Scene, error) {
@@ -103,6 +103,10 @@ func (s *Scraper) runListing(ctx context.Context, studioURL string, opts scraper
 func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	now := time.Now().UTC()
 
+	// The first request takes the run's pacer slot, as Crawl's page 1 does.
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
 	body, err := s.fetchPage(ctx, studioURL)
 	if err != nil {
 		select {

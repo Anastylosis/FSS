@@ -111,3 +111,76 @@ func TestFailedDetailKeepsMarkedScene(t *testing.T) {
 		t.Errorf("scenes = %d, want 4", scenes)
 	}
 }
+
+// A listing that answers 404 past its end is a finished walk when the last
+// page was short.
+func TestNotFoundAfterShortPageEndsQuietly(t *testing.T) {
+	f := newFake(t)
+	old := f.srv.Config.Handler
+	f.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/categories/") && r.URL.Path > "/categories/movies_2_d.html" {
+			http.NotFound(w, r)
+			return
+		}
+		old.ServeHTTP(w, r)
+	})
+	got := collect(t, f, scraper.ListOpts{})
+	scenes := 0
+	for _, r := range got {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			t.Errorf("unexpected error: %v", r.Err)
+		}
+	}
+	if scenes != 4 {
+		t.Errorf("scenes = %d, want 4", scenes)
+	}
+}
+
+func TestNotFoundAfterFullPageStaysAnError(t *testing.T) {
+	f := newFake(t)
+	old := f.srv.Config.Handler
+	f.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/categories/movies_2_d.html" {
+			http.NotFound(w, r)
+			return
+		}
+		old.ServeHTTP(w, r)
+	})
+	errs := 0
+	for _, r := range collect(t, f, scraper.ListOpts{}) {
+		if r.Kind == scraper.KindError {
+			errs++
+		}
+	}
+	if errs != 1 {
+		t.Errorf("errors = %d, want 1", errs)
+	}
+}
+
+func TestRoundTripKnownScenesOnly(t *testing.T) {
+	f := newFake(t)
+	known := map[scraper.SceneKey]bool{}
+	for _, r := range collect(t, f, scraper.ListOpts{}) {
+		if r.Kind == scraper.KindScene {
+			known[scraper.SceneKey{SiteID: r.Scene.SiteID, ID: r.Scene.ID}] = true
+		}
+	}
+	f.details = nil
+	scenes, errs, stopped := 0, 0, 0
+	for _, r := range collect(t, f, scraper.ListOpts{KnownScenes: known}) {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			errs++
+		case scraper.KindStoppedEarly:
+			stopped++
+		}
+	}
+	if scenes != 0 || errs != 0 || stopped != 1 || len(f.details) != 0 {
+		t.Errorf("second run: %d scenes, %d errors, %d stopped, %d detail requests", scenes, errs, stopped, len(f.details))
+	}
+}

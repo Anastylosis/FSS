@@ -130,6 +130,24 @@ func AbsentError(url string, err error) error {
 	return &ScrapeError{Kind: FailureAbsent, URL: url, Err: err}
 }
 
+// NonFatal marks err as a problem reported beside a complete scene rather than
+// one that cost the scene its data: a detail page that was read but held, say,
+// a date that would not parse. [Crawl] sends the scene unmarked and then err as
+// a separate [Error]. The wrapper is transparent: its message is err's, and
+// errors.Is, errors.As and [Classify] see err, so a [ParseError] stays a parse
+// error. NonFatal(nil) is nil.
+func NonFatal(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &nonFatalError{err: err}
+}
+
+type nonFatalError struct{ err error }
+
+func (e *nonFatalError) Error() string { return e.err.Error() }
+func (e *nonFatalError) Unwrap() error { return e.err }
+
 // kinded is implemented by errors that classify themselves. httpx.StatusError
 // does, which is how an HTTP status reaches this package: httpx imports scraper
 // for debug logging, so the dependency cannot run the other way and the check

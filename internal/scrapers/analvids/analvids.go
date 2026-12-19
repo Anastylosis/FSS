@@ -196,6 +196,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	paginateOpts := opts
 	if !dateSorted {
 		paginateOpts.KnownIDs = nil
+		paginateOpts.KnownScenes = nil
 	}
 
 	scraper.Paginate(ctx, paginateOpts, "analvids", out, func(ctx context.Context, page int) (scraper.PageResult, error) {

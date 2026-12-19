@@ -85,7 +85,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}, nil
 		},
 		Detail: func(ctx context.Context, item listingItem) (models.Scene, error) {
-			return s.fetchDetail(ctx, item, studioURL, out)
+			return s.fetchDetail(ctx, item, studioURL)
 		},
 	})
 }
@@ -252,8 +252,10 @@ var (
 )
 
 // fetchDetail returns the listing-only scene with the error when the detail
-// page cannot be fetched.
-func (s *Scraper) fetchDetail(ctx context.Context, item listingItem, studioURL string, out chan<- scraper.SceneResult) (models.Scene, error) {
+// page cannot be fetched, and a complete scene beside a NonFatal error when a
+// date does not parse. A card with no title is not worth keeping without its
+// detail page.
+func (s *Scraper) fetchDetail(ctx context.Context, item listingItem, studioURL string) (models.Scene, error) {
 	scene := models.Scene{
 		ID:        item.id,
 		SiteID:    siteID,
@@ -264,15 +266,16 @@ func (s *Scraper) fetchDetail(ctx context.Context, item listingItem, studioURL s
 		Studio:    item.studio,
 		ScrapedAt: time.Now().UTC(),
 	}
-	if scene.Title == "" {
-		scene.Title = item.id
-	}
 	scene.AddPrice(models.PriceSnapshot{Date: scene.ScrapedAt, IsFree: true})
-	setDate(ctx, &scene, item.date, out)
+	dateErr := setDate(&scene, item.date)
 
 	body, err := s.fetchPage(ctx, item.url)
 	if err != nil {
-		return scene, fmt.Errorf("detail %s: %w", item.id, err)
+		err = fmt.Errorf("detail %s: %w", item.id, err)
+		if scene.Title == "" {
+			return models.Scene{}, err
+		}
+		return scene, err
 	}
 
 	var info detailInfo
@@ -293,26 +296,33 @@ func (s *Scraper) fetchDetail(ctx context.Context, item listingItem, studioURL s
 	if info.studio != "" {
 		scene.Studio = info.studio
 	}
-	if info.date != "" {
-		setDate(ctx, &scene, info.date, out)
+	if hasDigit(info.date) {
+		if err := setDate(&scene, info.date); err != nil {
+			dateErr = err
+		} else {
+			dateErr = nil
+		}
 	}
-	return scene, nil
+	if scene.Title == "" {
+		scene.Title = item.id
+	}
+	return scene, scraper.NonFatal(dateErr)
 }
 
-// setDate leaves scene.Date alone and reports a date that does not parse.
-func setDate(ctx context.Context, scene *models.Scene, dateStr string, out chan<- scraper.SceneResult) {
+func hasDigit(s string) bool { return strings.ContainsAny(s, "0123456789") }
+
+// setDate leaves scene.Date alone and returns the error for a date that does
+// not parse.
+func setDate(scene *models.Scene, dateStr string) error {
 	if dateStr == "" {
-		return
+		return nil
 	}
 	t, err := time.Parse("2006-01-02", dateStr)
 	if err != nil {
-		select {
-		case out <- scraper.Error(scraper.ParseError(scene.URL, fmt.Errorf("date %q: %w", dateStr, err))):
-		case <-ctx.Done():
-		}
-		return
+		return scraper.ParseError(scene.URL, fmt.Errorf("date %q: %w", dateStr, err))
 	}
 	scene.Date = t.UTC()
+	return nil
 }
 
 func parseCensoredDetail(body []byte) detailInfo {

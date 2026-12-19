@@ -127,7 +127,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				if !s.sendScene(ctx, item, studioURL, now, out) {
+				if !s.sendSceneSafe(ctx, item, studioURL, now, out) {
 					return
 				}
 			}
@@ -153,6 +153,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		case <-ctx.Done():
 		}
 	}
+}
+
+// sendSceneSafe is sendScene with a panic turned into an Error, since pool
+// workers are outside scraper.Go's recovery.
+func (s *Scraper) sendSceneSafe(ctx context.Context, item listingItem, studioURL string, now time.Time, out chan<- scraper.SceneResult) (ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			scraper.Debugf(1, "tainster: panic on %s: %v", item.id, r)
+			ok = true
+			select {
+			case out <- scraper.Error(scraper.ParseError(item.path, fmt.Errorf("panic: %v", r))):
+			case <-ctx.Done():
+				ok = false
+			}
+		}
+	}()
+	return s.sendScene(ctx, item, studioURL, now, out)
 }
 
 // sendScene fetches one card's detail page and sends the scene, reporting
@@ -266,6 +283,7 @@ func (s *Scraper) expandSeriesChannel(ctx context.Context, seriesSlug string, op
 // many known cards it skipped and false if the walk ended on an error.
 func (s *Scraper) walkPath(ctx context.Context, basePath string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listingItem, seen map[string]bool, estimate bool) (skipped int, ok bool) {
 	prevKey := ""
+	empty, pagerLast := 0, 0
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
 			return skipped, false
@@ -275,8 +293,12 @@ func (s *Scraper) walkPath(ctx context.Context, basePath string, opts scraper.Li
 		if err != nil {
 			var se *httpx.StatusError
 			if page > 1 && errors.As(err, &se) && se.StatusCode == http.StatusNotFound {
-				scraper.Debugf(1, "tainster: listing %s page %d: 404, stopping pagination", basePath, page)
-				return skipped, true
+				if pagerLast >= page {
+					err = fmt.Errorf("the pager promised %d pages: %w", pagerLast, err)
+				} else {
+					scraper.Debugf(1, "tainster: listing %s page %d: 404, stopping pagination", basePath, page)
+					return skipped, true
+				}
 			}
 			select {
 			case out <- scraper.Error(fmt.Errorf("listing %s page %d: %w", basePath, page, err)):
@@ -286,6 +308,21 @@ func (s *Scraper) walkPath(ctx context.Context, basePath string, opts scraper.Li
 		}
 		if lp.raw == 0 {
 			return skipped, true
+		}
+		pagerLast = max(pagerLast, lp.lastPage)
+
+		// Cards that all fail to parse leave no IDs for the repeat guard.
+		if len(lp.items) == 0 {
+			empty++
+			if empty >= 3 {
+				select {
+				case out <- scraper.Error(scraper.ParseError(pageURL, fmt.Errorf("%d pages in a row held cards but none could be parsed", empty))):
+				case <-ctx.Done():
+				}
+				return skipped, false
+			}
+		} else {
+			empty = 0
 		}
 
 		// Several paths would need a first page each; one path's pager is enough.
@@ -312,6 +349,11 @@ func (s *Scraper) walkPath(ctx context.Context, basePath string, opts scraper.Li
 		known := 0
 		for _, it := range lp.items {
 			if seen[it.id] {
+				// Listed in another sub-channel already: still a stored scene
+				// ending this path's walk.
+				if opts.Known("tainster", it.id) {
+					known++
+				}
 				continue
 			}
 			seen[it.id] = true

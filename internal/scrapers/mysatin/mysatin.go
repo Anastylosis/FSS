@@ -94,7 +94,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	s.fetchDetails(ctx, studioURL, opts, out, func(emit func(setRef) bool) {
 		if m := modelURLRe.FindStringSubmatch(studioURL); m != nil {
 			scraper.Debugf(1, "%s: scraping model page %s", s.cfg.SiteID, m[1])
-			s.collectModels(ctx, []string{m[1]}, map[string]bool{}, opts, out, emit)
+			s.collectModels(ctx, []string{m[1]}, map[string]bool{}, true, opts, out, emit)
 		} else {
 			scraper.Debugf(1, "%s: scraping full catalogue", s.cfg.SiteID)
 			s.collectCatalogue(ctx, opts, out, emit)
@@ -136,11 +136,7 @@ func (s *Scraper) collectCatalogue(ctx context.Context, opts scraper.ListOpts, o
 	stopped := false
 
 	for page := 1; ; page++ {
-		paced := paceFirst(ctx, opts)
-		if page > 1 {
-			paced = scraper.Pace(ctx, opts.Delay)
-		}
-		if !paced {
+		if page == 1 && !paceFirst(ctx, opts) || page > 1 && !scraper.Pace(ctx, opts.Delay) {
 			return
 		}
 		pageURL := s.base + updatesPath(page)
@@ -201,21 +197,27 @@ func (s *Scraper) collectCatalogue(ctx context.Context, opts scraper.ListOpts, o
 		return
 	}
 	scraper.Debugf(1, "%s: walking %d model profiles", s.cfg.SiteID, len(slugs))
-	s.collectModels(ctx, slugs, seen, opts, out, emit)
+	s.collectModels(ctx, slugs, seen, false, opts, out, emit)
 }
 
-func (s *Scraper) collectModels(ctx context.Context, slugs []string, seen map[string]bool, opts scraper.ListOpts, out chan<- scraper.SceneResult, emit func(setRef) bool) {
-	for i, slug := range slugs {
-		paced := scraper.Pace(ctx, opts.Delay)
-		if i == 0 && len(seen) == 0 {
-			paced = paceFirst(ctx, opts)
+// collectModels walks model profiles; first marks that none of the run's
+// requests has been made yet. It reports StoppedEarly when it skipped a stored
+// set and every profile it asked for loaded.
+func (s *Scraper) collectModels(ctx context.Context, slugs []string, seen map[string]bool, first bool, opts scraper.ListOpts, out chan<- scraper.SceneResult, emit func(setRef) bool) {
+	skipped, failed := 0, false
+	defer func() {
+		if skipped > 0 && !failed && ctx.Err() == nil {
+			send(ctx, out, scraper.StoppedEarly())
 		}
-		if !paced {
+	}()
+	for i, slug := range slugs {
+		if i == 0 && first && !paceFirst(ctx, opts) || (i > 0 || !first) && !scraper.Pace(ctx, opts.Delay) {
 			return
 		}
 		pageURL := s.base + "/models/" + slug
 		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
+			failed = true
 			if !send(ctx, out, scraper.Error(fmt.Errorf("model %s: %w", slug, err))) {
 				return
 			}
@@ -223,12 +225,17 @@ func (s *Scraper) collectModels(ctx context.Context, slugs []string, seen map[st
 		}
 		sets := parseModelSets(body)
 		if len(sets) == 0 && len(blocks(body, modelSetRe)) > 0 {
+			failed = true
 			if !send(ctx, out, scraper.Error(scraper.ParseError(pageURL, fmt.Errorf("model %s lists sets that no longer parse", slug)))) {
 				return
 			}
 		}
 		for _, it := range sets {
-			if seen[it.id] || opts.Known(s.cfg.SiteID, it.id) {
+			if seen[it.id] {
+				continue
+			}
+			if opts.Known(s.cfg.SiteID, it.id) {
+				skipped++
 				continue
 			}
 			seen[it.id] = true

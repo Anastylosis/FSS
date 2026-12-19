@@ -42,9 +42,20 @@ type Scraper struct {
 	// be exercised offline.
 	base string
 
-	rosterOnce sync.Once
-	roster     map[string]bool
-	rosterErr  error
+	// rosterMu guards roster, which holds only a complete (or genuinely
+	// absent) model index: a failed fetch is retried by the next run.
+	rosterMu sync.Mutex
+	roster   map[string]bool
+}
+
+// runState is one run's bookkeeping, shared by its sections: whether a request
+// has gone out yet (the first is not paced, every later one is) and the model
+// index as this run loaded it.
+type runState struct {
+	requested    bool
+	rosterLoaded bool
+	roster       map[string]bool
+	rosterErr    error
 }
 
 func New() *Scraper {
@@ -94,16 +105,17 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
+	st := &runState{}
 	if m := modelRe.FindStringSubmatch(studioURL); m != nil {
 		scraper.Debugf(1, "belamionline: scraping model page (ModelID=%s)", m[1])
-		s.runModel(ctx, studioURL, opts, out)
+		s.runModelState(ctx, studioURL, opts, out, st)
 		return
 	}
 
 	sec := detectSection(studioURL)
 	if sec != nil {
 		scraper.Debugf(1, "belamionline: scraping section %s", sec.name)
-		s.runSection(ctx, studioURL, opts, out, *sec, nil)
+		s.runSectionState(ctx, studioURL, opts, out, *sec, nil, st)
 		return
 	}
 
@@ -119,7 +131,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return
 		}
 		scraper.Debugf(1, "belamionline: starting section %s", sec.name)
-		s.runSection(ctx, studioURL, opts, out, sec, &running)
+		s.runSectionState(ctx, studioURL, opts, out, sec, &running, st)
 	}
 }
 
@@ -149,15 +161,22 @@ func detectSection(u string) *section {
 // own total is added to it and the sum is reported, rather than each section
 // announcing a total that replaces the previous section's.
 func (s *Scraper) runSection(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, sec section, running *int) {
+	s.runSectionState(ctx, studioURL, opts, out, sec, running, &runState{})
+}
+
+func (s *Scraper) runSectionState(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, sec section, running *int, st *runState) {
 	now := time.Now().UTC()
-	roster := s.loadRoster(ctx, opts.Delay)
-	rosterErr := s.rosterErr
+	roster, rosterErr := s.rosterFor(ctx, st, opts.Delay)
 	maxPage, unparsed := 0, 0
 	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		pageURL := s.origin() + "/" + sec.page
 		if page > 1 {
 			pageURL += "?page=" + strconv.Itoa(page)
 		}
+		if page == 1 && st.requested && !scraper.Pace(ctx, opts.Delay) {
+			return scraper.PageResult{Done: true}, nil
+		}
+		st.requested = true
 		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
 			return scraper.PageResult{}, err
@@ -188,7 +207,9 @@ func (s *Scraper) runSection(ctx context.Context, studioURL string, opts scraper
 		var detailErrs map[string]error
 		for i, item := range items {
 			scenes[i] = toScene(studioURL, item, now, roster)
-			reportBadDate(ctx, out, scenes[i].URL, item)
+			if !opts.Known(siteID, scenes[i].ID) {
+				reportBadDate(ctx, out, scenes[i].URL, item)
+			}
 			if rosterErr != nil {
 				if detailErrs == nil {
 					detailErrs = map[string]error{}
@@ -211,11 +232,16 @@ func (s *Scraper) runSection(ctx context.Context, studioURL string, opts scraper
 }
 
 func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	s.runModelState(ctx, studioURL, opts, out, &runState{})
+}
+
+func (s *Scraper) runModelState(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, st *runState) {
 	m := modelRe.FindStringSubmatch(studioURL)
 	if m == nil {
 		return
 	}
 	pageURL := s.origin() + "/modelsindex.aspx?ModelID=" + m[1]
+	st.requested = true
 	body, err := s.fetchPage(ctx, pageURL)
 	if err != nil {
 		select {
@@ -239,7 +265,7 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.L
 	// stopping at a known scene saves no request and drops the rest of the
 	// model's catalogue. Skip and continue.
 	now := time.Now().UTC()
-	roster := s.loadRoster(ctx, opts.Delay)
+	roster, rosterErr := s.rosterFor(ctx, st, opts.Delay)
 	skipped := 0
 	for _, item := range items {
 		scene := toScene(studioURL, item, now, roster)
@@ -249,8 +275,8 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.L
 		}
 		reportBadDate(ctx, out, scene.URL, item)
 		res := scraper.Scene(scene)
-		if s.rosterErr != nil {
-			res = scraper.SceneWithoutDetail(scene, s.rosterErr)
+		if rosterErr != nil {
+			res = scraper.SceneWithoutDetail(scene, rosterErr)
 		}
 		select {
 		case out <- res:
@@ -436,56 +462,88 @@ var modelLabelRe = lazyre.New(`<span class="label">([^<]*)</span>`)
 // clamps and re-serves it, so the walk also stops when a page adds no name.
 const maxRosterPages = 60
 
-// loadRoster walks the model index once per run and returns the set of names
-// it publishes, lowercased, each under both its full spelling and its first
-// name — the index lists "Alan Cartier" while scene labels credit "Alan".
+// loadRoster returns the model index, walking it only when no earlier run
+// stored a complete one.
 func (s *Scraper) loadRoster(ctx context.Context, delay time.Duration) map[string]bool {
-	s.rosterOnce.Do(func() {
-		names := map[string]bool{}
-		for page := 1; page <= maxRosterPages; page++ {
-			if ctx.Err() != nil {
-				break
-			}
-			if page > 1 && !scraper.Pace(ctx, delay) {
-				return
-			}
-			pageURL := s.origin() + "/models.aspx"
-			if page > 1 {
-				pageURL += "?page=" + strconv.Itoa(page)
-			}
-			body, err := s.fetchPage(ctx, pageURL)
-			if err != nil {
-				scraper.Debugf(1, "%s: model index page %d: %v", siteID, page, err)
-				// A missing index page means the site has no roster to read,
-				// not that a fetch failed; every other failure is reported.
-				var se *httpx.StatusError
-				absent := errors.As(err, &se) && se.StatusCode == http.StatusNotFound
-				if ctx.Err() == nil && !absent {
-					s.rosterErr = fmt.Errorf("model index page %d: %w", page, err)
+	roster, _ := s.rosterFor(ctx, &runState{}, delay)
+	return roster
+}
+
+// rosterFor loads the model index once per run. A failed or interrupted walk is
+// reported to this run (its scenes are marked) but never cached: the scraper is
+// a process-wide singleton, so caching it would mark every later run too.
+func (s *Scraper) rosterFor(ctx context.Context, st *runState, delay time.Duration) (map[string]bool, error) {
+	if st.rosterLoaded {
+		return st.roster, st.rosterErr
+	}
+	st.rosterLoaded = true
+	s.rosterMu.Lock()
+	defer s.rosterMu.Unlock()
+	if s.roster != nil {
+		st.roster = s.roster
+		return st.roster, nil
+	}
+	names, complete, err := s.walkRoster(ctx, st, delay)
+	if complete {
+		s.roster = names
+	}
+	st.roster, st.rosterErr = names, err
+	return names, err
+}
+
+// walkRoster walks the model index and returns the set of names it publishes,
+// lowercased, each under both its full spelling and its first name: the index
+// lists "Alan Cartier" while scene labels credit "Alan". complete is false when
+// the walk was cut short.
+func (s *Scraper) walkRoster(ctx context.Context, st *runState, delay time.Duration) (names map[string]bool, complete bool, rosterErr error) {
+	names = map[string]bool{}
+	complete = true
+	for page := 1; page <= maxRosterPages; page++ {
+		if ctx.Err() != nil {
+			return names, false, nil
+		}
+		if st.requested && !scraper.Pace(ctx, delay) {
+			return names, false, nil
+		}
+		st.requested = true
+		pageURL := s.origin() + "/models.aspx"
+		if page > 1 {
+			pageURL += "?page=" + strconv.Itoa(page)
+		}
+		body, err := s.fetchPage(ctx, pageURL)
+		if err != nil {
+			scraper.Debugf(1, "%s: model index page %d: %v", siteID, page, err)
+			// A missing index page means the site has no roster to read,
+			// not that a fetch failed; every other failure is reported.
+			var se *httpx.StatusError
+			absent := errors.As(err, &se) && se.StatusCode == http.StatusNotFound
+			if !absent {
+				complete = false
+				if ctx.Err() == nil {
+					rosterErr = fmt.Errorf("model index page %d: %w", page, err)
 				}
-				break
 			}
-			added := 0
-			for _, m := range modelLabelRe.FindAllStringSubmatch(string(body), -1) {
-				full := strings.Join(strings.Fields(html.UnescapeString(m[1])), " ")
-				if full == "" {
-					continue
-				}
-				for _, key := range []string{strings.ToLower(full), strings.ToLower(strings.Fields(full)[0])} {
-					if !names[key] {
-						names[key] = true
-						added++
-					}
-				}
+			break
+		}
+		added := 0
+		for _, m := range modelLabelRe.FindAllStringSubmatch(string(body), -1) {
+			full := strings.Join(strings.Fields(html.UnescapeString(m[1])), " ")
+			if full == "" {
+				continue
 			}
-			if added == 0 {
-				break
+			for _, key := range []string{strings.ToLower(full), strings.ToLower(strings.Fields(full)[0])} {
+				if !names[key] {
+					names[key] = true
+					added++
+				}
 			}
 		}
-		scraper.Debugf(1, "%s: %d model names in the roster", siteID, len(names))
-		s.roster = names
-	})
-	return s.roster
+		if added == 0 {
+			break
+		}
+	}
+	scraper.Debugf(1, "%s: %d model names in the roster", siteID, len(names))
+	return names, complete, rosterErr
 }
 
 func toScene(studioURL string, item listItem, now time.Time, roster map[string]bool) models.Scene {

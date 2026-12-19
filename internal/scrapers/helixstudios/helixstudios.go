@@ -385,7 +385,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 		items := parseListing(body)
 		if len(items) == 0 {
-			return scraper.PageResult{}, nil
+			return scraper.PageResult{ExpectScenes: listPath == s.cfg.ListPath}, nil
 		}
 
 		total := 0
@@ -394,17 +394,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			total = maxPageNum(body) * len(items)
 		}
 
-		scenes, derrs, hitKnown := s.fetchDetails(ctx, items, studioName, opts, now)
-		if hitKnown {
-			// Known scenes are dropped here, so Paginate cannot see them and
-			// the walk is ended and reported from this page.
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-		}
+		// Known cards come back as stubs for Paginate to drop and report.
+		scenes, derrs := s.fetchDetails(ctx, items, studioName, opts, now)
 		return scraper.PageResult{
-			Scenes: scenes, Total: total, Done: hitKnown, DetailErrors: derrs,
+			Scenes: scenes, Total: total, DetailErrors: derrs,
 			// Only the unfiltered catalogue is never empty.
 			ExpectScenes: listPath == s.cfg.ListPath,
 		}, nil
@@ -422,10 +415,10 @@ func maxPageNum(body []byte) int {
 }
 
 // fetchDetails enriches each listing item from its detail page with a worker
-// pool. Known scenes are skipped before their detail request and left out of
-// the result; a scene whose detail failed is kept from its card and listed in
+// pool. Known scenes are skipped before their detail request and returned as
+// listing-only stubs for Paginate to drop; a scene whose detail failed is kept from its card and listed in
 // the error map.
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, studioName string, opts scraper.ListOpts, now time.Time) (scenes []models.Scene, derrs map[string]error, hitKnown bool) {
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, studioName string, opts scraper.ListOpts, now time.Time) (scenes []models.Scene, derrs map[string]error) {
 	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
 
@@ -439,7 +432,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, studioName
 			break
 		}
 		if opts.Known(s.cfg.SiteID, it.id) {
-			hitKnown = true
+			results[i] = s.toScene(it, detailData{}, studioName, now)
 			continue
 		}
 		wg.Add(1)
@@ -487,7 +480,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, studioName
 			derrs[sc.ID] = errs[i]
 		}
 	}
-	return scenes, derrs, hitKnown
+	return scenes, derrs
 }
 
 func (s *Scraper) toScene(it listItem, d detailData, studioName string, now time.Time) models.Scene {

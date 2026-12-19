@@ -81,7 +81,7 @@ type detail struct {
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	now := time.Now().UTC()
 
-	tags, err := s.fetchTags(ctx)
+	tags, err := s.fetchTags(ctx, opts)
 	if err != nil {
 		select {
 		case out <- scraper.Error(err):
@@ -121,18 +121,25 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 			applyDetail(&sc, d)
 			if dateErr != nil && sc.Date.IsZero() {
-				return sc, scraper.ParseError(w.Link, dateErr)
+				return sc, scraper.NonFatal(scraper.ParseError(w.Link, dateErr))
 			}
 			return sc, nil
 		},
 	})
 }
 
-func (s *Scraper) fetchTags(ctx context.Context) (map[int]string, error) {
+func (s *Scraper) fetchTags(ctx context.Context, opts scraper.ListOpts) (map[int]string, error) {
 	tags := map[int]string{}
 	for page := 1; ; page++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		// The run's first request takes its slot without waiting, so Crawl's
+		// page 1 is spaced from it.
+		if p := scraper.PacerFrom(ctx); page == 1 && p != nil {
+			p.Wait(ctx)
+		} else if page > 1 && !scraper.Pace(ctx, opts.Delay) {
+			return nil, ctx.Err()
 		}
 		u := fmt.Sprintf("%s/?rest_route=/wp/v2/tags&per_page=100&page=%d&_fields=id,name", siteBase, page)
 		var batch []struct {

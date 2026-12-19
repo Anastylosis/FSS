@@ -154,16 +154,52 @@ func parseListingPage(body []byte) []sceneItem {
 	return items
 }
 
-// listingItems parses a listing page. Cards that were found but none of which
-// parsed mean the markup changed, which is an error and not an empty page.
+// unusableCards is how many cards a page held when none of them parsed, which
+// means the markup changed or the cards are not videos, and 0 otherwise.
+func unusableCards(body []byte, items []sceneItem) int {
+	if len(items) > 0 {
+		return 0
+	}
+	return len(cardStartRe.FindAllIndex(body, -1))
+}
+
+// listingItems parses a page that is walked on its own (a model or DVD page):
+// cards that were found but none of which parsed are an error, not an empty
+// page.
 func listingItems(pageURL string, body []byte) ([]sceneItem, error) {
 	items := parseListingPage(body)
-	if len(items) == 0 {
-		if n := len(cardStartRe.FindAllIndex(body, -1)); n > 0 {
-			return nil, scraper.ParseError(pageURL, fmt.Errorf("%d cards on the page, none could be parsed", n))
-		}
+	if n := unusableCards(body, items); n > 0 {
+		return nil, scraper.ParseError(pageURL, fmt.Errorf("%d cards on the page, none could be parsed", n))
 	}
 	return items, nil
+}
+
+// maxUnusablePages is how many pages in a row of a walk may hold cards none of
+// which parse before the walk gives up with a parse error.
+const maxUnusablePages = 3
+
+// unusableRun counts consecutive pages of a walk whose cards all failed to
+// parse; a page with a usable card resets it.
+type unusableRun int
+
+func (u *unusableRun) hit(pageURL string, cards int) error {
+	*u++
+	if int(*u) >= maxUnusablePages {
+		return scraper.ParseError(pageURL, fmt.Errorf("%d pages in a row with cards but none could be parsed (%d on this one)", *u, cards))
+	}
+	return nil
+}
+
+// freshItems drops the stored scenes, so a date problem is reported only for
+// a scene that is actually emitted.
+func (s *Scraper) freshItems(opts scraper.ListOpts, items []sceneItem) []sceneItem {
+	fresh := make([]sceneItem, 0, len(items))
+	for _, it := range items {
+		if !opts.Known(s.cfg.ID, it.id) {
+			fresh = append(fresh, it)
+		}
+	}
+	return fresh
 }
 
 func sendDateErrors(ctx context.Context, out chan<- scraper.SceneResult, items []sceneItem) bool {
@@ -296,7 +332,7 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, studioURL string, opts s
 	case <-ctx.Done():
 		return
 	}
-	if !sendDateErrors(ctx, out, scenes) {
+	if !sendDateErrors(ctx, out, s.freshItems(opts, scenes)) {
 		return
 	}
 
@@ -322,6 +358,7 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, studioURL string, opts s
 }
 
 func (s *Scraper) scrapeListingPages(ctx context.Context, studioURL string, lc listingConfig, opts scraper.ListOpts, out chan<- scraper.SceneResult, now time.Time) {
+	var unusable unusableRun
 	scraper.Paginate(ctx, opts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		pageURL := lc.pageURL(s.cfg.SiteBase, page)
 
@@ -330,11 +367,18 @@ func (s *Scraper) scrapeListingPages(ctx context.Context, studioURL string, lc l
 			return scraper.PageResult{}, err
 		}
 
-		items, err := listingItems(pageURL, body)
-		if err != nil {
-			return scraper.PageResult{}, err
+		items := parseListingPage(body)
+		if n := unusableCards(body, items); n > 0 {
+			if page == 1 && lc.mode == modeFullCatalog {
+				return scraper.PageResult{}, scraper.ParseError(pageURL, fmt.Errorf("%d cards on the page, none could be parsed", n))
+			}
+			if err := unusable.hit(pageURL, n); err != nil {
+				return scraper.PageResult{}, err
+			}
+			return scraper.PageResult{Continue: true}, nil
 		}
-		if !sendDateErrors(ctx, out, items) {
+		unusable = 0
+		if !sendDateErrors(ctx, out, s.freshItems(opts, items)) {
 			return scraper.PageResult{}, ctx.Err()
 		}
 
@@ -457,8 +501,15 @@ func (s *Scraper) scrapeDVDListing(ctx context.Context, studioURL string, opts s
 	// that an incremental DVD run always walks the whole list.
 	walkOpts := opts
 	walkOpts.KnownIDs = nil
+	walkOpts.KnownScenes = nil
 	seen := make(map[string]bool)
 	skipped := 0
+	var unusable unusableRun
+	failed := false
+	fail := func(err error) (scraper.PageResult, error) {
+		failed = true
+		return scraper.PageResult{}, err
+	}
 
 	scraper.Paginate(ctx, walkOpts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		idx := page - 1
@@ -468,42 +519,57 @@ func (s *Scraper) scrapeDVDListing(ctx context.Context, studioURL string, opts s
 
 		body, err := s.fetchPage(ctx, allDVDs[idx])
 		if err != nil {
-			return scraper.PageResult{}, fmt.Errorf("dvd %s: %w", allDVDs[idx], err)
+			return fail(fmt.Errorf("dvd %s: %w", allDVDs[idx], err))
 		}
 
-		items, err := listingItems(allDVDs[idx], body)
-		if err != nil {
-			return scraper.PageResult{}, err
+		done := idx >= len(allDVDs)-1
+		items := parseListingPage(body)
+		if n := unusableCards(body, items); n > 0 {
+			if err := unusable.hit(allDVDs[idx], n); err != nil {
+				return fail(err)
+			}
+			return scraper.PageResult{Continue: true, Done: done}, nil
 		}
-		if !sendDateErrors(ctx, out, items) {
-			return scraper.PageResult{}, ctx.Err()
-		}
+		unusable = 0
 
-		scenes := make([]models.Scene, 0, len(items))
+		var fresh []sceneItem
 		for _, item := range items {
 			if seen[item.id] {
 				continue
 			}
+			seen[item.id] = true
 			if opts.Known(s.cfg.ID, item.id) {
-				seen[item.id] = true
 				skipped++
 				continue
 			}
-			seen[item.id] = true
-			scenes = append(scenes, item.toScene(s.cfg.ID, s.cfg.SiteBase, studioURL, s.cfg.Studio, now))
+			fresh = append(fresh, item)
+		}
+		if !sendDateErrors(ctx, out, fresh) {
+			return fail(ctx.Err())
+		}
+		scenes := make([]models.Scene, len(fresh))
+		for i, item := range fresh {
+			scenes[i] = item.toScene(s.cfg.ID, s.cfg.SiteBase, studioURL, s.cfg.Studio, now)
 		}
 
+		total := 0
+		if page == 1 {
+			total = len(items) * len(allDVDs)
+		}
 		return scraper.PageResult{
 			Scenes: scenes,
+			Total:  total,
 			// Fixed walk over the DVD list: an empty, photo-only or
 			// wholly-known DVD must not abort the walk — only exhausting the
 			// list (Done) ends it.
 			Continue: true,
-			Done:     idx >= len(allDVDs)-1,
+			Done:     done,
 		}, nil
 	})
 
-	if skipped > 0 {
+	// A truncated DVD list or a failed walk did not see every disc, so it cannot
+	// claim to have reached the stored scenes.
+	if skipped > 0 && listErr == nil && !failed {
 		scraper.Debugf(1, "%s: skipped %d already-stored DVD scene(s)", s.cfg.ID, skipped)
 		select {
 		case out <- scraper.StoppedEarly():

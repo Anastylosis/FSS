@@ -289,16 +289,22 @@ func (l *leakyScraper) ListScenes(_ context.Context, _ string, _ scraper.ListOpt
 // bareSendScraper sends without a select, so after cancel it parks on
 // `out <-` until someone reads. Draining after cancel rescues it; that is the
 // leak AssertCancellable must report.
-type bareSendScraper struct{}
+type bareSendScraper struct {
+	buffer int
+	work   time.Duration // ctx-ignoring work before each send
+}
 
 func (bareSendScraper) ID() string             { return "baresend" }
 func (bareSendScraper) Patterns() []string     { return []string{"baresend.test"} }
 func (bareSendScraper) MatchesURL(string) bool { return true }
-func (bareSendScraper) ListScenes(_ context.Context, _ string, _ scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	out := make(chan scraper.SceneResult)
+func (b bareSendScraper) ListScenes(_ context.Context, _ string, _ scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+	out := make(chan scraper.SceneResult, b.buffer)
 	go func() {
 		defer close(out)
 		for i := range 3 {
+			if i > 0 {
+				time.Sleep(b.work)
+			}
 			out <- scraper.Scene(models.Scene{ID: strconv.Itoa(i)})
 		}
 	}()
@@ -306,7 +312,10 @@ func (bareSendScraper) ListScenes(_ context.Context, _ string, _ scraper.ListOpt
 }
 
 // goodScraper exits promptly once its context is cancelled.
-type goodScraper struct{ buffer int }
+type goodScraper struct {
+	buffer int
+	work   time.Duration // ctx-ignoring work before each send
+}
 
 func (goodScraper) ID() string             { return "good" }
 func (goodScraper) Patterns() []string     { return []string{"good.test"} }
@@ -316,6 +325,9 @@ func (g goodScraper) ListScenes(ctx context.Context, _ string, _ scraper.ListOpt
 	go func() {
 		defer close(out)
 		for i := 0; ; i++ {
+			if i > 0 {
+				time.Sleep(g.work)
+			}
 			select {
 			case out <- scraper.Scene(models.Scene{ID: strconv.Itoa(i)}):
 			case <-ctx.Done():
@@ -383,18 +395,45 @@ func runAssertCancellable(t *testing.T, s scraper.StudioScraper) *fakeTB {
 }
 
 func TestAssertCancellablePassesForACancellableScraper(t *testing.T) {
-	for _, buffer := range []int{0, 4} {
-		if fake := runAssertCancellable(t, goodScraper{buffer: buffer}); fake.Failed() || fake.skipped {
-			t.Errorf("buffer %d: AssertCancellable failed or skipped a well-behaved scraper: %v", buffer, fake.msgs)
-		}
+	if fake := runAssertCancellable(t, goodScraper{}); fake.Failed() || fake.skipped {
+		t.Errorf("AssertCancellable failed or skipped a well-behaved scraper: %v", fake.msgs)
 	}
 }
 
 func TestAssertCancellableCatchesAnUnguardedSend(t *testing.T) {
-	fake := runAssertCancellable(t, bareSendScraper{})
-	if !fake.failedWith("arrived after cancellation") {
-		t.Errorf("AssertCancellable did not report the bare send after cancel: failed=%v skipped=%v %v",
-			fake.failed, fake.skipped, fake.msgs)
+	for i := range 5 {
+		fake := runAssertCancellable(t, bareSendScraper{})
+		if !fake.failedWith("still being sent after cancellation") {
+			t.Errorf("run %d: AssertCancellable did not report the bare send after cancel: failed=%v skipped=%v %v",
+				i, fake.failed, fake.skipped, fake.msgs)
+		}
+	}
+}
+
+func TestAssertCancellableRejectsABufferedChannel(t *testing.T) {
+	for _, s := range []scraper.StudioScraper{goodScraper{buffer: 4}, bareSendScraper{buffer: 16}} {
+		if fake := runAssertCancellable(t, s); !fake.failedWith("unbuffered") {
+			t.Errorf("%s: buffered channel not rejected: failed=%v skipped=%v %v", s.ID(), fake.failed, fake.skipped, fake.msgs)
+		}
+	}
+}
+
+// A guarded scraper doing work that ignores ctx between sends, longer than the
+// quiet period, then reaches a guarded send: it must never fail.
+func TestAssertCancellablePassesAGuardedScraperThatIsSlow(t *testing.T) {
+	for i := range 20 {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
+			if fake := runAssertCancellable(t, goodScraper{work: 400 * time.Millisecond}); fake.Failed() || fake.skipped {
+				t.Errorf("a slow but guarded scraper failed: failed=%v skipped=%v %v", fake.failed, fake.skipped, fake.msgs)
+			}
+		})
+	}
+}
+
+func TestAssertCancellableCatchesABareSendAfterSlowWork(t *testing.T) {
+	if fake := runAssertCancellable(t, bareSendScraper{work: 400 * time.Millisecond}); !fake.failedWith("still being sent after cancellation") {
+		t.Errorf("late bare send not reported: failed=%v skipped=%v %v", fake.failed, fake.skipped, fake.msgs)
 	}
 }
 

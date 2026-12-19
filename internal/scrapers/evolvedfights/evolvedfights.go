@@ -7,7 +7,6 @@ package evolvedfights
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -105,28 +104,24 @@ func (s *Scraper) crawl(ctx context.Context, opts scraper.ListOpts, out chan<- s
 			}, nil
 		},
 		Detail: func(ctx context.Context, c card) (models.Scene, error) {
-			sc, err := s.toScene(ctx, c, now)
-			if err == nil && sc.Date.IsZero() {
-				select {
-				case out <- scraper.Error(scraper.ParseError(c.url, errNoDate)):
-				case <-ctx.Done():
-				}
+			sc, bad, err := s.toScene(ctx, c, now)
+			if err == nil && bad != "" {
+				err = scraper.NonFatal(scraper.ParseError(c.url, fmt.Errorf("unparsable release date %q", bad)))
 			}
 			return sc, err
 		},
 	})
 }
 
-var errNoDate = errors.New("no parsable release date on the detail page")
-
 func (s *Scraper) listingURL(page int) string {
 	return fmt.Sprintf("%s/categories/%s_%d_%s.html", s.base, s.cfg.Listing, page, s.cfg.Sort)
 }
 
 // toScene returns the listing-only scene together with the error when the
-// detail page cannot be fetched.
-func (s *Scraper) toScene(ctx context.Context, c card, now time.Time) (models.Scene, error) {
-	sc := models.Scene{
+// detail page cannot be fetched, and the date text when one was present but
+// would not parse.
+func (s *Scraper) toScene(ctx context.Context, c card, now time.Time) (sc models.Scene, badDate string, err error) {
+	sc = models.Scene{
 		ID:         c.id,
 		SiteID:     s.cfg.SiteID,
 		StudioURL:  s.cfg.Base,
@@ -139,14 +134,16 @@ func (s *Scraper) toScene(ctx context.Context, c card, now time.Time) (models.Sc
 	}
 	body, err := s.get(ctx, s.rebase(c.url))
 	if err != nil {
-		return sc, fmt.Errorf("detail %s: %w", c.url, err)
+		return sc, "", fmt.Errorf("detail %s: %w", c.url, err)
 	}
 	if d := parseDetailDate(body); !d.IsZero() {
 		sc.Date = d
+	} else {
+		badDate = unparsableDate(body)
 	}
 	sc.Duration = parseDetailDuration(body)
 	sc.Description = parseDetailDescription(body)
-	return sc, nil
+	return sc, badDate, nil
 }
 
 func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
@@ -245,6 +242,15 @@ func parseDetailDate(body []byte) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// unparsableDate returns the date text the detail page carries when it does
+// not parse; a page with no date at all is not an error.
+func unparsableDate(body []byte) string {
+	if m := dateRe.FindStringSubmatch(videoInfoBlock(body)); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 func parseDetailDuration(body []byte) int {
