@@ -252,14 +252,18 @@ ch, err := s.ListScenes(ctx, studioURL, opts)
 ```
 
 With that in place `Delay` is the run's request spacing regardless of
-`Workers`. A zero delay yields a `Pacer` that never blocks. `Paginate` claims a
-slot for page 1 without waiting, so page 2 waits a full `Delay` after page 1
-starts, as it does without a `Pacer`. `Crawl` waits for its page-1 slot on the
-`Pacer` instead, which costs nothing on a fresh `Pacer` and keeps the spacing when
-a scraper runs several `Crawl` walks in a row; without a `Pacer` page 1 is not
-delayed. It also stops when a page repeats any of
+`Workers`. A zero delay yields a `Pacer` that never blocks. `Paginate` and `Crawl`
+both wait for their page-1 slot on the `Pacer`, which costs nothing on a fresh
+`Pacer` and keeps the spacing when the scraper made a request before the walk (a
+roster, an index, a token) or runs several walks in a row; without a `Pacer` page
+1 is not delayed. So a scraper must not pace a walk's page 1 itself when a `Pacer`
+is on the context, or that page waits two slots. A request made before the walk
+should take its own slot (`if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx)`),
+which is free as the run's first request and makes page 1 wait one slot after it.
+Both also stop when a page repeats any of
 the last eight pages (a CMS that echoes or cycles), not just the previous one,
-and then writes a `[warn]` line to stderr naming the scraper and the page. The
+and then write a `[warn]` line to stderr naming the scraper and the page (`Crawl`
+ends quietly on a clamping listing; see below). The
 walk is still reported complete: the warning is the only sign.
 
 ## Reading Results
@@ -355,7 +359,15 @@ result whose `Scene.DetailMissing` is true and whose `Err` is the failure. Class
 traversal incomplete, but the scene is kept. A consumer that ignores `Err` on a
 `KindScene` result loses only the warning. Scrapers walking pages with `scraper.Paginate`
 set `PageResult.DetailErrors` (scene ID to error) instead, and `Paginate` sends those
-scenes with `SceneWithoutDetail`.
+scenes with `SceneWithoutDetail`. An entry wrapped in `scraper.NonFatal` means the
+opposite: the scene is complete despite the error (a date that would not parse), so
+`Paginate` sends it unmarked, then the error as its own `Error` result, as `Crawl` does.
+
+What counts as non-fatal, in both helpers: an error whose single-error unwrap chain
+(`Unwrap() error`, as `fmt.Errorf` with one `%w` builds) reaches a `NonFatal` wrapper. A
+join (`errors.Join`, or `fmt.Errorf` with several `%w`) counts only when every error in
+it does, so `errors.Join(detailErr, scraper.NonFatal(badDate))` is a real detail
+failure and the scene is marked; a join of `NonFatal` errors alone is non-fatal.
 
 Use it only for a failed fetch of that one scene's page; a failure that could have cost
 other scenes (a listing page, a batch call) is a plain `scraper.Error`. `DetailMissing` is
@@ -372,7 +384,9 @@ sent as `page 1: parse: ...` (a `ParseError`, so the traversal is incomplete) an
 ends. `ExpectScenes` wins over `Done`: callbacks usually compute `Done` from the item count,
 which an empty page satisfies, so `Done` cannot mean "the site says it is empty". Page 1 counts as empty only when the callback returned no
 scenes at all: a page of scenes that are all in `KnownIDs` is not empty. Only page 1 reads
-the field.
+the field. A page cut short because the context ended (the run was cancelled mid-request)
+is not reported: an empty result then says nothing about the markup. `Crawl` applies the
+same check to every error it builds from an empty or unparsable page.
 
 The signal is the callback's, not something `Paginate` works out from the URL: a model, tag,
 DVD or storefront page can be empty, and so can a listing the operator filtered. Leave the field
@@ -451,7 +465,8 @@ What `Crawl` does, so the callbacks need not:
   read but its date would not parse) is returned wrapped in `scraper.NonFatal(err)`: the
   scene is sent unmarked, then the error as its own `Error` result, with or without
   `DropOnDetailError`. The wrapper is transparent, so `errors.Is`/`As` and `Classify` see
-  the inner error and a `ParseError` stays a parse error.
+  the inner error and a `ParseError` stays a parse error. A join holding any ordinary
+  error is a real failure; see [Scenes without their detail page](#scenes-without-their-detail-page).
 - **The end of the walk.** A page with no raw cards ends it (`Raw` counts the cards before
   parsing and filtering, so a page that filtered to nothing does not), as do `Done`,
   `MaxPages` and a listing error. So does a repeat, with `Paginate`'s rule: a page whose
@@ -460,10 +475,15 @@ What `Crawl` does, so the callbacks need not:
   mixed differently, is no repeat and the walk goes on. A page identical to the immediately
   previous one, after the walk has seen two different pages, ends it quietly (a debug line
   only): the site honoured the page number, so it is answering a past-the-end page with its
-  last page. The second page repeating the first looks the same as a site ignoring the page
-  number, so it prints a `[warn]` line unless the scraper sets `ClampsPastEnd`, which
-  declares that even a one-page listing clamps. A repeat of an older page (A,B,A) always
-  warns. `Paginate` keeps its own rule: every repeat warns. `Total` plays no part.
+  last page. A site that stops honouring the page number part way, or caps anonymous
+  pagination, looks the same, so the listing's own count decides: when a page reported a
+  `Total` and the distinct cards handled so far fall short of it by more than the largest
+  page seen (totals are often pager estimates that overshoot by up to a page), the repeat
+  prints the `[warn]` line instead. The second page repeating the first looks the same as a
+  site ignoring the page number, so it always warns. `ClampsPastEnd` is the scraper stating
+  that a repeat of the previous page is the listing's end: it never warns, a one-page
+  listing and a short count included. A repeat of an older page (A,B,A) always warns.
+  `Paginate` keeps its own rule: every repeat warns.
 - **Cards that stop parsing.** A page with raw cards but no usable card is walked past, but
   several such pages in a row end the walk with a `ParseError` ("pages in a row held cards
   but none could be parsed"): the card wrapper still matches and the card parser no longer

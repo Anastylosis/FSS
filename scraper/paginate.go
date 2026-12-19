@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Anastylosis/FSS/models"
 )
@@ -67,7 +66,10 @@ type PageResult struct {
 	Continue bool
 	// DetailErrors holds, by scene ID, why a scene in Scenes was built
 	// without its detail page. Paginate sends each such scene with
-	// [SceneWithoutDetail] instead of [Scene].
+	// [SceneWithoutDetail] instead of [Scene]. An entry that is [NonFatal]
+	// (by NonFatal's rule for wrapped and joined errors) instead reports a
+	// problem beside a complete scene: the scene goes out unmarked with
+	// [Scene], followed by the error as a separate [Error], as in [Crawl].
 	DetailErrors map[string]error
 	// ExpectScenes marks a listing that cannot legitimately be empty, such as
 	// a studio's full catalogue. When page 1 returns no Scenes with
@@ -100,7 +102,13 @@ func knownScene(opts ListOpts, sc models.Scene) bool {
 // loop, unless PageResult.Continue is set — see PageResult.Continue for
 // pages that yield zero scenes but are not the end of the listing. An empty
 // page 1 is an error only when the callback sets PageResult.ExpectScenes, and
-// then whether or not it also sets Done.
+// then whether or not it also sets Done, and not when ctx ended while the
+// page was being fetched.
+//
+// Page 1 waits for the run's pacer only if the pacer has already handed out a
+// slot (a request before the walk, or an earlier walk), so it keeps its
+// spacing from that request; on a fresh pacer, and without a pacer on ctx, it
+// is not delayed. Later pages wait through [Pace].
 //
 // A scene is known, and skipped, when [ListOpts.Known] reports its own
 // SiteID and ID: with KnownScenes set that map alone decides, so a scene
@@ -135,7 +143,9 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 			return
 		}
 		if page == 1 {
-			PacerFrom(ctx).reserve(time.Now())
+			if p := PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+				return
+			}
 		} else if !Pace(ctx, opts.Delay) {
 			return
 		}
@@ -154,7 +164,8 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 		// going (a page that filtered to zero, or a fixed-list walk with an
 		// empty element). Such callbacks signal the true end via Done.
 		if len(result.Scenes) == 0 && !result.Continue {
-			if page == 1 && result.ExpectScenes {
+			// A page cut short by cancel is not evidence of changed markup.
+			if page == 1 && result.ExpectScenes && ctx.Err() == nil {
 				select {
 				case out <- Error(fmt.Errorf("page %d: %w", page, ParseError("", errEmptyFirstPage))):
 				case <-ctx.Done():
@@ -201,13 +212,25 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 				continue
 			}
 			res := Scene(sc)
+			var report error
 			if derr, ok := result.DetailErrors[sc.ID]; ok {
-				res = SceneWithoutDetail(sc, derr)
+				if isNonFatal(derr) {
+					report = nonFatalReport(derr)
+				} else {
+					res = SceneWithoutDetail(sc, derr)
+				}
 			}
 			select {
 			case out <- res:
 			case <-ctx.Done():
 				return
+			}
+			if report != nil {
+				select {
+				case out <- Error(report):
+				case <-ctx.Done():
+					return
+				}
 			}
 		}
 		if hitKnown {

@@ -717,8 +717,11 @@ func TestCrawl_pagesWithNoUsableCardEndTheWalk(t *testing.T) {
 			t.Errorf("%s: results %+v, want error %v", tc.name, got, tc.wantErr)
 			continue
 		}
-		if tc.wantErr && Classify(got[len(got)-1].Err) != FailureParse {
-			t.Errorf("%s: error %v, want a parse error", tc.name, got[len(got)-1].Err)
+		// The walk's error may arrive before a worker's scene.
+		for _, r := range got {
+			if tc.wantErr && r.Kind == KindError && Classify(r.Err) != FailureParse {
+				t.Errorf("%s: error %v, want a parse error", tc.name, r.Err)
+			}
 		}
 	}
 }

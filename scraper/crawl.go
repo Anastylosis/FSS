@@ -2,7 +2,6 @@ package scraper
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"runtime/debug"
 	"sync"
@@ -24,7 +23,9 @@ type CrawlPage[C any] struct {
 	// len(Cards) is read as len(Cards).
 	Raw int
 	// Total is the listing's scene count, for progress; zero if unknown. Only
-	// the first nonzero value counts.
+	// the first nonzero value counts. It is also the evidence for a quiet end
+	// on a repeated page (see [CrawlConfig.ClampsPastEnd]): a walk that has
+	// handled more than a page's worth of cards fewer than Total warns.
 	Total int
 	// Done marks the last page.
 	Done bool
@@ -59,6 +60,7 @@ type CrawlConfig[C any] struct {
 	// with no ID sends the error alone. An error wrapped with [NonFatal] says
 	// the scene is complete despite it (a field that would not parse): Crawl
 	// sends the scene unmarked, then the error, even with DropOnDetailError.
+	// [NonFatal] says which wrapped and joined errors count.
 	Detail func(ctx context.Context, card C) (models.Scene, error)
 	// NoRequest, when set, reports that Detail makes no request for this card
 	// (a site without detail pages, a card without a link). Crawl then calls
@@ -75,13 +77,18 @@ type CrawlConfig[C any] struct {
 	// card is the last.
 	EndOnAllKnownPage bool
 	// ClampsPastEnd declares that the listing answers page numbers past its end
-	// with its last page again, even when it has a single page. A page
-	// identical to the immediately preceding one ends the walk quietly once
-	// the walk has seen two different pages, flag or not: the site honoured the
-	// page number, so it is clamping. Only the second page repeating the
-	// first is ambiguous, since a site ignoring the page number looks the same;
-	// that warns unless this is set. A repeat of an older page (A,B,A) always
-	// warns.
+	// with its last page again, even when it has a single page: a page
+	// identical to the immediately preceding one is then always the quiet end.
+	//
+	// Without it, that repeat after two different pages is also a quiet end,
+	// unless the listing reported a [CrawlPage.Total] and the distinct cards
+	// handled so far fall short of it by more than one page's worth (the
+	// largest page seen; totals are often pager estimates that overshoot by up
+	// to a page). A site that stops honouring the page number part way, or caps
+	// anonymous pagination, looks like a clamp, and that shortfall is what
+	// tells them apart, so it warns. The second page repeating the first
+	// always warns without the flag, since nothing shows the site honours the
+	// page number. A repeat of an older page (A,B,A) always warns.
 	ClampsPastEnd bool
 }
 
@@ -99,8 +106,9 @@ type CrawlConfig[C any] struct {
 // EndOnAllKnownPage), after too many pages in a row with no usable card (see
 // [CrawlPage.Raw]), and on a page whose ordered card IDs equal one of the
 // last few pages', as in Paginate. That repeat is a warning, except a repeat
-// of the previous page after two different pages, or on the second page with
-// [CrawlConfig.ClampsPastEnd] set, which is a clamped listing's end. Scenes
+// of the previous page with [CrawlConfig.ClampsPastEnd] set, or after two
+// different pages when no reported [CrawlPage.Total] says more than a page of
+// cards is still missing: that is a clamped listing's end. Scenes
 // are sent as their detail fetch completes, so with more than one worker they
 // do not keep listing order.
 //
@@ -169,6 +177,7 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 	keyed := 0
 	expect := false
 	empty := 0
+	total, pageSize := 0, 0
 	var recent recentPages
 	seen := map[string]bool{}
 	for page := 1; ; page++ {
@@ -202,9 +211,14 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 		if page == 1 {
 			expect = res.ExpectScenes
 		}
+		if total == 0 {
+			total = max(res.Total, 0)
+		}
 		raw := max(res.Raw, len(res.Cards))
+		pageSize = max(pageSize, raw)
 		if raw == 0 {
-			if expect && len(seen) == 0 {
+			// A page cut short by cancel is not evidence of changed markup.
+			if expect && len(seen) == 0 && ctx.Err() == nil {
 				fail(fmt.Errorf("page %d: %w", page, ParseError("", errEmptyFirstPage)))
 			}
 			return skipped, failed
@@ -213,6 +227,9 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 		if len(res.Cards) == 0 {
 			empty++
 			if empty >= maxEmptyPages {
+				if ctx.Err() != nil {
+					return skipped, failed
+				}
 				fail(fmt.Errorf("page %d: %w", page, ParseError("", fmt.Errorf("%d pages in a row held cards but none could be parsed", empty))))
 				return skipped, failed
 			}
@@ -227,7 +244,8 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 			prevKey = key
 			keyed++
 			if recent.repeats(key) {
-				if key == last && (before >= 2 || cfg.ClampsPastEnd) {
+				short := total > 0 && len(seen)+pageSize < total
+				if key == last && (cfg.ClampsPastEnd || before >= 2 && !short) {
 					Debugf(1, "%s: page %d repeats the previous page, the listing's end", cfg.SiteID, page)
 					return skipped, failed
 				}
@@ -273,7 +291,7 @@ func crawlWalk[C any](ctx context.Context, opts ListOpts, out chan<- SceneResult
 			return skipped, failed
 		}
 		if res.Done {
-			if expect && len(seen) == 0 {
+			if expect && len(seen) == 0 && ctx.Err() == nil {
 				fail(fmt.Errorf("page %d: %w", page, ParseError("", errEmptyFirstPage)))
 			}
 			return skipped, failed
@@ -303,18 +321,14 @@ func crawlDetail[C any](ctx context.Context, opts ListOpts, out chan<- SceneResu
 	if ctx.Err() != nil {
 		return false
 	}
-	var nf *nonFatalError
 	switch {
 	case err == nil:
 		return send(Scene(sc))
-	case errors.As(err, &nf):
-		if outer, ok := err.(*nonFatalError); ok { //nolint:errorlint // strips only an outermost wrapper
-			err = outer.err
-		}
+	case isNonFatal(err):
 		if sc.ID != "" && !send(Scene(sc)) {
 			return false
 		}
-		return send(Error(err))
+		return send(Error(nonFatalReport(err)))
 	case sc.ID != "" && !cfg.DropOnDetailError:
 		return send(SceneWithoutDetail(sc, err))
 	default:

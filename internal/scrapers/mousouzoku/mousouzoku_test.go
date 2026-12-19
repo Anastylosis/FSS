@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -348,6 +350,51 @@ func TestFetchDetailsNeverLeavesZeroValueResults(t *testing.T) {
 		if r.err == nil && r.scene.ID == "" {
 			t.Errorf("result %d is a zero value: err is nil and Scene.ID is empty, so the "+
 				"consumer would append an empty scene to the store", i)
+		}
+	}
+}
+
+// With the run's pacer every request is one slot after the previous one: the
+// date archive, each date walk's page 1 and the details.
+func TestRequestsAreOneSlotApartOnThePacer(t *testing.T) {
+	const delay = 100 * time.Millisecond
+	var mu sync.Mutex
+	var paths []string
+	var times []time.Time
+	inner := newTestServer(
+		fixtureDateArchive,
+		map[string]string{"/works/list/date/20260505/": fixtureDateListing},
+		map[string]string{"/works/detail/fjin140/": fixtureDetail1, "/works/detail/ydns009/": fixtureDetail2},
+	)
+	defer inner.Close()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		times = append(times, time.Now())
+		mu.Unlock()
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), baseURL: ts.URL}
+	ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
+	start := time.Now()
+	ch, err := s.ListScenes(ctx, ts.URL+"/works/", scraper.ListOpts{Delay: delay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	collect(ch)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(times) < 5 {
+		t.Fatalf("only %d requests: %v", len(times), paths)
+	}
+	if first := times[0].Sub(start); first > delay/2 {
+		t.Errorf("first request delayed %v", first)
+	}
+	for i := 1; i < len(times); i++ {
+		if gap := times[i].Sub(times[i-1]); gap < delay*9/10 || gap > delay*8/5 {
+			t.Errorf("request %d (%s) followed request %d by %v, want one slot (%v)", i, paths[i], i-1, gap, delay)
 		}
 	}
 }
