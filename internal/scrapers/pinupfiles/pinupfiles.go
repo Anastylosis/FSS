@@ -92,7 +92,7 @@ func (s *Scraper) scrapePaginated(ctx context.Context, opts scraper.ListOpts, ou
 		}
 
 		if len(cardRe.FindAll(body, -1)) == 0 {
-			return scraper.PageResult{Done: true}, nil
+			return scraper.PageResult{Done: true, ExpectScenes: page == 1}, nil
 		}
 		items := parseListingPage(body)
 		if len(items) == 0 {
@@ -111,6 +111,12 @@ func (s *Scraper) scrapePaginated(ctx context.Context, opts scraper.ListOpts, ou
 
 		fresh, known := s.splitKnown(items, opts, seen)
 		skipped += known
+		// A listing that echoes a page carries a next link forever; a page
+		// adding no card the walk has not met ends it.
+		if len(fresh) == 0 && known == 0 {
+			scraper.Debugf(1, "pinupfiles: page %d added no new card, stopping", page)
+			return scraper.PageResult{Done: true}, nil
+		}
 		scenes, detailErrs := s.fetchDetails(ctx, fresh, opts, now, out)
 		return scraper.PageResult{
 			Scenes:       scenes,
