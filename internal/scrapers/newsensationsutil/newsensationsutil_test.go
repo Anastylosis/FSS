@@ -457,7 +457,8 @@ func TestKnownIDs(t *testing.T) {
 
 // A category listing under the date sort keeps its early-stop; under the
 // alphabetical or popularity sorts a known ID says nothing about what follows,
-// so the whole listing is walked instead of being truncated.
+// so the whole listing is walked instead of being truncated, and the
+// stored scene is still not fetched again.
 func TestCategorySortGatesKnownIDs(t *testing.T) {
 	cases := []struct {
 		sort        string
@@ -465,8 +466,8 @@ func TestCategorySortGatesKnownIDs(t *testing.T) {
 		wantStopped bool
 	}{
 		{"d", 2, true},
-		{"n", 3, false},
-		{"p", 3, false},
+		{"n", 2, false},
+		{"p", 2, false},
 	}
 	for _, c := range cases {
 		t.Run(c.sort, func(t *testing.T) {

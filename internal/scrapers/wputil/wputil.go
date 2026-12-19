@@ -289,8 +289,8 @@ func RunWorkerPool(ctx context.Context, client *http.Client, headers map[string]
 
 // RunWorkerPoolByID is RunWorkerPool for scrapers whose scene ID is a function
 // of the page URL. listingID gives that ID, so a known scene is skipped
-// before its page is requested, and a page that fails to download still yields
-// a scene built from the URL (marked detailMissing). siteID is the SiteID the
+// before its page is requested. A page that fails to download sends only an
+// error: a sitemap entry gives no title, and it may not be a scene at all. siteID is the SiteID the
 // scenes are stored under. With a nil listingID it behaves as RunWorkerPool.
 func RunWorkerPoolByID(ctx context.Context, client *http.Client, headers map[string]string,
 	sitemapURLs []string, studioURL string, opts scraper.ListOpts,
@@ -402,17 +402,7 @@ func handleEntry(ctx context.Context, client *http.Client, headers map[string]st
 		if ctx.Err() != nil {
 			return false
 		}
-		if id == "" {
-			return send(ctx, out, scraper.Error(fetchErr))
-		}
-		return send(ctx, out, scraper.SceneWithoutDetail(models.Scene{
-			ID:        id,
-			SiteID:    siteID,
-			StudioURL: studioURL,
-			Title:     id,
-			URL:       entry.Loc,
-			ScrapedAt: time.Now().UTC(),
-		}, fetchErr))
+		return send(ctx, out, scraper.Error(fetchErr))
 	}
 
 	scene, skip, parseErr := parse(studioURL, entry.Loc, body, time.Now().UTC())

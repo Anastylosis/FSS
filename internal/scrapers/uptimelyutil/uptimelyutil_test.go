@@ -8,9 +8,12 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -794,7 +797,7 @@ func twoCardServer(detail func(w http.ResponseWriter, r *http.Request, code stri
 	}))
 }
 
-func TestFailedDetailKeepsTheListingScene(t *testing.T) {
+func TestFailedDetailIsAnErrorOnly(t *testing.T) {
 	ts := twoCardServer(func(w http.ResponseWriter, r *http.Request, code string) {
 		if code == "MIAD469" {
 			http.Error(w, "boom", http.StatusNotFound)
@@ -809,22 +812,18 @@ func TestFailedDetailKeepsTheListingScene(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var kept *scraper.SceneResult
-	n := 0
+	var scenes []string
+	errs := 0
 	for res := range ch {
-		if res.Kind == scraper.KindScene {
-			n++
-			if res.Scene.ID == "MIAD469" {
-				r := res
-				kept = &r
-			}
+		switch res.Kind {
+		case scraper.KindScene:
+			scenes = append(scenes, res.Scene.ID)
+		case scraper.KindError:
+			errs++
 		}
 	}
-	if n != 2 || kept == nil {
-		t.Fatalf("got %d scenes, want both cards kept", n)
-	}
-	if kept.Err == nil || !kept.Scene.DetailMissing || kept.Scene.Thumbnail != "/img/b.jpg" {
-		t.Errorf("failed-detail scene = %+v err=%v", kept.Scene, kept.Err)
+	if len(scenes) != 1 || scenes[0] != "MIAD491" || errs != 1 {
+		t.Errorf("scenes=%v errors=%d, want only MIAD491 and one error (a card has no title to store)", scenes, errs)
 	}
 }
 
@@ -901,5 +900,153 @@ func TestListingPastTheEndPageRepeatsStops(t *testing.T) {
 	}
 	if pages > 3 {
 		t.Errorf("walked %d pages of a clamped listing", pages)
+	}
+}
+
+func TestCatalogueDetailFailureIsAnErrorOnly(t *testing.T) {
+	ts, _ := catalogueServer(t)
+	defer ts.Close()
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/works/detail/AAA002" {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		ts.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer failing.Close()
+
+	s := &Scraper{cfg: testCfg, Client: failing.Client()}
+	ch, err := s.ListScenes(context.Background(), failing.URL+"/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, errs := 0, 0
+	for res := range ch {
+		switch res.Kind {
+		case scraper.KindScene:
+			scenes++
+			if res.Scene.Title == "" {
+				t.Errorf("scene %s stored without a title", res.Scene.ID)
+			}
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != 3 || errs != 1 {
+		t.Errorf("scenes=%d errors=%d, want 3 and 1", scenes, errs)
+	}
+}
+
+func TestCatalogueCancelEmitsNoPlaceholderScene(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/works/genre":
+			_, _ = fmt.Fprint(w, genreIndexHTML("10"))
+		case strings.HasPrefix(r.URL.Path, "/works/list/genre/"):
+			if r.URL.Query().Get("page") != "" {
+				_, _ = fmt.Fprint(w, listingPageHTML(nil, 0))
+				return
+			}
+			_, _ = fmt.Fprint(w, listingPageHTML([]listingItem{{code: "AAA001"}, {code: "AAA002"}, {code: "AAA003"}}, 0))
+		default:
+			cancel()
+			time.Sleep(50 * time.Millisecond)
+			http.Error(w, "late", http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+
+	s := &Scraper{cfg: testCfg, Client: srv.Client()}
+	ch, err := s.ListScenes(ctx, srv.URL+"/", scraper.ListOpts{Workers: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for res := range ch {
+		if res.Kind == scraper.KindScene {
+			t.Errorf("scene %q emitted after cancel", res.Scene.ID)
+		}
+	}
+}
+
+func TestUnfilteredListingIsExpectedFilteredViewMayBeEmpty(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, listingPageHTML(nil, 0))
+	}))
+	defer srv.Close()
+	for path, wantErr := range map[string]bool{
+		"/works/list/release":         true,
+		"/works/list/date/2011-01-01": false,
+		"/works/list/genre/9":         false,
+		"/works/list/series/9":        false,
+		"/actress/detail/100":         false,
+	} {
+		s := &Scraper{cfg: testCfg, Client: srv.Client()}
+		ch, _ := s.ListScenes(context.Background(), srv.URL+path, scraper.ListOpts{})
+		errs := 0
+		for res := range ch {
+			if res.Kind == scraper.KindError {
+				errs++
+			}
+		}
+		if (errs > 0) != wantErr {
+			t.Errorf("%s: errors=%d, want error=%v", path, errs, wantErr)
+		}
+	}
+}
+
+func TestKnownScenesRoundTripEveryMode(t *testing.T) {
+	cat, catHits := catalogueServer(t)
+	defer cat.Close()
+	var detail atomic.Int32
+	lst := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/works/detail/"):
+			detail.Add(1)
+			_, _ = fmt.Fprint(w, detailPageHTML(strings.TrimPrefix(r.URL.Path, "/works/detail/"), "T", "", nil, "", nil, "", 60, "2011-01-01"))
+		case r.URL.Query().Get("page") != "":
+			_, _ = fmt.Fprint(w, listingPageHTML(nil, 0))
+		default:
+			_, _ = fmt.Fprint(w, listingPageHTML([]listingItem{{code: "A1"}, {code: "A2"}}, 2))
+		}
+	}))
+	defer lst.Close()
+
+	modes := []struct {
+		name, url string
+		client    *http.Client
+		details   func() int
+	}{
+		{"catalogue", cat.URL + "/", cat.Client(), func() int {
+			return catHits.get("/works/detail/AAA001") + catHits.get("/works/detail/AAA002") + catHits.get("/works/detail/AAA003") + catHits.get("/works/detail/AAA004")
+		}},
+		{"release", lst.URL + "/works/list/release", lst.Client(), func() int { return int(detail.Load()) }},
+		{"genre", lst.URL + "/works/list/genre/9", lst.Client(), func() int { return int(detail.Load()) }},
+		{"actress", lst.URL + "/actress/detail/100", lst.Client(), func() int { return int(detail.Load()) }},
+	}
+	for _, m := range modes {
+		t.Run(m.name, func(t *testing.T) {
+			s := &Scraper{cfg: testCfg, Client: m.client}
+			collectRun := func(opts scraper.ListOpts) ([]models.Scene, bool) {
+				ch, err := s.ListScenes(context.Background(), m.url, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return testutil.CollectScenesWithStop(t, ch)
+			}
+			first, _ := collectRun(scraper.ListOpts{})
+			if len(first) == 0 {
+				t.Fatal("first run emitted nothing")
+			}
+			known := map[scraper.SceneKey]bool{}
+			for _, sc := range first {
+				known[scraper.SceneKey{SiteID: sc.SiteID, ID: sc.ID}] = true
+			}
+			before := m.details()
+			scenes, stopped := collectRun(scraper.ListOpts{KnownScenes: known})
+			if len(scenes) != 0 || !stopped || m.details() != before {
+				t.Errorf("scenes=%d stopped=%v detail requests=%d", len(scenes), stopped, m.details()-before)
+			}
+		})
 	}
 }

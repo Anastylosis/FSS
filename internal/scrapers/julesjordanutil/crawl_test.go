@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -116,7 +117,7 @@ func TestEmptyFirstPageIsAParseErrorOnlyForTheWholeCatalogue(t *testing.T) {
 	}
 }
 
-func TestDVDWalkAsksKnownBySiteIDAndKeepsFailedDetail(t *testing.T) {
+func TestDVDWalkAsksKnownBySiteIDAndDropsFailedDetail(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/dvds/dvds.html":
@@ -139,16 +140,80 @@ func TestDVDWalkAsksKnownBySiteIDAndKeepsFailedDetail(t *testing.T) {
 		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "test-jj", ID: "stored"}: true},
 		Delay:       time.Millisecond,
 	})
-	scenes, _, stopped := collectAll(t, ch)
-	if !stopped || len(scenes) != 2 {
-		t.Fatalf("scenes=%d stopped=%v, want 2 scenes (stored skipped, broken kept)", len(scenes), stopped)
+	scenes, errs, stopped := collectAll(t, ch)
+	if !stopped || len(scenes) != 1 || len(errs) != 1 {
+		t.Fatalf("scenes=%d errs=%v stopped=%v, want 1 scene, 1 error (broken has no title to keep), stopped", len(scenes), errs, stopped)
 	}
-	for _, r := range scenes {
-		if r.Scene.ID == "stored" {
-			t.Error("known scene was fetched")
-		}
-		if r.Scene.ID == "broken" && (!r.Scene.DetailMissing || r.Err == nil || r.Scene.Series != "D") {
-			t.Errorf("broken = %+v err=%v", r.Scene, r.Err)
-		}
+	if scenes[0].Scene.ID != "fine" {
+		t.Errorf("scene = %q, want fine (stored skipped, broken sent as an error only)", scenes[0].Scene.ID)
+	}
+}
+
+func TestClassicPagerIgnoresAnEarlierWidget(t *testing.T) {
+	body := []byte(`<div class="widget">Page 1 of 1</div><div class="page_totals">Page 2 of 40</div>`)
+	if got := extractMaxPageClassic(body); got != 40 {
+		t.Errorf("got %d, want 40", got)
+	}
+	// Without the pager's class the last match, below the cards, is used.
+	if got := extractMaxPageClassic([]byte(`Page 1 of 1 ... Page 3 of 9`)); got != 9 {
+		t.Errorf("got %d, want 9", got)
+	}
+}
+
+func TestDVDFirstRequestIsNotDelayed(t *testing.T) {
+	var first atomic.Int64
+	start := time.Now()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		first.CompareAndSwap(0, int64(time.Since(start)))
+		_, _ = fmt.Fprint(w, "<div>empty</div>")
+	}))
+	defer ts.Close()
+
+	s := newTestScraper(ts)
+	ch, _ := s.ListScenes(context.Background(), ts.URL+"/dvds/dvds.html", scraper.ListOpts{Delay: 400 * time.Millisecond})
+	collectAll(t, ch)
+	if d := time.Duration(first.Load()); d > 200*time.Millisecond {
+		t.Errorf("first request came after %v, want none of the delay", d)
+	}
+}
+
+func TestKnownScenesRoundTripEveryMode(t *testing.T) {
+	for name, path := range map[string]string{
+		"catalogue": "/categories/movies.html",
+		"category":  "/categories/other_1_d.html",
+		"model":     "/models/test-model.html",
+		"dvd":       "/dvds/dvds.html",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var details atomic.Int32
+			inner := newTestServer([][]int{{100, 200}})
+			defer inner.Close()
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, "/scenes/") {
+					details.Add(1)
+				}
+				inner.Config.Handler.ServeHTTP(w, r)
+			}))
+			defer ts.Close()
+			s := newTestScraper(ts)
+			run := func(opts scraper.ListOpts) ([]scraper.SceneResult, []error, bool) {
+				opts.Delay = time.Millisecond
+				ch, _ := s.ListScenes(context.Background(), ts.URL+path, opts)
+				return collectAll(t, ch)
+			}
+			first, errs, _ := run(scraper.ListOpts{})
+			if len(first) == 0 || len(errs) != 0 {
+				t.Fatalf("first run: %d scenes, errs %v", len(first), errs)
+			}
+			known := map[scraper.SceneKey]bool{}
+			for _, r := range first {
+				known[scraper.SceneKey{SiteID: r.Scene.SiteID, ID: r.Scene.ID}] = true
+			}
+			before := details.Load()
+			scenes, errs, stopped := run(scraper.ListOpts{KnownScenes: known})
+			if len(scenes) != 0 || len(errs) != 0 || !stopped || details.Load() != before {
+				t.Errorf("scenes=%d errs=%v stopped=%v detail requests=%d", len(scenes), errs, stopped, details.Load()-before)
+			}
+		})
 	}
 }

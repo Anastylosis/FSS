@@ -224,7 +224,7 @@ func (s *Scraper) fetchSitemap(ctx context.Context, studioURL string, opts scrap
 				added++
 			}
 		}
-		if page == 1 && added == 0 {
+		if len(scenes) == 0 {
 			return all, scraper.ParseError(smURL, errors.New("no entry carries a video ID"))
 		}
 		// A page with nothing new is a CMS clamping to its last page.

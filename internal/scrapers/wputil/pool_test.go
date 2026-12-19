@@ -108,17 +108,31 @@ func TestPoolKnownLookupUsesSceneSiteID(t *testing.T) {
 	}
 }
 
-func TestPoolByIDKeepsSceneWhenPageFails(t *testing.T) {
+func TestPoolByIDFailedPageIsAnErrorNotAScene(t *testing.T) {
 	srv, _ := poolServer(t, []string{"a", "bad"}, map[string]bool{"bad": true})
-	scenes, _ := collect(runPool(context.Background(), srv, scraper.ListOpts{}, true, poolParse))
-	var got *models.Scene
-	for i := range scenes {
-		if scenes[i].ID == "bad" {
-			got = &scenes[i]
-		}
+	scenes, rs := collect(runPool(context.Background(), srv, scraper.ListOpts{}, true, poolParse))
+	if len(scenes) != 1 || scenes[0].ID != "a" {
+		t.Fatalf("scenes = %+v, want only a", scenes)
 	}
-	if got == nil || !got.DetailMissing || got.URL == "" || got.SiteID != poolSite {
-		t.Fatalf("failed page not kept as a detailMissing scene: %+v", scenes)
+	if !hasKind(rs, scraper.KindError) {
+		t.Error("failed page sent no error")
+	}
+}
+
+func TestPoolByIDKnownScenesRoundTrip(t *testing.T) {
+	srv, hits := poolServer(t, []string{"a", "b"}, nil)
+	first, _ := collect(runPool(context.Background(), srv, scraper.ListOpts{}, true, poolParse))
+	known := map[scraper.SceneKey]bool{}
+	for _, sc := range first {
+		known[scraper.SceneKey{SiteID: sc.SiteID, ID: sc.ID}] = true
+	}
+	a, b := hits("a"), hits("b")
+	scenes, rs := collect(runPool(context.Background(), srv, scraper.ListOpts{KnownScenes: known}, true, poolParse))
+	if len(scenes) != 0 || !hasKind(rs, scraper.KindStoppedEarly) {
+		t.Errorf("second run: %d scenes, results %v", len(scenes), rs)
+	}
+	if hits("a") != a || hits("b") != b {
+		t.Error("known pages were fetched again")
 	}
 }
 

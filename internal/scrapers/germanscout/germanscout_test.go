@@ -1,9 +1,16 @@
 package germanscout
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -82,5 +89,71 @@ func TestParseSceneWithoutTitleIsAParseError(t *testing.T) {
 	}
 	if kind := scraper.Classify(err); kind != scraper.FailureParse {
 		t.Errorf("failure kind = %v, want FailureParse", kind)
+	}
+}
+
+func germanServer(t *testing.T, failEnglish bool) (*Scraper, func() int) {
+	t.Helper()
+	var hits atomic.Int32
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/post-sitemap.xml":
+			_, _ = fmt.Fprintf(w, `<urlset><url><loc>%[1]s/2019/03/17/gabi/</loc></url><url><loc>%[1]s/en/2019/03/17/gabi/</loc></url></urlset>`, srv.URL)
+		case strings.HasPrefix(r.URL.Path, "/en/") && failEnglish:
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			hits.Add(1)
+			_, _ = fmt.Fprint(w, scenePage)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := New()
+	s.client = srv.Client()
+	s.base = srv.URL
+	return s, func() int { return int(hits.Load()) }
+}
+
+func drain(t *testing.T, s *Scraper, opts scraper.ListOpts) (scenes []models.Scene, errs int, stopped bool) {
+	t.Helper()
+	ch, err := s.ListScenes(context.Background(), "https://www.german-scout.com/", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes = append(scenes, r.Scene)
+		case scraper.KindError:
+			errs++
+		case scraper.KindStoppedEarly:
+			stopped = true
+		}
+	}
+	return
+}
+
+func TestFailedEnglishMirrorIsNotAPhantomScene(t *testing.T) {
+	s, _ := germanServer(t, true)
+	scenes, errs, _ := drain(t, s, scraper.ListOpts{})
+	if len(scenes) != 1 || scenes[0].Title == scenes[0].ID {
+		t.Fatalf("scenes = %+v, want the one German post", scenes)
+	}
+	if errs != 1 {
+		t.Errorf("errors = %d, want 1 for the failed mirror", errs)
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	s, hits := germanServer(t, false)
+	first, _, _ := drain(t, s, scraper.ListOpts{})
+	known := map[scraper.SceneKey]bool{}
+	for _, sc := range first {
+		known[scraper.SceneKey{SiteID: sc.SiteID, ID: sc.ID}] = true
+	}
+	before := hits()
+	scenes, _, stopped := drain(t, s, scraper.ListOpts{KnownScenes: known})
+	if len(scenes) != 0 || !stopped || hits() != before {
+		t.Errorf("second run: %d scenes, stopped=%v, %d new page requests", len(scenes), stopped, hits()-before)
 	}
 }

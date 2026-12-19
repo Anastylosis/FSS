@@ -240,7 +240,10 @@ func (s *Scraper) sendDetail(ctx context.Context, opts scraper.ListOpts, studioU
 		return false
 	}
 	res := scraper.Scene(scene)
-	if err != nil {
+	switch {
+	case err != nil && scene.ID == "":
+		res = scraper.Error(err)
+	case err != nil:
 		res = scraper.SceneWithoutDetail(scene, err)
 	}
 	select {
@@ -255,7 +258,7 @@ func (s *Scraper) sendDetail(ctx context.Context, opts scraper.ListOpts, studioU
 func (s *Scraper) safeDetail(ctx context.Context, item workItem, studioURL string) (scene models.Scene, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			scene, err = s.listingScene(item, studioURL), fmt.Errorf("detail %s: panic: %v", item.slug, r)
+			scene, err = s.withoutDetail(s.listingScene(item, studioURL)), fmt.Errorf("detail %s: panic: %v", item.slug, r)
 		}
 	}()
 	return s.fetchDetail(ctx, item, studioURL)
@@ -283,7 +286,12 @@ func (s *Scraper) enqueueDVDPages(ctx context.Context, opts scraper.ListOpts, ou
 		if ctx.Err() != nil {
 			return
 		}
-		if !scraper.Pace(ctx, delay) {
+		// The run's first request takes its slot without waiting.
+		if page == 1 {
+			if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+				return
+			}
+		} else if !scraper.Pace(ctx, delay) {
 			return
 		}
 
@@ -458,13 +466,23 @@ func (s *Scraper) listingScene(item workItem, studioURL string) models.Scene {
 	}
 }
 
+// withoutDetail is the scene kept when the detail page fails: the listing's,
+// or nothing when the listing gave no title (the DVD walk), so only the error
+// is sent.
+func (s *Scraper) withoutDetail(scene models.Scene) models.Scene {
+	if scene.Title == "" {
+		return models.Scene{}
+	}
+	return scene
+}
+
 // fetchDetail returns the listing scene with the error when the page fails.
 func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL string) (models.Scene, error) {
 	scene := s.listingScene(item, studioURL)
 
 	body, err := s.fetchPage(ctx, item.url)
 	if err != nil {
-		return scene, fmt.Errorf("detail %s: %w", item.slug, err)
+		return s.withoutDetail(scene), fmt.Errorf("detail %s: %w", item.slug, err)
 	}
 
 	detail := s.parseDetail(body)
@@ -616,6 +634,9 @@ var (
 	classicTitleRe   = lazyre.New(`(?s)<a[^>]*href="[^"]*scenes/[^"]*_vids\.html"[^>]*>\s*([^<]+?)\s*</a>`)
 	classicDateRe    = lazyre.New(`class="[^"]*update_date[^"]*"[^>]*>[^<]*?(\d{2}/\d{2}/\d{4})`)
 	classicMaxPageRe = lazyre.New(`Page \d+ of (\d+)`)
+	// classicPagerRe is the listing's own pager, which a widget's "Page 1 of 1"
+	// elsewhere on the page must not shadow.
+	classicPagerRe = lazyre.New(`class="page_totals"[^>]*>\s*Page \d+ of (\d+)`)
 )
 
 func parseListingClassic(body []byte, base string) []workItem {
@@ -670,9 +691,14 @@ func parseListingClassic(body []byte, base string) []workItem {
 }
 
 func extractMaxPageClassic(body []byte) int {
-	m := classicMaxPageRe.FindSubmatch(body)
+	m := classicPagerRe.FindSubmatch(body)
 	if m == nil {
-		return 0
+		// The pager sits below the cards, so the last match is the listing's.
+		all := classicMaxPageRe.FindAllSubmatch(body, -1)
+		if len(all) == 0 {
+			return 0
+		}
+		m = all[len(all)-1]
 	}
 	n, _ := strconv.Atoi(string(m[1]))
 	return n

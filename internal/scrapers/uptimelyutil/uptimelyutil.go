@@ -67,7 +67,9 @@ func (s *Scraper) runListing(ctx context.Context, studioURL, baseURL string, opt
 	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listingItem]{
 		SiteID:  s.cfg.ID,
 		Workers: 4,
-		CardID:  func(it listingItem) string { return it.code },
+		// The CMS answers a page past the end with the last page again.
+		ClampsPastEnd: true,
+		CardID:        func(it listingItem) string { return it.code },
 		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listingItem], error) {
 			pageURL := buildPageURL(baseURL, page)
 			body, err := s.fetchPage(ctx, pageURL)
@@ -81,8 +83,9 @@ func (s *Scraper) runListing(ctx context.Context, studioURL, baseURL string, opt
 				Total: extractTotal(body),
 				// A first page with nothing on it is a template change or a
 				// URL that is not a listing; it must not read as a vanished
-				// catalogue.
-				ExpectScenes: true,
+				// catalogue. A date, genre, series or actress view can be
+				// legitimately empty, so only the unfiltered ones expect it.
+				ExpectScenes: unfilteredListingRe.MatchString(baseURL),
 			}, nil
 		},
 		Detail: func(ctx context.Context, item listingItem) (models.Scene, error) {
@@ -105,9 +108,12 @@ func (s *Scraper) runCatalogue(ctx context.Context, studioURL string, opts scrap
 					return
 				}
 				scene, err := s.fetchDetail(ctx, studioURL, item)
+				if ctx.Err() != nil {
+					return
+				}
 				res := scraper.Scene(scene)
 				if err != nil {
-					res = scraper.SceneWithoutDetail(scene, err)
+					res = scraper.Error(err)
 				}
 				select {
 				case out <- res:
@@ -255,6 +261,8 @@ var pageParamRe = lazyre.New(`[?&]page=\d+`)
 // else on a covered host — the apex, /top — is a request for the whole label.
 var listingPathRe = lazyre.New(`/(?:works/list/|works/detail/|actress/detail/)`)
 
+var unfilteredListingRe = lazyre.New(`/works/(?:list/release|detail/)`)
+
 var genreIDRe = lazyre.New(`works/list/genre/(\d+)`)
 
 func isCatalogueURL(u string) bool { return !listingPathRe.MatchString(u) }
@@ -372,13 +380,13 @@ var (
 	seriesLinkRe  = regexp.MustCompile(`href="[^"]*series/[^"]*"[^>]*>([^<]+)</a>`)
 )
 
-// fetchDetail returns the scene; on a failed request it returns the scene the
-// listing card alone gives, together with the error.
+// fetchDetail returns the scene; on a failed request it returns the error alone,
+// since the listing card carries no title worth storing.
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem) (models.Scene, error) {
 	detailURL := buildDetailURL(studioURL, item.code, s.cfg.Domain)
 	body, err := s.fetchPage(ctx, detailURL)
 	if err != nil {
-		return parseDetail(nil, s.cfg.ID, s.cfg.Studio, studioURL, item, detailURL), fmt.Errorf("detail %s: %w", item.code, err)
+		return models.Scene{}, fmt.Errorf("detail %s: %w", item.code, err)
 	}
 	return parseDetail(body, s.cfg.ID, s.cfg.Studio, studioURL, item, detailURL), nil
 }
