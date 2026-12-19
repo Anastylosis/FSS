@@ -2,10 +2,12 @@ package legsemporium
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
 	"net/http/cookiejar"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,7 +59,15 @@ type session struct {
 	client *http.Client
 	csrf   string
 	base   string
+	delay  time.Duration
 }
+
+// unreadableTab marks a tab whose listing held cards but none with an ID. A
+// photo tab may be built that way, so only a leaf with no readable tab at all
+// is an error.
+type unreadableTab struct{ error }
+
+func (u unreadableTab) Unwrap() error { return u.error }
 
 type productEntry struct {
 	id        string
@@ -91,6 +101,11 @@ var (
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	scraper.Debugf(1, "bootstrap: fetching CSRF token from %s", s.base)
+	// The first request takes the run's first slot without waiting; every
+	// later one paces.
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
 	sess, err := bootstrap(ctx, s.base)
 	if err != nil {
 		select {
@@ -100,6 +115,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 		return
 	}
+	sess.delay = opts.Delay
 	scraper.Debugf(1, "bootstrap: CSRF token acquired (%d chars)", len(sess.csrf))
 
 	slug := extractSlug(studioURL)
@@ -122,11 +138,19 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if ctx.Err() != nil {
 			return
 		}
+		var unreadable error
+		leafHasCards := false
 		for _, tab := range []string{"video", "photo"} {
 			products, stopped, err := paginateLeaf(ctx, sess, leaf, tab, opts)
 			// Keep what the pages before a failure gave.
 			entries = append(entries, products...)
 			stoppedEarly = stoppedEarly || stopped
+			leafHasCards = leafHasCards || len(products) > 0 || stopped
+			var ut unreadableTab
+			if errors.As(err, &ut) {
+				unreadable = err
+				continue
+			}
 			if err != nil {
 				if ctx.Err() != nil {
 					return
@@ -140,6 +164,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				continue
 			}
 			scraper.Debugf(1, "  %s/%s: %d products", leaf, tab, len(products))
+		}
+		if unreadable != nil && !leafHasCards {
+			failed = true
+			select {
+			case out <- scraper.Error(fmt.Errorf("paginating %s: %w", leaf, unreadable)):
+			case <-ctx.Done():
+				return
+			}
 		}
 	}
 
@@ -165,12 +197,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				scene, err := fetchDetail(ctx, sess, e, studioURL)
+				scene, err := safeDetail(ctx, sess, e, studioURL)
 				if ctx.Err() != nil {
 					return
 				}
 				res := scraper.Scene(scene)
-				if err != nil {
+				if err != nil && (scene.ID == "" || scene.Title == "") {
+					res = scraper.Error(err)
+				} else if err != nil {
 					// The listing already named and priced the product, so it
 					// is kept, marked, with the error.
 					res = scraper.SceneWithoutDetail(scene, err)
@@ -260,6 +294,9 @@ func discoverLeaves(ctx context.Context, sess *session, slug, studioURL string, 
 	}
 
 	scraper.Debugf(1, "discover: fetching %s/product-category/%s", sess.base, slug)
+	if !scraper.Pace(ctx, sess.delay) {
+		return nil, ctx.Err()
+	}
 	body, err := fetchPage(ctx, sess, sess.base+"/product-category/"+slug)
 	if err != nil {
 		return nil, err
@@ -298,6 +335,9 @@ func discoverLeaves(ctx context.Context, sess *session, slug, studioURL string, 
 func discoverFromPage(ctx context.Context, sess *session, pageURL string, depth int) ([]string, error) {
 	if depth > 5 {
 		return nil, nil
+	}
+	if !scraper.Pace(ctx, sess.delay) {
+		return nil, ctx.Err()
 	}
 	body, err := fetchPage(ctx, sess, pageURL)
 	if err != nil {
@@ -409,6 +449,9 @@ func paginateLeaf(ctx context.Context, sess *session, slug, tab string, opts scr
 			return all, false, ctx.Err()
 		}
 
+		if !scraper.Pace(ctx, opts.Delay) {
+			return all, false, ctx.Err()
+		}
 		scraper.Debugf(1, "paginate: %s/%s page %d", slug, tab, page)
 
 		body := fmt.Sprintf("page=%d&start=%d&per_page=48&slug=/product-category/%s/%s&sort=1&more=0",
@@ -439,7 +482,7 @@ func paginateLeaf(ctx context.Context, sess *session, slug, tab string, opts scr
 			break
 		}
 		if len(entries) == 0 {
-			return all, false, scraper.ParseError(sess.base+"/product-category/"+slug, fmt.Errorf("page %d: %d cards, none readable", page, raw))
+			return all, false, unreadableTab{scraper.ParseError(sess.base+"/product-category/"+slug, fmt.Errorf("page %d: %d cards, none readable", page, raw))}
 		}
 
 		fresh, stopped := 0, false
@@ -470,10 +513,6 @@ func paginateLeaf(ctx context.Context, sess *session, slug, tab string, opts scr
 			break
 		}
 		page = ar.NextPage
-
-		if !scraper.Pace(ctx, opts.Delay) {
-			return all, false, ctx.Err()
-		}
 	}
 
 	return all, false, nil
@@ -542,6 +581,18 @@ func splitCards(html string) []string {
 		blocks[i] = html[loc[0]:end]
 	}
 	return blocks
+}
+
+// safeDetail turns a panic in a detail worker into an error beside the
+// listing-only scene.
+func safeDetail(ctx context.Context, sess *session, e productEntry, studioURL string) (sc models.Scene, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			scraper.Debugf(1, "panic in legsemporium detail: %v\n%s", r, debug.Stack())
+			sc, err = models.Scene{}, fmt.Errorf("detail %s: panic: %v", e.url, r)
+		}
+	}()
+	return fetchDetail(ctx, sess, e, studioURL)
 }
 
 func fetchDetail(ctx context.Context, sess *session, e productEntry, studioURL string) (models.Scene, error) {

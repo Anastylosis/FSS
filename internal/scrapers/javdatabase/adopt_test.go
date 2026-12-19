@@ -127,7 +127,7 @@ func TestBadDateIsReported(t *testing.T) {
 	var ts *httptest.Server
 	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/movies/") {
-			_, _ = w.Write(censoredDetailHTML("D", "X", "soon", "10 min.", "S", "", "", nil, nil))
+			_, _ = w.Write(censoredDetailHTML("D", "X", "2026-13-45", "10 min.", "S", "", "", nil, nil))
 			return
 		}
 		_, _ = w.Write(listingHTML([]cardFixture{{url: ts.URL + "/movies/test-001/", label: "TEST-001", title: "One", date: "2026-01-15"}}, 0))

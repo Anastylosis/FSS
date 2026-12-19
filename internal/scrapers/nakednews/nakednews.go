@@ -214,6 +214,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			done := len(items) < pageSize
 			if total > 0 {
 				done = page*pageSize >= total
+			} else if page == 1 {
+				// Anchor mode reports no count; the first page is the best estimate.
+				total = len(cards)
 			}
 			return scraper.CrawlPage[listItem]{
 				Cards: cards,
@@ -223,7 +226,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}, nil
 		},
 		Detail: func(ctx context.Context, item listItem) (models.Scene, error) {
-			return s.fetchDetail(ctx, studioURL, base, item)
+			sc, err := s.fetchDetail(ctx, studioURL, base, item)
+			if err != nil && item.Title == "" {
+				return models.Scene{}, err
+			}
+			return sc, err
 		},
 	})
 }

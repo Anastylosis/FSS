@@ -696,9 +696,10 @@ func TestDiscoverLeavesTerminatesOnACategoryCycle(t *testing.T) {
 		hits[r.URL.Path]++
 		mu.Unlock()
 
-		// Sub-category links are matched by their canonical host; only the
-		// slug is used to build the next request, which goes to sess.base.
-		const site = "https://legsemporium.com"
+		// Sub-category links are matched by the canonical host appearing in
+		// them; here it is a path segment of the test server, and only the slug
+		// is used to build the next request.
+		site := "http://" + r.Host + "/legsemporium.com"
 		switch r.URL.Path {
 		case "/product-category/parent":
 			// Model cards mark this as a branch, and it links to a child that
@@ -757,7 +758,7 @@ func TestDiscoverLeavesStopsAtTheDepthCap(t *testing.T) {
 			return
 		}
 		_, _ = fmt.Fprintf(w, `<div class="o-cat-item-models"></div>
-			<a href="https://legsemporium.com/product-category/level%d">deeper</a>`, n+1)
+			<a href="http://%s/legsemporium.com/product-category/level%d">deeper</a>`, r.Host, n+1)
 	}))
 	defer ts.Close()
 
