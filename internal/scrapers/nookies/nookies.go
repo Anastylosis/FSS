@@ -180,8 +180,20 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		scraper.Debugf(1, "nookies: detected tag page")
 		s.scrapePaginated(ctx, studioURL, opts, out, false, false)
 	default:
-		s.scrapePaginated(ctx, s.base+"/videos", opts, out, false, true)
+		s.scrapePaginated(ctx, s.base+"/videos", opts, out, false, isCatalogueURL(studioURL))
 	}
+}
+
+// isCatalogueURL reports whether the URL names the whole catalogue (the
+// origin or /videos), the only listing that is never empty. Any other path
+// falls back to /videos but may legitimately yield nothing.
+func isCatalogueURL(studioURL string) bool {
+	u, err := url.Parse(studioURL)
+	if err != nil {
+		return false
+	}
+	p := strings.TrimRight(u.Path, "/")
+	return p == "" || p == "/videos"
 }
 
 // scrapePaginated walks a listing. single is a model page, which is one page
@@ -430,7 +442,7 @@ func (s *Scraper) runNewCMS(ctx context.Context, studioURL, slug string, opts sc
 
 		ids := newListVideoIDs(body)
 		if len(ids) == 0 {
-			return scraper.PageResult{ExpectScenes: listPath == "/videos"}, nil
+			return scraper.PageResult{ExpectScenes: listPath == "/videos" && isCatalogueURL(studioURL)}, nil
 		}
 
 		// The pager is windowed, so a later page can name a higher last page
