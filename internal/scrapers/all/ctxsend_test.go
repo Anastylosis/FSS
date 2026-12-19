@@ -206,6 +206,7 @@ func checkSends(p listedPackage, imp types.Importer) ([]sendSite, error) {
 	info := &types.Info{
 		Types:      map[ast.Expr]types.TypeAndValue{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
+		Uses:       map[*ast.Ident]types.Object{},
 	}
 	conf := types.Config{Importer: imp}
 	if _, err := conf.Check(p.ImportPath, fset, files, info); err != nil {
@@ -257,6 +258,11 @@ func findSends(fset *token.FileSet, files []*ast.File, info *types.Info, relDir 
 	return sites
 }
 
+// Known gaps, left alone: a send on a channel whose element type is a type
+// parameter (chan T instantiated with SceneResult) is not seen by
+// isSceneResultChan, a context passed as a type parameter is judged by its
+// constraint's method set only, and a receiver held in a variable
+// (done := context.Background().Done()) is not examined.
 func selectsOnContextDone(sel *ast.SelectStmt, info *types.Info) bool {
 	for _, c := range sel.Body.List {
 		var x ast.Expr
@@ -277,9 +283,36 @@ func selectsOnContextDone(sel *ast.SelectStmt, info *types.Info) bool {
 			continue
 		}
 		fun, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-		if ok && fun.Sel.Name == "Done" && isContext(info.TypeOf(fun.X)) {
+		if ok && fun.Sel.Name == "Done" && isContext(info.TypeOf(fun.X)) && !neverCancels(fun.X, info) {
 			return true
 		}
+	}
+	return false
+}
+
+// neverCancels reports a receiver that is syntactically a call to
+// context.Background, context.TODO or context.WithoutCancel: its Done() never
+// fires, so selecting on it guards nothing.
+func neverCancels(x ast.Expr, info *types.Info) bool {
+	call, ok := ast.Unparen(x).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	fn, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := ast.Unparen(fn.X).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	pn, ok := info.Uses[pkg].(*types.PkgName)
+	if !ok || pn.Imported().Path() != "context" {
+		return false
+	}
+	switch fn.Sel.Name {
+	case "Background", "TODO", "WithoutCancel":
+		return true
 	}
 	return false
 }
@@ -389,6 +422,25 @@ func guarded(c context.Context, h holder) {
 	}
 }
 
+func neverFires(ctx context.Context, out chan<- scraper.SceneResult) {
+	select {
+	case out <- scraper.Progress(1): // unguarded: Background never cancels
+	case <-context.Background().Done():
+	}
+	select {
+	case out <- scraper.Progress(2): // unguarded
+	case <-context.TODO().Done():
+	}
+	select {
+	case out <- scraper.Progress(3): // unguarded: WithoutCancel never cancels
+	case <-context.WithoutCancel(ctx).Done():
+	}
+	select {
+	case out <- scraper.Progress(4): // guarded: WithCancel can
+	case <-ctx.Done():
+	}
+}
+
 func otherChannel(work chan int) {
 	work <- 1 // not a SceneResult channel
 }
@@ -401,6 +453,7 @@ func otherChannel(work chan int) {
 	info := &types.Info{
 		Types:      map[ast.Expr]types.TypeAndValue{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
+		Uses:       map[*ast.Ident]types.Object{},
 	}
 	if _, err := (&types.Config{Importer: imp}).Check("fixture", fset, []*ast.File{f}, info); err != nil {
 		t.Fatal(err)
@@ -414,12 +467,13 @@ func otherChannel(work chan int) {
 		}
 	}
 	sort.Strings(unguarded)
-	want := []string{"fixture/fixture.go:fakeDone", "fixture/fixture.go:viaField",
-		"fixture/fixture.go:viaHelper", "fixture/fixture.go:viaVariable"}
+	want := []string{"fixture/fixture.go:fakeDone", "fixture/fixture.go:neverFires",
+		"fixture/fixture.go:neverFires", "fixture/fixture.go:neverFires",
+		"fixture/fixture.go:viaField", "fixture/fixture.go:viaHelper", "fixture/fixture.go:viaVariable"}
 	if strings.Join(unguarded, ",") != strings.Join(want, ",") {
 		t.Errorf("unguarded = %v, want %v", unguarded, want)
 	}
-	if len(ok) != 2 {
-		t.Errorf("guarded = %v, want the two sends in guarded()", ok)
+	if len(ok) != 3 {
+		t.Errorf("guarded = %v, want the two sends in guarded() and the last in neverFires()", ok)
 	}
 }

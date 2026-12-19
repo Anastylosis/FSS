@@ -91,7 +91,8 @@ func TestAPISnapshot(t *testing.T) {
 }
 
 // TestAPICompat compares the working tree with the public API at the git ref
-// in FSS_API_BASE (make api-compat passes the last release tag).
+// in FSS_API_BASE (make api-compat passes the last release tag, and skips the
+// run itself when there is none).
 func TestAPICompat(t *testing.T) {
 	ref := os.Getenv("FSS_API_BASE")
 	if ref == "" {
@@ -105,20 +106,11 @@ func TestAPICompat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var report []string
-	for _, pkg := range Packages {
-		base, ok := snapshotAt(t, ref, pkg)
-		if !ok {
-			continue
-		}
-		cur, err := Snapshot(filepath.Join(repoRoot, filepath.FromSlash(pkg)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, b := range ex.Unexcused(pkg, Breaks(base, cur)) {
-			report = append(report, pkg+": "+b.String())
-		}
+	report, compared, err := apiCompat(repoRoot, ref, Packages, ex)
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Logf("compared with %s: %s", ref, strings.Join(compared, ", "))
 	if len(report) > 0 {
 		t.Errorf("changes since %s that break importers:\n  %s\n\n"+
 			"Restore the old API, or list the key (`package | key | reason`) in api/except.txt.",
@@ -126,39 +118,77 @@ func TestAPICompat(t *testing.T) {
 	}
 }
 
+// apiCompat returns the unexcused breaks between ref and the tree at root, and
+// the packages it compared. A ref that does not resolve is an error: it must
+// never read as "nothing changed". A package absent at a resolving ref is new
+// and skipped; comparing no package at all is an error.
+func apiCompat(root, ref string, pkgs []string, ex Exceptions) (report, compared []string, err error) {
+	if out, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "--quiet", ref+"^{commit}").CombinedOutput(); err != nil {
+		return nil, nil, fmt.Errorf("FSS_API_BASE=%q does not resolve to a commit (git unavailable, mistyped or unfetched ref, or no .git): %w: %s", ref, err, bytes.TrimSpace(out))
+	}
+	for _, pkg := range pkgs {
+		base, ok, err := snapshotAt(root, ref, pkg)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !ok {
+			continue
+		}
+		compared = append(compared, pkg)
+		cur, err := Snapshot(filepath.Join(root, filepath.FromSlash(pkg)))
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, b := range ex.Unexcused(pkg, Breaks(base, cur)) {
+			report = append(report, pkg+": "+b.String())
+		}
+	}
+	if len(compared) == 0 {
+		return nil, nil, fmt.Errorf("no package of the public API exists at %s; nothing was compared", ref)
+	}
+	return report, compared, nil
+}
+
 // snapshotAt extracts pkg's top-level files at ref with `git archive` and
-// snapshots them. ok is false when the package did not exist at ref.
-func snapshotAt(t *testing.T, ref, pkg string) (lines []string, ok bool) {
-	t.Helper()
-	if exec.Command("git", "-C", repoRoot, "cat-file", "-e", ref+":"+pkg).Run() != nil {
-		return nil, false
+// snapshots them. ok is false when pkg does not exist at ref, which the caller
+// has already shown to resolve.
+func snapshotAt(root, ref, pkg string) (lines []string, ok bool, err error) {
+	if exec.Command("git", "-C", root, "cat-file", "-e", ref+":"+pkg).Run() != nil {
+		return nil, false, nil
 	}
-	out, err := exec.Command("git", "-C", repoRoot, "archive", "--format=tar", ref, pkg).Output()
+	out, err := exec.Command("git", "-C", root, "archive", "--format=tar", ref, pkg).Output()
 	if err != nil {
-		t.Fatalf("git archive %s %s: %v", ref, pkg, err)
+		return nil, false, fmt.Errorf("git archive %s %s: %w", ref, pkg, err)
 	}
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("", "apisnap")
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
 	tr := tar.NewReader(bytes.NewReader(out))
 	for {
 		h, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			t.Fatal(err)
+			return nil, false, err
 		}
 		rel := strings.TrimPrefix(h.Name, pkg+"/")
 		if h.Typeflag != tar.TypeReg || strings.Contains(rel, "/") || !strings.HasSuffix(rel, ".go") {
 			continue
 		}
-		data, _ := io.ReadAll(tr)
+		data, err := io.ReadAll(tr)
+		if err != nil {
+			return nil, false, err
+		}
 		if err := os.WriteFile(filepath.Join(dir, rel), data, 0o644); err != nil {
-			t.Fatal(err)
+			return nil, false, err
 		}
 	}
 	lines, err = Snapshot(dir)
 	if err != nil {
-		t.Fatalf("%s at %s: %v", pkg, ref, err)
+		return nil, false, fmt.Errorf("%s at %s: %w", pkg, ref, err)
 	}
-	return lines, true
+	return lines, true, nil
 }
