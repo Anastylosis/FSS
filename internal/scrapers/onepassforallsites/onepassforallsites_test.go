@@ -423,10 +423,10 @@ func TestEmptyCardTitleComesFromTheScenePage(t *testing.T) {
 	var titles []string
 	errs := 0
 	for r := range ch {
-		switch {
-		case r.Kind == scraper.KindScene:
+		switch r.Kind {
+		case scraper.KindScene:
 			titles = append(titles, r.Scene.ID+"="+r.Scene.Title)
-		case r.Kind == scraper.KindError:
+		case scraper.KindError:
 			errs++
 		}
 	}
