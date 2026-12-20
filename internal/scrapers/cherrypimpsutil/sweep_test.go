@@ -1,11 +1,14 @@
 package cherrypimpsutil
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -136,5 +139,43 @@ func TestDVDListingFailureSendsNoStoppedEarlyAndKeepsTheTotal(t *testing.T) {
 	}
 	if total != 2 {
 		t.Errorf("progress total = %d, want 2 (cards per DVD times DVDs)", total)
+	}
+}
+
+// The DVD index request and the first DVD page are one slot apart, each of the
+// run's requests takes exactly one slot, and the first is not delayed.
+func TestDVDListingRequestsAreOneSlotApart(t *testing.T) {
+	const delay = 80 * time.Millisecond
+	var mu sync.Mutex
+	var times []time.Time
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		times = append(times, time.Now())
+		mu.Unlock()
+		base := "http://" + r.Host
+		if r.URL.Path == "/dvds/dvds.html" {
+			_, _ = fmt.Fprint(w, dvdListingPage(base, "dvd-a"))
+			return
+		}
+		_, _ = w.Write(buildTestPage([]int{100, 200}, 1))
+	}))
+	defer ts.Close()
+	cfg := testCfg
+	cfg.SiteBase = ts.URL
+	ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
+	start := time.Now()
+	ch, _ := New(cfg).ListScenes(ctx, ts.URL+"/dvds/dvds.html", scraper.ListOpts{Delay: delay})
+	for range ch {
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(times) != 2 {
+		t.Fatalf("%d requests, want 2", len(times))
+	}
+	if first := times[0].Sub(start); first > delay/2 {
+		t.Errorf("first request waited %v", first)
+	}
+	if gap := times[1].Sub(times[0]); gap < delay*3/4 {
+		t.Errorf("DVD page followed the index by %v, want at least %v", gap, delay)
 	}
 }

@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -32,6 +34,8 @@ type fakeSite struct {
 	failAlso  string
 	// emptyPhotos serves an empty model list.
 	emptyPhotos bool
+	mu          sync.Mutex
+	times       []time.Time
 }
 
 func newFakeSite(t *testing.T) *fakeSite {
@@ -50,6 +54,9 @@ func newFakeSite(t *testing.T) *fakeSite {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
+		f.mu.Lock()
+		f.times = append(f.times, time.Now())
+		f.mu.Unlock()
 		var body map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		switch r.URL.Path {
@@ -397,5 +404,37 @@ func TestNormalizePerformers(t *testing.T) {
 	want := []string{"Ally", "Sindee", "Suzi", "Nikki T", "Alex Del Monaco"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// Every request of a run takes one pacer slot and the first goes out at once,
+// whether the stars come per model (large batch) or the run is a model page.
+func TestEveryRequestTakesOnePacerSlot(t *testing.T) {
+	const delay = 40 * time.Millisecond
+	for name, url := range map[string]string{
+		"catalogue": "https://powershotz.com/",
+		"model":     "https://powershotz.com/Aubry%20&%20Tatum",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeSite(t)
+			ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
+			start := time.Now()
+			ch, _ := f.scraper().ListScenes(ctx, url, scraper.ListOpts{Delay: delay, Workers: 1})
+			for range ch {
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if len(f.times) < 3 {
+				t.Fatalf("%d requests", len(f.times))
+			}
+			if d := f.times[0].Sub(start); d > delay/2 {
+				t.Errorf("first request waited %v", d)
+			}
+			for i := 1; i < len(f.times); i++ {
+				if gap := f.times[i].Sub(f.times[i-1]); gap < delay*3/4 {
+					t.Errorf("request %d followed request %d by %v, want at least %v", i+1, i, gap, delay)
+				}
+			}
+		})
 	}
 }

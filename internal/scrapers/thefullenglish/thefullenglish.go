@@ -136,9 +136,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				detailErrs[sc.ID] = err
 			}
 			sc.Performers = cast[c.id]
-			// A scene left without cast by a failed fetch is stored marked, so a
-			// later run fetches it again.
-			if castErr != nil && len(sc.Performers) == 0 {
+			// A failed model page may be any scene's missing performer (the
+			// listing names no models), so every scene of the run is marked.
+			if castErr != nil {
 				marked++
 				if _, ok := detailErrs[sc.ID]; !ok {
 					detailErrs[sc.ID] = castErr

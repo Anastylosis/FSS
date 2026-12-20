@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -309,114 +308,111 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	if workers <= 0 {
 		workers = defaultWorkers
 	}
+	// Only the store's own unfiltered listing can never be empty; an explicit
+	// ?studio= may name a sub-brand with nothing in it.
+	expect := !explicitStudio(studioURL)
+
+	// Each filter is its own walk, so an all-stored first page of one filter
+	// does not end the others. The walks share one inner channel that holds
+	// back their StoppedEarly, sent once at the end.
+	inner := make(chan scraper.SceneResult)
+	stopped := false
+	fwd := make(chan struct{})
+	go func() {
+		defer close(fwd)
+		for r := range inner {
+			if r.Kind == scraper.KindStoppedEarly {
+				stopped = true
+				continue
+			}
+			select {
+			case out <- r:
+			case <-ctx.Done():
+			}
+		}
+	}()
 
 	// The walk is interleaved rather than discover-then-fetch: a listing page
 	// here is ~1 MB and Rodney Moore has 66 of them, so scanning the whole
 	// catalogue before emitting anything would cost 66 MB and delay every
 	// scene behind it. Fetching each page's details as that page arrives also
-	// lets the KnownIDs early-stop cut the listing walk, not just the details.
-	//
-	// Paginate's page number is a running index across every studio filter;
-	// w tracks where in that sequence the walk currently is.
-	w := &walk{filters: filters, page: 1, lastPage: 1, seen: map[string]bool{}}
-
-	scraper.Paginate(ctx, opts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		if w.filter >= len(w.filters) {
-			return scraper.PageResult{Done: true}, nil
-		}
-		f := w.filters[w.filter]
-		u := s.listingURL(f.ID, w.page)
-
-		body, err := s.get(ctx, u)
-		if err != nil {
-			return scraper.PageResult{}, fmt.Errorf("%s: studio %s page %d: %w", s.cfg.SiteID, f.Name, w.page, err)
-		}
-		if w.page == 1 {
-			w.lastPage = lastPage(body)
-			scraper.Debugf(1, "%s: studio %s has %d listing pages", s.cfg.SiteID, f.Name, w.lastPage)
-		}
-
-		var refs []sceneRef
-		cards := 0
-		for _, card := range splitCards(string(body)) {
-			ref, ok := parseCard(card, s.base, f.Name)
-			if !ok {
-				continue
+	// lets the known-scene early stop cut the listing walk, not just the details.
+	seen := map[string]bool{}
+	for _, f := range filters {
+		pages := 1
+		scraper.Paginate(ctx, opts, s.cfg.SiteID, inner, func(ctx context.Context, page int) (scraper.PageResult, error) {
+			u := s.listingURL(f.ID, page)
+			body, err := s.get(ctx, u)
+			if err != nil {
+				return scraper.PageResult{}, fmt.Errorf("%s: studio %s page %d: %w", s.cfg.SiteID, f.Name, page, err)
 			}
-			cards++
-			// A scene can appear under two of a store's studio filters.
-			if w.seen[ref.id] {
-				continue
+			if page == 1 {
+				pages = lastPage(body)
+				scraper.Debugf(1, "%s: studio %s has %d listing pages", s.cfg.SiteID, f.Name, pages)
 			}
-			w.seen[ref.id] = true
-			refs = append(refs, ref)
+
+			var refs []sceneRef
+			cards := 0
+			for _, card := range splitCards(string(body)) {
+				ref, ok := parseCard(card, s.base, f.Name)
+				if !ok {
+					continue
+				}
+				cards++
+				// A scene can appear under two of a store's studio filters.
+				if seen[ref.id] {
+					continue
+				}
+				seen[ref.id] = true
+				refs = append(refs, ref)
+			}
+			if cards == 0 {
+				return scraper.PageResult{Done: true, ExpectScenes: expect && page == 1}, nil
+			}
+
+			scenes, errs := s.chunkScenes(ctx, refs, studioURL, workers, opts)
+			total := 0
+			if page == 1 {
+				total = cards * pages
+			}
+			return scraper.PageResult{
+				Scenes: scenes, DetailErrors: errs, Total: total,
+				Done: page >= pages,
+				// A page whose every card was already seen under another filter
+				// is not the end of the filter.
+				Continue: true,
+			}, nil
+		})
+	}
+	close(inner)
+	<-fwd
+	if stopped && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
-		if cards == 0 && page == 1 {
-			return scraper.PageResult{}, scraper.ParseError(u, fmt.Errorf("no scene cards on the first listing page"))
-		}
-
-		scenes := s.chunkScenes(ctx, refs, studioURL, workers, opts, out)
-
-		w.advance(cards)
-		return scraper.PageResult{
-			Scenes: scenes,
-			Total:  w.total(),
-			Done:   w.filter >= len(w.filters),
-			// A page whose every card was already seen under another filter is
-			// not the end of the catalogue.
-			Continue: true,
-		}, nil
-	})
+	}
 }
 
-// walk is the position of an interleaved listing walk across a store's studio
-// filters: which filter, which page within it, and how many pages that filter
-// turned out to have.
-type walk struct {
-	filters  []StudioFilter
-	filter   int
-	page     int
-	lastPage int
-	seen     map[string]bool
-	counted  int
-}
-
-func (w *walk) advance(cards int) {
-	w.counted += cards
-	if w.page == 0 {
-		w.page = 1
-	}
-	if cards == 0 || w.page >= w.lastPage {
-		w.filter++
-		w.page = 1
-		w.lastPage = 1
-		return
-	}
-	w.page++
-}
-
-// total estimates the catalogue size for the progress line from the current
-// filter's page count. It is an estimate: later filters have not been asked
-// how many pages they have yet.
-func (w *walk) total() int {
-	if w.page <= 1 || w.counted == 0 {
-		return 0
-	}
-	perPage := w.counted / (w.page - 1)
-	return perPage * w.lastPage
+// explicitStudio reports whether the URL names one ?studio= id.
+func explicitStudio(studioURL string) bool {
+	u, err := url.Parse(studioURL)
+	return err == nil && studioParamRe.MatchString(u.Query().Get("studio"))
 }
 
 // chunkScenes fetches the detail page of every card not stored yet. A stored
-// card keeps its listing data and costs no request; Paginate drops it.
-func (s *Scraper) chunkScenes(ctx context.Context, refs []sceneRef, studioURL string, workers int, opts scraper.ListOpts, out chan<- scraper.SceneResult) []models.Scene {
+// card keeps its listing data and costs no request; Paginate drops it. A scene
+// whose detail failed is returned with its error, keyed by ID, so it is marked.
+func (s *Scraper) chunkScenes(ctx context.Context, refs []sceneRef, studioURL string, workers int, opts scraper.ListOpts) ([]models.Scene, map[string]error) {
 	var fresh []sceneRef
 	for _, r := range refs {
 		if !opts.Known(s.cfg.SiteID, r.id) {
 			fresh = append(fresh, r)
 		}
 	}
+	got, errs := s.fetchChunk(ctx, fresh, studioURL, workers, opts.Delay)
 	fetched := map[string]models.Scene{}
-	for _, sc := range s.fetchChunk(ctx, fresh, studioURL, workers, opts.Delay, out) {
+	for _, sc := range got {
 		fetched[sc.ID] = sc
 	}
 	scenes := make([]models.Scene, 0, len(refs))
@@ -427,13 +423,15 @@ func (s *Scraper) chunkScenes(ctx context.Context, refs []sceneRef, studioURL st
 			scenes = append(scenes, sc)
 		}
 	}
-	return scenes
+	return scenes, errs
 }
 
-func (s *Scraper) fetchChunk(ctx context.Context, refs []sceneRef, studioURL string, workers int, delay time.Duration, out chan<- scraper.SceneResult) (scenes []models.Scene) {
-	scenes = make([]models.Scene, len(refs))
-	// Slots never dispatched after a cancel stay zero; they must not be emitted.
-	defer func() { scenes = slices.DeleteFunc(scenes, func(sc models.Scene) bool { return sc.ID == "" }) }()
+// fetchChunk fills fetched with the fresh scenes. A detail page that did not
+// arrive costs the release date, not the scene: the listing card already
+// carries title, thumbnail, cast and runtime, so the scene is kept, marked,
+// and its error returned.
+func (s *Scraper) fetchChunk(ctx context.Context, refs []sceneRef, studioURL string, workers int, delay time.Duration) ([]models.Scene, map[string]error) {
+	scenes := make([]models.Scene, len(refs))
 	failed := make([]error, len(refs))
 
 	jobs := make(chan int)
@@ -443,7 +441,7 @@ func (s *Scraper) fetchChunk(ctx context.Context, refs []sceneRef, studioURL str
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				// A slot left unfilled on cancel is dropped below, so a
+				// A slot left unfilled on cancel is dropped, so a
 				// listing-only scene is never emitted from a cancelled run.
 				if !scraper.Pace(ctx, delay) {
 					continue
@@ -454,7 +452,7 @@ func (s *Scraper) fetchChunk(ctx context.Context, refs []sceneRef, studioURL str
 					continue
 				}
 				if err != nil {
-					failed[i] = err
+					failed[i] = fmt.Errorf("%s: detail %s: %w", s.cfg.SiteID, refs[i].url, err)
 				} else {
 					applyDetail(&sc, body)
 				}
@@ -474,20 +472,18 @@ func (s *Scraper) fetchChunk(ctx context.Context, refs []sceneRef, studioURL str
 	}()
 	wg.Wait()
 
-	// A detail page that did not arrive costs the release date, not the scene:
-	// the listing card already carries title, thumbnail, cast and runtime. The
-	// scene is emitted with what is known and the failure is reported, so the
-	// run is still marked incomplete and cannot authoritatively delete.
-	for i := range refs {
+	var got []models.Scene
+	errs := map[string]error{}
+	for i, sc := range scenes {
+		if sc.ID == "" {
+			continue
+		}
+		got = append(got, sc)
 		if failed[i] != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("%s: detail %s: %w", s.cfg.SiteID, refs[i].url, failed[i])):
-			case <-ctx.Done():
-				return scenes
-			}
+			errs[sc.ID] = failed[i]
 		}
 	}
-	return scenes
+	return got, errs
 }
 
 func (r sceneRef) scene(studioURL, siteID string) models.Scene {
