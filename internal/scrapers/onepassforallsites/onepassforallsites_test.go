@@ -397,3 +397,40 @@ func TestParseDetailPageTitleFromPath(t *testing.T) {
 		t.Errorf("got title %q series %q", d.title, d.series)
 	}
 }
+
+func TestEmptyCardTitleComesFromTheScenePage(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/scenes", "/":
+			for _, id := range []int{2, 1} {
+				_, _ = fmt.Fprintf(w, `<li><a class="tn" href="%s/episode/%d/scene-%d" title=""><img src='https://img10.thepluginz.com/t.jpg'></a>
+<p class="tn-title"><a href="/model?id=9">Angie <span>19y.o.</span></a></p></li>`, ts.URL, id, id)
+			}
+		case "/episode/2/scene-2":
+			_, _ = fmt.Fprint(w, `<p class="path"><a href="/scenes?site=29">Test Studio</a><span class="path-arrow"></span>Studying&nbsp;with&nbsp;sex</p>`)
+		default:
+			_, _ = fmt.Fprint(w, `<html><p>no path line</p></html>`)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	errs := 0
+	for r := range ch {
+		switch {
+		case r.Kind == scraper.KindScene:
+			titles = append(titles, r.Scene.ID+"="+r.Scene.Title)
+		case r.Kind == scraper.KindError:
+			errs++
+		}
+	}
+	if len(titles) != 1 || titles[0] != "2=Studying with sex" || errs != 1 {
+		t.Errorf("got scenes %v and %d errors, want [2=Studying with sex] and 1 error", titles, errs)
+	}
+}
