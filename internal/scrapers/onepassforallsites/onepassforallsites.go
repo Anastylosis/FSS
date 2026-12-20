@@ -1,6 +1,7 @@
 package onepassforallsites
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"html"
@@ -200,7 +201,7 @@ func (s *Scraper) crawl(ctx context.Context, base, studioURL string, opts scrape
 var (
 	cardRe = lazyre.New(
 		`(?s)<a class="tn" href="(?:https?://[^"]*)?/episode/(\d+)/([^"]+)"` +
-			`(?:\s+title="([^"]+)")?>` +
+			`(?:\s+title="([^"]*)")?>` +
 			`(.*?)</li>`,
 	)
 	thumbRe  = lazyre.New(`(?:<img src='([^']+)'|<img src="([^"]+)")`)
@@ -229,7 +230,8 @@ func parseListingCards(body []byte, base string) []listItem {
 
 		title := html.UnescapeString(string(m[3]))
 		if title == "" {
-			if tm := titleRe.FindSubmatch(rest); tm != nil {
+			// The hub's tn-title line names the model; its title is on the detail page.
+			if tm := titleRe.FindSubmatch(rest); tm != nil && !perfRe.Match(rest) {
 				if len(tm[1]) > 0 {
 					title = html.UnescapeString(string(tm[1]))
 				} else {
@@ -294,6 +296,7 @@ var (
 )
 
 type detailData struct {
+	title       string
 	description string
 	tags        []string
 	performer   string
@@ -325,6 +328,10 @@ func parseDetailPage(body []byte) detailData {
 	}
 
 	if m := detailPathRe.FindSubmatch(body); m != nil {
+		if i := bytes.LastIndex(m[1], []byte(">")); i >= 0 {
+			tail := strings.ReplaceAll(html.UnescapeString(string(m[1][i+1:])), "\u00a0", " ")
+			d.title = strings.TrimSpace(tail)
+		}
 		links := detailLinkRe.FindAllSubmatch(m[1], -1)
 		for _, l := range links {
 			name := strings.TrimSpace(string(l[1]))
@@ -371,6 +378,9 @@ func (s *Scraper) fetchDetail(ctx context.Context, item listItem, studioURL stri
 	}
 
 	detail := parseDetailPage(body)
+	if scene.Title == "" {
+		scene.Title = detail.title
+	}
 	if detail.description != "" {
 		scene.Description = detail.description
 	}

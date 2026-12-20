@@ -373,3 +373,27 @@ func TestRepeatedPageStopsTheWalk(t *testing.T) {
 		t.Errorf("scenes = %d, want 3", scenes)
 	}
 }
+
+// The hub card as served on 2026-12-08: an empty title attribute, and a
+// tn-title line that names the model.
+func TestParseListingCardsEmptyTitleAttribute(t *testing.T) {
+	body := []byte(`<ul class="thumbs tn-updates tn-allmovs"><li>
+<a class="tn" href="https://1passforallsites.com/episode/5181/studying-with-sex" title=""><p class="tn-views"><span>100</span> views</p><img src='https://img10.thepluginz.com/paysite/29/mainthumb.jpg' alt="" border=0 /></a>
+<p class="tn-title"><a href="/model?id=1594">Angie <span>19y.o.</span></a></p>
+<p class="tn-added"><span>added </span>04 Dec 2026</p>
+</li></ul>`)
+	items := parseListingCards(body, hubBase)
+	if len(items) != 1 {
+		t.Fatalf("got %d items, want 1", len(items))
+	}
+	if items[0].id != "5181" || items[0].title != "" || items[0].performer != "Angie" {
+		t.Errorf("got id %q title %q performer %q", items[0].id, items[0].title, items[0].performer)
+	}
+}
+
+func TestParseDetailPageTitleFromPath(t *testing.T) {
+	d := parseDetailPage([]byte(`<p class="path"><a href="/scenes?site=29&order=date">Young Anal Tryouts</a><span class="path-arrow"></span>Studying&nbsp;with&nbsp;sex</p>`))
+	if d.title != "Studying with sex" || d.series != "Young Anal Tryouts" {
+		t.Errorf("got title %q series %q", d.title, d.series)
+	}
+}
