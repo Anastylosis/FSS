@@ -3,6 +3,7 @@ package onepassforallsites
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -380,6 +381,9 @@ func (s *Scraper) fetchDetail(ctx context.Context, item listItem, studioURL stri
 	detail := parseDetailPage(body)
 	if scene.Title == "" {
 		scene.Title = detail.title
+	}
+	if scene.Title == "" {
+		return models.Scene{}, scraper.ParseError(item.url, errors.New("no title on the listing card or the scene page"))
 	}
 	if detail.description != "" {
 		scene.Description = detail.description
