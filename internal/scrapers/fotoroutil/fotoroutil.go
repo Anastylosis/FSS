@@ -103,15 +103,33 @@ var tagSlugRe = lazyre.New(`/tag/([^/?#]+)`)
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
+	// Each request before the walk takes a pacer slot; the first goes out at once.
+	requested := false
+	pace := func() bool {
+		first := !requested
+		requested = true
+		if p := scraper.PacerFrom(ctx); p != nil {
+			return p.Wait(ctx)
+		}
+		if first {
+			return ctx.Err() == nil
+		}
+		return scraper.Pace(ctx, opts.Delay)
+	}
+
 	scraper.Debugf(1, "%s: fetching tags + categories", s.cfg.ID)
-	tagMap, err := s.fetchTerms(ctx, "tags")
+	tagMap, err := s.fetchTerms(ctx, "tags", pace)
 	if err != nil {
-		s.sendErr(ctx, out, fmt.Errorf("tags: %w", err))
+		if ctx.Err() == nil {
+			s.sendErr(ctx, out, fmt.Errorf("tags: %w", err))
+		}
 		return
 	}
-	catMap, err := s.fetchTerms(ctx, "categories")
+	catMap, err := s.fetchTerms(ctx, "categories", pace)
 	if err != nil {
-		s.sendErr(ctx, out, fmt.Errorf("categories: %w", err))
+		if ctx.Err() == nil {
+			s.sendErr(ctx, out, fmt.Errorf("categories: %w", err))
+		}
 		return
 	}
 
@@ -119,14 +137,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	if m := tagSlugRe.FindStringSubmatch(studioURL); m != nil {
 		slug := strings.TrimRight(m[1], "/")
 		scraper.Debugf(1, "%s: detected tag page: %s", s.cfg.ID, slug)
+		if !pace() {
+			return
+		}
 		tagFilter, err = s.resolveTagID(ctx, slug)
 		if err != nil {
-			s.sendErr(ctx, out, fmt.Errorf("resolve tag %q: %w", slug, err))
+			if ctx.Err() == nil {
+				s.sendErr(ctx, out, fmt.Errorf("resolve tag %q: %w", slug, err))
+			}
 			return
 		}
 		scraper.Debugf(1, "%s: resolved tag %q to ID %d", s.cfg.ID, slug, tagFilter)
 	}
 
+	// Paginate spaces page 1 itself only when a pacer is on the context.
+	if scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	now := time.Now().UTC()
 	knowsPages := false
 	scraper.Paginate(ctx, opts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
@@ -154,12 +181,15 @@ func (s *Scraper) sendErr(ctx context.Context, out chan<- scraper.SceneResult, e
 
 // ---- term fetching ----
 
-func (s *Scraper) fetchTerms(ctx context.Context, kind string) (map[int]string, error) {
+func (s *Scraper) fetchTerms(ctx context.Context, kind string, pace func() bool) (map[int]string, error) {
 	terms := make(map[int]string)
 	knowsPages := false
 	for page := 1; ; page++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if !pace() {
+			return nil, ctx.Err()
 		}
 		u := fmt.Sprintf("%s/wp-json/wp/v2/%s?per_page=100&page=%d&_fields=id,name", s.cfg.SiteBase, kind, page)
 		resp, err := httpx.Do(ctx, s.Client, httpx.Request{

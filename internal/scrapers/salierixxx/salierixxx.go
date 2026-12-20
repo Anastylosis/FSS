@@ -79,17 +79,27 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	// Loading the page first is what pins the session to English; a bare
 	// fragment request is answered in Italian.
-	if _, err := s.fetch(ctx, siteBase+"/en/"); err != nil {
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
+	if _, err := s.fetch(ctx, siteBase+"/en/", opts.Delay); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		select {
 		case out <- scraper.Error(err):
 		case <-ctx.Done():
 		}
 		return
 	}
+	// Paginate spaces page 1 itself only when a pacer is on the context.
+	if scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	now := time.Now().UTC()
 	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		u := fmt.Sprintf("%s/en/pages/section/video/?%spage=%d", siteBase, filter, page)
-		body, err := s.fetch(ctx, u)
+		body, err := s.fetch(ctx, u, opts.Delay)
 		if err != nil {
 			return scraper.PageResult{}, err
 		}
@@ -103,8 +113,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 // fetch loads a page fragment, confirming the age disclaimer the way a
 // browser does (following the Enter link, with the cookie jar keeping the
-// session) if the site redirects there.
-func (s *Scraper) fetch(ctx context.Context, u string) (string, error) {
+// session) if the site redirects there. The Enter request and the retry each
+// take a pacer slot.
+func (s *Scraper) fetch(ctx context.Context, u string, delay time.Duration) (string, error) {
 	for attempt := 0; ; attempt++ {
 		resp, err := httpx.Do(ctx, s.client, httpx.Request{URL: u, Headers: s.headers()})
 		if err != nil {
@@ -127,11 +138,17 @@ func (s *Scraper) fetch(ctx context.Context, u string) (string, error) {
 			return "", scraper.ParseError(u, err)
 		}
 		scraper.Debugf(1, "salierixxx: confirming age via %s", enter.Path)
+		if !scraper.Pace(ctx, delay) {
+			return "", ctx.Err()
+		}
 		er, err := httpx.Do(ctx, s.client, httpx.Request{URL: enter.String(), Headers: s.headers()})
 		if err != nil {
 			return "", err
 		}
 		_ = er.Body.Close()
+		if !scraper.Pace(ctx, delay) {
+			return "", ctx.Err()
+		}
 	}
 }
 

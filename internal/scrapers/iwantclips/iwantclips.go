@@ -81,6 +81,9 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 func (s *Scraper) run(ctx context.Context, studioURL, memberID string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
 	// Fetch a fresh Typesense API key from the store page.
 	apiKey, tsBase, err := s.fetchAPIKey(ctx, studioURL)
 	if err != nil {
@@ -91,6 +94,10 @@ func (s *Scraper) run(ctx context.Context, studioURL, memberID string, opts scra
 		return
 	}
 
+	// Paginate spaces page 1 itself only when a pacer is on the context.
+	if scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	now := time.Now().UTC()
 	var lastTotal int
 	scraper.Paginate(ctx, opts, "iwantclips", out, func(ctx context.Context, page int) (scraper.PageResult, error) {

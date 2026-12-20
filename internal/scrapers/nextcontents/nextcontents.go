@@ -147,6 +147,9 @@ var buildIDRe = lazyre.New(`"buildId":"([^"]+)"`)
 func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
 	buildID, err := s.fetchBuildID(ctx)
 	if err != nil {
 		select {
@@ -157,6 +160,10 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 	}
 	scraper.Debugf(1, "%s: buildId=%s", s.cfg.SiteID, buildID)
 
+	// Paginate spaces page 1 itself only when a pacer is on the context.
+	if scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	now := time.Now().UTC()
 	scraper.Paginate(ctx, opts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		contents, err := s.fetchPage(ctx, buildID, page)

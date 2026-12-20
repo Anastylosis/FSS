@@ -92,6 +92,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	now := time.Now().UTC()
 
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
 	scraper.Debugf(1, "%s: resolving buildId", siteID)
 	buildID, err := s.fetchBuildID(ctx)
 	if err != nil {
@@ -103,6 +106,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	scraper.Debugf(1, "%s: buildId=%s", siteID, buildID)
 
+	// Paginate spaces page 1 itself only when a pacer is on the context.
+	if scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		vids, total, totalPages, err := s.fetchPage(ctx, buildID, page)
 		if err != nil {

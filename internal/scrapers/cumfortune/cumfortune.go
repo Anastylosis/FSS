@@ -71,6 +71,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
 	indexURL := s.base + indexPath
 	body, err := s.fetch(ctx, indexURL)
 	if err != nil {
@@ -86,6 +89,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	// The pages are numbered oldest to newest and only the last one grows,
 	// so walking them in reverse puts new scenes first for KnownIDs.
+	// Paginate spaces page 1 itself only when a pacer is on the context.
+	if scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	seen := map[string]bool{}
 	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		pageURL := pages[len(pages)-page]
