@@ -225,6 +225,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	targets := s.targets(studioURL)
 	scraper.Debugf(1, "%s: %d browse list(s) for %s", s.cfg.SiteID, len(targets), studioURL)
 
+	// Each request before the walk takes a pacer slot; the first goes out at once.
+	requested := false
+	pace := func() bool {
+		first := !requested
+		requested = true
+		if p := scraper.PacerFrom(ctx); p != nil {
+			return p.Wait(ctx)
+		}
+		if first {
+			return ctx.Err() == nil
+		}
+		return scraper.Pace(ctx, opts.Delay)
+	}
+
+	if !pace() {
+		return
+	}
 	siteID, err := s.fetchSiteID(ctx)
 	if err != nil {
 		send(ctx, out, scraper.Error(fmt.Errorf("fetching site config: %w", err)))
@@ -236,7 +253,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	firsts := make([]*browseResponse, len(targets))
 	total := 0
 	for i, t := range targets {
-		if i > 0 && !scraper.Pace(ctx, opts.Delay) {
+		if !pace() {
 			return
 		}
 		resp, err := s.fetchBrowse(ctx, siteID, t, 1)

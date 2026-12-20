@@ -445,7 +445,13 @@ func (s *Scraper) collectDVDURLs(ctx context.Context, opts scraper.ListOpts) ([]
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
+		// The run's first request is not delayed but still claims a slot, so
+		// the first DVD page after it waits.
+		if pc := scraper.PacerFrom(ctx); page == 1 && pc != nil {
+			if !pc.Wait(ctx) {
+				return nil, ctx.Err()
+			}
+		} else if page > 1 && !scraper.Pace(ctx, opts.Delay) {
 			return nil, ctx.Err()
 		}
 
@@ -515,6 +521,11 @@ func (s *Scraper) scrapeDVDListing(ctx context.Context, studioURL string, opts s
 		idx := page - 1
 		if idx >= len(allDVDs) {
 			return scraper.PageResult{}, nil
+		}
+		// Paginate spaces page 1 from the index requests on a pacer; without
+		// one it cannot, and this request follows the index's.
+		if page == 1 && scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+			return fail(ctx.Err())
 		}
 
 		body, err := s.fetchPage(ctx, allDVDs[idx])

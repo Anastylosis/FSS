@@ -95,7 +95,7 @@ func TestFailedModelListMarksScenes(t *testing.T) {
 	}
 }
 
-func TestFailedModelPageMarksOnlySceneWithoutCast(t *testing.T) {
+func TestFailedModelPageMarksEveryScene(t *testing.T) {
 	site := &tfeSite{failPrefix: "/models/Aidan"}
 	site.start(t)
 	scenes, _, _ := runAll(t, scraper.ListOpts{})
@@ -103,9 +103,8 @@ func TestFailedModelPageMarksOnlySceneWithoutCast(t *testing.T) {
 		t.Fatalf("got %d scenes, want 3", len(scenes))
 	}
 	for _, r := range scenes {
-		wantMarked := len(r.Scene.Performers) == 0
-		if r.Scene.DetailMissing != wantMarked {
-			t.Errorf("scene %s: performers=%v detailMissing=%v", r.Scene.ID, r.Scene.Performers, r.Scene.DetailMissing)
+		if !r.Scene.DetailMissing {
+			t.Errorf("scene %s: performers=%v detailMissing=false, want marked", r.Scene.ID, r.Scene.Performers)
 		}
 	}
 }

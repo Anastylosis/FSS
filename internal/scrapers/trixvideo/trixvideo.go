@@ -195,15 +195,20 @@ func (s *Scraper) categoryPages(slug string) func(page int) string {
 const (
 	// maxListingPages is a backstop only: out-of-range pages do not 404, the
 	// CMS clamps them, and the stale-page rule below is what normally ends the
-	// walk. The pages carry no pager to say how far the listing runs, and a
-	// clamped page whose rotating widget cards keep adding "new" sets never
-	// looks stale, so the cap is also what ends such a walk: quietly once the
-	// stale rule has fired at least once, as an error if it never has.
+	// walk. The pages carry no pager to say how far the listing runs, so
+	// reaching the cap is always an error: later sets were not fetched.
 	maxListingPages = 300
 	// stalePageLimit is how many consecutive pages may add no new set before
 	// the walk stops. One is not enough: the widgets these cards come from
 	// rotate, so a page can repeat entirely and still be followed by new sets.
 	stalePageLimit = 2
+	// widgetAllowance is how many new set IDs a page may add, once the listing
+	// has shown it clamps, and still count as a page of rotating widgets only.
+	// The rotating-widget fixture adds one per page.
+	widgetAllowance = 2
+	// widgetPageLimit is how many such pages in a row, interleaved or not with
+	// repeats, end the walk.
+	widgetPageLimit = 3
 )
 
 // collect walks a paginated listing, then fetches each set's detail page. When
@@ -217,17 +222,14 @@ func (s *Scraper) collect(ctx context.Context, studioURL, base string, pageURL f
 	stale := 0
 	hitKnown := false
 	failed := false
-	staleSeen := false
+	clamped := false
+	lowYield := 0
 
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
 			return
 		}
 		if page > maxListingPages {
-			if staleSeen {
-				scraper.Debugf(1, "%s: reached the %d-page cap on a clamping listing, stopping", s.cfg.SiteID, maxListingPages)
-				break
-			}
 			failed = true
 			send(ctx, out, scraper.Error(fmt.Errorf("listing walk stopped at the %d-page cap; later sets were not fetched", maxListingPages)))
 			break
@@ -280,7 +282,17 @@ func (s *Scraper) collect(ctx context.Context, studioURL, base string, pageURL f
 			break
 		}
 		if added == 0 {
-			staleSeen = true
+			clamped = true
+		}
+		if added == 0 || (clamped && added <= widgetAllowance) {
+			if lowYield++; lowYield >= widgetPageLimit {
+				scraper.Debugf(1, "%s: %d pages in a row added no more than %d sets, the listing has clamped", s.cfg.SiteID, lowYield, widgetAllowance)
+				break
+			}
+		} else {
+			lowYield = 0
+		}
+		if added == 0 {
 			if stale++; stale >= stalePageLimit {
 				break
 			}

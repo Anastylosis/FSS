@@ -293,3 +293,35 @@ func TestKnownScenesRoundTripEveryMode(t *testing.T) {
 		})
 	}
 }
+
+func TestUnorderedSortEndsWithErrorOnEndlessStoredPages(t *testing.T) {
+	old := maxUnorderedPages
+	maxUnorderedPages = 15
+	t.Cleanup(func() { maxUnorderedPages = old })
+	var pages atomic.Int32
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var page int
+		if _, err := fmt.Sscanf(r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:], "movies_%d_", &page); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		pages.Add(1)
+		_, _ = fmt.Fprint(w, buildVideoBlocks(ts.URL, []int{page}))
+	}))
+	defer ts.Close()
+	cfg := testCfg
+	cfg.SiteBase = ts.URL
+	known := map[scraper.SceneKey]bool{}
+	for id := 1; id <= 1000; id++ {
+		known[scraper.SceneKey{SiteID: cfg.SiteID, ID: fmt.Sprint(id)}] = true
+	}
+
+	r := runWalk(t, ts.URL+"/tour_ts/categories/movies_1_n.html", cfg, scraper.ListOpts{KnownScenes: known})
+	if len(r.errs) != 1 || scraper.Classify(r.errs[0]) != scraper.FailureParse {
+		t.Errorf("errs = %v, want one parse error", r.errs)
+	}
+	if got := pages.Load(); got > 20 {
+		t.Errorf("%d page requests, want at most the cap of 15", got)
+	}
+}

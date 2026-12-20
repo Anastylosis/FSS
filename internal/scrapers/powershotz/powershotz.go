@@ -97,6 +97,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
+	// The run's first request is not delayed but claims its pacer slot.
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
 	clips, err := s.fetchStream(ctx, "clip", false)
 	if err != nil {
 		send(ctx, out, scraper.Error(err))
@@ -143,6 +147,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // title is the page path; its video list comes from the stars endpoint.
 func (s *Scraper) runModel(ctx context.Context, studioURL, model string, clips []product, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	scraper.Debugf(1, "%s: scraping model page %q", siteID, model)
+	if !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	sets, err := s.fetchStream(ctx, "photos", true)
 	if err != nil {
 		send(ctx, out, scraper.Error(err))
@@ -157,6 +164,9 @@ func (s *Scraper) runModel(ctx context.Context, studioURL, model string, clips [
 	}
 	if m == nil {
 		send(ctx, out, scraper.Error(fmt.Errorf("%s: no model named %q on the site", siteID, model)))
+		return
+	}
+	if !scraper.Pace(ctx, opts.Delay) {
 		return
 	}
 	rows, err := s.fetchStars(ctx, m.ID, m.Title)
@@ -245,6 +255,9 @@ func (l lookup) errFor(id string) error { return l.failed[id] }
 // performers maps clip ID to performer names for the given clips. The stars
 // endpoint answers per clip or per model; whichever needs fewer requests wins.
 func (s *Scraper) performers(ctx context.Context, clips []product, opts scraper.ListOpts) lookup {
+	if !scraper.Pace(ctx, opts.Delay) {
+		return lookup{}
+	}
 	sets, err := s.fetchStream(ctx, "photos", true)
 	if err != nil {
 		// Without the model list a per-clip lookup still tells each clip's

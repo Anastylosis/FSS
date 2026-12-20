@@ -88,6 +88,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 func (s *Scraper) runDateArchive(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	// Claim the run's first slot so the first walk's page 1 is spaced from it.
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
 	body, err := s.fetch(ctx, "/works/date/")
 	if err != nil {
 		select {
@@ -117,7 +121,8 @@ func (s *Scraper) runDateArchive(ctx context.Context, studioURL string, opts scr
 		if ctx.Err() != nil {
 			return
 		}
-		if i > 0 && !scraper.Pace(ctx, opts.Delay) {
+		// With a pacer, Paginate spaces each walk's page 1 itself.
+		if i > 0 && scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
 			return
 		}
 

@@ -190,7 +190,18 @@ func TestPoolPacesSitemapRequests(t *testing.T) {
 	}()
 	start := time.Now()
 	collect(out)
-	if el := time.Since(start); el < 150*time.Millisecond {
-		t.Errorf("three sitemap fetches took %v, want them spaced by the delay", el)
+	// The first fetch is not delayed: two gaps, not three.
+	if el := time.Since(start); el < 110*time.Millisecond || el > 170*time.Millisecond {
+		t.Errorf("three sitemap fetches took %v, want two delays (about 120ms)", el)
+	}
+}
+
+func TestFirstSitemapRequestIsNotDelayedWithoutAPacer(t *testing.T) {
+	srv, _ := poolServer(t, nil, nil)
+	const delay = 400 * time.Millisecond
+	start := time.Now()
+	collect(runPool(context.Background(), srv, scraper.ListOpts{Delay: delay}, false, poolParse))
+	if took := time.Since(start); took > delay/2 {
+		t.Errorf("run took %v: the first request waited the delay", took)
 	}
 }

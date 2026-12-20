@@ -144,6 +144,9 @@ type release struct {
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
 	scraper.Debugf(1, "%s: bootstrapping instance_token from %s", s.site.id, s.site.base)
 	token, err := s.fetchToken(ctx)
 	if err != nil {
@@ -154,6 +157,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
+	// Paginate spaces page 1 itself only when a pacer is on the context.
+	if scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	now := time.Now().UTC()
 	scraper.Paginate(ctx, opts, s.site.id, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		offset := (page - 1) * pageSize

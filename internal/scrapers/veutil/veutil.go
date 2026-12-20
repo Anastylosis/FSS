@@ -100,9 +100,26 @@ var tagSlugRe = lazyre.New(`/tag/([^/?#]+)`)
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
+	// Each request before the walk takes a pacer slot; the first goes out at once.
+	requested := false
+	pace := func() bool {
+		first := !requested
+		requested = true
+		if p := scraper.PacerFrom(ctx); p != nil {
+			return p.Wait(ctx)
+		}
+		if first {
+			return ctx.Err() == nil
+		}
+		return scraper.Pace(ctx, opts.Delay)
+	}
+
 	scraper.Debugf(1, "%s: fetching tags", s.cfg.ID)
-	tagMap, err := s.fetchAllTags(ctx)
+	tagMap, err := s.fetchTags(ctx, pace)
 	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		select {
 		case out <- scraper.Error(fmt.Errorf("tags: %w", err)):
 		case <-ctx.Done():
@@ -114,8 +131,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	if m := tagSlugRe.FindStringSubmatch(studioURL); m != nil {
 		slug := strings.TrimRight(m[1], "/")
 		scraper.Debugf(1, "%s: detected tag page: %s", s.cfg.ID, slug)
+		if !pace() {
+			return
+		}
 		tagFilter, err = s.resolveTagID(ctx, slug)
 		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			select {
 			case out <- scraper.Error(fmt.Errorf("resolve tag %q: %w", slug, err)):
 			case <-ctx.Done():
@@ -125,6 +148,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		scraper.Debugf(1, "%s: resolved tag %q to ID %d", s.cfg.ID, slug, tagFilter)
 	}
 
+	// Paginate spaces page 1 itself only when a pacer is on the context.
+	if scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	now := time.Now().UTC()
 	totalPages := 0
 	scraper.Paginate(ctx, opts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
@@ -159,10 +186,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- tag fetching ----
 
 func (s *Scraper) fetchAllTags(ctx context.Context) (map[int]string, error) {
+	return s.fetchTags(ctx, func() bool { return ctx.Err() == nil })
+}
+
+// fetchTags walks the tag pages, calling pace before each request.
+func (s *Scraper) fetchTags(ctx context.Context, pace func() bool) (map[int]string, error) {
 	tagMap := make(map[int]string)
 	for page := 1; ; page++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if !pace() {
+			return nil, ctx.Err()
 		}
 		scraper.Debugf(1, "%s: fetching tags page %d", s.cfg.ID, page)
 		u := fmt.Sprintf("%s/wp-json/wp/v2/tags?per_page=%d&page=%d&_fields=id,name", s.cfg.SiteBase, postsPerPage, page)

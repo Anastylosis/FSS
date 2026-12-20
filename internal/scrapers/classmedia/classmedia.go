@@ -175,6 +175,9 @@ const sslSiteBlurb = "Subspaceland is an exclusive BDSM site"
 func (s *Scraper) runSubspaceland(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
+	if pc := scraper.PacerFrom(ctx); pc != nil && !pc.Wait(ctx) {
+		return
+	}
 	now := time.Now().UTC()
 	urls, err := s.fetchSitemap(ctx)
 	if err != nil {

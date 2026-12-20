@@ -199,3 +199,39 @@ func TestRosterRequestsArePaced(t *testing.T) {
 		}
 	}
 }
+
+// With the run's pacer every request is one slot after the previous one: the
+// roster requests and each section's page 1 included, none waiting two slots.
+func TestRequestsAreOneSlotApartOnThePacer(t *testing.T) {
+	const delay = 100 * time.Millisecond
+	for _, mode := range []struct{ name, path string }{
+		{"all sections", ""},
+		{"model", "/modelsindex.aspx?ModelID=7"},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			log := &reqLog{}
+			ts := tourServer(log, func() int { return 200 })
+			defer ts.Close()
+			s := New()
+			s.Client = ts.Client()
+			s.base = ts.URL
+			ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
+			start := time.Now()
+			ch, _ := s.ListScenes(ctx, ts.URL+mode.path, scraper.ListOpts{Delay: delay})
+			drain(ch)
+			log.mu.Lock()
+			defer log.mu.Unlock()
+			if len(log.times) < 3 {
+				t.Fatalf("only %d requests", len(log.times))
+			}
+			if first := log.times[0].Sub(start); first > delay/2 {
+				t.Errorf("first request delayed %v", first)
+			}
+			for i := 1; i < len(log.times); i++ {
+				if gap := log.times[i].Sub(log.times[i-1]); gap < delay*9/10 || gap > delay*3/2 {
+					t.Errorf("request %d (%s) followed request %d by %v, want one slot (%v)", i, log.paths[i], i-1, gap, delay)
+				}
+			}
+		})
+	}
+}

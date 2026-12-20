@@ -277,6 +277,18 @@ func VideoWidth(height int) int {
 // PageParser is called for each page. Returns a scene, whether to skip, and any error.
 type PageParser func(studioURL, pageURL string, body []byte, now time.Time) (models.Scene, bool, error)
 
+// paceSitemap takes one pacer slot for sitemap i. The first request is not
+// delayed even without a pacer on ctx, where Pace would sleep the delay.
+func paceSitemap(ctx context.Context, i int, delay time.Duration) bool {
+	if i > 0 {
+		return scraper.Pace(ctx, delay)
+	}
+	if p := scraper.PacerFrom(ctx); p != nil {
+		return p.Wait(ctx)
+	}
+	return ctx.Err() == nil
+}
+
 // RunWorkerPool fetches sitemaps, then dispatches pages to workers that call
 // parse. A known scene is only recognised after its page is fetched, because
 // the scene ID comes from the page; use RunWorkerPoolByID where the sitemap
@@ -305,8 +317,8 @@ func RunWorkerPoolByID(ctx context.Context, client *http.Client, headers map[str
 
 	scraper.Debugf(1, "wputil: fetching %d sitemaps", len(sitemapURLs))
 	var allURLs []SitemapURL
-	for _, u := range sitemapURLs {
-		if !scraper.Pace(ctx, opts.Delay) {
+	for i, u := range sitemapURLs {
+		if !paceSitemap(ctx, i, opts.Delay) {
 			return
 		}
 		entries, err := FetchSitemap(ctx, client, u, headers)

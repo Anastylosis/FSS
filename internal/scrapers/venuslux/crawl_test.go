@@ -147,6 +147,13 @@ func TestNotFoundAfterFullPageStaysAnError(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
+		// Rewritten: page 1 now links page 2, so its 404 is a failure and not
+		// the end (see TestNotFoundOnPageTwoWithoutALinkIsTheEnd).
+		if r.URL.Path == "/categories/movies_1_d.html" {
+			_, _ = w.Write([]byte(strings.ReplaceAll(fixture(t, "listing1.html"), "https://venus-lux.com", f.srv.URL) +
+				`<a href="/categories/movies_2_d.html">2</a>`))
+			return
+		}
 		old.ServeHTTP(w, r)
 	})
 	errs := 0
@@ -182,5 +189,31 @@ func TestRoundTripKnownScenesOnly(t *testing.T) {
 	}
 	if scenes != 0 || errs != 0 || stopped != 1 || len(f.details) != 0 {
 		t.Errorf("second run: %d scenes, %d errors, %d stopped, %d detail requests", scenes, errs, stopped, len(f.details))
+	}
+}
+
+// A listing whose only page is short and links no page 2 is finished when
+// page 2 answers 404.
+func TestNotFoundOnPageTwoWithoutALinkIsTheEnd(t *testing.T) {
+	f := newFake(t)
+	old := f.srv.Config.Handler
+	f.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/categories/movies_2_d.html" {
+			http.NotFound(w, r)
+			return
+		}
+		old.ServeHTTP(w, r)
+	})
+	scenes := 0
+	for _, r := range collect(t, f, scraper.ListOpts{}) {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			t.Errorf("unexpected error: %v", r.Err)
+		}
+	}
+	if scenes == 0 {
+		t.Error("no scenes from page 1")
 	}
 }

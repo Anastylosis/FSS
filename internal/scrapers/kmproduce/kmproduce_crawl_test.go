@@ -53,7 +53,7 @@ func TestKnownSceneCostsNoDetailRequest(t *testing.T) {
 	}
 }
 
-func TestFailedDetailKeepsTheScene(t *testing.T) {
+func TestFailedDetailSendsOnlyTheError(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/works-vr/":
@@ -69,17 +69,29 @@ func TestFailedDetailKeepsTheScene(t *testing.T) {
 
 	ch, _ := s.ListScenes(context.Background(), ts.URL+"/works-vr/", scraper.ListOpts{Workers: 1})
 	scenes, errs, _ := drain(ch)
-	if len(errs) != 0 || len(scenes) != 2 {
-		t.Fatalf("scenes=%d errs=%v, want 2 scenes and no separate error", len(scenes), errs)
+	if len(scenes) != 1 || scenes[0].Scene.ID != "vrkm-2" || len(errs) != 1 {
+		t.Fatalf("scenes=%d errs=%v, want only vrkm-2 and one error (the listing has no title for vrkm-1)", len(scenes), errs)
 	}
-	for _, r := range scenes {
-		failed := r.Scene.ID == "vrkm-1"
-		if r.Scene.DetailMissing != failed || (r.Err != nil) != failed {
-			t.Errorf("%s: DetailMissing=%v err=%v", r.Scene.ID, r.Scene.DetailMissing, r.Err)
+}
+
+func TestEmptyWorksSellIsQuiet(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/works-vr/":
+			_, _ = fmt.Fprint(w, listingPageHTML([]string{"vrkm-1"}, 1, false))
+		case "/works-sell/":
+			_, _ = fmt.Fprint(w, listingPageHTML(nil, 0, false))
+		default:
+			_, _ = fmt.Fprint(w, detailPageHTML("vrkm-1", "One", "", nil, "", nil, 1, "2026/1/1", 1))
 		}
-		if failed && (r.Scene.URL == "" || r.Scene.Thumbnail == "") {
-			t.Errorf("failed scene lost its listing fields: %+v", r.Scene)
-		}
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client()}
+
+	ch, _ := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{Workers: 1})
+	scenes, errs, _ := drain(ch)
+	if len(scenes) != 1 || len(errs) != 0 {
+		t.Fatalf("scenes=%d errs=%v, want 1 scene and no error", len(scenes), errs)
 	}
 }
 

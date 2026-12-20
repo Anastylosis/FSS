@@ -269,6 +269,9 @@ func parseLegacyMaxPage(body []byte) int {
 func (s *Scraper) runLegacyYears(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	base := s.base()
 
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
 	scraper.Debugf(1, "%s: fetching year index", s.cfg.SiteID)
 	indexBody, err := s.fetchPage(ctx, base+"/updates/videos")
 	if err != nil {
@@ -285,6 +288,10 @@ func (s *Scraper) runLegacyYears(ctx context.Context, studioURL string, opts scr
 	}
 	scraper.Debugf(1, "%s: %d year pages to scan", s.cfg.SiteID, len(years))
 
+	// Paginate spaces page 1 itself only when a pacer is on the context.
+	if scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	now := time.Now().UTC()
 	scraper.Paginate(ctx, opts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		if page > len(years) {
@@ -313,13 +320,35 @@ func (s *Scraper) runLegacyPages(ctx context.Context, studioURL string, opts scr
 	base := s.base()
 	now := time.Now().UTC()
 
-	// Probe whether /page/200 style is supported
+	// Probe whether /page/200 style is supported. Each probe takes a pacer
+	// slot; the first goes out at once.
+	probed := false
+	pace := func() bool {
+		first := !probed
+		probed = true
+		if p := scraper.PacerFrom(ctx); p != nil {
+			return p.Wait(ctx)
+		}
+		if first {
+			return ctx.Err() == nil
+		}
+		return scraper.Pace(ctx, opts.Delay)
+	}
 	usePerPage := true
+	if !pace() {
+		return
+	}
 	probeBody, err := s.fetchPage(ctx, fmt.Sprintf("%s/updates/videos/1/200", base))
 	if err != nil {
 		usePerPage = false
+		if !pace() {
+			return
+		}
 		probeBody, err = s.fetchPage(ctx, fmt.Sprintf("%s/updates/videos/1/", base))
 		if err != nil {
+			if !pace() {
+				return
+			}
 			probeBody, err = s.fetchPage(ctx, base+"/updates/videos")
 			if err != nil {
 				select {

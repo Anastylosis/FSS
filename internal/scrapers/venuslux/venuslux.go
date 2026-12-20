@@ -11,6 +11,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,14 +32,15 @@ var (
 	matchRe    = lazyre.New(`^https?://(?:www\.)?venus-lux\.com(?:/|$)`)
 	categoryRe = lazyre.New(`/categories/([^/?#]+?)(?:_\d+_[a-z])?\.html`)
 
-	cardRe    = lazyre.New(`<div class="product-item">`)
-	hrefRe    = lazyre.New(`href="([^"]*/trailers/([^"/]+)\.html)"`)
-	titleRe   = lazyre.New(`(?s)<h3 class="vid[^"]*">\s*<a[^>]*>(.*?)</a>`)
-	thumbRe   = lazyre.New(`<img[^>]*\ssrc="([^"]+)"`)
-	thumbIDRe = lazyre.New(`/(\d+)-\d+x\.[a-z]+$`)
-	previewRe = lazyre.New(`<source src="([^"#]+)`)
-	descRe    = lazyre.New(`(?s)<h4>(.*?)(?:</h4>|</div>)`)
-	tagRe     = lazyre.New(`<[^>]*>`)
+	pageLinkRe = lazyre.New(`/categories/[^"'/]+_(\d+)_[a-z]\.html`)
+	cardRe     = lazyre.New(`<div class="product-item">`)
+	hrefRe     = lazyre.New(`href="([^"]*/trailers/([^"/]+)\.html)"`)
+	titleRe    = lazyre.New(`(?s)<h3 class="vid[^"]*">\s*<a[^>]*>(.*?)</a>`)
+	thumbRe    = lazyre.New(`<img[^>]*\ssrc="([^"]+)"`)
+	thumbIDRe  = lazyre.New(`/(\d+)-\d+x\.[a-z]+$`)
+	previewRe  = lazyre.New(`<source src="([^"#]+)`)
+	descRe     = lazyre.New(`(?s)<h4>(.*?)(?:</h4>|</div>)`)
+	tagRe      = lazyre.New(`<[^>]*>`)
 )
 
 type Scraper struct {
@@ -78,8 +80,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	now := time.Now().UTC()
 
 	// The site gives no page count, so a 404 right after a page shorter than
-	// the fullest one seen is read as the end of the listing.
-	fullest, last := 0, 0
+	// the fullest one seen is read as the end of the listing, and so is a 404
+	// on page 2 when page 1 links to no further page.
+	fullest, last, linked := 0, 0, 0
 	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[models.Scene]{
 		SiteID:  siteID,
 		Workers: 4,
@@ -87,7 +90,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[models.Scene], error) {
 			body, err := s.fetch(ctx, fmt.Sprintf("%s/categories/%s_%d_d.html", siteBase, cat, page))
 			var se *httpx.StatusError
-			if errors.As(err, &se) && se.StatusCode == http.StatusNotFound && page > 1 && last < fullest {
+			if errors.As(err, &se) && se.StatusCode == http.StatusNotFound && page > 1 && (last < fullest || page == 2 && linked < 2) {
 				return scraper.CrawlPage[models.Scene]{}, nil
 			}
 			if err != nil {
@@ -96,6 +99,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			scenes := parseListing(string(body), studioURL, now)
 			raw := len(cardRe.FindAllStringIndex(string(body), -1))
 			last, fullest = raw, max(fullest, raw)
+			for _, m := range pageLinkRe.FindAllStringSubmatch(string(body), -1) {
+				n, _ := strconv.Atoi(m[1])
+				linked = max(linked, n)
+			}
 			return scraper.CrawlPage[models.Scene]{Cards: scenes, Raw: raw}, nil
 		},
 		// The listing already names the scene, so a failed detail costs the

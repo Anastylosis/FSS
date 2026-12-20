@@ -74,6 +74,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	// fails threw away the whole catalogue on all four sites for a file that
 	// costs four fields, so the failure is reported and the walk continues
 	// with an empty lookup.
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
 	scraper.Debugf(1, "%s: fetching video export", s.cfg.ID)
 	export, err := s.fetchExport(ctx)
 	if err != nil {
@@ -101,6 +104,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 	}
 
+	// Paginate spaces page 1 itself only when a pacer is on the context.
+	if scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	now := time.Now().UTC()
 	scraper.Paginate(ctx, opts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		cards, hasNext, err := s.fetchListingPage(ctx, page)

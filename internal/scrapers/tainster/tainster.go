@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -107,7 +108,23 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	return out, nil
 }
 
+type requestedKey struct{}
+
+// paceRequest takes one pacer slot for a listing request. The run's first
+// request is not delayed even without a pacer on ctx.
+func paceRequest(ctx context.Context, delay time.Duration) bool {
+	first := !ctx.Value(requestedKey{}).(*atomic.Bool).Swap(true)
+	if p := scraper.PacerFrom(ctx); p != nil {
+		return p.Wait(ctx)
+	}
+	if first {
+		return ctx.Err() == nil
+	}
+	return scraper.Pace(ctx, delay)
+}
+
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	ctx = context.WithValue(ctx, requestedKey{}, new(atomic.Bool))
 	videoPaths, failed := s.resolveVideoPaths(ctx, studioURL, opts, out)
 	if len(videoPaths) == 0 {
 		return
@@ -247,6 +264,9 @@ func (s *Scraper) expandSeriesChannel(ctx context.Context, seriesSlug string, op
 		if ctx.Err() != nil {
 			return paths, true
 		}
+		if !paceRequest(ctx, opts.Delay) {
+			return paths, true
+		}
 		pageURL := fmt.Sprintf("%s/channel/%s/all?sort=newest&page=%d", s.baseURL, seriesSlug, page)
 		slugs, lastPage, err := s.fetchSubChannels(ctx, pageURL)
 		if err != nil {
@@ -269,9 +289,6 @@ func (s *Scraper) expandSeriesChannel(ctx context.Context, seriesSlug string, op
 		if len(slugs) == 0 || (lastPage > 0 && page >= lastPage) {
 			break
 		}
-		if !scraper.Pace(ctx, opts.Delay) {
-			return paths, true
-		}
 		page++
 	}
 	scraper.Debugf(1, "tainster: series %s: %d total sub-channels", seriesSlug, len(paths))
@@ -286,6 +303,9 @@ func (s *Scraper) walkPath(ctx context.Context, basePath string, opts scraper.Li
 	empty, pagerLast := 0, 0
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
+			return skipped, false
+		}
+		if !paceRequest(ctx, opts.Delay) {
 			return skipped, false
 		}
 		pageURL := fmt.Sprintf("%s%s?sort=newest&page=%d", s.baseURL, basePath, page)
@@ -375,9 +395,6 @@ func (s *Scraper) walkPath(ctx context.Context, basePath string, opts scraper.Li
 
 		if lp.lastPage > 0 && page >= lp.lastPage {
 			return skipped, true
-		}
-		if !scraper.Pace(ctx, opts.Delay) {
-			return skipped, false
 		}
 	}
 }

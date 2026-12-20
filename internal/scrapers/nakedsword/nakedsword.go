@@ -227,6 +227,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	name := studioName
 	if studioID != "" {
 		scraper.Debugf(1, "%s: scraping studio %s", siteID, studioID)
+		if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+			return
+		}
 		if n, err := s.fetchStudioName(ctx, studioID); err != nil {
 			// Not fatal: the scenes are still scrapeable, they just carry the
 			// parent studio name.
@@ -236,6 +239,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 	}
 
+	// Paginate spaces page 1 itself only when a pacer is on the context.
+	if studioID != "" && scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	now := time.Now().UTC()
 	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		resp, err := s.fetchFeed(ctx, studioID, page)

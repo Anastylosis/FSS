@@ -161,6 +161,10 @@ func (s *Scraper) unorderedPages(category, sort string, known scraper.ListOpts, 
 				return scraper.CrawlPage[workItem]{}, ctx.Err()
 			}
 			page := next
+			if page > maxUnorderedPages {
+				return scraper.CrawlPage[workItem]{}, scraper.ParseError(s.categoryURL(category, page, sort),
+					fmt.Errorf("no end to the listing after %d pages", maxUnorderedPages))
+			}
 			next++
 			items, raw, err := s.parseListingPage(ctx, s.categoryURL(category, page, sort))
 			if err != nil {
@@ -196,6 +200,10 @@ func (s *Scraper) unorderedPages(category, sort string, known scraper.ListOpts, 
 		}
 	}
 }
+
+// maxUnorderedPages bounds an unordered-sort walk, whose pages Crawl never
+// sees while they are all stored.
+var maxUnorderedPages = 5000
 
 // dateSort is the ElevatedX listing suffix for newest-first.
 const dateSort = "d"

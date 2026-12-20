@@ -132,10 +132,17 @@ func AbsentError(url string, err error) error {
 
 // NonFatal marks err as a problem reported beside a complete scene rather than
 // one that cost the scene its data: a detail page that was read but held, say,
-// a date that would not parse. [Crawl] sends the scene unmarked and then err as
-// a separate [Error]. The wrapper is transparent: its message is err's, and
-// errors.Is, errors.As and [Classify] see err, so a [ParseError] stays a parse
-// error. NonFatal(nil) is nil.
+// a date that would not parse. [Crawl] (for a [CrawlConfig.Detail] error) and
+// [Paginate] (for a [PageResult.DetailErrors] entry) send the scene unmarked
+// and then err as a separate [Error]. The wrapper is transparent: its message
+// is err's, and errors.Is, errors.As and [Classify] see err, so a [ParseError]
+// stays a parse error. NonFatal(nil) is nil.
+//
+// An error counts as non-fatal when its single-error unwrap chain (each step
+// an Unwrap() error, as fmt.Errorf with one %w builds) reaches a NonFatal
+// wrapper. A join (errors.Join, or fmt.Errorf with several %w) is non-fatal
+// only when every error in it is; one ordinary error in it makes the whole a
+// real detail failure, so the scene is marked.
 func NonFatal(err error) error {
 	if err == nil {
 		return nil
@@ -147,6 +154,39 @@ type nonFatalError struct{ err error }
 
 func (e *nonFatalError) Error() string { return e.err.Error() }
 func (e *nonFatalError) Unwrap() error { return e.err }
+
+// isNonFatal applies [NonFatal]'s rule. errors.As is not used because it finds
+// a wrapper anywhere in a join, beside a real failure.
+func isNonFatal(err error) bool {
+	for err != nil {
+		switch e := err.(type) { //nolint:errorlint // walks the chain itself
+		case *nonFatalError:
+			return true
+		case interface{ Unwrap() []error }:
+			errs := e.Unwrap()
+			for _, inner := range errs {
+				if !isNonFatal(inner) {
+					return false
+				}
+			}
+			return len(errs) > 0
+		case interface{ Unwrap() error }:
+			err = e.Unwrap()
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// nonFatalReport is the error sent beside a scene whose detail error is
+// non-fatal: the error itself, without an outermost NonFatal wrapper.
+func nonFatalReport(err error) error {
+	if nf, ok := err.(*nonFatalError); ok { //nolint:errorlint // strips only an outermost wrapper
+		return nf.err
+	}
+	return err
+}
 
 // kinded is implemented by errors that classify themselves. httpx.StatusError
 // does, which is how an HTTP status reaches this package: httpx imports scraper

@@ -103,6 +103,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 }
 
+// paceListing takes one pacer slot for a listing request. The run's first
+// request (page 1) is not delayed but still claims a slot, so the next waits.
+func paceListing(ctx context.Context, page int, delay time.Duration) bool {
+	if page > 1 {
+		return scraper.Pace(ctx, delay)
+	}
+	if p := scraper.PacerFrom(ctx); p != nil {
+		return p.Wait(ctx)
+	}
+	return ctx.Err() == nil
+}
+
 func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, pageURL func(int) string) {
 	now := time.Now().UTC()
 	skipped := 0
@@ -112,7 +124,7 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 		if ctx.Err() != nil {
 			return
 		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
+		if !paceListing(ctx, page, opts.Delay) {
 			return
 		}
 		scraper.Debugf(1, "maturenl: fetching page %d", page)
@@ -223,6 +235,9 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 // runModel extracts update URLs from a model page (sparse cards), then
 // fetches each detail page via a worker pool.
 func (s *Scraper) runModel(ctx context.Context, studioURL string, modelID string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	if !paceListing(ctx, 1, opts.Delay) {
+		return
+	}
 	body, err := s.fetch(ctx, fmt.Sprintf("%s/en/model/%s", siteBase, modelID))
 	if err != nil {
 		select {

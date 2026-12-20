@@ -173,10 +173,9 @@ func (s *Scraper) runSectionState(ctx context.Context, studioURL string, opts sc
 		if page > 1 {
 			pageURL += "?page=" + strconv.Itoa(page)
 		}
-		if page == 1 && st.requested && !scraper.Pace(ctx, opts.Delay) {
+		if page == 1 && !paceFirstPage(ctx, st, opts.Delay) {
 			return scraper.PageResult{Done: true}, nil
 		}
-		st.requested = true
 		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
 			return scraper.PageResult{}, err
@@ -241,7 +240,9 @@ func (s *Scraper) runModelState(ctx context.Context, studioURL string, opts scra
 		return
 	}
 	pageURL := s.origin() + "/modelsindex.aspx?ModelID=" + m[1]
-	st.requested = true
+	if !paceRequest(ctx, st, opts.Delay) {
+		return
+	}
 	body, err := s.fetchPage(ctx, pageURL)
 	if err != nil {
 		select {
@@ -295,6 +296,31 @@ func (s *Scraper) runModelState(ctx context.Context, studioURL string, opts scra
 }
 
 // ---- HTTP ----
+
+// paceRequest spaces a request the scraper makes outside Paginate from the
+// run's previous one. The run's first request is not delayed, but it still
+// claims a pacer slot, so the next one waits.
+func paceRequest(ctx context.Context, st *runState, delay time.Duration) bool {
+	first := !st.requested
+	st.requested = true
+	if p := scraper.PacerFrom(ctx); p != nil {
+		return p.Wait(ctx)
+	}
+	if first {
+		return ctx.Err() == nil
+	}
+	return scraper.Pace(ctx, delay)
+}
+
+// paceFirstPage paces a listing's page 1, which Paginate already spaced when
+// a pacer is on ctx.
+func paceFirstPage(ctx context.Context, st *runState, delay time.Duration) bool {
+	if scraper.PacerFrom(ctx) != nil {
+		st.requested = true
+		return true
+	}
+	return paceRequest(ctx, st, delay)
+}
 
 func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {
 	resp, err := httpx.Do(ctx, s.Client, httpx.Request{
@@ -502,10 +528,9 @@ func (s *Scraper) walkRoster(ctx context.Context, st *runState, delay time.Durat
 		if ctx.Err() != nil {
 			return names, false, nil
 		}
-		if st.requested && !scraper.Pace(ctx, delay) {
+		if !paceRequest(ctx, st, delay) {
 			return names, false, nil
 		}
-		st.requested = true
 		pageURL := s.origin() + "/models.aspx"
 		if page > 1 {
 			pageURL += "?page=" + strconv.Itoa(page)

@@ -433,12 +433,21 @@ func TestRunKeepsSceneWhenTheDetailPageFails(t *testing.T) {
 	s.Client = ts.Client()
 	s.base = ts.URL
 
-	ids, _, errs := collect(t, s, "https://www.forbiddenfruitsfilms.com/", scraper.ListOpts{})
-	if !slices.Equal(ids, []string{"77"}) {
-		t.Errorf("ids = %v, want the scene kept", ids)
+	out := make(chan scraper.SceneResult, 16)
+	go s.run(context.Background(), "https://www.forbiddenfruitsfilms.com/", scraper.ListOpts{}, out)
+	var got []scraper.SceneResult
+	for r := range out {
+		if r.Kind != scraper.KindTotal {
+			got = append(got, r)
+		}
 	}
-	if len(errs) != 1 {
-		t.Errorf("got %d errors, want the detail failure reported", len(errs))
+	if len(got) != 1 || got[0].Kind != scraper.KindScene || got[0].Scene.ID != "77" {
+		t.Fatalf("results = %+v, want the one scene kept", got)
+	}
+	// Rewritten from "scene plus a separate Error": the scene is now marked so a
+	// later run fetches its detail again.
+	if !got[0].Scene.DetailMissing || got[0].Err == nil {
+		t.Errorf("detailMissing=%v err=%v, want the scene marked with the detail error", got[0].Scene.DetailMissing, got[0].Err)
 	}
 }
 
@@ -460,8 +469,7 @@ func TestFetchChunkDropsSlotsNeverFilled(t *testing.T) {
 	for i := range refs {
 		refs[i] = sceneRef{id: strconv.Itoa(i + 1), url: fmt.Sprintf("%s/%d/x-streaming-scene-video.html", ts.URL, i+1)}
 	}
-	out := make(chan scraper.SceneResult, 16)
-	scenes := s.fetchChunk(ctx, refs, "https://example.com/", 1, 0, out)
+	scenes, _ := s.fetchChunk(ctx, refs, "https://example.com/", 1, 0)
 	if len(scenes) == len(refs) {
 		t.Errorf("got %d scenes, want the undispatched slots dropped", len(scenes))
 	}
@@ -480,8 +488,7 @@ func TestFetchChunkDropsSlotsCancelledWhilePacing(t *testing.T) {
 	time.AfterFunc(100*time.Millisecond, cancel)
 	s := New(sites[0])
 	refs := []sceneRef{{id: "1", url: "http://127.0.0.1:1/1/x.html"}, {id: "2", url: "http://127.0.0.1:1/2/x.html"}}
-	out := make(chan scraper.SceneResult, 8)
-	if scenes := s.fetchChunk(ctx, refs, "https://example.com/", 1, time.Hour, out); len(scenes) != 0 {
+	if scenes, _ := s.fetchChunk(ctx, refs, "https://example.com/", 1, time.Hour); len(scenes) != 0 {
 		t.Errorf("got %d scenes, want none", len(scenes))
 	}
 }
@@ -520,5 +527,62 @@ func TestMixedPageFetchesOnlyNewDetails(t *testing.T) {
 		scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: sites[0].SiteID, ID: "9378510"}: true}})
 	if len(errs) != 0 || len(ids) != 2 || f.details != 2 {
 		t.Errorf("scenes %v, errors %v, detail requests %d; want 2 scenes and 2 details", ids, errs, f.details)
+	}
+}
+
+// Each studio filter is its own walk: stored cards at the top of the first
+// filter must not hide new scenes under the second, and StoppedEarly is sent once.
+func TestSecondFilterIsWalkedWhenTheFirstIsAllStored(t *testing.T) {
+	f := &fakeStore{pages: map[string]int{"92960": 1, "94085": 1}, per: 3}
+	s := newTestScraper(t, sites[1], f)
+	known := map[scraper.SceneKey]bool{}
+	for i := range 3 {
+		known[scraper.SceneKey{SiteID: sites[1].SiteID, ID: "929601" + strconv.Itoa(i)}] = true
+	}
+	out := make(chan scraper.SceneResult, 64)
+	go s.run(context.Background(), "https://rodneymoorestore.com/", scraper.ListOpts{KnownScenes: known}, out)
+	scenes, stopped := 0, 0
+	for r := range out {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindStoppedEarly:
+			stopped++
+		case scraper.KindError:
+			t.Errorf("error: %v", r.Err)
+		}
+	}
+	if scenes != 3 || stopped != 1 {
+		t.Errorf("got %d scenes and %d StoppedEarly, want the 3 scenes of the second filter and one StoppedEarly", scenes, stopped)
+	}
+}
+
+// An explicit ?studio= naming an empty sub-brand ends quietly; only the
+// unfiltered store raises the empty-first-page error.
+func TestExplicitEmptyStudioIsNotAnError(t *testing.T) {
+	f := &fakeStore{pages: map[string]int{"93785": 1}, per: 0}
+	s := newTestScraper(t, sites[0], f)
+	ids, _, errs := collect(t, s, "https://www.forbiddenfruitsfilms.com/shop-streaming-video-by-scene.html?studio=93785", scraper.ListOpts{})
+	if len(ids) != 0 || len(errs) != 0 {
+		t.Errorf("scenes %v, errors %v; want a quiet empty run", ids, errs)
+	}
+}
+
+func TestKnownScenesAloneStopTheRerunOfAMultiFilterStore(t *testing.T) {
+	f := &fakeStore{pages: map[string]int{"92960": 2, "94085": 2}, per: 2}
+	s := newTestScraper(t, sites[1], f)
+	url := "https://rodneymoorestore.com/"
+	first, _, errs := collect(t, s, url, scraper.ListOpts{})
+	if len(first) != 8 || len(errs) != 0 {
+		t.Fatalf("first run: %d scenes, errors %v", len(first), errs)
+	}
+	known := map[scraper.SceneKey]bool{}
+	for _, id := range first {
+		known[scraper.SceneKey{SiteID: sites[1].SiteID, ID: id}] = true
+	}
+	f.details = 0
+	ids, stopped, errs := collect(t, s, url, scraper.ListOpts{KnownScenes: known})
+	if len(ids) != 0 || len(errs) != 0 || !stopped || f.details != 0 {
+		t.Errorf("rerun: scenes %d, errors %v, stopped %v, detail requests %d", len(ids), errs, stopped, f.details)
 	}
 }
