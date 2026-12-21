@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -247,5 +249,56 @@ func TestRunKnownIDsEarlyStop(t *testing.T) {
 	}
 	if !stopped {
 		t.Error("expected StoppedEarly result")
+	}
+}
+
+func TestKnownScenesRoundTripSkipsDetail(t *testing.T) {
+	listing := string(loadFixture(t, "clubdom_listing.html"))
+	page2 := strings.ReplaceAll(listing, "CD-230825-", "CD-230901-")
+	detail := loadFixture(t, "clubdom_detail.html")
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/tour/categories/movies/1/"):
+			_, _ = fmt.Fprint(w, listing)
+		case strings.Contains(r.URL.Path, "/tour/categories/movies/2/"):
+			_, _ = fmt.Fprint(w, page2)
+		case strings.HasPrefix(r.URL.Path, "/tour/trailers/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(detail)
+		default:
+			_, _ = fmt.Fprint(w, "<html><body></body></html>")
+		}
+	}))
+	defer ts.Close()
+
+	s := New(SiteConfig{SiteID: "clubdom", Domain: "clubdom.com", StudioName: "Club Dom"})
+	s.base = ts.URL
+	s.Client = ts.Client()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		o.Workers = 2
+		return s.ListScenes(context.Background(), s.base+"/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 4 {
+		t.Fatalf("first run emitted %d scenes, want 4", len(first))
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if details[strings.TrimPrefix(first[0].URL, s.base)] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+	if len(details) != 1 {
+		t.Errorf("one known: %d detail requests, want the other 1 on its page", len(details))
 	}
 }

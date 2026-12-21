@@ -6,10 +6,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -161,5 +163,52 @@ func TestSitemapOrderAndSidebarIgnored(t *testing.T) {
 	}
 	if got := strings.Join(ids, ","); got != "95343,94654,79626" {
 		t.Errorf("ids = %s", got)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	read := func(name string) []byte {
+		b, err := os.ReadFile("testdata/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	details := map[string][]byte{
+		"/scenefocus-V95343.html": read("detail_95343.html"),
+		"/scenefocus-V94654.html": read("detail_94654.html"),
+	}
+	sitemap := `<a href="/scenefocus-V95343.html">Club Filly - Video - A</a>
+<a href="/scenefocus-V94654.html">Club Filly - Video - B</a>`
+	var mu sync.Mutex
+	hits := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/sitemap.html" {
+			_, _ = w.Write([]byte(sitemap))
+			return
+		}
+		mu.Lock()
+		hits[r.URL.Path]++
+		mu.Unlock()
+		_, _ = w.Write(details[r.URL.Path])
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return New().ListScenes(context.Background(), "https://www.clubfilly.com/home.php", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	// Run 1 fetches both, run 2 none, run 3 only the one not known.
+	known := "/scenefocus-V" + first[0].ID + ".html"
+	if hits[known] != 1 {
+		t.Errorf("detail requests for %s = %d, want 1 (run 1 only)", known, hits[known])
+	}
+	for p, n := range hits {
+		if n > 2 {
+			t.Errorf("%s requested %d times", p, n)
+		}
 	}
 }
