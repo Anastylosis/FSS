@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -322,5 +323,20 @@ func TestMatchesURL(t *testing.T) {
 		if s.MatchesURL(u) {
 			t.Errorf("unexpected match %s", u)
 		}
+	}
+}
+
+func TestKnownRoundTripModelPage(t *testing.T) {
+	const path = "/sthj_directory/model_pages/sthj_directory_aaron.htm"
+	srv := newFixtureServer(t, map[string]string{path: "model_aaron.htm"})
+	s := newTestScraper(srv.Server)
+	studioURL := "https://slowteasinghandjobs.com" + path
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), studioURL, o)
+	}
+	testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	// The model page is one request per run and carries no detail pages.
+	if len(srv.hits) != 3 {
+		t.Errorf("fetched %d times, want once per run", len(srv.hits))
 	}
 }

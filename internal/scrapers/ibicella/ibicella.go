@@ -95,7 +95,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		sem := make(chan struct{}, workers)
 		for i, c := range cards {
 			scenes[i] = c.scene(studioURL, now)
-			if opts.KnownIDs[c.slug] {
+			if opts.Known(siteID, c.slug) {
 				continue
 			}
 			wg.Add(1)

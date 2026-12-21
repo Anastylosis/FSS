@@ -201,7 +201,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		if ctx.Err() != nil {
 			break
 		}
-		if opts.KnownIDs[items[i].id] {
+		if opts.Known(s.cfg.SiteID, items[i].id) {
 			continue // skip detail fetch; Paginate will stop on this ID
 		}
 		wg.Add(1)

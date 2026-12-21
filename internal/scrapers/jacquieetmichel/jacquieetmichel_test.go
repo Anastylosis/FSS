@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -236,5 +238,54 @@ func TestScrapeKnownIDsEarlyStop(t *testing.T) {
 	}
 	if !stopped {
 		t.Error("expected StoppedEarly result")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	listing := string(readFixture(t, "listing_page1.html"))
+	// Page 2 repeats page 1's cards under new IDs.
+	page2 := listing
+	for _, id := range []string{"69de0620a249cc053f942124", "6a2a856afa84e2ed70872997", "6a2bd3b767d8650a5c794717", "6a2fc1ec4456cf816fa39025", "6a3053774456cf816fbae3c0"} {
+		page2 = strings.ReplaceAll(page2, id, "1"+id[1:])
+	}
+	empty := readFixture(t, "listing_empty.html")
+	alice := readFixture(t, "detail_alice.html")
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/fr/content/list", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("page") {
+		case "", "1":
+			_, _ = fmt.Fprint(w, listing)
+		case "2":
+			_, _ = fmt.Fprint(w, page2)
+		default:
+			_, _ = w.Write(empty)
+		}
+	})
+	mux.HandleFunc("/fr/content/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		details[r.URL.Path]++
+		mu.Unlock()
+		_, _ = w.Write(alice)
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		s := New()
+		s.base = ts.URL
+		return s.ListScenes(context.Background(), ts.URL+"/fr/content/list", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[strings.TrimPrefix(first[0].URL, ts.URL)]; n != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }

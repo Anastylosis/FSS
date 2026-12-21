@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -263,5 +265,49 @@ func TestRegistration(t *testing.T) {
 	}
 	if len(sites) != 5 {
 		t.Errorf("expected 5 sites, got %d", len(sites))
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	listing := string(readFixture(t, "listing.html"))
+	// Page 2 repeats page 1's cards under new IDs.
+	page2 := listing
+	for _, it := range parseListing([]byte(listing)) {
+		page2 = strings.ReplaceAll(page2, it.id, it.id+"-p2")
+	}
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/tour/trailers/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(readFixture(t, "detail.html"))
+		case strings.Contains(r.URL.Path, "/tour/categories/movies/1/"):
+			_, _ = w.Write([]byte(listing))
+		case strings.Contains(r.URL.Path, "/tour/categories/movies/2/"):
+			_, _ = w.Write([]byte(page2))
+		default:
+			_, _ = w.Write([]byte("<html></html>"))
+		}
+	}))
+	defer ts.Close()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		s := New(SiteConfig{SiteID: "loveherfeet", Domain: "loveherfeet.com", StudioName: "Love Her Feet"})
+		s.Client = ts.Client()
+		s.base = ts.URL
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 2})
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[strings.TrimPrefix(first[0].URL, ts.URL)]; n != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }

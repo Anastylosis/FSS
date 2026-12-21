@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -99,5 +101,54 @@ func TestRunWalksAndReportsDetailFailures(t *testing.T) {
 	// what matters here is every card is kept and the failed detail reported.
 	if scenes != 3 || errs < 1 {
 		t.Errorf("scenes=%d errs=%d", scenes, errs)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	raw := fixture(t, "listing.html")
+	// Page 2 repeats page 1's cards under new product IDs and slugs.
+	page2 := raw
+	for _, c := range parseListing(raw) {
+		page2 = strings.ReplaceAll(page2, "product_id="+c.id, "product_id=9"+c.id)
+		page2 = strings.ReplaceAll(page2, c.url, c.url+"-p2")
+	}
+	detail := fixture(t, "detail.html")
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rewrite := func(s string) string { return strings.ReplaceAll(s, "https://www.mistress-iside.com", srv.URL) }
+		switch {
+		case r.URL.Path == "/en/store/videos/new/p/1/":
+			_, _ = w.Write([]byte(rewrite(raw)))
+		case r.URL.Path == "/en/store/videos/new/p/2/":
+			_, _ = w.Write([]byte(rewrite(page2)))
+		case strings.HasPrefix(r.URL.Path, "/en/store/videos/v/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write([]byte(rewrite(detail)))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		s := New(sites[0])
+		s.base = srv.URL
+		s.Client = srv.Client()
+		return s.ListScenes(context.Background(), "https://www.mistress-iside.com/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[strings.TrimPrefix(first[0].URL, srv.URL)]; n != 0 || len(details) == 0 {
+		t.Errorf("known scene %s: detail requests %v, want the others only", first[0].ID, details)
 	}
 }

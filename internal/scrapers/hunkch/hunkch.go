@@ -136,7 +136,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, q url.Values, opts 
 		sem := make(chan struct{}, workers)
 		for i, c := range cards {
 			scenes[i] = c.scene(studioURL, now)
-			if opts.KnownIDs[c.code] {
+			if opts.Known(siteID, c.code) {
 				continue
 			}
 			wg.Add(1)

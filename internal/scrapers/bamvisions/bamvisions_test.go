@@ -295,3 +295,23 @@ func TestListScenesPagination(t *testing.T) {
 		t.Fatalf("got %d scenes, want 5", len(results))
 	}
 }
+
+func TestKnownRoundTrip(t *testing.T) {
+	listing := newTestServer([][]int{{1, 2, 3}, {4, 5, 6}})
+	defer listing.Close()
+	ls := &Scraper{client: listing.Client(), base: listing.URL}
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Delay = time.Millisecond
+		return ls.ListScenes(context.Background(), listing.URL, o)
+	}, scraper.ListOpts{})
+
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write(buildTestPage([]int{100, 200, 300}, 0))
+	}))
+	defer model.Close()
+	ms := &Scraper{client: model.Client(), base: model.URL}
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return ms.ListScenes(context.Background(), model.URL+"/models/JaneDoe.html", o)
+	}, scraper.ListOpts{})
+}

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -115,5 +116,53 @@ func TestMatchesURL(t *testing.T) {
 	s := New()
 	if !s.MatchesURL("https://www.ibicella.com/videos") || s.MatchesURL("https://ibicella.com.evil.test/") {
 		t.Error("MatchesURL wrong")
+	}
+}
+
+func TestKnownScenesRoundTripSkipsDetail(t *testing.T) {
+	list, detail := read(t, "list.html"), read(t, "detail.html")
+	page2 := strings.ReplaceAll(string(list), "/shop/", "/shop/p2-")
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/shop/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(detail)
+		case r.URL.Path == "/videos" && r.URL.Query().Get("page") == "1":
+			_, _ = w.Write(list)
+		case r.URL.Path == "/videos" && r.URL.Query().Get("page") == "2":
+			_, _ = w.Write([]byte(page2))
+		default:
+			_, _ = w.Write([]byte("<html></html>"))
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return New().ListScenes(context.Background(), srv.URL+"/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	onePage := len(parseList(string(list)))
+	if len(first) != 2*onePage {
+		t.Fatalf("first run emitted %d scenes, want %d (two pages)", len(first), 2*onePage)
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if details[strings.TrimPrefix(first[0].URL, srv.URL)] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+	if len(details) != onePage-1 {
+		t.Errorf("one known: %d detail requests, want the other %d on its page", len(details), onePage-1)
 	}
 }

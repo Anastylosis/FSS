@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -81,5 +83,58 @@ func TestRunPagesThroughThePostForm(t *testing.T) {
 	}
 	if len(starts) != 2 || starts[1] != "start=36" {
 		t.Errorf("POST bodies = %v", starts)
+	}
+}
+
+func TestKnownScenesRoundTripSkipsDetail(t *testing.T) {
+	list, video := fixture(t, "list.html"), fixture(t, "video.html")
+	page2 := strings.ReplaceAll(list, `href="/video/`, `href="/video/p2-`)
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/list_videos" && r.Method == http.MethodPost:
+			b, _ := io.ReadAll(r.Body)
+			switch string(b) {
+			case "start=0":
+				_, _ = w.Write([]byte(list))
+			case "start=36":
+				_, _ = w.Write([]byte(page2))
+			default:
+				_, _ = w.Write([]byte("<html></html>"))
+			}
+		case strings.HasPrefix(r.URL.Path, "/video/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write([]byte(video))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return New().ListScenes(context.Background(), "https://guybone.com/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 6 {
+		t.Fatalf("first run emitted %d scenes, want 6", len(first))
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if details[strings.TrimPrefix(first[0].URL, srv.URL)] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+	if len(details) != 2 {
+		t.Errorf("one known: %d detail requests, want the other 2 on its page", len(details))
 	}
 }

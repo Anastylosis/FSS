@@ -6,8 +6,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -198,5 +200,55 @@ func TestKnownIDsEarlyStop(t *testing.T) {
 	}
 	if !stopped {
 		t.Error("expected StoppedEarly when first card is a known ID")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	listing := string(loadFixture(t, "listing.html"))
+	var ids []string
+	for _, it := range parseListing([]byte(listing)) {
+		ids = append(ids, it.id)
+	}
+	// Page 2 repeats page 1's cards under new IDs.
+	page2 := listing
+	for _, id := range ids {
+		page2 = strings.ReplaceAll(page2, id, id+"-p2")
+	}
+	detail := loadFixture(t, "detail.html")
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/japan-porn/page/1/"):
+			_, _ = w.Write([]byte(strings.ReplaceAll(listing, "https://japanhdv.com", "http://"+r.Host)))
+		case strings.HasPrefix(r.URL.Path, "/japan-porn/page/2/"):
+			_, _ = w.Write([]byte(strings.ReplaceAll(page2, "https://japanhdv.com", "http://"+r.Host)))
+		case strings.HasPrefix(r.URL.Path, "/japan-porn/page/"):
+			_, _ = w.Write([]byte("<html></html>"))
+		default:
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(detail)
+		}
+	}))
+	defer ts.Close()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		s := New()
+		s.base = ts.URL
+		s.client = ts.Client()
+		return s.ListScenes(context.Background(), ts.URL+"/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 2})
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[strings.TrimPrefix(first[0].URL, ts.URL)]; n != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }

@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -208,5 +210,41 @@ func TestMatchesURL(t *testing.T) {
 		if s.MatchesURL(u) {
 			t.Errorf("MatchesURL(%q) = true, want false", u)
 		}
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	ts := newTestServer(t)
+	defer ts.Close()
+	var mu sync.Mutex
+	details := map[string]int{}
+	counted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/vod/scenes/") {
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+		}
+		ts.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer counted.Close()
+
+	s := New()
+	s.client = counted.Client()
+	s.base = counted.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), counted.URL+"/vod/updates", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if details[strings.TrimPrefix(first[0].URL, s.base)] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+	if len(details) != len(first)-1 {
+		t.Errorf("one known: %d detail requests, want %d", len(details), len(first)-1)
 	}
 }

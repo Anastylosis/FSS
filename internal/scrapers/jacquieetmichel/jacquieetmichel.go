@@ -159,7 +159,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		if ctx.Err() != nil {
 			break
 		}
-		if opts.KnownIDs[it.id] {
+		if opts.Known(siteID, it.id) {
 			results[i] = models.Scene{ID: it.id, SiteID: siteID}
 			continue
 		}

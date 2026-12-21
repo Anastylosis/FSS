@@ -111,7 +111,7 @@ func (s *Scraper) details(ctx context.Context, cards []card, studioURL string, o
 			Studio:    studioName,
 			ScrapedAt: now,
 		}
-		if opts.KnownIDs[c.slug] {
+		if opts.Known(siteID, c.slug) {
 			continue
 		}
 		wg.Add(1)

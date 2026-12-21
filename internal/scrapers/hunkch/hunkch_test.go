@@ -146,3 +146,57 @@ func TestMatchesURL(t *testing.T) {
 		t.Error("lookalike matched")
 	}
 }
+
+func TestKnownScenesRoundTripSkipsDetail(t *testing.T) {
+	list, detail := read(t, "list.html"), read(t, "detail.html")
+	page2 := strings.ReplaceAll(string(list), "code=TR-", "code=UR-")
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/movie_detail.php":
+			mu.Lock()
+			details[r.URL.Query().Get("code")]++
+			mu.Unlock()
+			_, _ = w.Write(detail)
+		case "/search.php":
+			switch r.URL.Query().Get("p") {
+			case "1":
+				_, _ = w.Write(list)
+			case "2":
+				_, _ = w.Write([]byte(page2))
+			default:
+				_, _ = w.Write([]byte("<html></html>"))
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	s := New()
+	s.client = srv.Client()
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), "https://www.trance-video.com/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 6 {
+		t.Fatalf("first run emitted %d scenes, want 6", len(first))
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if details[first[0].ID] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+	if len(details) != 2 {
+		t.Errorf("one known: %d detail requests, want the other 2 on its page", len(details))
+	}
+}

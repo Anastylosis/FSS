@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -168,5 +169,47 @@ func TestMatchesURL(t *testing.T) {
 		if s.MatchesURL(u) != want {
 			t.Errorf("MatchesURL(%q) != %v", u, want)
 		}
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	list, item := fixture(t, "list.html"), fixture(t, "item.html")
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/view/category/"):
+			_, _ = w.Write([]byte(list))
+		case strings.HasPrefix(r.URL.Path, "/view/item/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write([]byte(item))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	s := New()
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), siteBase+"/view/category/ct5", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run emitted %d scenes, want 3", len(first))
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if details["/view/item/"+first[0].ID] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }

@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -203,5 +205,50 @@ func TestRunKnownIDsEarlyStop(t *testing.T) {
 	}
 	if emitted != 1 {
 		t.Errorf("emitted %d scenes, want 1 (the one before the known id)", emitted)
+	}
+}
+
+func TestKnownScenesRoundTripSkipsDetail(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/scene/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(mustRead(t, "detail.html"))
+		case strings.HasPrefix(r.URL.Path, "/updates/manojob/1"):
+			_, _ = w.Write(mustRead(t, "listing_page1.html"))
+		case strings.HasPrefix(r.URL.Path, "/updates/manojob/2"):
+			_, _ = w.Write(mustRead(t, "listing_page2.html"))
+		default:
+			_, _ = w.Write(mustRead(t, "listing_empty.html"))
+		}
+	}))
+	defer ts.Close()
+
+	s := newFor("manojob")
+	s.Client = ts.Client()
+	s.base = ts.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), s.base, o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run emitted %d scenes, want 3", len(first))
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if details[strings.TrimPrefix(first[0].URL, s.base)] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+	if len(details) != 1 {
+		t.Errorf("one known: %d detail requests, want the other 1 on its page", len(details))
 	}
 }

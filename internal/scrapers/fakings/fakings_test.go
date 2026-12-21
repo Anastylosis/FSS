@@ -371,3 +371,40 @@ func mustList(t *testing.T, s *Scraper, u string, opts scraper.ListOpts) <-chan 
 	}
 	return ch
 }
+
+func TestKnownRoundTripGrid(t *testing.T) {
+	page2 := strings.ReplaceAll(gridHTML, "49687", "59687")
+	page2 = strings.ReplaceAll(page2, "49688", "59688")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/f/pag:2"):
+			_, _ = fmt.Fprint(w, page2)
+		case strings.Contains(r.URL.Path, "/f/pag:"):
+			_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+		default:
+			_, _ = fmt.Fprint(w, gridHTML)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/videos", o)
+	}
+	testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+}
+
+// The actress page is one request with no detail fetches, so the round trip
+// proves known scenes are skipped, not that a request is avoided.
+func TestKnownRoundTripActress(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, actressHTML)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/actrices-porno/paula-ortiz", o)
+	}
+	testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+}

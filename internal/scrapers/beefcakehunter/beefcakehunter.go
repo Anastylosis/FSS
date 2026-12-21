@@ -137,7 +137,7 @@ func (s *Scraper) enrich(ctx context.Context, opts scraper.ListOpts, workers int
 		}()
 	}
 	for i := range scenes {
-		if opts.KnownIDs[scenes[i].ID] {
+		if opts.Known(siteID, scenes[i].ID) {
 			continue
 		}
 		select {

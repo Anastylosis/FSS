@@ -170,7 +170,7 @@ func (s *Scraper) details(ctx context.Context, cards []card, studioURL string, o
 	sem := make(chan struct{}, workers)
 	for i, c := range cards {
 		scenes[i] = s.baseScene(c, studioURL, now)
-		if opts.KnownIDs[c.id] {
+		if opts.Known(s.cfg.SiteID, c.id) {
 			continue
 		}
 		wg.Add(1)
