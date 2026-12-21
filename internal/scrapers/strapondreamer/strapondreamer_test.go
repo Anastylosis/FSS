@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -125,5 +127,48 @@ func TestDetailFailureIsReported(t *testing.T) {
 	ids, errs, _ := run(t, scraper.ListOpts{})
 	if len(ids) != 2 || errs != 1 {
 		t.Errorf("ids=%v errs=%d", ids, errs)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	listing, detail := fixture(t, "listing.html"), fixture(t, "detail.html")
+	// Page 2 repeats page 1's cards under new IDs and links no page 3.
+	page2 := strings.NewReplacer("NV8232089", "NV8232001", "NV8232394", "NV8232002", "NV8232657", "NV8232003", "/videos?page=2", "/videos?p=x").Replace(listing)
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/videos" && r.URL.Query().Get("page") == "":
+			_, _ = w.Write([]byte(listing))
+		case r.URL.Path == "/videos" && r.URL.Query().Get("page") == "2":
+			_, _ = w.Write([]byte(page2))
+		case strings.HasPrefix(r.URL.Path, "/videos/NV"):
+			mu.Lock()
+			details[strings.Split(r.URL.Path, "/")[2]]++
+			mu.Unlock()
+			_, _ = w.Write([]byte(detail))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	listRun := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return New().ListScenes(context.Background(), "https://strapondreamer.com/", o)
+	}
+	first := testutil.KnownRoundTrip(t, listRun, scraper.ListOpts{})
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[first[0].ID]; n != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }

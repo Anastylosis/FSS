@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -92,6 +93,41 @@ func TestListScenes(t *testing.T) {
 	}
 	if len(ids) != 2 || details.Load() != 2 {
 		t.Errorf("ids = %v, detail fetches = %d; want 2 scenes and 2 fetches (known one skipped)", ids, details.Load())
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	list, detail := read(t, "list.html"), read(t, "detail.html")
+	var details atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search.php":
+			if r.URL.Query().Get("p") != "1" {
+				_, _ = w.Write([]byte("<html></html>"))
+				return
+			}
+			_, _ = w.Write([]byte(list))
+		case "/dvd_detail.php":
+			details.Add(1)
+			_, _ = w.Write([]byte(detail))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	s := New()
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://www.ruby-av.com/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	// Run 1 fetches all details, run 2 none, run 3 only the two unknown cards.
+	if want := len(first) + 0 + 2; int(details.Load()) != want {
+		t.Errorf("detail requests = %d, want %d", details.Load(), want)
 	}
 }
 

@@ -147,7 +147,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	skipped := false
 	for vid := 1; vid <= limit; vid++ {
-		if opts.KnownIDs[strconv.Itoa(vid)] {
+		if opts.Known(siteID, strconv.Itoa(vid)) {
 			// The sweep is by id, not by date, so a stored id says nothing
 			// about the ids after it — it is skipped, never a stop.
 			skipped = true

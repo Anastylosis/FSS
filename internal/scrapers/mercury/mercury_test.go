@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -438,5 +440,52 @@ func TestRunNoKnownIDsNoStopSignal(t *testing.T) {
 	}
 	if stopped != 0 {
 		t.Errorf("got %d StoppedEarly, want 0", stopped)
+	}
+}
+
+// Three listing pages whose articles carry distinct product codes; the page
+// requests are counted.
+func TestKnownRoundTripStopsAfterKnownPage(t *testing.T) {
+	var tsURL string
+	var pages atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			p := r.URL.Query().Get("p")
+			pages.Add(1)
+			var ids []int
+			switch p {
+			case "", "1":
+				ids = []int{101, 102}
+			case "2":
+				ids = []int{201, 202}
+			case "3":
+				ids = []int{301}
+			}
+			var sb strings.Builder
+			sb.WriteString("<html><body><script>var ld_blog_vars = {}; ld_blog_vars.articles = [];\n")
+			for _, id := range ids {
+				fmt.Fprintf(&sb, "ld_blog_vars.articles.push({ id : '%d', permalink : '%s/archives/%d.html', title : 't%d', date : '2023-03-15 00:00:05' });\n", id, tsURL, id, id)
+			}
+			sb.WriteString("</script></body></html>")
+			_, _ = fmt.Fprint(w, sb.String())
+			return
+		}
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/archives/"), ".html")
+		_, _ = fmt.Fprint(w, strings.ReplaceAll(fixtureDetail, "HONB-311", "HONB-"+id))
+	}))
+	defer ts.Close()
+	tsURL = ts.URL
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}
+	if first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 1}); len(first) != 5 {
+		t.Fatalf("first run: %d scenes, want 5", len(first))
+	}
+	// First run walks 3 pages plus the empty one; each known run stops
+	// after page 1.
+	if got := pages.Load(); got != 6 {
+		t.Errorf("listing requests = %d, want 6", got)
 	}
 }

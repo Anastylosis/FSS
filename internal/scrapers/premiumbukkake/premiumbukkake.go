@@ -153,7 +153,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, slugs []string, opts scraper
 		}
 		// Known IDs become lightweight stubs so Paginate's early-stop fires
 		// without spending a detail fetch.
-		if opts.KnownIDs[slug] {
+		if opts.Known(siteID, slug) {
 			results[i] = models.Scene{ID: slug, SiteID: siteID}
 			continue
 		}

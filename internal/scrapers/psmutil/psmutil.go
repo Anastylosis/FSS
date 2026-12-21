@@ -416,7 +416,7 @@ func (v videoObject) toScene(siteID, siteBase, studioURL, studio string, now tim
 func (s *Scraper) enrichFromDetail(ctx context.Context, videos []videoObject, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	var jobs []int
 	for i, v := range videos {
-		if v.fromHTML && !opts.KnownIDs[extractSceneID(v.URL)] {
+		if v.fromHTML && !opts.Known(s.cfg.ID, extractSceneID(v.URL)) {
 			jobs = append(jobs, i)
 		}
 	}

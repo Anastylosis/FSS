@@ -131,7 +131,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		// still saved.
 		skipped := 0
 		for _, entry := range entries {
-			if opts.KnownIDs[entry.id] {
+			if opts.Known(siteID, entry.id) {
 				skipped++
 				continue
 			}

@@ -164,7 +164,7 @@ func (s *Scraper) collect(ctx context.Context, path string, opts scraper.ListOpt
 				continue
 			}
 			seen[c.id] = true
-			if opts.KnownIDs[c.id] {
+			if opts.Known(siteID, c.id) {
 				stop = true
 				continue
 			}

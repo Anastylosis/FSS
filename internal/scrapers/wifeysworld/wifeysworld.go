@@ -146,7 +146,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	// skipped rather than ending the walk; only its detail fetch is saved.
 	fresh := make([]storeCard, 0, len(cards))
 	for _, c := range cards {
-		if opts.KnownIDs[c.slug] {
+		if opts.Known(siteID, c.slug) {
 			continue
 		}
 		fresh = append(fresh, c)

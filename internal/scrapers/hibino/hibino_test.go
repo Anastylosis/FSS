@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -99,5 +101,42 @@ func TestMatchesURL(t *testing.T) {
 	s := New()
 	if !s.MatchesURL("https://av-hibino.com/web/bbs/board.php?bo_table=works") || s.MatchesURL("https://av-hibino.com.evil.test/") {
 		t.Error("MatchesURL wrong")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	list := read(t, "list.html")
+	// Page 2 repeats page 1's cards under new IDs, so Paginate does not see a repeat.
+	page2 := strings.NewReplacer("HBAD-745", "HBAD-845", "HBAD-744", "HBAD-844", "wr_id=104", "wr_id=204", "wr_id=103", "wr_id=203").Replace(string(list))
+	var details atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path != "/web/bbs/board.php":
+			http.NotFound(w, r)
+		case r.URL.Query().Get("wr_id") != "":
+			details.Add(1)
+			_, _ = w.Write(read(t, "detail.html"))
+		case r.URL.Query().Get("page") == "1":
+			_, _ = w.Write(list)
+		case r.URL.Query().Get("page") == "2":
+			_, _ = w.Write([]byte(page2))
+		default:
+			_, _ = w.Write([]byte("<html><body><ul id=\"gall_ul\"></ul></body></html>"))
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	s := New()
+	s.client = srv.Client()
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://av-hibino.com/", o)
+	}, scraper.ListOpts{})
+	// Run 1 fetches all four details, run 2 none. Run 3 knows a page-1 card:
+	// the other page-1 card is fetched, then the walk ends before page 2.
+	if want := len(first) + 1; int(details.Load()) != want {
+		t.Errorf("detail requests = %d, want %d", details.Load(), want)
 	}
 }

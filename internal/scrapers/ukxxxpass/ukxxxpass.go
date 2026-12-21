@@ -182,7 +182,7 @@ func (s *Scraper) enrichPage(ctx context.Context, items []listItem, studioURL st
 	// the stored cards' own detail pages would be fetched for nothing.
 	fetch := make([]int, 0, len(items))
 	for i, item := range items {
-		if !opts.KnownIDs[item.id] {
+		if !opts.Known(s.cfg.SiteID, item.id) {
 			fetch = append(fetch, i)
 		}
 	}

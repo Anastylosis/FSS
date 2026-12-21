@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -142,6 +143,44 @@ func TestListScenesEndToEnd(t *testing.T) {
 		}
 		if sc.Title == "" {
 			t.Errorf("scene %q has empty Title", sc.ID)
+		}
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/sitemap.xml":
+			_, _ = fmt.Fprint(w, sitemapFixture)
+		case strings.HasPrefix(r.URL.Path, "/video/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailFixture)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.client = ts.Client()
+	s.base = ts.URL
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}, scraper.ListOpts{Workers: 2})
+
+	// Run 1 fetches every detail, run 2 none, run 3 all but the known one.
+	for _, sc := range first {
+		want := 2
+		if sc.ID == first[0].ID {
+			want = 1
+		}
+		if got := details["/video/"+sc.ID]; got != want {
+			t.Errorf("scene %s: %d detail requests, want %d", sc.ID, got, want)
 		}
 	}
 }

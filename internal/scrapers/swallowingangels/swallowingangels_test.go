@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -98,5 +100,39 @@ func TestListScenes(t *testing.T) {
 	}
 	if !stopped {
 		t.Error("no StoppedEarly sent")
+	}
+}
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	var details atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/all_titles.asp":
+			_, _ = w.Write(fixture(t, "all_titles.html"))
+		case "/title.asp":
+			details.Add(1)
+			_, _ = w.Write(fixture(t, "title.html"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return New().ListScenes(context.Background(), "https://www.swallowingangels.com", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	details.Store(0)
+	known := map[scraper.SceneKey]bool{}
+	for _, sc := range first {
+		known[scraper.SceneKey{SiteID: sc.SiteID, ID: sc.ID}] = true
+	}
+	ch, _ := run(scraper.ListOpts{KnownScenes: known})
+	testutil.CollectScenes(t, ch)
+	if n := details.Load(); n != 0 {
+		t.Errorf("detail requests with every scene known = %d, want 0", n)
 	}
 }

@@ -227,7 +227,7 @@ func (s *Scraper) runSearch(ctx context.Context, f *fetcher, studioURL, text str
 	pending := map[int]item{}
 	skipped := false
 	for _, it := range items {
-		if opts.KnownIDs[strconv.Itoa(it.ID)] {
+		if opts.Known(siteID, strconv.Itoa(it.ID)) {
 			skipped = true
 			continue
 		}

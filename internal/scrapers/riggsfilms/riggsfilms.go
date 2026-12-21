@@ -121,7 +121,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	fresh := scenes[:0]
 	skipped := false
 	for _, sc := range scenes {
-		if opts.KnownIDs[sc.ID] {
+		if opts.Known(siteID, sc.ID) {
 			skipped = true
 			continue
 		}

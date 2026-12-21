@@ -158,7 +158,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				continue
 			}
 			seen[c.id] = true
-			if !opts.KnownIDs[c.id] {
+			if !opts.Known(siteID, c.id) {
 				fresh = append(fresh, len(scenes))
 			}
 			scenes = append(scenes, s.baseScene(c, studioURL, now))

@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -109,5 +111,40 @@ func TestMatchesURL(t *testing.T) {
 	s := New()
 	if !s.MatchesURL("https://riggsfilms.com/pornstars/coco-bae/") || s.MatchesURL("https://riggsfilms.vip/") {
 		t.Error("MatchesURL")
+	}
+}
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	vs, scene := fixture(t, "video-sitemap.xml"), fixture(t, "scene.html")
+	var details atomic.Int32
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/video-sitemap.xml":
+			_, _ = w.Write([]byte(strings.ReplaceAll(vs, "https://riggsfilms.com", srv.URL)))
+		case strings.HasPrefix(r.URL.Path, "/scenes/"):
+			details.Add(1)
+			_, _ = w.Write([]byte(scene))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	s := New()
+	s.base, s.client = srv.URL, srv.Client()
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://riggsfilms.com", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	details.Store(0)
+	known := map[scraper.SceneKey]bool{}
+	for _, sc := range first {
+		known[scraper.SceneKey{SiteID: sc.SiteID, ID: sc.ID}] = true
+	}
+	ch, _ := run(scraper.ListOpts{KnownScenes: known})
+	testutil.CollectScenes(t, ch)
+	if n := details.Load(); n != 0 {
+		t.Errorf("detail requests with every scene known = %d, want 0", n)
 	}
 }

@@ -119,7 +119,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	fresh := urls[:0]
 	skipped := false
 	for _, u := range urls {
-		if opts.KnownIDs[videoSlug(u)] {
+		if opts.Known(siteID, videoSlug(u)) {
 			skipped = true
 			continue
 		}

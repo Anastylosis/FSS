@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -100,4 +101,37 @@ func TestListScenesModel(t *testing.T) {
 	if results[0].Title != "Which Toy?" {
 		t.Errorf("Title = %q, want %q", results[0].Title, "Which Toy?")
 	}
+}
+
+// Two cards: the second has ID 2544, so a run can know one and emit the other.
+var twoCardsHTML = testHTML + "\n" + strings.ReplaceAll(testHTML, "2543", "2544")
+
+func TestKnownRoundTripModel(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, twoCardsHTML)
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	modelURL := ts.URL + "/models/tamsin+riley/147"
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), modelURL, o)
+	}, scraper.ListOpts{})
+}
+
+func TestKnownRoundTripListing(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("page") {
+		case "1":
+			_, _ = fmt.Fprint(w, testHTML)
+		case "2":
+			_, _ = fmt.Fprint(w, strings.ReplaceAll(testHTML, "2543", "2544"))
+		default:
+			_, _ = fmt.Fprint(w, "<html></html>")
+		}
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/videos", o)
+	}, scraper.ListOpts{})
 }

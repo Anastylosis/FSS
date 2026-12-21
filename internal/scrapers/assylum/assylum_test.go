@@ -325,3 +325,24 @@ func TestSlavemouthSite(t *testing.T) {
 		}
 	}
 }
+
+func TestKnownRoundTrip(t *testing.T) {
+	site := newSite(t, []int{3, 7, 12}, []int{12})
+	defer site.Close()
+
+	s := newTestScraper(site.Server)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://www.assylum.com/", o)
+	}, scraper.ListOpts{Workers: 2})
+
+	// Run 1 fetches every session, run 2 none, run 3 all but the known one.
+	for _, sc := range first {
+		want := 2
+		if sc.ID == first[0].ID {
+			want = 1
+		}
+		if got := site.count("/session//" + sc.ID + "?"); got != want {
+			t.Errorf("session %s: %d detail requests, want %d", sc.ID, got, want)
+		}
+	}
+}

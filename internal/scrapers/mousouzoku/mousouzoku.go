@@ -167,7 +167,7 @@ func (s *Scraper) runPaginatedInner(ctx context.Context, studioURL, basePath str
 			return scraper.PageResult{}, nil
 		}
 
-		// KnownIDs is checked before the details are fetched, since the slug
+		// Known is checked before the details are fetched, since the slug
 		// is the scene id. A stored slug is skipped rather than ending the
 		// page: the listing is already in hand, so the rest of it costs only
 		// its own detail fetches, and a pinned or re-bumped item would
@@ -175,7 +175,7 @@ func (s *Scraper) runPaginatedInner(ctx context.Context, studioURL, basePath str
 		var work []string
 		hitKnown := false
 		for _, slug := range slugs {
-			if opts.KnownIDs[slug] {
+			if opts.Known("mousouzoku", slug) {
 				hitKnown = true
 				continue
 			}

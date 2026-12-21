@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -260,6 +261,25 @@ func TestKnownIDsSkipDetailFetch(t *testing.T) {
 	}
 	if n := hits.Load(); n != 1 {
 		t.Errorf("detail fetches = %d, want 1", n)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var hits atomic.Int32
+	srv := newServer(t, &hits)
+	defer srv.Close()
+	s := New()
+	s.base = srv.URL
+	s.client = srv.Client()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://switch1.jp/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	// Run 1 fetches both details, run 2 none, run 3 only the unknown work.
+	if want := len(first) + 0 + 1; int(hits.Load()) != want {
+		t.Errorf("detail requests = %d, want %d", hits.Load(), want)
 	}
 }
 

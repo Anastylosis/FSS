@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -222,5 +223,31 @@ func TestResolveBase(t *testing.T) {
 		if got := resolveBase(c.url); got != c.want {
 			t.Errorf("resolveBase(%q) = %q, want %q", c.url, got, c.want)
 		}
+	}
+}
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	var details atomic.Int32
+	inner := newTestServer([]string{"SceneA", "SceneB", "SceneC"})
+	defer inner.Close()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && r.URL.Path != "/index.html" {
+			details.Add(1)
+		}
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(first))
+	}
+	// 3 + 0 + 2 detail requests across the three runs.
+	if got := details.Load(); got != 5 {
+		t.Errorf("detail requests = %d, want 5", got)
 	}
 }

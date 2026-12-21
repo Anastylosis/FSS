@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -288,4 +289,29 @@ func TestPerformers(t *testing.T) {
 			t.Errorf("performers(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+func TestKnownRoundTripSearch(t *testing.T) {
+	site := &fakeSite{items: loadItems(t), dates: testDates()}
+	srv := httptest.NewServer(site)
+	defer srv.Close()
+	s := newTestScraper(srv)
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://nanairo.co/ja/search?text=Kaho", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 2 {
+		t.Fatalf("first run emitted %d scenes, want 2", len(first))
+	}
+}
+
+func TestKnownRoundTripCatalogue(t *testing.T) {
+	site := &fakeSite{items: loadItems(t), dates: testDates()}
+	srv := httptest.NewServer(site)
+	defer srv.Close()
+	s := newTestScraper(srv)
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://nanairo.co", o)
+	}
+	testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
 }

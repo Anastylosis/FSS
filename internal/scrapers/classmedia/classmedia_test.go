@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -432,4 +435,104 @@ func TestScrapeSubspacelandDetail_fetchFailureReturned(t *testing.T) {
 	if err == nil {
 		t.Error("a failed detail fetch must be returned, not dropped")
 	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	t.Run("subspaceland", func(t *testing.T) {
+		sitemap := `<urlset>
+<url><loc>https://www.subspaceland.com/video/jane/one</loc></url>
+<url><loc>https://www.subspaceland.com/video/mary/two</loc></url>
+<url><loc>https://www.subspaceland.com/video/kim/three</loc></url>
+</urlset>`
+		var mu sync.Mutex
+		details := 0
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/sitemap.xml" {
+				_, _ = fmt.Fprint(w, sitemap)
+				return
+			}
+			mu.Lock()
+			details++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, subspacelandDetailHTML)
+		}))
+		defer ts.Close()
+
+		s := NewSubspaceland()
+		s.Client = &http.Client{Transport: rewriteTo{ts.URL}}
+		s.cfg.base = ts.URL
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), ts.URL, o)
+		}, scraper.ListOpts{})
+		// The sitemap is a single request, so only detail pages count: run 1
+		// fetches three, run 2 none, run 3 the two unknown ones.
+		mu.Lock()
+		defer mu.Unlock()
+		if want := len(first) + 2; details != want {
+			t.Errorf("detail requests = %d, want %d", details, want)
+		}
+	})
+
+	t.Run("oldje3some", func(t *testing.T) {
+		var items []string
+		for i := range 2 * oldje3someChunk {
+			id := 1001 + i
+			items = append(items, fmt.Sprintf(`{"title":"Set %d","actors":"Oldje-3Some","duration":"10:00","thumb":"/media/sets/%d/cover.jpg","url":"/videos/t%d"}`, id, id, id))
+		}
+		listing := "<html><body><script>window.sslSearchItems = [" + strings.Join(items, ",") + "];</script></body></html>"
+
+		var mu sync.Mutex
+		details := 0
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			switch {
+			case r.URL.Path == "/gallery/1":
+				_, _ = fmt.Fprint(w, listing)
+			case strings.HasPrefix(r.URL.Path, "/videos/"):
+				mu.Lock()
+				details++
+				mu.Unlock()
+				_, _ = fmt.Fprint(w, oldje3someDetail187)
+			default:
+				_, _ = fmt.Fprint(w, "<html><body></body></html>")
+			}
+		}))
+		defer ts.Close()
+
+		s := NewOldje3some()
+		s.Client = ts.Client()
+		s.cfg.base = ts.URL
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), ts.URL, o)
+		}, scraper.ListOpts{})
+		// Run 1 fetches all 2*chunk details, run 2 none. Run 3 knows the first
+		// emitted scene, which is on page 1, so page 2 is never walked: 23 details.
+		mu.Lock()
+		defer mu.Unlock()
+		if want := len(first) + (oldje3someChunk - 1); details != want {
+			t.Errorf("detail requests = %d, want %d", details, want)
+		}
+	})
+
+	t.Run("oldje", func(t *testing.T) {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			switch r.URL.Path {
+			case "/gallery/1":
+				_, _ = fmt.Fprint(w, oldjeGalleryHTML)
+			case "/gallery/2":
+				_, _ = fmt.Fprint(w, `<div class="set"><img src="/sets/539/a.webp"></div><div class="set"><img src="/sets/540/b.webp"></div>`)
+			default:
+				_, _ = fmt.Fprint(w, "<html><body></body></html>")
+			}
+		}))
+		defer ts.Close()
+
+		s := NewOldje()
+		s.Client = ts.Client()
+		s.cfg.base = ts.URL
+		testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), ts.URL, o)
+		}, scraper.ListOpts{})
+	})
 }

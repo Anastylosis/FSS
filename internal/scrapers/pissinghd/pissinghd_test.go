@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -151,5 +152,40 @@ func TestEmptyListingIsParseError(t *testing.T) {
 	}
 	if errs != 1 || scenes != 0 {
 		t.Errorf("errors=%d scenes=%d, want 1 and 0", errs, scenes)
+	}
+}
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	var mu sync.Mutex
+	var fetched []string
+	ts := server(t, func(p string) {
+		mu.Lock()
+		fetched = append(fetched, p)
+		mu.Unlock()
+	})
+	s := &Scraper{client: ts.Client()}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Delay: time.Millisecond})
+
+	mu.Lock()
+	fetched = nil
+	mu.Unlock()
+	known := map[scraper.SceneKey]bool{{SiteID: first[0].SiteID, ID: first[0].ID}: true}
+	ch, err := run(scraper.ListOpts{Delay: time.Millisecond, KnownScenes: known})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.CollectScenes(t, ch)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(fetched) != len(first)-1 {
+		t.Errorf("detail requests = %v, want %d", fetched, len(first)-1)
+	}
+	for _, p := range fetched {
+		if strings.Contains(p, "/"+first[0].ID+"/") {
+			t.Errorf("known scene detail fetched: %s", p)
+		}
 	}
 }

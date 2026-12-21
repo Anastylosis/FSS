@@ -161,7 +161,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				continue
 			}
 			seen[r.id] = true
-			if opts.KnownIDs[r.slug] {
+			if opts.Known(siteID, r.slug) {
 				hitKnown = true
 				continue
 			}
@@ -311,7 +311,7 @@ func (s *Scraper) fetchProducts(ctx context.Context, refs []productRef, studioUR
 					}
 					continue
 				}
-				if opts.KnownIDs[scene.ID] {
+				if opts.Known(scene.SiteID, scene.ID) {
 					mu.Lock()
 					hitKnown = true
 					mu.Unlock()

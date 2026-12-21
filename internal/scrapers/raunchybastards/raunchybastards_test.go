@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -339,5 +341,45 @@ func TestApplyDetailBoysHalfwayHouse(t *testing.T) {
 	}
 	if len(sc.Categories) != 2 || sc.Categories[0] != "Bareback" {
 		t.Errorf("categories = %v", sc.Categories)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/scene/") {
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailPage)
+			return
+		}
+		switch r.URL.Query().Get("page") {
+		case "1":
+			_, _ = fmt.Fprint(w, listingHTML("458", "426"))
+		case "2":
+			_, _ = fmt.Fprint(w, listingHTML("410"))
+		default:
+			_, _ = fmt.Fprint(w, listingHTML("458", "426"))
+		}
+	}))
+	defer ts.Close()
+
+	s := newTestScraper(ts)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/", o)
+	}, scraper.ListOpts{})
+
+	// Three runs: the first fetches every detail, the second none, the third
+	// only the unknown card on the page holding the known one.
+	for _, sc := range first {
+		want := 1
+		if sc.ID == "426" {
+			want = 2
+		}
+		if got := details["/scene/"+sc.ID+"-scene-"+sc.ID]; got != want {
+			t.Errorf("scene %s: %d detail requests, want %d", sc.ID, got, want)
+		}
 	}
 }

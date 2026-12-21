@@ -138,7 +138,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 		fresh := make([]*models.Scene, 0, len(scenes))
 		for i := range scenes {
-			if !opts.KnownIDs[scenes[i].ID] {
+			if !opts.Known(siteID, scenes[i].ID) {
 				fresh = append(fresh, &scenes[i])
 			}
 		}

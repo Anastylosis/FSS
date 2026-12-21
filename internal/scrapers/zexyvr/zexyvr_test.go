@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -168,6 +169,29 @@ func TestListScenesKnownIDsSkipsDetail(t *testing.T) {
 	}
 	if len(rec.paths) != 1 {
 		t.Errorf("requests = %v, want only page 1", rec.paths)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	rec := &recorder{}
+	ts := newServer(t, rec)
+	s := newTestScraper(ts)
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://zexyvr.com/videos", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	// Run 1 fetches every detail, run 2 none, run 3 only the two unknown cards.
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	details := 0
+	for _, p := range rec.paths {
+		if strings.Count(strings.SplitN(p, "?", 2)[0], "/") == 3 {
+			details++
+		}
+	}
+	if want := len(first) + 0 + 2; details != want {
+		t.Errorf("detail requests = %d, want %d", details, want)
 	}
 }
 

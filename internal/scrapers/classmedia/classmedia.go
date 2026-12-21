@@ -197,10 +197,13 @@ func (s *Scraper) runSubspaceland(ctx context.Context, studioURL string, opts sc
 
 	// Skip URLs whose ID is already stored (incremental runs).
 	jobs := make([]string, 0, len(urls))
+	skipped := false
 	for _, u := range urls {
-		if !opts.KnownIDs[sslID(u)] {
-			jobs = append(jobs, u)
+		if opts.Known(s.cfg.id, sslID(u)) {
+			skipped = true
+			continue
 		}
+		jobs = append(jobs, u)
 	}
 
 	workers := opts.Workers
@@ -251,6 +254,12 @@ func (s *Scraper) runSubspaceland(ctx context.Context, studioURL string, opts sc
 	}
 	close(jobCh)
 	wg.Wait()
+	if skipped {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 func (s *Scraper) fetchSitemap(ctx context.Context) ([]string, error) {
@@ -490,7 +499,7 @@ var (
 func (s *Scraper) enrichOldje3some(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	var jobs []int
 	for i, sc := range scenes {
-		if !opts.KnownIDs[sc.ID] && strings.HasPrefix(sc.URL, s.cfg.base+"/videos/") {
+		if !opts.Known(s.cfg.id, sc.ID) && strings.HasPrefix(sc.URL, s.cfg.base+"/videos/") {
 			jobs = append(jobs, i)
 		}
 	}

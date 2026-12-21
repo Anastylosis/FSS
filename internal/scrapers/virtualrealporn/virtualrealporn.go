@@ -265,7 +265,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, urls []string, opts scraper.
 			break
 		}
 		id := sceneID(u)
-		if opts.KnownIDs[id] {
+		if opts.Known(s.cfg.SiteID, id) {
 			results[i] = models.Scene{ID: id, SiteID: s.cfg.SiteID}
 			continue
 		}

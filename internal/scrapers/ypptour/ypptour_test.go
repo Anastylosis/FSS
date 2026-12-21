@@ -326,11 +326,25 @@ func TestKnownIDStopsBeforeFetchingDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	scenes, stopped := testutil.CollectScenesWithStop(t, ch)
-	if len(scenes) != 2 || !stopped {
-		t.Errorf("got %d scenes, stoppedEarly=%v; want 2, true", len(scenes), stopped)
+	if len(scenes) != 3 || !stopped {
+		t.Errorf("got %d scenes, stoppedEarly=%v; want 3, true", len(scenes), stopped)
 	}
-	if n := details.Load(); n != 2 {
-		t.Errorf("fetched %d detail pages, want 2 — known scenes must not be fetched", n)
+	// The chunk is finished past the known entry, which is never fetched.
+	if n := details.Load(); n != 3 {
+		t.Errorf("fetched %d detail pages, want 3 — known scenes must not be fetched", n)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	page := readFixture(t, "manpuppy_detail.html")
+	s, _, details := newTestScraper(t, "manpuppy", "manpuppy_sitemap.xml", func(string) []byte { return page })
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://manpuppy.com/", o)
+	}, scraper.ListOpts{})
+	// Run 1 fetches every scene, run 2 none, run 3 all but the known one.
+	if n, want := int(details.Load()), 2*len(first)-1; n != want {
+		t.Errorf("fetched %d detail pages over three runs, want %d", n, want)
 	}
 }
 

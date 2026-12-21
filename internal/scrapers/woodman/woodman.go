@@ -183,7 +183,7 @@ func (s *Scraper) enqueuePages(ctx context.Context, _ string, opts scraper.ListO
 			}
 			seen[ls.id] = true
 			fresh++
-			if opts.KnownIDs != nil && opts.KnownIDs[ls.id] {
+			if opts.Known(siteID, ls.id) {
 				known++
 				skipped++
 				continue
@@ -241,7 +241,7 @@ func (s *Scraper) runGirl(ctx context.Context, studioURL string, opts scraper.Li
 	// after it. Skip the stored ones and keep going.
 	skipped := 0
 	for _, ls := range scenes {
-		if opts.KnownIDs != nil && opts.KnownIDs[ls.id] {
+		if opts.Known(siteID, ls.id) {
 			skipped++
 			continue
 		}

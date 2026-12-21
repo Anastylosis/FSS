@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -569,5 +570,45 @@ func TestListScenesBareDomain(t *testing.T) {
 	}
 	if scenes[0].ID != "DVMM-382" {
 		t.Errorf("scene ID = %q, want %q", scenes[0].ID, "DVMM-382")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/item/":
+			_, _ = fmt.Fprint(w, listingPageHTML([]testItem{{"dvmm-382"}, {"dvmm-383"}}, 3, 2))
+		case "/item/index.php":
+			_, _ = fmt.Fprint(w, listingPageHTML([]testItem{{"dvrt-073"}}, 3, 2))
+		case "/item/detail.php":
+			mu.Lock()
+			details[strings.ToUpper(r.URL.RawQuery)]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailPageHTML(r.URL.RawQuery, "Title", "", "2026.4.21", "90分", "", "", "", "", ""))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/item/", o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run emitted %d scenes, want 3", len(first))
+	}
+
+	// The stored scene is fetched once, in run 1; the others at most twice.
+	for _, sc := range first {
+		got := details[sc.ID]
+		if sc.ID == first[0].ID && got != 1 {
+			t.Errorf("stored scene %s: %d detail requests, want 1", sc.ID, got)
+		}
+		if got < 1 || got > 2 {
+			t.Errorf("scene %s: %d detail requests, want 1 or 2", sc.ID, got)
+		}
 	}
 }

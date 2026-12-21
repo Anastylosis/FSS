@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -396,5 +398,95 @@ func TestRequestsAreOneSlotApartOnThePacer(t *testing.T) {
 		if gap := times[i].Sub(times[i-1]); gap < delay*9/10 || gap > delay*8/5 {
 			t.Errorf("request %d (%s) followed request %d by %v, want one slot (%v)", i, paths[i], i-1, gap, delay)
 		}
+	}
+}
+
+func TestKnownRoundTripMakerPages(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	page := func(slugs ...string) string {
+		var sb strings.Builder
+		sb.WriteString(`<html><body><ul class="c-list-works">`)
+		for _, slug := range slugs {
+			fmt.Fprintf(&sb, `<li class="c-list-works-item"><a class="bx-works-detail" href="/works/detail/%s/"><p class="works-detail-title">T</p></a></li>`, slug)
+		}
+		sb.WriteString(`</ul></body></html>`)
+		return sb.String()
+	}
+	pages := map[string]string{
+		"/works/list/maker/462/":   page("a1", "a2"),
+		"/works/list/maker/462/2/": page("b1", "b2"),
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/works/detail/") {
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, fixtureDetailMaker)
+			return
+		}
+		if body, ok := pages[r.URL.Path]; ok {
+			_, _ = fmt.Fprint(w, body)
+			return
+		}
+		_, _ = fmt.Fprint(w, fixtureEmpty)
+	}))
+	defer srv.Close()
+
+	s := &Scraper{client: srv.Client(), baseURL: srv.URL}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), srv.URL+"/works/list/maker/462/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 4 {
+		t.Fatalf("first run emitted %d scenes, want 4", len(first))
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[strings.TrimPrefix(first[0].URL, srv.URL)]; n != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+}
+
+func TestKnownRoundTripDateArchive(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	inner := newTestServer(
+		fixtureDateArchive,
+		map[string]string{"/works/list/date/20260505/": fixtureDateListing},
+		map[string]string{"/works/detail/fjin140/": fixtureDetail1, "/works/detail/ydns009/": fixtureDetail2},
+	)
+	defer inner.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/works/detail/") {
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+		}
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+
+	s := &Scraper{client: srv.Client(), baseURL: srv.URL}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 2 {
+		t.Fatalf("first run emitted %d scenes, want 2", len(first))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[strings.TrimPrefix(first[0].URL, srv.URL)]; n != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }

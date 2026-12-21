@@ -103,7 +103,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		var fetch []int
 		for i, it := range items {
 			scenes[i] = listScene(it, studioURL, now)
-			if !opts.KnownIDs[it.code] {
+			if !opts.Known(siteID, it.code) {
 				fetch = append(fetch, i)
 			}
 		}

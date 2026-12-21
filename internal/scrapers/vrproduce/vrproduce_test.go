@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -112,5 +114,35 @@ func TestGenreModeSkipsKnown(t *testing.T) {
 	ids, _, stopped := run(t, "http://www.vr-produce.co.jp/genrecat/vr/", scraper.ListOpts{KnownIDs: map[string]bool{"VRTM-468": true}})
 	if len(ids) != 1 || !stopped {
 		t.Errorf("ids=%v stopped=%v", ids, stopped)
+	}
+}
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	year, work := fixture(t, "year.html"), fixture(t, "work.html")
+	var mu sync.Mutex
+	details := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/genrecat/vr/":
+			_, _ = w.Write([]byte(year))
+		case strings.HasPrefix(r.URL.Path, "/works/"):
+			mu.Lock()
+			details++
+			mu.Unlock()
+			_, _ = w.Write([]byte(work))
+		default:
+			_, _ = w.Write([]byte("<html>no works</html>"))
+		}
+	}))
+	old := siteBase
+	siteBase = srv.URL
+	t.Cleanup(func() { siteBase = old; srv.Close() })
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return New().ListScenes(context.Background(), "http://www.vr-produce.co.jp/genrecat/vr/", o)
+	}, scraper.ListOpts{Workers: 1})
+	// Run 1 fetches every work, run 2 none, run 3 all but the known one.
+	if want := len(first) + (len(first) - 1); details != want {
+		t.Errorf("detail requests = %d, want %d", details, want)
 	}
 }

@@ -153,10 +153,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 		}
 		for _, item := range items {
-			if opts.KnownIDs[item.id] {
+			known := opts.Known("pissinghd", item.id)
+			if known {
 				skipped = true
 			}
-			if seen[item.id] || opts.KnownIDs[item.id] {
+			if seen[item.id] || known {
 				continue
 			}
 			seen[item.id] = true

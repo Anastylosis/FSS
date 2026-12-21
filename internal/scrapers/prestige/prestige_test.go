@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -859,5 +861,102 @@ func TestResolveLabelIDWithoutTheEndpoint(t *testing.T) {
 	s := newTestScraper(ts)
 	if got := s.resolveLabelID(context.Background(), "Prestige Premium"); got != "Prestige Premium" {
 		t.Errorf("resolveLabelID = %q", got)
+	}
+}
+
+// ---- known scenes, two listing pages, listing carries the SKU ----
+
+type countingServer struct {
+	*httptest.Server
+	mu      sync.Mutex
+	details map[string]int
+	pages   map[int]int
+}
+
+func newSKUServer(t *testing.T, n int) *countingServer {
+	t.Helper()
+	products := make([]product, n)
+	for i := range products {
+		products[i] = sampleProduct(fmt.Sprintf("uuid-%03d", i), fmt.Sprintf("P-%03d", i), "t")
+	}
+	cs := &countingServer{details: map[string]int{}, pages: map[int]int{}}
+	cs.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/kanbi/sku":
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			cs.mu.Lock()
+			cs.pages[page]++
+			cs.mu.Unlock()
+			start, end := (page-1)*perPage, min(page*perPage, n)
+			var items []listProduct
+			for i := start; i < end; i++ {
+				items = append(items, listProduct{UUID: products[i].UUID, SKU: products[i].SKU})
+			}
+			_, _ = fmt.Fprint(w, listJSON(items, n))
+		case strings.HasPrefix(r.URL.Path, "/api/kanbi/sku/"):
+			uuid := strings.TrimPrefix(r.URL.Path, "/api/kanbi/sku/")
+			cs.mu.Lock()
+			cs.details[uuid]++
+			cs.mu.Unlock()
+			for _, p := range products {
+				if p.UUID == uuid {
+					_, _ = fmt.Fprint(w, productJSON(p))
+					return
+				}
+			}
+			http.NotFound(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(cs.Close)
+	return cs
+}
+
+func TestKnownRoundTripSkipsDetailAndFinishesPage(t *testing.T) {
+	cs := newSKUServer(t, perPage+1)
+	s := newTestScraper(cs.Server)
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Delay = time.Millisecond
+		return s.ListScenes(context.Background(), cs.URL+"/goods", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != perPage+1 {
+		t.Fatalf("first run emitted %d scenes, want %d", len(first), perPage+1)
+	}
+
+	// The first card of page 1 is stored: the other 29 cards on its page are
+	// still emitted, its detail is not requested, and page 2 is not fetched.
+	cs.mu.Lock()
+	cs.details, cs.pages = map[string]int{}, map[int]int{}
+	cs.mu.Unlock()
+	known := map[scraper.SceneKey]bool{{SiteID: "prestige", ID: "P-000"}: true}
+	scenes, stopped := runCounting(t, s, cs.URL+"/goods", scraper.ListOpts{KnownScenes: known, Delay: time.Millisecond})
+	if scenes != perPage-1 || stopped != 1 {
+		t.Errorf("scenes=%d stopped=%d, want %d and 1", scenes, stopped, perPage-1)
+	}
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if cs.details["uuid-000"] != 0 {
+		t.Errorf("known scene detail requested %d times", cs.details["uuid-000"])
+	}
+	if cs.pages[2] != 0 {
+		t.Errorf("page 2 requested %d times after a known card on page 1", cs.pages[2])
+	}
+}
+
+// Without a SKU in the listing the stored scene is only recognised after its
+// detail fetch; the walk still ends there, once, with the page finished.
+func TestKnownScenesWithoutListingSKU(t *testing.T) {
+	ts := newTestServer([]product{
+		sampleProduct("uuid-a", "A-001", "a"),
+		sampleProduct("uuid-b", "B-001", "b"),
+	})
+	defer ts.Close()
+	s := newTestScraper(ts)
+	known := map[scraper.SceneKey]bool{{SiteID: "prestige", ID: "A-001"}: true}
+	scenes, stopped := runCounting(t, s, ts.URL+"/goods", scraper.ListOpts{KnownScenes: known, Delay: time.Millisecond})
+	if scenes != 1 || stopped != 1 {
+		t.Errorf("scenes=%d stopped=%d, want 1 and 1", scenes, stopped)
 	}
 }

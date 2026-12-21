@@ -288,12 +288,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 
 	work := make(chan listProduct)
-	// hitKnown is set by a worker that fetches a scene already in KnownIDs.
-	// The listing goroutine checks it between pages: the listing payload does
-	// not reliably carry the SKU that becomes Scene.ID, so this post-detail
-	// check is the only early-stop guaranteed to fire. listingKeys still
-	// short-circuits earlier when the SKU is present.
+	// hitKnown is set when a stored scene turns up, on a listing card or, in a
+	// worker, after its detail fetch. The listing payload does not reliably
+	// carry the SKU that becomes Scene.ID, so the post-detail check is the
+	// only early-stop guaranteed to fire; listingKeys skips the detail fetch
+	// earlier when the SKU is present. The walk ends after the page it is set
+	// on, once that page's details are done.
 	var hitKnown atomic.Bool
+	var inflight sync.WaitGroup
 	var wg sync.WaitGroup
 	scraper.Debugf(1, "prestige: fetching details with %d workers", workers)
 	for i := 0; i < workers; i++ {
@@ -301,23 +303,19 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		go func() {
 			defer wg.Done()
 			for item := range work {
-				scene, fetchErr := s.fetchDetail(ctx, studioURL, item.UUID, opts.Delay)
-				if fetchErr != nil {
-					select {
-					case out <- scraper.Error(fetchErr):
-					case <-ctx.Done():
-						return
+				if !func() bool {
+					defer inflight.Done()
+					scene, fetchErr := s.fetchDetail(ctx, studioURL, item.UUID, opts.Delay)
+					if fetchErr != nil {
+						return send(ctx, out, scraper.Error(fetchErr))
 					}
-					continue
-				}
-				if opts.KnownIDs[scene.ID] {
-					scraper.Debugf(1, "prestige: detail %s already known, stopping early", scene.ID)
-					hitKnown.Store(true)
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
+					if opts.Known("prestige", scene.ID) {
+						scraper.Debugf(1, "prestige: detail %s already known, stopping early", scene.ID)
+						hitKnown.Store(true)
+						return true
+					}
+					return send(ctx, out, scraper.Scene(scene))
+				}() {
 					return
 				}
 			}
@@ -364,30 +362,31 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				}
 			}
 
-			// A worker has already reached a known scene, so every later page
-			// is known too.
-			if hitKnown.Load() {
-				return
-			}
-
 			for _, item := range lr.Data {
 				if item.UUID == "" {
 					continue
-				}
-				if known(opts.KnownIDs, listingKeys(item)) {
-					scraper.Debugf(1, "prestige: hit known ID, stopping early")
-					hitKnown.Store(true)
-					return
 				}
 				if seen[item.UUID] {
 					continue
 				}
 				seen[item.UUID] = true
+				if known(opts, listingKeys(item)) {
+					scraper.Debugf(1, "prestige: hit known ID, stopping after this page")
+					hitKnown.Store(true)
+					continue
+				}
+				inflight.Add(1)
 				select {
 				case work <- item:
 				case <-ctx.Done():
+					inflight.Done()
 					return
 				}
+			}
+
+			inflight.Wait()
+			if hitKnown.Load() {
+				return
 			}
 
 			if lr.TotalKnown && lr.Total > 0 {
@@ -582,10 +581,10 @@ func (s *Scraper) fetchJSON(ctx context.Context, rawURL string, v any) error {
 	return httpx.DecodeJSON(resp.Body, v)
 }
 
-// known reports whether any of keys is present in the KnownIDs set.
-func known(knownIDs map[string]bool, keys []string) bool {
+// known reports whether any of keys is a stored scene.
+func known(opts scraper.ListOpts, keys []string) bool {
 	for _, k := range keys {
-		if knownIDs[k] {
+		if opts.Known("prestige", k) {
 			return true
 		}
 	}

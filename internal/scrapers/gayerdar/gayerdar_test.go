@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -223,4 +224,35 @@ func TestModelID(t *testing.T) {
 			t.Errorf("modelID(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	t.Run("catalogue", func(t *testing.T) {
+		var details atomic.Int32
+		ts := newServer(t, &details)
+		defer ts.Close()
+		s := newTestScraper(ts)
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), "https://gayerdar.com/", o)
+		}, scraper.ListOpts{})
+		// Run 1 fetches all three details, run 2 none. Run 3 knows a page-1
+		// scene: the other page-1 scene is fetched, then the walk ends before page 2.
+		if want := len(first) + 1; int(details.Load()) != want {
+			t.Errorf("detail requests = %d, want %d", details.Load(), want)
+		}
+	})
+
+	t.Run("model", func(t *testing.T) {
+		var details atomic.Int32
+		ts := newServer(t, &details)
+		defer ts.Close()
+		s := newTestScraper(ts)
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), "https://gayerdar.com/en-US/models/116", o)
+		}, scraper.ListOpts{})
+		// The model page is one request; its only scene is known in run 3.
+		if want := len(first); int(details.Load()) != want {
+			t.Errorf("detail requests = %d, want %d", details.Load(), want)
+		}
+	})
 }
