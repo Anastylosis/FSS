@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -358,5 +360,55 @@ func TestFetchListingUnescapesPerformersAndSubSite(t *testing.T) {
 	}
 	if entries[0].subSite != "Moms & Daughters" {
 		t.Errorf("subSite = %q", entries[0].subSite)
+	}
+}
+
+func knownFigure(id int) string {
+	return fmt.Sprintf(`<figure class=" "><div class="img-wrapper"><a href="/video/watch/%d/s-%d"><picture><img data-src="https://i.example.com/%d.jpg"></picture></a></div><figcaption><div class="caption-header"><span class="title"><a href="/video/watch/%d/s-%d">Scene %d</a></span></div><span class="date">Apr 20, 2026</span></figcaption></figure>`, id, id, id, id, id, id)
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	for _, path := range []string{"", "/model/profile/100/alice"} {
+		t.Run("walk"+path, func(t *testing.T) {
+			var mu sync.Mutex
+			counts := map[string]int{}
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch p := r.URL.Path; {
+				case p == "/video/gallery":
+					_, _ = fmt.Fprint(w, knownFigure(1001)+knownFigure(1002)+`<button>1 of 2</button>`)
+				case p == "/video/gallery/12":
+					_, _ = fmt.Fprint(w, knownFigure(1003)+`<button>2 of 2</button>`)
+				case p == "/model/profile/100/alice":
+					_, _ = fmt.Fprint(w, knownFigure(1001)+knownFigure(1002)+knownFigure(1003))
+				case strings.HasPrefix(p, "/video/watch/"):
+					mu.Lock()
+					counts[strings.Split(p, "/")[3]]++
+					mu.Unlock()
+					_, _ = fmt.Fprint(w, detailHTML)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer ts.Close()
+
+			s := &Scraper{client: ts.Client()}
+			run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+				return s.ListScenes(context.Background(), ts.URL+path, o)
+			}
+			first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 1})
+			if got := counts[first[0].ID]; got != 1 {
+				t.Errorf("scene %s: %d detail requests, want 1 (known in runs 2 and 3)", first[0].ID, got)
+			}
+
+			// The page holding a known card is finished, not cut off there.
+			ch, err := run(scraper.ListOpts{Workers: 1, KnownScenes: map[scraper.SceneKey]bool{{SiteID: "nubiles", ID: "1001"}: true}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, stopped := testutil.CollectScenesWithStop(t, ch)
+			if len(got) == 0 || got[0].ID != "1002" || !stopped {
+				t.Errorf("got %d scenes, stopped = %v; want 1002 after the known 1001", len(got), stopped)
+			}
+		})
 	}
 }

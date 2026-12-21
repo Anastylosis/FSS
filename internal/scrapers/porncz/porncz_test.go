@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -309,8 +310,8 @@ func TestKnownIDsStopsEarly(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(results) != 1 {
-		t.Fatalf("got %d scenes, want 1", len(results))
+	if len(results) != 2 {
+		t.Fatalf("got %d scenes, want 2 (the page is finished past the known card)", len(results))
 	}
 }
 
@@ -337,5 +338,67 @@ func TestZeroDelayIsHonoured(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Errorf("a zero delay took %v — the package is still applying a floor", elapsed)
+	}
+}
+
+// countingServer serves a full first listing page (perPage cards), a short
+// second one, and a pornstar page, counting detail requests per slug.
+func countingServer(counts map[string]int, mu *sync.Mutex) *httptest.Server {
+	ids := func(from, n int) []int {
+		var out []int
+		for i := range n {
+			out = append(out, from+i)
+		}
+		return out
+	}
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch p := r.URL.Path; {
+		case p == "/en/videos" && r.URL.Query().Get("page") == "1":
+			_, _ = fmt.Fprint(w, buildListingPage(ids(1, perPage)))
+		case p == "/en/videos" && r.URL.Query().Get("page") == "2":
+			_, _ = fmt.Fprint(w, buildListingPage(ids(perPage+1, 3)))
+		case p == "/en/videos":
+			_, _ = fmt.Fprint(w, "<html></html>")
+		case p == "/en/pornstars/test-star":
+			_, _ = fmt.Fprint(w, buildListingPage(ids(1, 3)))
+		case strings.HasPrefix(p, "/en/scene-"):
+			var id int
+			_, _ = fmt.Sscanf(p, "/en/scene-%d", &id)
+			mu.Lock()
+			counts[strings.TrimPrefix(p, "/en/")]++
+			mu.Unlock()
+			_, _ = fmt.Fprintf(w, detailTpl, id, id, id, id)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	for _, path := range []string{"", "/en/pornstars/test-star"} {
+		t.Run("walk"+path, func(t *testing.T) {
+			counts := map[string]int{}
+			var mu sync.Mutex
+			ts := countingServer(counts, &mu)
+			defer ts.Close()
+			s := &Scraper{client: ts.Client(), base: ts.URL}
+			run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+				return s.ListScenes(context.Background(), ts.URL+path, o)
+			}
+			first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 1})
+			if got := counts[first[0].ID]; got != 1 {
+				t.Errorf("%s: %d detail requests, want 1 (known in runs 2 and 3)", first[0].ID, got)
+			}
+
+			// The page holding a known card is finished, not cut off there.
+			ch, err := run(scraper.ListOpts{Workers: 1, KnownScenes: map[scraper.SceneKey]bool{{SiteID: siteID, ID: "scene-1"}: true}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, stopped := testutil.CollectScenesWithStop(t, ch)
+			if len(got) == 0 || got[0].ID == "scene-1" || !stopped {
+				t.Errorf("got %d scenes, stopped = %v; want the rest of the page without scene-1", len(got), stopped)
+			}
+		})
 	}
 }
