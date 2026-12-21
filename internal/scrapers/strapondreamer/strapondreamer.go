@@ -111,7 +111,7 @@ func (s *Scraper) details(ctx context.Context, cards []card, studioURL string, o
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 	for i, c := range cards {
-		if opts.KnownIDs[c.id] {
+		if opts.Known(siteID, c.id) {
 			scenes[i] = models.Scene{ID: c.id, SiteID: siteID}
 			continue
 		}

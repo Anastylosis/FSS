@@ -311,7 +311,7 @@ func (s *Scraper) enqueueItems(ctx context.Context, listURL string, opts scraper
 			}
 			seen[item.code] = true
 			fresh++
-			if dateSorted && opts.KnownIDs[item.code] {
+			if dateSorted && opts.Known(siteID, item.code) {
 				hitKnown = true
 				continue
 			}

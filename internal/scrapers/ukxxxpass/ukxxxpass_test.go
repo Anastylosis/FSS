@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -289,6 +290,23 @@ func TestListScenesStopsAtKnownID(t *testing.T) {
 	// The known card itself is skipped, so its detail is never fetched.
 	if n := details.Load(); n != 2 {
 		t.Errorf("detail fetches = %d, want 2 (every card but the known one)", n)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	srv, details := listingServer(t, serveDetail(t))
+	s := newFor("splatbukkake")
+	s.base = srv.URL
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://splatbukkake.xxx/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	// Run 1 fetches every card's detail, run 2 none, run 3 the two unknown
+	// cards on page 1; the page is finished, page 2 is not fetched.
+	if want := len(first) + 0 + 2; int(details.Load()) != want {
+		t.Errorf("detail requests = %d, want %d", details.Load(), want)
 	}
 }
 

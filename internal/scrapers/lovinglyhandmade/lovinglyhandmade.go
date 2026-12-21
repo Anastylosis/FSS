@@ -116,7 +116,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			if ctx.Err() != nil {
 				return
 			}
-			if opts.KnownIDs[slug] {
+			if opts.Known(siteID, slug) {
 				skipped = true
 				continue
 			}

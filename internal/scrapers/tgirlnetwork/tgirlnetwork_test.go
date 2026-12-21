@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -291,5 +293,49 @@ func TestFirstPageWithoutCardsIsParseError(t *testing.T) {
 	_, errs := collect(t, s, "https://www.tgirl-network.com/", scraper.ListOpts{})
 	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
 		t.Fatalf("errs = %v", errs)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/tour/index.php":
+			switch r.URL.Query().Get("start") {
+			case "0":
+				_, _ = w.Write([]byte(cardsHTML(100, pageSize)))
+			case "18":
+				_, _ = w.Write([]byte(cardsHTML(200, 3)))
+			default:
+				http.NotFound(w, r)
+			}
+		case "/tour/show_video.php":
+			mu.Lock()
+			details[r.URL.Query().Get("galid")]++
+			mu.Unlock()
+			_, _ = w.Write([]byte(`<h1 class="galtitle">Full Title</h1>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	s := New()
+	s.Client = srv.Client()
+	s.base = srv.URL
+	listRun := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), "https://www.tgirl-network.com/", o)
+	}
+	first := testutil.KnownRoundTrip(t, listRun, scraper.ListOpts{})
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[first[0].ID]; n != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }

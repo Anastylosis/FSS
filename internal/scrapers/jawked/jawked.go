@@ -143,7 +143,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 		var todo []*models.Scene
 		for i := range scenes {
-			if !opts.KnownIDs[scenes[i].ID] {
+			if !opts.Known(siteID, scenes[i].ID) {
 				todo = append(todo, &scenes[i])
 			}
 		}

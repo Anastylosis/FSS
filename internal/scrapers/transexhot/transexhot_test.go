@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -207,5 +209,40 @@ func TestPerformerListingEndsOn404(t *testing.T) {
 func TestListingBlockIgnoresNavigation(t *testing.T) {
 	if got := cardRe.FindAllString(listingBlock(`<a href="https://transexhot.com.br/videos/">x</a>`), -1); len(got) != 0 {
 		t.Errorf("found %v outside the card grid", got)
+	}
+}
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	detail := fixture(t, "detail.html")
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/videos-sitemap.xml":
+			_, _ = fmt.Fprint(w, strings.ReplaceAll(sitemap, "https://transexhot.com.br", "http://"+r.Host))
+		case strings.HasPrefix(r.URL.Path, "/videos/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	restore := siteBase
+	siteBase = srv.URL
+	t.Cleanup(func() { siteBase = restore; srv.Close() })
+
+	s := New()
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}, scraper.ListOpts{})
+	// 2 detail requests for run 1, none for run 2, one for run 3.
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	if len(first) != 2 || total != 3 {
+		t.Errorf("scenes=%d detail requests=%d (%v), want 2 and 3", len(first), total, details)
 	}
 }

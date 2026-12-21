@@ -147,7 +147,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			newItems, hitKnown := 0, false
 			for _, item := range items {
 				id := strings.ToUpper(item.code)
-				if opts.KnownIDs[id] {
+				if opts.Known("deeps", id) {
 					hitKnown = true
 					continue
 				}

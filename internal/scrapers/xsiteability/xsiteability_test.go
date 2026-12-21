@@ -6,8 +6,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -80,5 +82,50 @@ func TestRunReadsSetPages(t *testing.T) {
 	// The second set's page 404s: reported, its grid fields kept.
 	if len(got) != 2 || errs != 1 {
 		t.Errorf("scenes=%v errs=%d", got, errs)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	grid, set := fixture(t, "grid.html"), fixture(t, "set.html")
+	// Page 2 repeats page 1's two sets under new IDs.
+	page2 := strings.NewReplacer("169934", "170001", "169949", "170002").Replace(grid)
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/x-new/new-preview-grid.php" && r.URL.Query().Get("page") == "1":
+			_, _ = w.Write([]byte(grid))
+		case r.URL.Path == "/x-new/new-preview-grid.php" && r.URL.Query().Get("page") == "2":
+			_, _ = w.Write([]byte(page2))
+		case r.URL.Path == "/x-new/new-preview-grid.php":
+			_, _ = w.Write([]byte("<html></html>"))
+		case r.URL.Path == "/x-new/new-set.php":
+			mu.Lock()
+			details[r.URL.Query().Get("setid")]++
+			mu.Unlock()
+			_, _ = w.Write([]byte(set))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	s := New(sites[0])
+	s.base = srv.URL
+	s.Client = srv.Client()
+	listRun := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), "https://gkaproductions.com/", o)
+	}
+	first := testutil.KnownRoundTrip(t, listRun, scraper.ListOpts{})
+
+	// The last run knew first[0]: its set page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[first[0].ID]; n != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }

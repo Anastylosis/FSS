@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -399,5 +400,41 @@ func TestFetchAsksForIdentityEncoding(t *testing.T) {
 	}
 	if got != "identity" {
 		t.Errorf("Accept-Encoding = %q, want identity", got)
+	}
+}
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	pages := map[string][]string{"": {"ABC001", "DEF002"}, "1": {"ABC001", "DEF002"}, "2": {"GHI003"}}
+	var mu sync.Mutex
+	details := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case "/work/search.php":
+			codes := pages[r.URL.Query().Get("pg")]
+			var items string
+			for _, code := range codes {
+				items += fmt.Sprintf(itemTpl, code)
+			}
+			_, _ = fmt.Fprintf(w, listingTpl, 3, items)
+		case "/work/item.php":
+			mu.Lock()
+			details++
+			mu.Unlock()
+			_, _ = fmt.Fprintf(w, detailTpl, r.URL.Query().Get("itemcode"))
+		default:
+			_, _ = fmt.Fprint(w, `<div>empty</div>`)
+		}
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client()}
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/work/search.php?serch=5&onrls=new&limit=45&pg=1", o)
+	}, scraper.ListOpts{Workers: 1})
+	// Run 1 fetches 3, run 2 none, run 3 only the page-1 sibling: the walk
+	// ends after page 1, which held the known scene.
+	if len(first) != 3 || details != 4 {
+		t.Errorf("scenes = %d, detail requests = %d, want 3 and 4", len(first), details)
 	}
 }

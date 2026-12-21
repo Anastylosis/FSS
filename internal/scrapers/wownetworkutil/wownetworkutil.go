@@ -147,7 +147,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		// avoid. So a stop at the first stored slug would abort at an
 		// arbitrary position and permanently miss everything after it. Stored
 		// scenes are skipped instead, which costs nothing on a list this size.
-		if opts.KnownIDs[slug] {
+		if opts.Known(s.cfg.SiteID, slug) {
 			skipped++
 			continue
 		}

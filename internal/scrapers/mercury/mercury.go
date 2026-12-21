@@ -74,41 +74,22 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	work := make(chan listItem, opts.Workers)
 	// Scene.ID is the product code, which is only readable from the detail
-	// page — the listing exposes nothing but the article ID. So the KnownIDs
-	// check has to happen after the detail fetch; the listing loop reads
-	// hitKnown between pages to stop paginating.
+	// page — the listing exposes nothing but the article ID. So the known
+	// check has to happen after the detail fetch (a stored scene's detail is
+	// still requested), and the listing loop waits for each page's details
+	// before reading hitKnown, or the stop would lag the workers.
 	var hitKnown atomic.Bool
-	var wg sync.WaitGroup
+	var wg, pageWG sync.WaitGroup
 	for i := 0; i < opts.Workers; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for item := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
+				// After a cancel the worker keeps draining so pageWG settles.
+				if ctx.Err() == nil {
+					s.processItem(ctx, item, studioURL, opts, out, &hitKnown)
 				}
-				scene, ok, err := s.fetchDetail(ctx, item, studioURL)
-				if err != nil {
-					select {
-					case out <- scraper.Error(fmt.Errorf("detail %d: %w", item.articleID, err)):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				if !ok {
-					continue
-				}
-				if opts.KnownIDs[scene.ID] {
-					scraper.Debugf(1, "mercury: detail %s already known, stopping early", scene.ID)
-					hitKnown.Store(true)
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
+				pageWG.Done()
 			}
 		}()
 	}
@@ -138,24 +119,27 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			break
 		}
 
-		// A worker has already reached a known scene, so every later page is
-		// known too.
-		if hitKnown.Load() {
-			break
-		}
-
 		cancelled := false
 		for _, item := range items {
+			pageWG.Add(1)
 			select {
 			case work <- item:
 			case <-ctx.Done():
+				pageWG.Done()
 				cancelled = true
 			}
-			if ctx.Err() != nil {
+			if cancelled {
 				break
 			}
 		}
+		pageWG.Wait()
 		if cancelled {
+			break
+		}
+
+		// The page is finished; a stored scene on it means every later page
+		// is stored too.
+		if hitKnown.Load() {
 			break
 		}
 	}
@@ -170,6 +154,33 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		case out <- scraper.StoppedEarly():
 		case <-ctx.Done():
 		}
+	}
+}
+
+// processItem fetches one article and emits it unless it is stored.
+func (s *Scraper) processItem(ctx context.Context, item listItem, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, hitKnown *atomic.Bool) {
+	if !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
+	scene, ok, err := s.fetchDetail(ctx, item, studioURL)
+	if err != nil {
+		select {
+		case out <- scraper.Error(fmt.Errorf("detail %d: %w", item.articleID, err)):
+		case <-ctx.Done():
+		}
+		return
+	}
+	if !ok {
+		return
+	}
+	if opts.Known(scene.SiteID, scene.ID) {
+		scraper.Debugf(1, "mercury: detail %s already known", scene.ID)
+		hitKnown.Store(true)
+		return
+	}
+	select {
+	case out <- scraper.Scene(scene):
+	case <-ctx.Done():
 	}
 }
 

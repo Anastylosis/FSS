@@ -283,7 +283,7 @@ func (s *Scraper) buildScenes(ctx context.Context, studioURL, studio string, car
 	}
 feed:
 	for i, c := range cards {
-		if opts.KnownIDs[c.id] {
+		if opts.Known(siteID, c.id) {
 			continue
 		}
 		select {

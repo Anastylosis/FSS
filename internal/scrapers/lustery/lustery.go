@@ -109,7 +109,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	fresh := permalinks[:0]
 	skipped := false
 	for _, pl := range permalinks {
-		if opts.KnownIDs[pl] {
+		if opts.Known(siteID, pl) {
 			skipped = true
 			continue
 		}

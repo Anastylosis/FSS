@@ -110,7 +110,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 			seen[c] = true
 			found++
-			if opts.KnownIDs[strings.ToUpper(c)] {
+			if opts.Known(siteID, strings.ToUpper(c)) {
 				skipped = true
 				continue
 			}

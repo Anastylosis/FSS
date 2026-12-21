@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -454,5 +455,37 @@ func TestSceneValidation(t *testing.T) {
 		case scraper.KindError:
 			t.Fatalf("unexpected error: %v", res.Err)
 		}
+	}
+}
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	var mu sync.Mutex
+	details := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/sitemap.xml":
+			_, _ = fmt.Fprint(w, strings.ReplaceAll(testSitemap, "https://example.com", "http://"+r.Host))
+		case r.URL.Path == "/tour/whats-new":
+			_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+		case strings.HasPrefix(r.URL.Path, "/tour/trailer/"):
+			mu.Lock()
+			details++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailPage(testJSONLD("Scene", "2020-01-15", "PT30M0S")))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	s := New(SiteConfig{SiteID: "test", Domain: strings.TrimPrefix(ts.URL, "http://"), StudioName: "Test"})
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}, scraper.ListOpts{Delay: time.Millisecond})
+	// Run 1 fetches every scene, run 2 none, run 3 all but the stored one.
+	mu.Lock()
+	defer mu.Unlock()
+	if want := 2*len(first) - 1; details != want {
+		t.Errorf("detail requests = %d, want %d", details, want)
 	}
 }

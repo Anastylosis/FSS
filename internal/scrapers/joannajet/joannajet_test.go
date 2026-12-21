@@ -331,3 +331,24 @@ func TestFailedDVDPageIsReported(t *testing.T) {
 		t.Errorf("errors = %v, want one for the failed DVD page", errs)
 	}
 }
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	site := newSite(t, []int{2, 5, 9}, []int{9})
+	defer site.Close()
+
+	s := newTestScraper(site.Server)
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "http://www.joannajet.com/", o)
+	}
+	if first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 2}); len(first) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(first))
+	}
+	// Stored scenes cost no request: 3 + 0 + 2 across the three runs.
+	got := 0
+	for _, v := range []int{2, 5, 9} {
+		got += site.count(fmt.Sprintf("/scene_m.php?vid=%d", v))
+	}
+	if got != 5 {
+		t.Errorf("scene page requests = %d, want 5", got)
+	}
+}

@@ -241,7 +241,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				continue
 			}
 			seen[e.id] = true
-			if opts.KnownIDs[e.id] {
+			if opts.Known("rawfuckclub", e.id) {
 				skipped++
 				continue
 			}

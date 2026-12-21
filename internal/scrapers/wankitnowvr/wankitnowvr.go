@@ -83,14 +83,22 @@ func (s *Scraper) scrapeModelPage(ctx context.Context, studioURL string, opts sc
 			return
 		}
 	}
+	known := false
 	for _, c := range cards {
-		if opts.KnownIDs[c.id] {
+		if opts.Known("wankitnowvr", c.id) {
+			known = true
 			continue
 		}
 		select {
 		case out <- scraper.Scene(buildScene(c, studioURL, now)):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if known {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

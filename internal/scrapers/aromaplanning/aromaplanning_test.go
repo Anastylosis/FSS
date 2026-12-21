@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -267,5 +269,37 @@ func TestListScenesNoDatesIsParseError(t *testing.T) {
 	c := collect(t, s, "https://www.aroma-p.com/", scraper.ListOpts{})
 	if len(c.scenes) != 0 || len(c.errs) != 1 {
 		t.Errorf("scenes = %d errs = %v", len(c.scenes), c.errs)
+	}
+}
+
+type detailCounter struct {
+	rt http.RoundTripper
+	mu sync.Mutex
+	n  int
+}
+
+func (d *detailCounter) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.HasPrefix(r.URL.Path, "/works/detail/") {
+		d.mu.Lock()
+		d.n++
+		d.mu.Unlock()
+	}
+	return d.rt.RoundTrip(r)
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	s := newScraper(t)
+	dc := &detailCounter{rt: s.client.Transport}
+	s.client = &http.Client{Transport: dc}
+	url := s.base + "/works/list/label/1/"
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), url, o)
+	}, scraper.ListOpts{})
+	// Run 1 fetches all three details, run 2 none, run 3 only AARM-368: the
+	// walk ends after page 1, so page 2's ARMG-001 is never requested.
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+	if want := len(first) + 1; dc.n != want {
+		t.Errorf("detail requests = %d, want %d", dc.n, want)
 	}
 }

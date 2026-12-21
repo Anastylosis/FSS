@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -100,7 +102,9 @@ func TestParseChunkRejectsAnErrorStatus(t *testing.T) {
 	}
 }
 
-func serve(t *testing.T) *httptest.Server {
+func serve(t *testing.T) *httptest.Server { return serveCounting(t, nil) }
+
+func serveCounting(t *testing.T, details *atomic.Int32) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -117,6 +121,9 @@ func serve(t *testing.T) *httptest.Server {
 			}
 			_, _ = fmt.Fprint(w, read(t, "chunk_end.json"))
 		case strings.HasPrefix(r.URL.Path, "/scene/"):
+			if details != nil {
+				details.Add(1)
+			}
 			_, _ = fmt.Fprint(w, read(t, "detail.html"))
 		default:
 			http.NotFound(w, r)
@@ -170,5 +177,28 @@ func TestRunStopsAtTheKnownPage(t *testing.T) {
 	}
 	if !stopped || scenes != 1 {
 		t.Errorf("stopped=%v scenes=%d, want stopped after the inline page with 1 new scene", stopped, scenes)
+	}
+}
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	var details atomic.Int32
+	srv := serveCounting(t, &details)
+	s := New()
+	s.base = srv.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Workers, o.Delay = 1, time.Millisecond
+		return s.ListScenes(context.Background(), "https://www.stockydudes.com", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	details.Store(0)
+	known := map[scraper.SceneKey]bool{}
+	for _, sc := range first {
+		known[scraper.SceneKey{SiteID: sc.SiteID, ID: sc.ID}] = true
+	}
+	ch, _ := run(scraper.ListOpts{KnownScenes: known})
+	testutil.CollectScenes(t, ch)
+	if n := details.Load(); n != 0 {
+		t.Errorf("detail requests with every scene known = %d, want 0", n)
 	}
 }

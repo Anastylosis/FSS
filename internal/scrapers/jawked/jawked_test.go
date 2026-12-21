@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -239,5 +240,39 @@ func TestListScenesCancelled(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("channel not closed after cancel")
+	}
+}
+
+type detailCounter struct {
+	rt http.RoundTripper
+	mu sync.Mutex
+	n  int
+}
+
+func (d *detailCounter) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.HasPrefix(r.URL.Path, "/video/") {
+		d.mu.Lock()
+		d.n++
+		d.mu.Unlock()
+	}
+	return d.rt.RoundTrip(r)
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	srv, _ := newTestServer(t)
+	dc := &detailCounter{rt: srv.Client().Transport}
+	s := New()
+	s.client = &http.Client{Transport: dc}
+	s.base = srv.URL
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://www.jawked.com/videos/", o)
+	}, scraper.ListOpts{})
+	// Run 1 fetches every detail, run 2 none. Run 3 knows the first scene,
+	// which is on page 1: its two page-1 neighbours are fetched, then the walk
+	// ends before page 2.
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+	if want := len(first) + 2; dc.n != want {
+		t.Errorf("detail requests = %d, want %d", dc.n, want)
 	}
 }

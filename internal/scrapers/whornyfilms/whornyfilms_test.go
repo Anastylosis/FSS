@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -168,5 +169,25 @@ func TestListScenesFilterModes(t *testing.T) {
 		if !strings.HasPrefix((*paths)[0], want) {
 			t.Errorf("%s: first request = %q", path, (*paths)[0])
 		}
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	ts, paths := newServer(t)
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://whornyfilms.com/videos", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	// Run 1 fetches both details, run 2 none, run 3 only the unknown card.
+	var details int
+	for _, p := range *paths {
+		if strings.HasPrefix(p, "/videos/") {
+			details++
+		}
+	}
+	if want := len(first) + 0 + 1; details != want {
+		t.Errorf("detail requests = %d, want %d", details, want)
 	}
 }

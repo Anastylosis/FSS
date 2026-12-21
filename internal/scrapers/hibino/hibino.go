@@ -75,7 +75,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		scenes := make([]models.Scene, 0, len(items))
 		for _, it := range items {
 			sc := it.scene(studioURL, now)
-			if !opts.KnownIDs[sc.ID] {
+			if !opts.Known(siteID, sc.ID) {
 				s.addDetail(ctx, &sc, it.wrID, opts, out)
 			}
 			scenes = append(scenes, sc)

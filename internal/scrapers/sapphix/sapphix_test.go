@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -208,5 +210,56 @@ func TestMatchesURL(t *testing.T) {
 	}
 	if s.MatchesURL("https://www.sapphicerotica.com/") {
 		t.Error("sapphix scraper should not match sapphicerotica.com")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	listing := string(readFixture(t, "listing.html"))
+	// Page 2 repeats page 1's cards under new slugs, so cross-page dedup does not end the walk.
+	page2 := listing
+	for _, it := range parseListingPage([]byte(listing)) {
+		page2 = strings.ReplaceAll(page2, "/movies/"+it.id+"/", "/movies/"+it.id+"-2/")
+	}
+	detail := readFixture(t, "detail.html")
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/movies/page-1/":
+			_, _ = fmt.Fprint(w, listing)
+		case r.URL.Path == "/movies/page-2/":
+			_, _ = fmt.Fprint(w, page2)
+		case strings.HasPrefix(r.URL.Path, "/movies/page-"):
+			_, _ = fmt.Fprint(w, "<html></html>")
+		case strings.HasPrefix(r.URL.Path, "/movies/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(detail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	s := New(sites[0])
+	s.base = srv.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 6 {
+		t.Fatalf("first run emitted %d scenes, want 6", len(first))
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[strings.TrimPrefix(first[0].URL, srv.URL)]; n != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }

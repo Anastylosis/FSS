@@ -161,18 +161,19 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{Done: true}, nil
 		}
 
-		enrichTo := len(fresh)
-		for i, c := range fresh {
-			if opts.KnownIDs[c.id] {
-				enrichTo = i
-				break
-			}
-		}
+		// A stored card is a stub: Paginate drops it and ends the walk after
+		// this page, and no detail page is fetched for it.
 		scenes := make([]models.Scene, len(fresh))
+		var todo []*models.Scene
 		for i, c := range fresh {
+			if opts.Known(s.cfg.SiteID, c.id) {
+				scenes[i] = models.Scene{ID: c.id, SiteID: s.cfg.SiteID}
+				continue
+			}
 			scenes[i] = s.baseScene(c, studioURL, now)
+			todo = append(todo, &scenes[i])
 		}
-		s.enrich(ctx, scenes[:enrichTo], opts, out)
+		s.enrich(ctx, todo, opts, out)
 		return scraper.PageResult{Scenes: scenes}, nil
 	})
 }
@@ -238,7 +239,7 @@ func (s *Scraper) baseScene(c card, studioURL string, now time.Time) models.Scen
 
 // enrich fetches each scene's detail page for the description and categories.
 // A failure keeps the listing-only record.
-func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+func (s *Scraper) enrich(ctx context.Context, scenes []*models.Scene, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	workers := scraper.WorkerCount(opts, detailWorkers)
 	if len(scenes) == 0 {
 		return
@@ -267,7 +268,7 @@ func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scrape
 				}
 				return
 			}
-			applyDetail(&scenes[i], body)
+			applyDetail(scenes[i], body)
 		}(i)
 	}
 	wg.Wait()

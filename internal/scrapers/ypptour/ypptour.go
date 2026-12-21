@@ -127,28 +127,30 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 
 	// The known-ID check runs on the sitemap entries, before any detail is
-	// fetched, so an incremental run costs one request per new scene. In model
-	// mode KnownIDs holds only that model's scenes, which are date-ordered like
-	// the rest, so stopping at the first one is equally sound there.
-	stopped := false
+	// fetched, so an incremental run costs one request per new scene. A stored
+	// entry goes back as a stub for Paginate to drop and stop on after the
+	// chunk. In model mode KnownIDs holds only that model's scenes, which are
+	// date-ordered like the rest, so stopping there is equally sound.
 	scraper.Paginate(ctx, opts, s.cfg.id, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		start := (page - 1) * chunkSize
 		if start >= len(refs) {
 			return scraper.PageResult{Done: true, Continue: true}, nil
 		}
 		end := min(start+chunkSize, len(refs))
-		chunk := refs[start:end]
-		for i, r := range chunk {
-			if opts.KnownIDs[r.slug] {
-				chunk, stopped = chunk[:i], true
-				break
+		var chunk []sceneRef
+		var stubs []models.Scene
+		for _, r := range refs[start:end] {
+			if opts.Known(s.cfg.id, r.slug) {
+				stubs = append(stubs, models.Scene{ID: r.slug, SiteID: s.cfg.id})
+				continue
 			}
+			chunk = append(chunk, r)
 		}
 
 		scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.id, len(chunk), workers)
 		res := scraper.PageResult{
-			Scenes: s.fetchChunk(ctx, chunk, studioURL, modelID, workers, opts.Delay, out),
-			Done:   stopped || end >= len(refs),
+			Scenes: append(s.fetchChunk(ctx, chunk, studioURL, modelID, workers, opts.Delay, out), stubs...),
+			Done:   end >= len(refs),
 			// A chunk that filtered to nothing (model mode) or whose every
 			// detail failed is not the end of the catalogue.
 			Continue: true,
@@ -158,14 +160,6 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 		return res, nil
 	})
-
-	if stopped && ctx.Err() == nil {
-		scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.id)
-		select {
-		case out <- scraper.StoppedEarly():
-		case <-ctx.Done():
-		}
-	}
 }
 
 var modelURLRe = lazyre.New(`^https?://[^/]+/models/(\d+)(?:[-/?#]|$)`)

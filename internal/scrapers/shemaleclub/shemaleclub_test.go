@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -195,5 +197,53 @@ func TestFirstPageWithoutCardsIsParseError(t *testing.T) {
 	_, errs := collect(t, s, "https://shemale-club.com/", scraper.ListOpts{})
 	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
 		t.Fatalf("errs = %v", errs)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	listing := fixture(t, "listing.html")
+	detail := fixture(t, "detail.html")
+	page2 := strings.NewReplacer("id=3245", "id=1001", "id=3243", "id=1000", "page=", "pg=").Replace(listing)
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/tour/category.php":
+			switch r.URL.Query().Get("page") {
+			case "":
+				_, _ = fmt.Fprint(w, listing)
+			case "2":
+				_, _ = fmt.Fprint(w, page2)
+			default:
+				_, _ = fmt.Fprint(w, "<html></html>")
+			}
+		case "/tour/index.php":
+			mu.Lock()
+			details[r.URL.RawQuery]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	s := New()
+	s.Client = srv.Client()
+	s.base = srv.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), "https://shemale-club.com/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[strings.TrimPrefix(first[0].URL, srv.URL+"/tour/index.php?")]; n != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }

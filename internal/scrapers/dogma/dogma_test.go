@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -248,5 +250,54 @@ func TestListScenesTotalAndKnownIDs(t *testing.T) {
 	}
 	if len(details) != 1 || len(listings) != 1 {
 		t.Errorf("incremental fetched details %v and listings %v; the known product must not be fetched", details, listings)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost:
+			_, _ = fmt.Fprint(w, "ok")
+		case strings.HasPrefix(r.URL.Path, "/home/"):
+			// Each product's own SKU is its slug, as on the live store.
+			slug := strings.TrimSuffix(strings.SplitN(strings.TrimPrefix(r.URL.Path, "/home/"), "-", 2)[1], ".html")
+			mu.Lock()
+			details[slug]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, strings.ReplaceAll(productPage, "bbtu-120", slug))
+		case r.URL.Path == categoryPath:
+			if r.URL.Query().Get("p") == "" {
+				_, _ = fmt.Fprint(w, `<div class="product-count">3 件中 1 件目から 2 件を表示しています</div>`+
+					`<a href="/home/3-ccc-003.html">c</a><a href="/home/2-bbb-002.html">b</a>`)
+				return
+			}
+			_, _ = fmt.Fprint(w, `<a href="/home/1-aaa-001.html">a</a>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		s := New()
+		s.client.Transport = srv.Client().Transport
+		s.base = srv.URL
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}, scraper.ListOpts{Workers: 1})
+	if len(first) != 3 {
+		t.Fatalf("first run emitted %d scenes, want 3", len(first))
+	}
+
+	// The stored scene is fetched once, in run 1; the others at most twice.
+	for _, sc := range first {
+		got := details[sc.ID]
+		if sc.ID == first[0].ID && got != 1 {
+			t.Errorf("stored scene %s: %d detail requests, want 1", sc.ID, got)
+		}
+		if got < 1 || got > 2 {
+			t.Errorf("scene %s: %d detail requests, want 1 or 2", sc.ID, got)
+		}
 	}
 }

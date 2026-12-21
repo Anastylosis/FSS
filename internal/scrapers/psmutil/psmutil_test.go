@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -551,5 +553,58 @@ func TestListScenes_categoryEnrichesFromDetail(t *testing.T) {
 	kept := scenes["44742"]
 	if kept.Title != "The Good Neighbor Sucks Andolini" || !kept.Date.IsZero() {
 		t.Errorf("failed-detail card: Title = %q, Date = %v", kept.Title, kept.Date)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	page2 := strings.NewReplacer(
+		"53067-henry-hanson-and-the-king-of-cruising-berlin-parking", "53068-page-two-scene",
+		"44742-the-good-neighbor-sucks-andolini", "44743-page-two-other",
+	).Replace(categoryHTMLFallback)
+
+	var mu sync.Mutex
+	details := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/en/videos/arab-french-gay":
+			switch r.URL.Query().Get("page") {
+			case "":
+				_, _ = fmt.Fprint(w, categoryHTMLFallback)
+			case "2":
+				_, _ = fmt.Fprint(w, page2)
+			default:
+				_, _ = fmt.Fprint(w, emptyListingHTML)
+			}
+		default:
+			if strings.HasPrefix(r.URL.Path, "/en/videos/detail/") {
+				mu.Lock()
+				details++
+				mu.Unlock()
+				_, _ = fmt.Fprint(w, detailHTML)
+				return
+			}
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := New(SiteConfig{
+		ID:       "citebeur",
+		SiteBase: ts.URL,
+		Studio:   "Citebeur",
+		MatchRe:  regexp.MustCompile(`.*`),
+	})
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/en/videos/arab-french-gay", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	// Run 1 fetches every card's detail, run 2 none, run 3 only the unknown
+	// card on page 1: the walk stops after that page, so page 2 is not fetched.
+	mu.Lock()
+	defer mu.Unlock()
+	if want := len(first) + 0 + 1; details != want {
+		t.Errorf("detail requests = %d, want %d", details, want)
 	}
 }

@@ -130,7 +130,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			if ctx.Err() != nil {
 				return
 			}
-			if opts.KnownIDs[e.slug] {
+			if opts.Known(siteID, e.slug) {
 				scraper.Debugf(1, "cearalynch: skipping known ID %s", e.slug)
 				skipped = true
 				continue

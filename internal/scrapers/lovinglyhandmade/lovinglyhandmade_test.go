@@ -1,7 +1,16 @@
 package lovinglyhandmade
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/scraper"
 )
 
 const sitemapFixture = `<?xml version="1.0" encoding="UTF-8"?>
@@ -121,5 +130,40 @@ func TestMatchesURL(t *testing.T) {
 		if s.MatchesURL(u) {
 			t.Errorf("MatchesURL(%q) = true, want false", u)
 		}
+	}
+}
+
+// hostRewrite sends the scraper's hard-coded siteBase requests to a test server.
+type hostRewrite struct{ to *url.URL }
+
+func (h hostRewrite) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = h.to.Scheme, h.to.Host
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	var details atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "sitemap.xml") {
+			_, _ = w.Write([]byte(sitemapFixture))
+			return
+		}
+		details.Add(1)
+		_, _ = w.Write([]byte(detailFixture))
+	}))
+	defer ts.Close()
+	u, _ := url.Parse(ts.URL)
+
+	s := &Scraper{client: &http.Client{Transport: hostRewrite{u}}}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), siteBase, o)
+	}
+	if first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 2}); len(first) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(first))
+	}
+	// 3 + 0 + 2 detail requests across the three runs.
+	if got := details.Load(); got != 5 {
+		t.Errorf("detail requests = %d, want 5", got)
 	}
 }

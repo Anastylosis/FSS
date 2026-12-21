@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -313,3 +314,25 @@ const productHTML = `<html><head><title>x</title></head><body>
   </div>
 </div>
 </body></html>`
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	inner := newTestStore(t)
+	defer inner.Close()
+	var details atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/store/product.php" {
+			details.Add(1)
+		}
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	s := useTestStore(t, srv)
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), srv.URL+"/", o)
+	}, scraper.ListOpts{Workers: 1})
+	// Run 1 fetches both products, run 2 none, run 3 the one not stored.
+	if want := int32(len(first) + len(first) - 1); details.Load() != want {
+		t.Errorf("detail requests = %d, want %d", details.Load(), want)
+	}
+}

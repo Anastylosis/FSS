@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -349,5 +351,55 @@ func TestFailedDetailIsReported(t *testing.T) {
 	}
 	if scenes != 2 || errs != 1 {
 		t.Errorf("scenes = %d, errors = %d, want 2 and 1", scenes, errs)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	detail := readFixture(t, "detail-russian-shower.html")
+	var mu sync.Mutex
+	details := map[string]int{}
+
+	// Thirty scenes, more than one page of pageSize. The file lists oldest
+	// first, so the last entry is the newest.
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc("/sitemap.xml", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<sitemap><loc>%s/videos_sitemap.xml</loc></sitemap>
+</sitemapindex>`, srv.URL)
+	})
+	mux.HandleFunc("/videos_sitemap.xml", func(w http.ResponseWriter, _ *http.Request) {
+		var sb strings.Builder
+		sb.WriteString(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`)
+		for i := range 30 {
+			fmt.Fprintf(&sb, "<url><loc>%s/vr-porn-video/scene-%02d/</loc></url>", srv.URL, i)
+		}
+		sb.WriteString(`</urlset>`)
+		_, _ = fmt.Fprint(w, sb.String())
+	})
+	mux.HandleFunc("/vr-porn-video/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		details[r.URL.Path]++
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, detail)
+	})
+	srv = httptest.NewServer(mux)
+	defer srv.Close()
+
+	s := newTestScraper(t, srv)
+	listRun := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}
+	first := testutil.KnownRoundTrip(t, listRun, scraper.ListOpts{})
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details["/vr-porn-video/"+first[0].ID+"/"]; n != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }

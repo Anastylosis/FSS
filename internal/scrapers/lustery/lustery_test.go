@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -221,5 +223,32 @@ func TestMatchesURL(t *testing.T) {
 		if got := s.MatchesURL(u); got != want {
 			t.Errorf("MatchesURL(%q) = %v, want %v", u, got, want)
 		}
+	}
+}
+
+func TestKnownRoundTripSkipsDetail(t *testing.T) {
+	inner := newTestServer(t)
+	defer inner.Close()
+	var details atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/video/") {
+			details.Add(1)
+		}
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.base = ts.URL
+	s.client = ts.Client()
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://lustery.com/", o)
+	}
+	if first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 2}); len(first) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(first))
+	}
+	// 3 + 0 + 2 detail requests across the three runs.
+	if got := details.Load(); got != 5 {
+		t.Errorf("detail requests = %d, want 5", got)
 	}
 }

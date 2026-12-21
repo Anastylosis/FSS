@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -729,4 +730,65 @@ func TestRunListingAllKnownPageEndsWalk(t *testing.T) {
 	if len(hit) != 1 {
 		t.Errorf("pages requested = %v, want only page 1", hit)
 	}
+}
+
+func TestKnownRoundTripListingSkipsDetail(t *testing.T) {
+	pages := []string{listingCards(idRange(100, pageSize), -1), listingCards(idRange(500, 3), -1)}
+	var mu sync.Mutex
+	details := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path != "/new" {
+			mu.Lock()
+			details++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, testDetailHTML)
+			return
+		}
+		n, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		if n >= 1 && n <= len(pages) {
+			_, _ = fmt.Fprint(w, pages[n-1])
+			return
+		}
+		_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+	}))
+	defer ts.Close()
+	s := &Scraper{Client: ts.Client(), base: ts.URL}
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		out := make(chan scraper.SceneResult)
+		go func() {
+			defer close(out)
+			s.runListing(context.Background(), ts.URL+"/", o, out)
+		}()
+		return out, nil
+	}, scraper.ListOpts{Workers: 1})
+	// Run 1 fetches every scene, run 2 none, run 3 all but the stored one.
+	mu.Lock()
+	defer mu.Unlock()
+	if want := 2*len(first) - 1; len(first) != pageSize+3 || details != want {
+		t.Errorf("scenes=%d detail requests=%d, want %d and %d", len(first), details, pageSize+3, want)
+	}
+}
+
+func TestKnownRoundTripGirl(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/girl/scarlett-spark_10518" {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = fmt.Fprint(w, testGirlHTML)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+	s := &Scraper{Client: ts.Client(), base: ts.URL}
+
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		out := make(chan scraper.SceneResult)
+		go func() {
+			defer close(out)
+			s.runGirl(context.Background(), ts.URL+"/girl/scarlett-spark_10518", o, out)
+		}()
+		return out, nil
+	}, scraper.ListOpts{})
 }
