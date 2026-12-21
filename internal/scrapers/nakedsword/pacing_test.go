@@ -47,8 +47,8 @@ func (l *slotLog) check(t *testing.T, start time.Time, delay time.Duration, want
 	}
 }
 
-// A studio page asks for the studio's name before the feed: that request and
-// the first feed page are one pacer slot apart.
+// The token request, the studio's name and the first feed page are each one
+// pacer slot apart.
 func TestStudioDetailsRequestTakesAPacerSlot(t *testing.T) {
 	const delay = 60 * time.Millisecond
 	api := newStubAPI(t, 1)
@@ -63,9 +63,36 @@ func TestStudioDetailsRequestTakesAPacerSlot(t *testing.T) {
 
 	s := New()
 	s.Client = ts.Client()
+	s.base = ts.URL
 	ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
 	start := time.Now()
 	ch, err := s.ListScenes(ctx, "https://www.nakedsword.com/studios/23749/nakedsword-x-rhyheim", scraper.ListOpts{Delay: delay})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range ch {
+	}
+	log.check(t, start, delay, 3)
+}
+
+func TestTokenRequestTakesAPacerSlotOnMainCatalogue(t *testing.T) {
+	const delay = 60 * time.Millisecond
+	api := newStubAPI(t, 1)
+	var log slotLog
+	ts := httptest.NewServer(log.wrap(func(w http.ResponseWriter, r *http.Request) {
+		api.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+	orig := apiBase
+	apiBase = ts.URL
+	defer func() { apiBase = orig }()
+
+	s := New()
+	s.Client = ts.Client()
+	s.base = ts.URL
+	ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
+	start := time.Now()
+	ch, err := s.ListScenes(ctx, "https://www.nakedsword.com/", scraper.ListOpts{Delay: delay})
 	if err != nil {
 		t.Fatal(err)
 	}

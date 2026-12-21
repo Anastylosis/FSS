@@ -7,27 +7,20 @@
 // server-rendered markup to parse — the page is an empty <div id="root"> — so
 // this scraper talks to that API directly.
 //
-// The API requires an "x-ident" whitelabel header. The site's own bundle builds
-// it by AES-encrypting {"date":<unix ms>,"propertyId":"1"} under a key derived
-// from a passphrase shipped in the public JavaScript; see xIdent below.
+// The API requires an "x-ident" whitelabel header. The site mints it itself:
+// the SPA fetches https://www.nakedsword.com/api/xident and sends the body
+// verbatim, caching it for 162s; see ident below.
 package nakedsword
 
 import (
-	"bytes"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/pbkdf2"
-	"crypto/rand"
-	"crypto/sha512"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -45,17 +38,11 @@ const (
 	// which would turn a full catalogue walk into ~3900 requests instead of
 	// ~470.
 	perPage = 100
-
-	// propertyID identifies this whitelabel to the API (REACT_APP_PROPERTY_ID).
-	propertyID = "1"
-
-	// passphrase is not a secret: it ships in the site's public JS bundle and
-	// is the same for every visitor. It identifies the whitelabel, not a user,
-	// and grants no access beyond the public catalogue the SPA already renders.
-	// If the site rotates it, this scraper starts getting 403 "Bad Whitelabel
-	// Identification" and the new value has to be read out of env.js/main.js.
-	passphrase = "4238e#5a7bfc9209X894890e073a3&&12ea8+b@c"
 )
+
+// identMaxAge stays under the 162s the SPA caches a token for; a variable so
+// tests can shorten it.
+var identMaxAge = 150 * time.Second
 
 var apiBase = "https://ns-api.nakedsword.com"
 
@@ -77,6 +64,10 @@ type Scraper struct {
 	// const — that is a public address, not something a test should rewrite.
 	base   string
 	Client *http.Client
+
+	identMu   sync.Mutex
+	identVal  string
+	identTime time.Time
 }
 
 var _ scraper.StudioScraper = (*Scraper)(nil)
@@ -104,63 +95,49 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	return out, nil
 }
 
-// xIdent reproduces the whitelabel header the SPA sends on every API call.
-//
-// The bundle's builder is:
-//
-//	salt = random 256 bytes; iv = random 16 bytes
-//	key  = PBKDF2-SHA512(passphrase, salt, 999 iterations, 32 bytes)
-//	body = AES-256-CBC(key, iv, `{"date":<unix ms>,"propertyId":"1"}`)
-//	hdr  = base64(JSON{ciphertext: base64(body), salt: hex, iv: hex})
-//
-// The browser caches the header for 30s; we build a fresh one per request,
-// which costs one PBKDF2 derivation and avoids any staleness bookkeeping.
-func xIdent(now time.Time) (string, error) {
-	payload, err := json.Marshal(struct {
-		Date       int64  `json:"date"`
-		PropertyID string `json:"propertyId"`
-	}{now.UnixMilli(), propertyID})
-	if err != nil {
-		return "", err
+// ident returns the x-ident header value, fetching a new one when none is
+// cached, force is set or the cached one is older than identMaxAge. fetched
+// reports whether a request was made. The fetch takes one pacer slot.
+func (s *Scraper) ident(ctx context.Context, force bool) (val string, fetched bool, err error) {
+	s.identMu.Lock()
+	defer s.identMu.Unlock()
+	if !force && s.identVal != "" && time.Since(s.identTime) < identMaxAge {
+		return s.identVal, false, nil
 	}
-
-	salt := make([]byte, 256)
-	if _, err := rand.Read(salt); err != nil {
-		return "", fmt.Errorf("generating salt: %w", err)
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return "", false, ctx.Err()
 	}
-	iv := make([]byte, aes.BlockSize)
-	if _, err := rand.Read(iv); err != nil {
-		return "", fmt.Errorf("generating iv: %w", err)
-	}
-
-	key, err := pbkdf2.Key(sha512.New, passphrase, salt, 999, 32)
-	if err != nil {
-		return "", fmt.Errorf("deriving key: %w", err)
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return "", fmt.Errorf("creating cipher: %w", err)
-	}
-
-	// CryptoJS pads with PKCS#7.
-	pad := aes.BlockSize - len(payload)%aes.BlockSize
-	plain := append(append([]byte{}, payload...), bytes.Repeat([]byte{byte(pad)}, pad)...)
-	ct := make([]byte, len(plain))
-	cipher.NewCBCEncrypter(block, iv).CryptBlocks(ct, plain)
-
-	envelope, err := json.Marshal(struct {
-		Ciphertext string `json:"ciphertext"`
-		Salt       string `json:"salt"`
-		IV         string `json:"iv"`
-	}{
-		base64.StdEncoding.EncodeToString(ct),
-		hex.EncodeToString(salt),
-		hex.EncodeToString(iv),
+	endpoint := s.base + "/api/xident"
+	resp, err := httpx.Do(ctx, s.Client, httpx.Request{
+		URL: endpoint,
+		Headers: map[string]string{
+			"User-Agent": httpx.UserAgentFirefox,
+			"Referer":    s.base + "/",
+		},
 	})
 	if err != nil {
-		return "", err
+		return "", true, fmt.Errorf("fetching x-ident from %s: %w", endpoint, err)
 	}
-	return base64.StdEncoding.EncodeToString(envelope), nil
+	body, err := httpx.ReadBody(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		return "", true, fmt.Errorf("reading x-ident from %s: %w", endpoint, err)
+	}
+	val = strings.TrimSpace(string(body))
+	if val == "" {
+		return "", true, fmt.Errorf("%s returned an empty x-ident", endpoint)
+	}
+	s.identVal, s.identTime = val, time.Now()
+	return val, true, nil
+}
+
+// dropIdent forgets val unless another caller already replaced it.
+func (s *Scraper) dropIdent(val string) {
+	s.identMu.Lock()
+	defer s.identMu.Unlock()
+	if s.identVal == val {
+		s.identVal = ""
+	}
 }
 
 // ---- API types ----
@@ -225,6 +202,17 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	studioID := parseStudioID(studioURL)
 	name := studioName
+
+	// Fetched here, not lazily in page 1, so the token request has its own slot.
+	if _, fetched, err := s.ident(ctx, false); err != nil {
+		select {
+		case out <- scraper.Error(err):
+		case <-ctx.Done():
+		}
+		return
+	} else if fetched && scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+		return
+	}
 	if studioID != "" {
 		scraper.Debugf(1, "%s: scraping studio %s", siteID, studioID)
 		if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
@@ -305,11 +293,27 @@ func (s *Scraper) fetchFeed(ctx context.Context, studioID string, page int) (*fe
 }
 
 func (s *Scraper) getJSON(ctx context.Context, rawURL string, v any) error {
-	ident, err := xIdent(time.Now())
+	ident, _, err := s.ident(ctx, false)
 	if err != nil {
 		return err
 	}
+	err = s.getJSONWith(ctx, rawURL, ident, v)
+	var se *httpx.StatusError
+	if !errors.As(err, &se) || se.StatusCode != http.StatusForbidden {
+		return err
+	}
+	// The token may have been revoked early: retry once with a fresh one.
+	s.dropIdent(ident)
+	if ident, _, err = s.ident(ctx, false); err != nil {
+		return err
+	}
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return ctx.Err()
+	}
+	return s.getJSONWith(ctx, rawURL, ident, v)
+}
 
+func (s *Scraper) getJSONWith(ctx context.Context, rawURL, ident string, v any) error {
 	resp, err := httpx.Do(ctx, s.Client, httpx.Request{
 		URL: rawURL,
 		Headers: map[string]string{

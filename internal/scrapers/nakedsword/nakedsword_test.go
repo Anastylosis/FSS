@@ -2,17 +2,11 @@ package nakedsword
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/pbkdf2"
-	"crypto/sha512"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -93,103 +87,6 @@ func TestSceneURL(t *testing.T) {
 		if got := sceneURL(tt.movieID, tt.title, tt.index); got != tt.want {
 			t.Errorf("sceneURL(%d, %q, %d) = %q, want %q", tt.movieID, tt.title, tt.index, got, tt.want)
 		}
-	}
-}
-
-// xIdent must be decryptable with the same passphrase, carry the current
-// timestamp and the whitelabel property id. The API rejects anything else with
-// 403 "Bad Whitelabel Identification".
-func TestXIdentRoundTrips(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 7, 22, 12, 0, 0, 0, time.UTC)
-	hdr, err := xIdent(now)
-	if err != nil {
-		t.Fatalf("xIdent: %v", err)
-	}
-
-	envJSON, err := base64.StdEncoding.DecodeString(hdr)
-	if err != nil {
-		t.Fatalf("header is not base64: %v", err)
-	}
-	var env struct {
-		Ciphertext string `json:"ciphertext"`
-		Salt       string `json:"salt"`
-		IV         string `json:"iv"`
-	}
-	if err := json.Unmarshal(envJSON, &env); err != nil {
-		t.Fatalf("envelope is not JSON: %v", err)
-	}
-
-	salt, err := hex.DecodeString(env.Salt)
-	if err != nil {
-		t.Fatalf("salt not hex: %v", err)
-	}
-	if len(salt) != 256 {
-		t.Errorf("salt is %d bytes, want 256", len(salt))
-	}
-	iv, err := hex.DecodeString(env.IV)
-	if err != nil {
-		t.Fatalf("iv not hex: %v", err)
-	}
-	if len(iv) != aes.BlockSize {
-		t.Errorf("iv is %d bytes, want %d", len(iv), aes.BlockSize)
-	}
-	ct, err := base64.StdEncoding.DecodeString(env.Ciphertext)
-	if err != nil {
-		t.Fatalf("ciphertext not base64: %v", err)
-	}
-
-	key, err := pbkdf2.Key(sha512.New, passphrase, salt, 999, 32)
-	if err != nil {
-		t.Fatal(err)
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plain := make([]byte, len(ct))
-	cipher.NewCBCDecrypter(block, iv).CryptBlocks(plain, ct)
-
-	// Strip PKCS#7.
-	if len(plain) == 0 {
-		t.Fatal("empty plaintext")
-	}
-	pad := int(plain[len(plain)-1])
-	if pad <= 0 || pad > aes.BlockSize || pad > len(plain) {
-		t.Fatalf("bad PKCS#7 padding byte %d", pad)
-	}
-	plain = plain[:len(plain)-pad]
-
-	var got struct {
-		Date       int64  `json:"date"`
-		PropertyID string `json:"propertyId"`
-	}
-	if err := json.Unmarshal(plain, &got); err != nil {
-		t.Fatalf("payload is not JSON (%q): %v", plain, err)
-	}
-	if got.Date != now.UnixMilli() {
-		t.Errorf("date = %d, want %d (unix ms)", got.Date, now.UnixMilli())
-	}
-	if got.PropertyID != propertyID {
-		t.Errorf("propertyId = %q, want %q", got.PropertyID, propertyID)
-	}
-}
-
-// Two calls must not produce the same header: salt and IV are random per call.
-func TestXIdentIsSaltedPerCall(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	a, err := xIdent(now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := xIdent(now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a == b {
-		t.Error("two headers for the same instant are identical; salt/iv are not random")
 	}
 }
 
@@ -278,6 +175,15 @@ type stubAPI struct {
 	perPageSeen []string
 	sortSeen    []string
 	studioSeen  []string
+
+	mu        sync.Mutex
+	tokenReq  int      // /api/xident requests
+	apiReq    int      // API requests, accepted or not
+	identSeen []string // x-ident of every API request
+	served    string
+	accept    string  // when set, the only x-ident the API takes
+	tokenCode int     // non-zero: /api/xident answers this status
+	tokenBody *string // non-nil: /api/xident body override
 }
 
 func newStubAPI(t *testing.T, pages int) *stubAPI {
@@ -285,7 +191,33 @@ func newStubAPI(t *testing.T, pages int) *stubAPI {
 	s := &stubAPI{pages: pages}
 
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("x-ident") == "" {
+		s.mu.Lock()
+		if r.URL.Path == "/api/xident" {
+			s.tokenReq++
+			code, body := s.tokenCode, s.tokenBody
+			s.served = fmt.Sprintf("tok-%d", s.tokenReq)
+			tok := s.served
+			s.mu.Unlock()
+			if code != 0 {
+				w.WriteHeader(code)
+				return
+			}
+			if body != nil {
+				_, _ = fmt.Fprint(w, *body)
+				return
+			}
+			_, _ = fmt.Fprint(w, tok+"\n")
+			return
+		}
+		got := r.Header.Get("x-ident")
+		s.apiReq++
+		s.identSeen = append(s.identSeen, got)
+		want := s.served
+		if s.accept != "" {
+			want = s.accept
+		}
+		s.mu.Unlock()
+		if got == "" || got != want {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = fmt.Fprint(w, `{"error":"Bad Whitelabel Identification","code":403}`)
 			return
@@ -354,6 +286,7 @@ func TestRunWalksAllPages(t *testing.T) {
 
 	s := New()
 	s.Client = api.Client()
+	s.base = api.URL
 	ch, err := s.ListScenes(context.Background(), "https://www.nakedsword.com/", scraper.ListOpts{})
 	if err != nil {
 		t.Fatal(err)
@@ -394,6 +327,7 @@ func TestRunStudioPageFiltersAndNamesStudio(t *testing.T) {
 
 	s := New()
 	s.Client = api.Client()
+	s.base = api.URL
 	ch, err := s.ListScenes(context.Background(),
 		"https://www.nakedsword.com/studios/23749/nakedsword-x-rhyheim", scraper.ListOpts{})
 	if err != nil {
@@ -425,6 +359,7 @@ func TestRunStopsEarlyOnKnownID(t *testing.T) {
 
 	s := New()
 	s.Client = api.Client()
+	s.base = api.URL
 	ch, err := s.ListScenes(context.Background(), "https://www.nakedsword.com/",
 		scraper.ListOpts{KnownIDs: map[string]bool{"20": true}})
 	if err != nil {
@@ -447,11 +382,15 @@ func TestRunStopsEarlyOnKnownID(t *testing.T) {
 	}
 }
 
-// A 403 means the whitelabel header was rejected — usually a rotated
-// passphrase. It must surface as an error, not an empty success, or a --full
-// run would wipe the stored scenes.
+// A 403 that survives the fresh-token retry means the whitelabel header is
+// rejected. It must surface as an error, not an empty success, or a --full run
+// would wipe the stored scenes.
 func TestRunReportsWhitelabelRejection(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/xident" {
+			_, _ = fmt.Fprint(w, "tok")
+			return
+		}
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = fmt.Fprint(w, `{"error":"Bad Whitelabel Identification","code":403}`)
 	}))
@@ -463,6 +402,7 @@ func TestRunReportsWhitelabelRejection(t *testing.T) {
 
 	s := New()
 	s.Client = srv.Client()
+	s.base = srv.URL
 	ch, err := s.ListScenes(context.Background(), "https://www.nakedsword.com/", scraper.ListOpts{})
 	if err != nil {
 		t.Fatal(err)
@@ -479,7 +419,11 @@ func TestRunReportsWhitelabelRejection(t *testing.T) {
 
 // success:false with an empty scene list must not read as a clean empty scrape.
 func TestRunReportsAPIFailureEnvelope(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/xident" {
+			_, _ = fmt.Fprint(w, "tok")
+			return
+		}
 		_, _ = fmt.Fprint(w, `{"success":false,"message":"nope","data":{"scenes":[],"pagination":{}}}`)
 	}))
 	defer srv.Close()
@@ -490,6 +434,7 @@ func TestRunReportsAPIFailureEnvelope(t *testing.T) {
 
 	s := New()
 	s.Client = srv.Client()
+	s.base = srv.URL
 	ch, err := s.ListScenes(context.Background(), "https://www.nakedsword.com/", scraper.ListOpts{})
 	if err != nil {
 		t.Fatal(err)
@@ -501,5 +446,126 @@ func TestRunReportsAPIFailureEnvelope(t *testing.T) {
 	}
 	if len(scenes) != 0 {
 		t.Errorf("got %d scenes", len(scenes))
+	}
+}
+
+func walkOnce(t *testing.T, s *Scraper) ([]models.Scene, []error) {
+	t.Helper()
+	ch, err := s.ListScenes(context.Background(), "https://www.nakedsword.com/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, errs, _ := collect(t, ch)
+	return scenes, errs
+}
+
+func newTestScraper(api *stubAPI) *Scraper {
+	s := New()
+	s.Client = api.Client()
+	s.base = api.URL
+	return s
+}
+
+// One token serves the whole walk, and the API gets it verbatim (trimmed).
+func TestIdentFetchedOncePerWalk(t *testing.T) {
+	api := newStubAPI(t, 3)
+	scenes, errs := walkOnce(t, newTestScraper(api))
+	if len(errs) != 0 || len(scenes) != 6 {
+		t.Fatalf("scenes=%d errs=%v", len(scenes), errs)
+	}
+	if api.tokenReq != 1 {
+		t.Errorf("token requested %d times, want 1", api.tokenReq)
+	}
+	if len(api.identSeen) != 3 {
+		t.Fatalf("%d API requests, want 3", len(api.identSeen))
+	}
+	for i, v := range api.identSeen {
+		if v != "tok-1" {
+			t.Errorf("request %d sent x-ident %q, want the served token", i, v)
+		}
+	}
+}
+
+func TestIdentRefetchedWhenExpired(t *testing.T) {
+	orig := identMaxAge
+	identMaxAge = 30 * time.Millisecond
+	defer func() { identMaxAge = orig }()
+
+	api := newStubAPI(t, 1)
+	s := newTestScraper(api)
+	if _, errs := walkOnce(t, s); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if _, errs := walkOnce(t, s); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if api.tokenReq != 2 {
+		t.Errorf("token requested %d times, want 2", api.tokenReq)
+	}
+	if got := api.identSeen[len(api.identSeen)-1]; got != "tok-2" {
+		t.Errorf("second walk sent %q, want tok-2", got)
+	}
+}
+
+func TestIdentCachedAcrossWalks(t *testing.T) {
+	api := newStubAPI(t, 1)
+	s := newTestScraper(api)
+	walkOnce(t, s)
+	walkOnce(t, s)
+	if api.tokenReq != 1 {
+		t.Errorf("token requested %d times across two walks, want 1", api.tokenReq)
+	}
+}
+
+// A 403 drops the cached token and retries the call once with a fresh one.
+func TestAPI403RefetchesAndRetriesOnce(t *testing.T) {
+	api := newStubAPI(t, 1)
+	api.accept = "tok-2"
+	scenes, errs := walkOnce(t, newTestScraper(api))
+	if len(errs) != 0 || len(scenes) != 2 {
+		t.Fatalf("scenes=%d errs=%v", len(scenes), errs)
+	}
+	if api.tokenReq != 2 {
+		t.Errorf("token requested %d times, want 2", api.tokenReq)
+	}
+	if api.apiReq != 2 {
+		t.Errorf("%d API requests, want 2 (rejected + retry)", api.apiReq)
+	}
+}
+
+// A token that is never accepted gets one retry, not a loop.
+func TestAPI403RetryIsBounded(t *testing.T) {
+	api := newStubAPI(t, 1)
+	api.accept = "never"
+	scenes, errs := walkOnce(t, newTestScraper(api))
+	if len(errs) == 0 || len(scenes) != 0 {
+		t.Fatalf("scenes=%d errs=%v, want an error and no scenes", len(scenes), errs)
+	}
+	if api.apiReq != 2 || api.tokenReq != 2 {
+		t.Errorf("apiReq=%d tokenReq=%d, want 2 and 2", api.apiReq, api.tokenReq)
+	}
+}
+
+func TestIdentEndpointFailureIsReported(t *testing.T) {
+	empty := " \n"
+	for name, set := range map[string]func(*stubAPI){
+		"404":   func(a *stubAPI) { a.tokenCode = http.StatusNotFound },
+		"empty": func(a *stubAPI) { a.tokenBody = &empty },
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newStubAPI(t, 1)
+			set(api)
+			scenes, errs := walkOnce(t, newTestScraper(api))
+			if len(scenes) != 0 {
+				t.Errorf("got %d scenes", len(scenes))
+			}
+			if len(errs) != 1 || !strings.Contains(errs[0].Error(), "/api/xident") {
+				t.Errorf("errs = %v, want one naming /api/xident", errs)
+			}
+			if api.apiReq != 0 {
+				t.Errorf("%d API requests without a token", api.apiReq)
+			}
+		})
 	}
 }
