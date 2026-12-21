@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -243,5 +245,36 @@ func TestEmptyFirstPageIsAParseError(t *testing.T) {
 	}
 	if errs != 1 {
 		t.Errorf("got %d errors, want 1", errs)
+	}
+}
+
+// A stored card must not cost a detail request, and KnownScenes alone must
+// stop the walk.
+func TestKnownScenesRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := 0
+	ts := newTestServer()
+	defer ts.Close()
+	counting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/tour/updates/Ageless-Boy") {
+			mu.Lock()
+			details++
+			mu.Unlock()
+		}
+		ts.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer counting.Close()
+
+	s := newTestScraper(counting)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), counting.URL+"/tour/", o)
+	}, scraper.ListOpts{})
+	if first[0].ID != "316" {
+		t.Fatalf("first scene = %s, want 316", first[0].ID)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if details != 1 {
+		t.Errorf("detail of the stored scene requested %d times, want 1 (first run only)", details)
 	}
 }

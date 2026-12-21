@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -184,6 +185,31 @@ func TestEveryBrandHostHasName(t *testing.T) {
 	for host, id := range brandHosts {
 		if brands[id] == "" {
 			t.Errorf("%s maps to unknown site %s", host, id)
+		}
+	}
+}
+
+// A stored card must not cost a detail request, on the listing and on a model
+// page, and KnownScenes alone must stop the walk.
+func TestKnownScenesRoundTrip(t *testing.T) {
+	var reqs []string
+	ts := newTestServer(t, &reqs)
+	defer ts.Close()
+
+	for _, studioURL := range []string{"https://tour.hitzefrei.com/videos", "https://tour.hitzefrei.com/model/75/mini-hotcore"} {
+		reqs = nil
+		s := newTestScraper(ts)
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), studioURL, o)
+		}, scraper.ListOpts{Workers: 1})
+		n := 0
+		for _, r := range reqs {
+			if strings.HasPrefix(r, "/view/"+first[0].ID+"/") {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s: detail of the stored scene requested %d times, want 1 (first run only)", studioURL, n)
 		}
 	}
 }

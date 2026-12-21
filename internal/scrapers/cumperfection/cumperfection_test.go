@@ -1,6 +1,17 @@
 package cumperfection
 
-import "testing"
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/scraper"
+)
 
 // fixture mirrors the real cumperfection.com listing card structure.
 const listingFixture = `
@@ -111,5 +122,49 @@ func TestMatchesURL(t *testing.T) {
 		if got := s.MatchesURL(u); got != want {
 			t.Errorf("MatchesURL(%q) = %v, want %v", u, got, want)
 		}
+	}
+}
+
+type redirectTransport struct{ target *url.URL }
+
+func (rt redirectTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = rt.target.Scheme, rt.target.Host
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func cards(prefix, n int) string {
+	var sb strings.Builder
+	for i := range n {
+		fmt.Fprintf(&sb, `<div class="update_details" data-setid="%d%02d"><!-- Title -->
+<a title="" href="/join/">Scene %d%02d</a>
+<div class="cell update_date"><!-- Date -->June 25, 2026</div></div>`, prefix, i, prefix, i)
+	}
+	return sb.String()
+}
+
+// A stored card must be skipped on the model page and the paginated walk,
+// with KnownScenes alone and StoppedEarly sent once.
+func TestKnownScenesRoundTrip(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/categories/movies_1_d.html":
+			_, _ = fmt.Fprint(w, cards(1, perPage))
+		case "/categories/movies_2_d.html":
+			_, _ = fmt.Fprint(w, cards(2, 2))
+		case "/models/x.html":
+			_, _ = fmt.Fprint(w, cards(3, 3))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	u, _ := url.Parse(ts.URL)
+
+	for _, studioURL := range []string{siteBase + "/", ts.URL + "/models/x.html"} {
+		s := &Scraper{client: &http.Client{Transport: redirectTransport{u}}}
+		testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), studioURL, o)
+		}, scraper.ListOpts{})
 	}
 }

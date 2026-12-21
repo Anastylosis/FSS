@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -178,5 +179,50 @@ func TestListScenesEndToEnd(t *testing.T) {
 			t.Errorf("scene %q repeats URL %q", sc.ID, sc.URL)
 		}
 		seenURL[sc.URL] = true
+	}
+}
+
+// A stored card must not cost a detail request, and KnownScenes alone must
+// stop the walk after the page.
+func TestKnownScenesSkipDetailRequests(t *testing.T) {
+	links := func(from, to int) string {
+		var sb strings.Builder
+		for i := from; i <= to; i++ {
+			fmt.Fprintf(&sb, `<a href="https://worshiprene.com/videos/scene-%02d/">x</a>`, i)
+		}
+		return sb.String()
+	}
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/videos/":
+			_, _ = fmt.Fprint(w, links(1, perPage))
+		case r.URL.Path == "/videos/page/2/":
+			_, _ = fmt.Fprint(w, links(perPage+1, perPage+2))
+		case strings.HasPrefix(r.URL.Path, "/videos/"):
+			mu.Lock()
+			details[strings.Trim(strings.TrimPrefix(r.URL.Path, "/videos/"), "/")]++
+			mu.Unlock()
+			slug := strings.Trim(strings.TrimPrefix(r.URL.Path, "/videos/"), "/")
+			_, _ = fmt.Fprint(w, strings.ReplaceAll(detailFixture, "beg-to-see-my-tits", slug))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.client = ts.Client()
+	s.base = ts.URL
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/videos/", o)
+	}, scraper.ListOpts{})
+
+	mu.Lock()
+	got := details[first[0].ID]
+	mu.Unlock()
+	if got != 1 {
+		t.Errorf("detail of the stored scene requested %d times, want 1 (first run only)", got)
 	}
 }

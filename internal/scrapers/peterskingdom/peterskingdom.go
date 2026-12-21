@@ -138,18 +138,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{}, scraper.ParseError(apiURL, fmt.Errorf("the videos endpoint returned nothing"))
 		}
 
-		scenes := make([]models.Scene, len(entries))
-		for i, e := range entries {
-			scenes[i] = s.toScene(e, studioURL, now)
-		}
-		enrichTo := len(scenes)
-		for i, sc := range scenes {
-			if opts.KnownIDs[sc.ID] {
-				enrichTo = i
-				break
+		// Stored entries stay unenriched stubs for Paginate to drop and stop on.
+		var scenes, stored []models.Scene
+		for _, e := range entries {
+			sc := s.toScene(e, studioURL, now)
+			if opts.Known(sc.SiteID, sc.ID) {
+				stored = append(stored, models.Scene{ID: sc.ID, SiteID: sc.SiteID})
+			} else {
+				scenes = append(scenes, sc)
 			}
 		}
-		s.enrich(ctx, scenes[:enrichTo], opts, out)
+		s.enrich(ctx, scenes, opts, out)
+		scenes = append(scenes, stored...)
 
 		// The API is date-descending and answers HTTP 400 past the last page,
 		// so a short page is the end.

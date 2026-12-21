@@ -1,6 +1,16 @@
 package pervcityutil
 
-import "testing"
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/scraper"
+)
 
 func newPervCity() *Scraper {
 	return New(SiteConfig{SiteID: "pervcity", Domain: "pervcity.com", Host: "https://pervcity.com", StudioName: "PervCity", PathStem: "updates"})
@@ -178,5 +188,32 @@ func TestParsePervCity2026Cards(t *testing.T) {
 	if sc.Title != "Tattooed Bombshell Cashley Cakes" || sc.Date.Format("2006-01-02") != "2026-11-26" ||
 		sc.Duration != 40*60+6 || len(sc.Performers) != 2 || sc.Thumbnail != "https://cdn.example.com/31010-1x.jpg" {
 		t.Errorf("scene = %+v", sc)
+	}
+}
+
+// Both walks must stop on KnownScenes alone; the model page finishes its cards
+// before reporting the stop.
+func TestKnownScenesRoundTrip(t *testing.T) {
+	card := func(slug string) string {
+		return fmt.Sprintf(`<div class="videoBlock"><a href="/trailers/%[1]s.html">x</a><h3><a href="/trailers/%[1]s.html">Title %[1]s</a></h3></div>`, slug)
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "movies_1_d.html"), strings.HasSuffix(r.URL.Path, "/models/Someone.html"):
+			_, _ = fmt.Fprint(w, card("one")+card("two"))
+		case strings.HasSuffix(r.URL.Path, "movies_2_d.html"):
+			_, _ = fmt.Fprint(w, card("three"))
+		default:
+			_, _ = fmt.Fprint(w, "<html></html>")
+		}
+	}))
+	defer ts.Close()
+
+	s := New(SiteConfig{SiteID: "analoverdose", Domain: "analoverdose.com", Host: ts.URL, StudioName: "Anal Overdose", PathStem: "movies"})
+	s.Client = ts.Client()
+	for _, studioURL := range []string{ts.URL + "/", ts.URL + "/models/Someone.html"} {
+		testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), studioURL, o)
+		}, scraper.ListOpts{})
 	}
 }

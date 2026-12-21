@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -309,5 +311,43 @@ func TestEmptyFirstPageIsAParseError(t *testing.T) {
 	}
 	if errs != 1 {
 		t.Errorf("got %d errors, want 1", errs)
+	}
+}
+
+// A stored card must not cost a detail request, and the KnownScenes-only form
+// must stop the walk.
+func TestKnownScenesSkipDetailRequests(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/tour/categories/Movies/1/latest/":
+			_, _ = fmt.Fprint(w, `<div class="items clear">`+
+				cardHTML("331", "entree", "Entree", "/tour/content/a.jpg")+
+				cardHTML("330", "starter", "The Starter", "/tour/content/b.jpg")+`</div>`)
+		case "/tour/categories/Movies/2/latest/":
+			_, _ = fmt.Fprint(w, `<div class="items clear">`+cardHTML("329", "third", "Third", "/tour/content/c.jpg")+`</div>`)
+		default:
+			if strings.HasPrefix(r.URL.Path, "/tour/trailers/") {
+				mu.Lock()
+				details[r.URL.Path]++
+				mu.Unlock()
+				_, _ = fmt.Fprint(w, detailPage)
+				return
+			}
+			_, _ = fmt.Fprint(w, `<div class="items clear"></div>`)
+		}
+	}))
+	defer ts.Close()
+	s := newTestScraper(ts)
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/tour/", o)
+	}, scraper.ListOpts{})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if got := details[strings.TrimPrefix(first[0].URL, ts.URL)]; got != 1 {
+		t.Errorf("detail of the stored scene requested %d times, want 1 (first run only)", got)
 	}
 }

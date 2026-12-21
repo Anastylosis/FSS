@@ -99,7 +99,19 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(items) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, items, nil, now, opts.Delay)
+		// Stored cards go back as stubs for Paginate to drop and stop on.
+		var unknown []listItem
+		for _, it := range items {
+			if !opts.Known(siteID, it.id) {
+				unknown = append(unknown, it)
+			}
+		}
+		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, unknown, nil, now, opts.Delay)
+		for _, it := range items {
+			if opts.Known(siteID, it.id) {
+				scenes = append(scenes, models.Scene{ID: it.id, SiteID: siteID})
+			}
+		}
 		return scraper.PageResult{Scenes: scenes}, nil
 	})
 }
@@ -122,16 +134,21 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.L
 	if model != "" {
 		performers = []string{model}
 	}
-	scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, items, performers, now, opts.Delay)
-	for _, sc := range scenes {
-		if opts.KnownIDs[sc.ID] {
-			scraper.Debugf(1, "%s: hit known ID, stopping early", siteID)
-			send(ctx, out, scraper.StoppedEarly())
-			return
+	var unknown []listItem
+	for _, it := range items {
+		if !opts.Known(siteID, it.id) {
+			unknown = append(unknown, it)
 		}
+	}
+	scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, unknown, performers, now, opts.Delay)
+	for _, sc := range scenes {
 		if !send(ctx, out, scraper.Scene(sc)) {
 			return
 		}
+	}
+	if len(unknown) < len(items) {
+		scraper.Debugf(1, "%s: known scenes skipped, stopping early", siteID)
+		send(ctx, out, scraper.StoppedEarly())
 	}
 }
 

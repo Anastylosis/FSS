@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -390,11 +391,53 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(scenes) != 2 {
-		t.Fatalf("got %d scenes, want 2", len(scenes))
+	// The page is finished: video-4 follows the known card and is still new.
+	if len(scenes) != 3 {
+		t.Fatalf("got %d scenes, want 3", len(scenes))
 	}
-	if scenes[0].ID != "video-1" || scenes[1].ID != "video-2" {
-		t.Errorf("scenes = %v, %v", scenes[0].ID, scenes[1].ID)
+	if scenes[0].ID != "video-1" || scenes[1].ID != "video-2" || scenes[2].ID != "video-4" {
+		t.Errorf("scenes = %v, %v, %v", scenes[0].ID, scenes[1].ID, scenes[2].ID)
+	}
+}
+
+// A stored card must not cost a detail request, and the KnownScenes-only form
+// must stop the walk.
+func TestKnownScenesSkipDetailRequests(t *testing.T) {
+	slug := "testcreator"
+	mk := func(n int) testCard {
+		return testCard{id: fmt.Sprintf("video-%d", n), title: fmt.Sprintf("Scene %d", n), desc: "d", price: "5", dur: "1:00", thumb: "/t.jpg", creator: "C"}
+	}
+	page1 := make([]testCard, perPage)
+	for i := range page1 {
+		page1[i] = mk(i + 1)
+	}
+	pages := map[string][]testCard{"1": page1, "2": {mk(61), mk(62)}}
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if strings.HasSuffix(r.URL.Path, "/videos") {
+			_, _ = fmt.Fprint(w, listingHTML(slug, pages[r.URL.Query().Get("page")], 62))
+			return
+		}
+		mu.Lock()
+		details[r.URL.Path]++
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, detailHTML("Aug 4th, 2024", nil))
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/testcreator", o)
+	}, scraper.ListOpts{})
+
+	mu.Lock()
+	defer mu.Unlock()
+	path := "/testcreator/" + strings.ReplaceAll(strings.ToLower(first[0].Title), " ", "-")
+	if got := details[path]; got != 1 {
+		t.Errorf("detail of the stored scene requested %d times, want 1 (first run only)", got)
 	}
 }
 

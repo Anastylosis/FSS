@@ -5,9 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -163,8 +166,8 @@ func TestKnownIDsSkipDetail(t *testing.T) {
 	if len(scenes) != 2 {
 		t.Fatalf("got %d scenes, want the known one skipped", len(scenes))
 	}
-	if scenes[0].ID != "37270" || scenes[0].Duration == 0 || scenes[1].ID != "37234" || scenes[1].Duration != 0 {
-		t.Errorf("only scenes before the first known one are enriched: %+v %+v", scenes[0], scenes[1])
+	if scenes[0].ID != "37270" || scenes[0].Duration == 0 || scenes[1].ID != "37234" || scenes[1].Duration == 0 {
+		t.Errorf("every scene but the stored one is enriched: %+v %+v", scenes[0], scenes[1])
 	}
 }
 
@@ -259,5 +262,45 @@ func TestRedirectWithRawSpacesIsEscaped(t *testing.T) {
 	}
 	if !strings.Contains(body, "Sam Wallis And Sam Syron") {
 		t.Errorf("unexpected body %q", body)
+	}
+}
+
+// A stored card must not cost a detail request, the page is finished, and the
+// KnownScenes-only form must stop the walk.
+func TestKnownScenesRoundTrip(t *testing.T) {
+	list1 := string(fixture(t, "rootlist.html"))
+	list2 := strings.NewReplacer("37270", "47270", "37236", "47236", "37234", "47234").Replace(list1)
+	detail := fixture(t, "rootdetail.html")
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/" && r.URL.RawQuery == "videos/1":
+			_, _ = w.Write([]byte(list1))
+		case r.URL.Path == "/" && r.URL.RawQuery == "videos/2":
+			_, _ = w.Write([]byte(list2))
+		case r.URL.Path == "/" && strings.HasPrefix(r.URL.RawQuery, "videos/"):
+			_, _ = w.Write([]byte("<html><body>no more</body></html>"))
+		case strings.HasPrefix(r.URL.Path, "/video/"):
+			mu.Lock()
+			details[path.Base(r.URL.Path)]++
+			mu.Unlock()
+			_, _ = w.Write(detail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	s := newScraper(siteByID(t, "spritzz"))
+	s.base = srv.URL
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://spritzz.com/", o)
+	}, scraper.ListOpts{Workers: 1})
+	mu.Lock()
+	got := details[first[0].ID]
+	mu.Unlock()
+	if got != 1 {
+		t.Errorf("detail of the stored scene requested %d times, want 1 (first run only)", got)
 	}
 }

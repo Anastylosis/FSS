@@ -318,19 +318,23 @@ func (s *Scraper) scrapeModelPage(ctx context.Context, studioURL string, opts sc
 		return
 	}
 
+	skipped := false
 	for _, item := range items {
-		if opts.KnownIDs[item.id] {
-			scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.ID, item.id)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(s.cfg.ID, item.id) {
+			skipped = true
+			continue
 		}
 		select {
 		case out <- scraper.Scene(item.toScene(s.cfg.ID, s.cfg.SiteBase, studioURL, s.cfg.Studio, now)):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if skipped {
+		scraper.Debugf(1, "%s: known scenes skipped, stopping early", s.cfg.ID)
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

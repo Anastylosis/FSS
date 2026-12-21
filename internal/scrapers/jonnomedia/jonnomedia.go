@@ -185,18 +185,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{Done: true}, nil
 		}
 
-		enrichTo := len(fresh)
-		for i, c := range fresh {
-			if opts.KnownIDs[c.id] {
-				enrichTo = i
-				break
-			}
-		}
+		// Stored cards go back as stubs for Paginate to drop and stop on.
 		scenes := make([]models.Scene, len(fresh))
+		var todo []int
 		for i, c := range fresh {
+			if opts.Known(s.cfg.SiteID, c.id) {
+				scenes[i] = models.Scene{ID: c.id, SiteID: s.cfg.SiteID}
+				continue
+			}
 			scenes[i] = s.baseScene(c, studioURL, now)
+			todo = append(todo, i)
 		}
-		s.enrich(ctx, scenes[:enrichTo], opts, out)
+		s.enrich(ctx, scenes, todo, opts, out)
 		return scraper.PageResult{Scenes: scenes, Done: model != ""}, nil
 	})
 }
@@ -267,15 +267,15 @@ func (s *Scraper) resolve(ref string) string {
 	return s.base + s.cfg.Prefix + "/" + ref
 }
 
-func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	if len(scenes) == 0 {
+func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, todo []int, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	if len(todo) == 0 {
 		return
 	}
 	workers := scraper.WorkerCount(opts, detailWorkers)
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(scenes), workers)
+	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(todo), workers)
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
-	for i := range scenes {
+	for _, i := range todo {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()

@@ -158,18 +158,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{Done: true}, nil
 		}
 
-		enrichTo := len(fresh)
-		for i, c := range fresh {
-			if opts.KnownIDs[c.id] {
-				enrichTo = i
-				break
-			}
-		}
 		scenes := make([]models.Scene, len(fresh))
+		var todo []*models.Scene
 		for i, c := range fresh {
 			scenes[i] = s.baseScene(c, studioURL, now)
+			// Stored cards stay stubs for Paginate to drop; no detail request.
+			if !opts.Known(scenes[i].SiteID, scenes[i].ID) {
+				todo = append(todo, &scenes[i])
+			}
 		}
-		s.enrich(ctx, scenes[:enrichTo], opts, out)
+		s.enrich(ctx, todo, opts, out)
 		return scraper.PageResult{Scenes: scenes}, nil
 	})
 }
@@ -277,7 +275,7 @@ func (s *Scraper) baseScene(c card, studioURL string, now time.Time) models.Scen
 
 // enrich fetches each scene's detail page for the synopsis, which is the one
 // field the card does not carry.
-func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+func (s *Scraper) enrich(ctx context.Context, scenes []*models.Scene, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	workers := scraper.WorkerCount(opts, detailWorkers)
 	if len(scenes) == 0 {
 		return
