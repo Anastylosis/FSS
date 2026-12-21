@@ -61,11 +61,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 		scenes := make([]models.Scene, 0, len(items))
 		for _, item := range items {
-			// Stop before detail-fetching known IDs; include a stub
-			// scene so Paginate can see the ID and trigger early-stop.
-			if opts.KnownIDs[item.id] {
-				scenes = append(scenes, models.Scene{ID: item.id})
-				break
+			// A stored card goes back as a stub for Paginate to drop and
+			// stop on; the rest of the page is still read.
+			if opts.Known(siteID, item.id) {
+				scenes = append(scenes, models.Scene{ID: item.id, SiteID: siteID})
+				continue
 			}
 
 			if !scraper.Pace(ctx, opts.Delay) {

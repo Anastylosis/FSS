@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -272,5 +273,24 @@ func TestEmptyFirstPageIsParseError(t *testing.T) {
 	_, errs, _ := collect(t, s, "https://beefcakehunter.com/", scraper.ListOpts{})
 	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
 		t.Fatalf("errs = %v", errs)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var hits atomic.Int32
+	srv := newServer(t, &hits)
+	s := New()
+	s.Client = &http.Client{Transport: rewrite{target: srv.URL, rt: http.DefaultTransport}}
+
+	// Each run's request count is reset, so the last run's count is left in hits.
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		hits.Store(0)
+		return s.ListScenes(context.Background(), "https://beefcakehunter.com/home/", o)
+	}, scraper.ListOpts{})
+
+	// The last run knew first[0], on page 1: one listing page, then the two
+	// other page-1 details. The known scene's detail is not requested.
+	if n := hits.Load(); n != 3 {
+		t.Errorf("last run requests = %d, want 3 (1 listing page + 2 details; %d scenes in run 1)", n, len(first))
 	}
 }

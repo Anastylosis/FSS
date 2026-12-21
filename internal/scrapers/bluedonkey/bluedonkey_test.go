@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -297,4 +299,99 @@ func collect(t *testing.T, s *Scraper) []models.Scene {
 		}
 	}
 	return scenes
+}
+
+func TestKnownRoundTripKimHolland(t *testing.T) {
+	listing := string(loadFixture(t, "kimholland_list.html"))
+	page2 := strings.ReplaceAll(listing, "/video/729", "/video/739")
+	detail := loadFixture(t, "kimholland_detail.html")
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/videos":
+			switch r.URL.Query().Get("page") {
+			case "":
+				_, _ = w.Write([]byte(listing))
+			case "2":
+				_, _ = w.Write([]byte(page2))
+			default:
+				_, _ = w.Write([]byte("<html><body></body></html>"))
+			}
+		default:
+			if strings.HasPrefix(r.URL.Path, "/video/") {
+				mu.Lock()
+				details[r.URL.Path]++
+				mu.Unlock()
+				_, _ = w.Write(detail)
+				return
+			}
+			_, _ = w.Write([]byte("<html><body></body></html>"))
+		}
+	}))
+	defer ts.Close()
+
+	s := newFor("kimholland")
+	s.base = ts.URL
+	s.Client = ts.Client()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), s.base+"/videos", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 6 {
+		t.Fatalf("first run emitted %d scenes, want 6", len(first))
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if details[strings.TrimPrefix(first[0].URL, s.base)] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+}
+
+func TestKnownRoundTripSysero(t *testing.T) {
+	listing := loadFixture(t, "meidenvanholland_list.html")
+	detail := loadFixture(t, "meidenvanholland_detail.html")
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/sexfilms/") {
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(detail)
+			return
+		}
+		_, _ = w.Write(listing)
+	}))
+	defer ts.Close()
+
+	s := newFor("meidenvanholland")
+	s.base = ts.URL
+	s.Client = ts.Client()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), s.base+"/sexfilms", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run emitted %d scenes, want 3", len(first))
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if details[strings.TrimPrefix(first[0].URL, s.base)] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
 }

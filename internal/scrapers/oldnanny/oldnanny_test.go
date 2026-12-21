@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -256,5 +257,19 @@ func TestApplyDetailDuration(t *testing.T) {
 	applyDetail(&sc, `<script type="application/ld+json">{"@type":"VideoObject","duration":"PT1H2M3S","uploadDate":"2025-01-02T00:00:00+00:00"}</script>`)
 	if sc.Duration != 3723 || sc.Date.Format("2006-01-02") != "2025-01-02" {
 		t.Errorf("duration=%d date=%v", sc.Duration, sc.Date)
+	}
+}
+
+// KnownScenes alone must stop the walk, and a stored card costs no detail
+// request in any run after the first.
+func TestKnownScenesRoundTrip(t *testing.T) {
+	srv := newServer(t)
+	s := New()
+	s.base = srv.URL
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://oldnanny.com/en/tour2/scenes/site/AgedLove", o)
+	}, scraper.ListOpts{Workers: 1})
+	if n := srv.listingHits("/en/tour2/video/" + first[0].ID + "/"); n != 1 {
+		t.Errorf("detail of the stored scene requested %d times, want 1 (first run only)", n)
 	}
 }

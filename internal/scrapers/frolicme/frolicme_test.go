@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -160,5 +162,37 @@ func TestMatchesURL(t *testing.T) {
 func TestFilmID(t *testing.T) {
 	if got := filmID("https://www.frolicme.com/films/sexy-clitoral-stimulation/"); got != "sexy-clitoral-stimulation" {
 		t.Errorf("filmID = %q", got)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	hits := map[string]int{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/sitemap.xml", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, `<sitemapindex><sitemap><loc>https://www.frolicme.com/cpt_films-sitemap.xml</loc></sitemap></sitemapindex>`)
+	})
+	mux.HandleFunc("/cpt_films-sitemap.xml", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, `<urlset><url><loc>https://www.frolicme.com/films/one/</loc></url><url><loc>https://www.frolicme.com/films/two/</loc></url></urlset>`)
+	})
+	mux.HandleFunc("/films/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits[r.URL.Path]++
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, filmDetailHTML)
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		s := New()
+		s.base = ts.URL
+		return s.ListScenes(context.Background(), "https://www.frolicme.com", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	// Run 1 fetches both films, run 2 none, run 3 the one not known.
+	known := "/films/" + first[0].ID + "/"
+	if hits[known] != 1 {
+		t.Errorf("detail requests for %s = %d, want 1 (run 1 only)", known, hits[known])
 	}
 }

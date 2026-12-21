@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -201,5 +203,59 @@ func TestDateParse(t *testing.T) {
 	}
 	if d.Format("2006-01-02") != "2026-01-06" {
 		t.Errorf("got %v, want 2026-01-06", d)
+	}
+}
+
+// A stored card must not cost a detail request, in the listing walk or on a
+// model page, and KnownScenes alone must stop both.
+func TestKnownScenesSkipDetailRequests(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	mux := http.NewServeMux()
+	var base string
+	c1 := func() string { return card(base, "One", "One", "23 Jun 26") }
+	c2 := func() string { return card(base, "Two", "Two", "22 Jun 26") }
+	c3 := func() string { return card(base, "Three", "Three", "21 Jun 26") }
+	mux.HandleFunc("/categories/movies.html", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, listingPage(base, c1(), c2()))
+	})
+	mux.HandleFunc("/categories/movies_2_d.html", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, listingPage(base, c3()))
+	})
+	mux.HandleFunc("/categories/movies_3_d.html", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, listingPage(base))
+	})
+	mux.HandleFunc("/models/Someone.html", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<h1>Someone</h1>`+listingPage(base, c1(), c2()))
+	})
+	mux.HandleFunc("/scenes/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		details[r.URL.Path]++
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, detailPage(base, "Full", "Desc"))
+	})
+	ts := httptest.NewServer(mux)
+	base = ts.URL
+	defer ts.Close()
+	oldBase := siteBase
+	siteBase = ts.URL
+	defer func() { siteBase = oldBase }()
+
+	for _, studioURL := range []string{ts.URL + "/categories/movies.html", ts.URL + "/models/Someone.html"} {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		sc := New()
+		sc.Client = ts.Client()
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return sc.ListScenes(context.Background(), studioURL, o)
+		}, scraper.ListOpts{})
+
+		mu.Lock()
+		got := details["/scenes/"+first[0].ID+"_vids.html"]
+		mu.Unlock()
+		if got != 1 {
+			t.Errorf("%s: detail of the stored scene requested %d times, want 1 (first run only)", studioURL, got)
+		}
 	}
 }

@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -117,5 +119,56 @@ func TestRunWalksUntilAnEmptyPage(t *testing.T) {
 	}
 	if n != 3 {
 		t.Errorf("got %d scenes", n)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	listing, detail := fixture(t, "listing.html"), fixture(t, "detail.html")
+	page2 := strings.NewReplacer("set-target-11312", "set-target-11412", "set-target-11309", "set-target-11409", "set-target-11282", "set-target-11382", "/trailers/", "/trailers/p2-").Replace(listing)
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rw := func(s string) string { return strings.ReplaceAll(s, "https://dreamboyplus.com", srv.URL) }
+		switch r.URL.Path {
+		case "/categories/movies_1.html":
+			_, _ = w.Write([]byte(rw(listing)))
+		case "/categories/movies_2.html":
+			_, _ = w.Write([]byte(rw(page2)))
+		default:
+			if strings.HasPrefix(r.URL.Path, "/trailers/") {
+				mu.Lock()
+				details[r.URL.Path]++
+				mu.Unlock()
+				_, _ = w.Write([]byte(rw(detail)))
+				return
+			}
+			_, _ = w.Write([]byte("<html></html>"))
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	s := New(row(t, "ropedstuds"))
+	s.Client = srv.Client()
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), "https://www.ropedstuds.com/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 6 {
+		t.Fatalf("first run emitted %d scenes, want 6", len(first))
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if details[strings.TrimPrefix(first[0].URL, srv.URL)] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }

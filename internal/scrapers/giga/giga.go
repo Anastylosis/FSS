@@ -178,7 +178,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		var toEnrich []int
 		for i, c := range fresh {
 			scenes[i] = s.baseScene(c, studioURL, now)
-			if !opts.KnownIDs[scenes[i].ID] && !opts.KnownIDs[c.id] {
+			if !opts.Known(siteID, scenes[i].ID) && !opts.Known(siteID, c.id) {
 				toEnrich = append(toEnrich, i)
 			}
 		}

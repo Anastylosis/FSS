@@ -6,10 +6,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -126,5 +128,51 @@ func TestListScenesWalksPagesAndSkipsKnownDetails(t *testing.T) {
 	}
 	if n != 2 || details.Load() != 2 {
 		t.Errorf("scenes = %d, detail fetches = %d (known scene must not be fetched)", n, details.Load())
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	list, detail := read(t, "studio.html"), read(t, "detail.html")
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/dvd/studio":
+			if r.URL.Query().Get("page") == "1" {
+				_, _ = w.Write(list)
+				return
+			}
+			_, _ = w.Write([]byte("<html></html>"))
+		case "/dvd/detail":
+			mu.Lock()
+			details[r.URL.Query().Get("pro")]++
+			mu.Unlock()
+			_, _ = w.Write(detail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return New().ListScenes(context.Background(), "https://www.aventertainments.com/29/768/1/studio_products", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	// The last run knew first[0]: its detail must not be requested, and the
+	// other cards on the page must each be fetched once.
+	mu.Lock()
+	defer mu.Unlock()
+	if details[first[0].ID] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+	if len(details) != len(first)-1 {
+		t.Errorf("one known: %d detail requests, want %d", len(details), len(first)-1)
 	}
 }

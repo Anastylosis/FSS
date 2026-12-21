@@ -198,7 +198,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		}
 		// Known IDs become lightweight stubs so Paginate's early-stop fires
 		// without spending a detail fetch on already-stored scenes.
-		if opts.KnownIDs[it.id] {
+		if opts.Known("japanhdv", it.id) {
 			results[i] = models.Scene{ID: it.id, SiteID: "japanhdv"}
 			continue
 		}

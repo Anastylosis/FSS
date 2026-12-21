@@ -111,3 +111,52 @@ func TestMatchesURL(t *testing.T) {
 		t.Error("MatchesURL wrong")
 	}
 }
+
+func TestKnownRoundTrip(t *testing.T) {
+	list, detail := read(t, "list.html"), read(t, "detail.html")
+	page2 := strings.ReplaceAll(string(list), "works/detail/oae3", "works/detail/oae9")
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/works/list/label/2/1/":
+			_, _ = w.Write(list)
+		case "/works/list/label/2/2/":
+			_, _ = w.Write([]byte(page2))
+		default:
+			if strings.HasPrefix(r.URL.Path, "/works/detail/") {
+				mu.Lock()
+				details[r.URL.Path]++
+				mu.Unlock()
+				_, _ = w.Write(detail)
+				return
+			}
+			_, _ = w.Write([]byte("<html></html>"))
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	s := New()
+	s.client = srv.Client()
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), "https://www.i-dol.tv/works/list/label/2/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	// The last run knew first[0] on page 1: its detail must not be requested,
+	// and the other two page-1 cards must still be.
+	mu.Lock()
+	defer mu.Unlock()
+	if details["/works/detail/"+first[0].ID+"/"] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+	if len(details) != 2 {
+		t.Errorf("one known: %d detail requests, want the other 2 on page 1", len(details))
+	}
+}

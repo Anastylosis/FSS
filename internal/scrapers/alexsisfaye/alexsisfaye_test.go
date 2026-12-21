@@ -6,8 +6,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -114,5 +116,45 @@ func TestMatchesURL(t *testing.T) {
 		if s.MatchesURL(u) {
 			t.Errorf("should not match %s", u)
 		}
+	}
+}
+
+// A stored card must not cost a detail request, and the KnownScenes-only form
+// must stop the walk.
+func TestKnownScenesSkipDetailRequests(t *testing.T) {
+	listing, detail := fixture(t, "listing.html"), fixture(t, "detail.html")
+	page2 := strings.NewReplacer(
+		"i-m-your-free-use-booby-bitch", "page-two-a",
+		"edge-with-me-until-your-brain-goes-fuzzy", "page-two-b",
+	).Replace(listing)
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/videos" && r.URL.Query().Get("page") == "1":
+			_, _ = w.Write([]byte(listing))
+		case r.URL.Path == "/videos" && r.URL.Query().Get("page") == "2":
+			_, _ = w.Write([]byte(page2))
+		case strings.HasPrefix(r.URL.Path, "/videos/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write([]byte(detail))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://alexsisfaye.com/videos", o)
+	}, scraper.ListOpts{})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if got := details["/videos/"+first[0].ID]; got != 1 {
+		t.Errorf("detail of the stored scene requested %d times, want 1 (first run only)", got)
 	}
 }

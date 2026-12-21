@@ -6,10 +6,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -130,5 +132,53 @@ func TestListScenesStopsAtKnownAndSkipsItsDetail(t *testing.T) {
 	}
 	if n != 2 || details.Load() != 2 || errs != 0 {
 		t.Errorf("scenes = %d, detail fetches = %d, errors = %d", n, details.Load(), errs)
+	}
+}
+
+func TestKnownScenesRoundTripSkipsDetail(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/new-videos":
+			_, _ = w.Write([]byte(strings.ReplaceAll(read(t, "list.html"), "https://girlsgonewild.com", srv.URL)))
+		case r.URL.Path == "/new-videos/2":
+			page2 := strings.NewReplacer(`data-content="55`, `data-content="99`, `/watch/55`, `/watch/99`).Replace(read(t, "list.html"))
+			_, _ = w.Write([]byte(strings.ReplaceAll(page2, "https://girlsgonewild.com", srv.URL)))
+		case strings.HasPrefix(r.URL.Path, "/watch/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write([]byte(read(t, "detail.html")))
+		default:
+			_, _ = w.Write([]byte("<html></html>"))
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	s := New()
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), srv.URL+"/new-videos", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 6 {
+		t.Fatalf("first run emitted %d scenes, want 6", len(first))
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if details[strings.TrimPrefix(first[0].URL, srv.URL)] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+	if len(details) != 2 {
+		t.Errorf("one known: %d detail requests, want the other 2 on its page", len(details))
 	}
 }

@@ -265,7 +265,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		}
 		// A known ID stops Paginate early — skip the detail fetch and emit a
 		// lightweight scene from the listing card alone.
-		if opts.KnownIDs[it.id] {
+		if opts.Known(siteID, it.id) {
 			results[i] = enriched{item: it}
 			continue
 		}

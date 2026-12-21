@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -80,150 +79,37 @@ var (
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
-	delay := opts.Delay
 	scraper.WarnDelayBelow("porncz", opts.Delay, RecommendedDelay)
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
 
-	work := make(chan listItem, workers)
-	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range work {
-				if !scraper.Pace(ctx, delay) {
-					return
-				}
-				scene, err := s.fetchDetail(ctx, item, studioURL)
+	single := pornstarPathRe.MatchString(studioURL) || trailersPathRe.MatchString(studioURL)
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listItem]{
+		SiteID:  siteID,
+		Workers: 4,
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listItem], error) {
+			if single {
+				body, err := s.fetchPage(ctx, studioURL)
 				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
+					return scraper.CrawlPage[listItem]{}, err
 				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
+				items := parseListingCards(body)
+				return scraper.CrawlPage[listItem]{Cards: items, Raw: len(items), Total: len(items), Done: true}, nil
 			}
-		}()
-	}
-
-	if pornstarPathRe.MatchString(studioURL) || trailersPathRe.MatchString(studioURL) {
-		s.scrapeSinglePage(ctx, studioURL, opts, out, work)
-	} else {
-		s.scrapePaginated(ctx, opts, out, work, delay)
-	}
-
-	close(work)
-	wg.Wait()
-}
-
-func (s *Scraper) scrapeSinglePage(ctx context.Context, pageURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listItem) {
-	body, err := s.fetchPage(ctx, pageURL)
-	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
-		return
-	}
-
-	items := parseListingCards(body)
-	if len(items) == 0 {
-		return
-	}
-
-	select {
-	case out <- scraper.Progress(len(items)):
-	case <-ctx.Done():
-		return
-	}
-
-	for _, item := range items {
-		if opts.KnownIDs[item.slug] {
-			scraper.Debugf(1, "porncz: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
+			body, err := s.fetchPage(ctx, fmt.Sprintf("%s/en/videos?sort=new&page=%d", s.base, page))
+			if err != nil {
+				return scraper.CrawlPage[listItem]{}, err
 			}
-			return
-		}
-		select {
-		case work <- item:
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-func (s *Scraper) scrapePaginated(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listItem, delay time.Duration) {
-	totalSent := false
-
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			return
-		}
-
-		if page > 1 && !scraper.Pace(ctx, delay) {
-			return
-		}
-		scraper.Debugf(1, "porncz: fetching page %d", page)
-
-		pageURL := fmt.Sprintf("%s/en/videos?sort=new&page=%d", s.base, page)
-		body, err := s.fetchPage(ctx, pageURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
+			items := parseListingCards(body)
+			res := scraper.CrawlPage[listItem]{Cards: items, Raw: len(items), Done: len(items) < perPage}
+			if page == 1 {
+				res.Total = parseTotalPages(body) * perPage
 			}
-			return
-		}
-
-		items := parseListingCards(body)
-		if len(items) == 0 {
-			return
-		}
-
-		if !totalSent {
-			total := parseTotalPages(body) * perPage
-			if total > 0 {
-				scraper.Debugf(1, "porncz: %d total scenes", total)
-				select {
-				case out <- scraper.Progress(total):
-				case <-ctx.Done():
-					return
-				}
-			}
-			totalSent = true
-		}
-
-		for _, item := range items {
-			if opts.KnownIDs[item.slug] {
-				scraper.Debugf(1, "porncz: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
-			}
-			select {
-			case work <- item:
-			case <-ctx.Done():
-				return
-			}
-		}
-
-		if len(items) < perPage {
-			return
-		}
-	}
+			return res, nil
+		},
+		CardID: func(it listItem) string { return it.slug },
+		Detail: func(ctx context.Context, it listItem) (models.Scene, error) {
+			return s.fetchDetail(ctx, it, studioURL)
+		},
+	})
 }
 
 var (

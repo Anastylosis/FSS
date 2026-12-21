@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -229,5 +231,57 @@ func TestScrapeEmptyFirstPageIsParseError(t *testing.T) {
 	}
 	if k := scraper.Classify(gotErr); k != scraper.FailureParse {
 		t.Errorf("Classify = %v, want FailureParse", k)
+	}
+}
+
+// A stored card must not cost a detail request, on the paginated walk and on
+// a model page, and the KnownScenes-only form must stop the walk.
+func TestKnownScenesSkipDetailRequests(t *testing.T) {
+	listing := loadFixture(t, "listing.html")
+	detail := loadFixture(t, "detail.html")
+	page2 := []byte(strings.NewReplacer(
+		"Fucking-Charlie", "Fucking-Dave",
+		"Introducing-Chase", "Introducing-Evan",
+		"Cade-Fucks-Connor-remastered-", "Cade-Fucks-Frank",
+		`class="next-page"`, `class="prev-page"`,
+	).Replace(string(listing)))
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/tour/categories/guys/1/"):
+			_, _ = w.Write(listing)
+		case strings.HasPrefix(r.URL.Path, "/tour/categories/guys/2/"):
+			_, _ = w.Write(page2)
+		case strings.HasPrefix(r.URL.Path, "/tour/trailers/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(detail)
+		case strings.HasPrefix(r.URL.Path, "/tour/models/"):
+			_, _ = w.Write(listing)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	for _, studioURL := range []string{ts.URL + "/", ts.URL + "/tour/models/Someone.html"} {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		s := New()
+		s.base = ts.URL
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), studioURL, o)
+		}, scraper.ListOpts{})
+
+		mu.Lock()
+		got := details["/tour/trailers/"+first[0].ID+".html"]
+		mu.Unlock()
+		if got != 1 {
+			t.Errorf("%s: detail of the stored scene requested %d times, want 1 (first run only)", studioURL, got)
+		}
 	}
 }

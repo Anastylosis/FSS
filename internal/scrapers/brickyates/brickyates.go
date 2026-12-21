@@ -162,18 +162,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{Done: true}, nil
 		}
 
-		enrichTo := len(fresh)
-		for i, c := range fresh {
-			if opts.KnownIDs[c.id] {
-				enrichTo = i
-				break
+		// Stored cards go back as stubs for Paginate to drop and stop on.
+		var unknown []models.Scene
+		for _, c := range fresh {
+			if !opts.Known(siteID, c.id) {
+				unknown = append(unknown, s.baseScene(c, studioURL, now))
 			}
 		}
-		scenes := make([]models.Scene, len(fresh))
-		for i, c := range fresh {
-			scenes[i] = s.baseScene(c, studioURL, now)
+		s.enrich(ctx, unknown, opts, out)
+		scenes := make([]models.Scene, 0, len(fresh))
+		for _, c := range fresh {
+			if opts.Known(siteID, c.id) {
+				scenes = append(scenes, models.Scene{ID: c.id, SiteID: siteID})
+			} else {
+				scenes = append(scenes, unknown[0])
+				unknown = unknown[1:]
+			}
 		}
-		s.enrich(ctx, scenes[:enrichTo], opts, out)
 		return scraper.PageResult{Scenes: scenes, Done: l.model != ""}, nil
 	})
 }

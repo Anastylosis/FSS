@@ -273,8 +273,8 @@ func maxPageNum(body []byte) int {
 }
 
 // fetchDetails enriches each listing item from its detail page with a worker
-// pool. Order is preserved so Paginate's KnownIDs early-stop fires on the
-// right scene; known IDs become lightweight stubs (no detail fetch).
+// pool. Order is preserved so Paginate's known-scene stop fires on the
+// right scene; known scenes become lightweight stubs (no detail fetch).
 func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) []models.Scene {
 	workers := opts.Workers
 	if workers <= 0 {
@@ -290,7 +290,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		if ctx.Err() != nil {
 			break
 		}
-		if opts.KnownIDs[it.id] {
+		if opts.Known(s.cfg.SiteID, it.id) {
 			results[i] = models.Scene{ID: it.id, SiteID: s.cfg.SiteID}
 			continue
 		}

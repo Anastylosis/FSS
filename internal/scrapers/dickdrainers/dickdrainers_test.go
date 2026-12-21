@@ -1,6 +1,17 @@
 package dickdrainers
 
-import "testing"
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/scraper"
+)
 
 // listingFixture is a trimmed two-card capture from a real
 // /tour/categories/movies/{N}/latest/ page. The first card has a performer; the
@@ -221,5 +232,40 @@ func TestMatchesURL(t *testing.T) {
 		if s.MatchesURL(u) {
 			t.Errorf("MatchesURL(%q) = true, want false", u)
 		}
+	}
+}
+
+type redirectTransport struct{ target *url.URL }
+
+func (rt redirectTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = rt.target.Scheme, rt.target.Host
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// A stored card must be skipped on the model page and the paginated walk,
+// with KnownScenes alone and StoppedEarly sent once.
+func TestKnownScenesRoundTrip(t *testing.T) {
+	page2 := strings.NewReplacer("Ronniesreminder", "Second1", "PAWGComputer", "Second2").Replace(listingFixture)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/tour/categories/movies/1/latest/":
+			_, _ = fmt.Fprint(w, listingFixture)
+		case "/tour/categories/movies/2/latest/":
+			_, _ = fmt.Fprint(w, page2)
+		case "/tour/models/x.html":
+			_, _ = fmt.Fprint(w, modelFixture)
+		default:
+			_, _ = fmt.Fprint(w, "<html></html>")
+		}
+	}))
+	defer ts.Close()
+	u, _ := url.Parse(ts.URL)
+
+	for _, studioURL := range []string{siteBase + "/", ts.URL + "/tour/models/x.html"} {
+		s := &Scraper{client: &http.Client{Transport: redirectTransport{u}}}
+		testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), studioURL, o)
+		}, scraper.ListOpts{})
 	}
 }

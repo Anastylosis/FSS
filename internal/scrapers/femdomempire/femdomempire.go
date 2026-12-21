@@ -228,9 +228,8 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		if ctx.Err() != nil {
 			break
 		}
-		// Known IDs become lightweight stubs (no detail fetch) so Paginate's
-		// KnownIDs early-stop still fires while preserving newest-first order.
-		if opts.KnownIDs[it.id] {
+		// Known scenes become stubs (no detail fetch); Paginate drops them.
+		if opts.Known(siteID, it.id) {
 			results[i] = enriched{item: it}
 			continue
 		}

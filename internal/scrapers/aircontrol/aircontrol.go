@@ -105,7 +105,7 @@ func (s *Scraper) walkLabel(ctx context.Context, label, studioURL string, worker
 		sem := make(chan struct{}, workers)
 		for i, c := range cards {
 			scenes[i] = c.scene(studioURL, now)
-			if opts.KnownIDs[c.id] {
+			if opts.Known(siteID, c.id) {
 				continue
 			}
 			wg.Add(1)

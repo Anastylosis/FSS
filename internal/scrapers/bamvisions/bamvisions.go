@@ -173,14 +173,22 @@ func (s *Scraper) scrapeModelPage(ctx context.Context, studioURL string, opts sc
 			return
 		}
 	}
+	known := false
 	for _, item := range scenes {
-		if opts.KnownIDs[item.id] {
+		if opts.Known(siteID, item.id) {
+			known = true
 			continue
 		}
 		select {
 		case out <- scraper.Scene(item.toScene(studioURL, s.base, now)):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if known {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

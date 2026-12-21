@@ -83,12 +83,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 		scenes := make([]models.Scene, 0, len(slugs))
 		for i, slug := range slugs {
-			// Listing is date-sorted (newest first): a known slug means we have
-			// reached already-scraped content. Emit a minimal scene so Paginate
-			// triggers its KnownIDs early-stop, and skip the detail fetch.
-			if opts.KnownIDs[slug] {
-				scenes = append(scenes, models.Scene{ID: slug})
-				break
+			// Stored cards go back as stubs for Paginate to drop and stop on.
+			if opts.Known(siteID, slug) {
+				scenes = append(scenes, models.Scene{ID: slug, SiteID: siteID})
+				continue
 			}
 			if i > 0 && !scraper.Pace(ctx, opts.Delay) {
 				return scraper.PageResult{}, ctx.Err()

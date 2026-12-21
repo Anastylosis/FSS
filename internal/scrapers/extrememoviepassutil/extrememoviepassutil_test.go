@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -369,5 +370,32 @@ func TestListScenes_modelPage(t *testing.T) {
 	}
 	if scenes != 2 {
 		t.Errorf("got %d scenes, want 2", scenes)
+	}
+}
+
+// A stored card must be skipped on the model page and the paginated walk,
+// with KnownScenes alone and StoppedEarly sent once.
+func TestListScenes_knownScenesRoundTrip(t *testing.T) {
+	page2 := strings.NewReplacer("99331", "11111", "80658", "22222").Replace(listingHTML)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/tour/categories/movies/1/latest"):
+			_, _ = fmt.Fprint(w, listingHTML)
+		case strings.HasPrefix(r.URL.Path, "/tour/categories/movies/2/latest"):
+			_, _ = fmt.Fprint(w, page2)
+		case r.URL.Path == "/tour/models/Asya-Murkovski.html":
+			_, _ = fmt.Fprint(w, listingHTML)
+		default:
+			_, _ = fmt.Fprint(w, emptyListingHTML)
+		}
+	}))
+	defer ts.Close()
+
+	for _, studioURL := range []string{ts.URL, ts.URL + "/tour/models/Asya-Murkovski.html"} {
+		s := New(testConfig(ts.URL))
+		testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), studioURL, o)
+		}, scraper.ListOpts{})
 	}
 }

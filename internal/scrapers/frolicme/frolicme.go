@@ -97,10 +97,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	scraper.Debugf(1, "frolicme: %d film URLs from sitemap", len(urls))
 
 	// Drop already-known scenes so incremental runs don't re-fetch them.
-	if len(opts.KnownIDs) > 0 {
+	if len(opts.KnownIDs) > 0 || len(opts.KnownScenes) > 0 {
 		filtered := urls[:0]
 		for _, u := range urls {
-			if !opts.KnownIDs[filmID(u)] {
+			if !opts.Known(siteID, filmID(u)) {
 				filtered = append(filtered, u)
 			}
 		}
@@ -112,7 +112,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 		}
 		urls = filtered
-		scraper.Debugf(1, "frolicme: %d film URLs after KnownIDs filter", len(urls))
+		scraper.Debugf(1, "frolicme: %d film URLs after known filter", len(urls))
 	}
 
 	select {

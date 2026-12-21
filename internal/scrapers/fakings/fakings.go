@@ -186,7 +186,7 @@ func (s *Scraper) runActress(ctx context.Context, pc pageConfig, studioURL strin
 		if performer != "" {
 			scene.Performers = []string{performer}
 		}
-		if opts.KnownIDs[scene.ID] {
+		if opts.Known(scene.SiteID, scene.ID) {
 			skipped++
 			continue
 		}

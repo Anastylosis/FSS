@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -72,9 +71,6 @@ func (s *Scraper) Patterns() []string {
 func (s *Scraper) MatchesURL(u string) bool { return s.cfg.matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 3
-	}
 	out := make(chan scraper.SceneResult)
 	go s.run(ctx, studioURL, opts, out)
 	return out, nil
@@ -197,16 +193,14 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.L
 		return
 	}
 
+	skipped := 0
 	for _, e := range entries {
 		if ctx.Err() != nil {
 			return
 		}
-		if opts.KnownIDs[e.id] {
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(s.cfg.id, e.id) {
+			skipped++
+			continue
 		}
 		if !scraper.Pace(ctx, opts.Delay) {
 			return
@@ -225,107 +219,38 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.L
 			return
 		}
 	}
+	if skipped > 0 {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	base := resolveBase(studioURL, s.cfg)
 	now := time.Now().UTC()
 
-	work := make(chan listEntry, opts.Workers)
-	var wg sync.WaitGroup
-
-	for i := 0; i < opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for entry := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, err := s.processEntry(ctx, studioURL, now, entry)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listEntry]{
+		SiteID:  s.cfg.id,
+		Workers: 3,
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listEntry], error) {
+			body, err := s.fetchPage(ctx, listingURL(base, page))
+			if err != nil {
+				return scraper.CrawlPage[listEntry]{}, err
 			}
-		}()
-	}
-
-	seen := make(map[string]bool)
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			break
-		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
-			break
-		}
-
-		scraper.Debugf(1, "%s: fetching page %d", s.cfg.id, page)
-		body, err := s.fetchPage(ctx, listingURL(base, page))
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("page %d: %w", page, err)):
-			case <-ctx.Done():
+			entries := parseListingPage(body)
+			res := scraper.CrawlPage[listEntry]{Cards: entries, Raw: len(entries)}
+			if page == 1 {
+				res.Total = estimateTotal(body, len(entries))
 			}
-			break
-		}
-
-		entries := parseListingPage(body)
-		if len(entries) == 0 {
-			break
-		}
-
-		if page == 1 {
-			total := estimateTotal(body, len(entries))
-			if total > 0 {
-				select {
-				case out <- scraper.Progress(total):
-				case <-ctx.Done():
-				}
-			}
-		}
-
-		cancelled := false
-		hitKnown := false
-		for _, e := range entries {
-			if seen[e.id] {
-				continue
-			}
-			seen[e.id] = true
-			if opts.KnownIDs[e.id] {
-				hitKnown = true
-				break
-			}
-			select {
-			case work <- e:
-			case <-ctx.Done():
-				cancelled = true
-			}
-			if cancelled {
-				break
-			}
-		}
-		if cancelled || hitKnown {
-			if hitKnown {
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-			}
-			break
-		}
-	}
-
-	close(work)
-	wg.Wait()
+			return res, nil
+		},
+		CardID: func(e listEntry) string { return e.id },
+		Detail: func(ctx context.Context, e listEntry) (models.Scene, error) {
+			return s.processEntry(ctx, studioURL, now, e)
+		},
+	})
 }
 
 // processEntry builds a scene from its listing card and enriches it from the

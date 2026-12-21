@@ -25,7 +25,10 @@ import (
 
 func init() { scraper.Register(New()) }
 
-const studioName = "Corbin Fisher"
+const (
+	studioName = "Corbin Fisher"
+	siteID     = "corbinfisher"
+)
 
 // Scraper implements scraper.StudioScraper for corbinfisher.com.
 type Scraper struct {
@@ -145,7 +148,20 @@ func (s *Scraper) scrapePaginated(ctx context.Context, opts scraper.ListOpts, ou
 			return scraper.PageResult{}, nil
 		}
 
-		scenes := s.fetchDetails(ctx, items, opts, now)
+		unknown := s.unknownItems(items, opts)
+		fetched := make(map[string]models.Scene, len(unknown))
+		for _, sc := range s.fetchDetails(ctx, unknown, opts, now) {
+			fetched[sc.ID] = sc
+		}
+		// Stored cards go back as stubs for Paginate to drop and stop on.
+		scenes := make([]models.Scene, 0, len(items))
+		for _, it := range items {
+			if sc, ok := fetched[it.id]; ok {
+				scenes = append(scenes, sc)
+			} else if opts.Known(siteID, it.id) {
+				scenes = append(scenes, models.Scene{ID: it.id, SiteID: siteID})
+			}
+		}
 		return scraper.PageResult{
 			Scenes: scenes,
 			Done:   !more,
@@ -193,22 +209,33 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, pageURL string, opts scr
 	}
 
 	now := time.Now().UTC()
-	scenes := s.fetchDetails(ctx, items, opts, now)
+	unknown := s.unknownItems(items, opts)
+	scenes := s.fetchDetails(ctx, unknown, opts, now)
 	for _, sc := range scenes {
-		if opts.KnownIDs[sc.ID] {
-			scraper.Debugf(1, "corbinfisher: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
-		}
 		select {
 		case out <- scraper.Scene(sc):
 		case <-ctx.Done():
 			return
 		}
 	}
+	if len(unknown) < len(items) && ctx.Err() == nil {
+		scraper.Debugf(1, "corbinfisher: known scenes skipped, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
+}
+
+// unknownItems drops stored cards so their detail pages are never requested.
+func (s *Scraper) unknownItems(items []listItem, opts scraper.ListOpts) []listItem {
+	out := make([]listItem, 0, len(items))
+	for _, it := range items {
+		if !opts.Known(siteID, it.id) {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 func parseListingPage(body []byte) []listItem {
@@ -390,7 +417,7 @@ func (s *Scraper) toScene(it listItem, d detailData, now time.Time) models.Scene
 
 	return models.Scene{
 		ID:          it.id,
-		SiteID:      "corbinfisher",
+		SiteID:      siteID,
 		StudioURL:   s.base,
 		Studio:      studioName,
 		Title:       title,

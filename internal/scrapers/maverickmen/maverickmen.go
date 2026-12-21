@@ -153,8 +153,8 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 	errs := make([]error, len(items))
 	var todo []int
 	for i, it := range items {
-		if opts.KnownIDs[it.id] {
-			scenes[i] = models.Scene{ID: it.id}
+		if opts.Known(s.cfg.id, it.id) {
+			scenes[i] = models.Scene{ID: it.id, SiteID: s.cfg.id}
 			continue
 		}
 		todo = append(todo, i)

@@ -162,8 +162,13 @@ func (s *Scraper) runModel(ctx context.Context, studioURL, path string, opts scr
 	}
 	name := modelName(body)
 	seen := map[string]bool{}
+	skipped := false
 	for _, e := range entries {
-		if seen[e.id] || opts.KnownIDs[e.id] {
+		if seen[e.id] {
+			continue
+		}
+		if opts.Known(s.cfg.id, e.id) {
+			skipped = true
 			continue
 		}
 		seen[e.id] = true
@@ -174,6 +179,12 @@ func (s *Scraper) runModel(ctx context.Context, studioURL, path string, opts scr
 		case out <- scraper.Scene(s.toScene(studioURL, e, now)):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if skipped {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

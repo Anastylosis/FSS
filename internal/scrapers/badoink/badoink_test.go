@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -293,5 +295,51 @@ func TestCancelledDetailFetchContributesNoScene(t *testing.T) {
 				"left unwritten by a cancelled goroutine must not become an emittable "+
 				"scene", sc.ID, sc.Title, sc.URL)
 		}
+	}
+}
+
+func TestKnownScenesRoundTripSkipsDetail(t *testing.T) {
+	listing := readFixture(t, "listing.html")
+	page2 := strings.ReplaceAll(listing, "-3276", "-3376")
+	detail := readFixture(t, "detail.html")
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/vrpornvideo/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write([]byte(detail))
+		case r.URL.Path == "/vrpornvideos":
+			_, _ = w.Write([]byte(listing))
+		case r.URL.Path == "/vrpornvideos/2":
+			_, _ = w.Write([]byte(page2))
+		default:
+			_, _ = w.Write([]byte("<html><body></body></html>"))
+		}
+	})
+	s, _ := newTestScraper(t, handler)
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), s.base, o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 10 {
+		t.Fatalf("first run emitted %d scenes, want 10", len(first))
+	}
+
+	// The last run knew first[0]: its detail page must not have been requested.
+	mu.Lock()
+	defer mu.Unlock()
+	if details[strings.TrimPrefix(first[0].URL, s.base)] != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+	if len(details) != 4 {
+		t.Errorf("one known: %d detail requests, want the other 4 on its page", len(details))
 	}
 }

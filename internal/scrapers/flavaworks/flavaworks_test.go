@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -289,5 +290,52 @@ func TestEmptyFirstPageIsAParseError(t *testing.T) {
 	}
 	if errs != 1 {
 		t.Errorf("got %d errors, want 1", errs)
+	}
+}
+
+type countingTransport struct {
+	mu   sync.Mutex
+	hits map[string]int
+	next http.RoundTripper
+}
+
+func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.HasPrefix(r.URL.Path, "/scene/") {
+		c.mu.Lock()
+		c.hits[r.URL.Path]++
+		c.mu.Unlock()
+	}
+	return c.next.RoundTrip(r)
+}
+
+// A stored card costs no detail request, cards after it on the same page are
+// still enriched, and KnownScenes alone must stop the walk.
+func TestKnownScenesRoundTrip(t *testing.T) {
+	ts, _ := newTestServer(t)
+	defer ts.Close()
+
+	for _, studioURL := range []string{ts.URL + "/", ts.URL + "/model/lego"} {
+		s := newTestScraper(ts, siteByID(t, "thugboy"))
+		ct := &countingTransport{hits: map[string]int{}, next: s.client.Transport}
+		s.client.Transport = ct
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), studioURL, o)
+		}, scraper.ListOpts{})
+		if got := ct.hits["/scene/"+first[0].ID]; got != 1 {
+			t.Errorf("%s: detail of the stored scene requested %d times, want 1 (first run only)", studioURL, got)
+		}
+
+		ch, err := s.ListScenes(context.Background(), studioURL, scraper.ListOpts{
+			KnownScenes: map[scraper.SceneKey]bool{{SiteID: first[0].SiteID, ID: first[0].ID}: true},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		scenes, _, _ := collect(ch)
+		for _, sc := range scenes {
+			if sc.Description == "" {
+				t.Errorf("%s: scene %s after the stored card has no description", studioURL, sc.ID)
+			}
+		}
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -16,6 +15,8 @@ import (
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
+
+const siteID = "nubiles"
 
 type Scraper struct {
 	client *http.Client
@@ -113,9 +114,6 @@ func (s *Scraper) MatchesURL(u string) bool {
 }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 3
-	}
 	out := make(chan scraper.SceneResult)
 	go s.run(ctx, studioURL, opts, out)
 	return out, nil
@@ -196,151 +194,26 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	f := parseFilter(studioURL)
 	base := baseURL(studioURL)
 
-	work := make(chan listEntry, opts.Workers)
-	var wg sync.WaitGroup
-
-	for i := 0; i < opts.Workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for entry := range work {
-				if !scraper.Pace(ctx, opts.Delay) {
-					return
-				}
-				scene, err := s.fetchDetail(ctx, studioURL, entry)
-				if err != nil {
-					select {
-					case out <- scraper.Error(err):
-					case <-ctx.Done():
-						return
-					}
-					continue
-				}
-				select {
-				case out <- scraper.Scene(scene):
-				case <-ctx.Done():
-					return
-				}
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listEntry]{
+		SiteID:  siteID,
+		Workers: 3,
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listEntry], error) {
+			if f.mode == filterModel {
+				entries, _, err := s.fetchListing(ctx, modelProfileURL(base, f))
+				return scraper.CrawlPage[listEntry]{Cards: entries, Raw: len(entries), Total: len(entries), Done: true}, err
 			}
-		}()
-	}
-
-	if f.mode == filterModel {
-		s.runModel(ctx, base, f, opts, work, out)
-	} else {
-		s.runPaginated(ctx, base, f, opts, work, out)
-	}
-
-	close(work)
-	wg.Wait()
-}
-
-func (s *Scraper) runModel(ctx context.Context, base string, f filter, opts scraper.ListOpts, work chan<- listEntry, out chan<- scraper.SceneResult) {
-	pageURL := modelProfileURL(base, f)
-	entries, _, err := s.fetchListing(ctx, pageURL)
-	if err != nil {
-		select {
-		case out <- scraper.Error(err):
-		case <-ctx.Done():
-		}
-		return
-	}
-
-	if len(entries) > 0 {
-		select {
-		case out <- scraper.Progress(len(entries)):
-		case <-ctx.Done():
-			return
-		}
-	}
-
-	for _, e := range entries {
-		if opts.KnownIDs[e.id] {
-			scraper.Debugf(1, "nubiles: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
+			entries, totalPages, err := s.fetchListing(ctx, listingURL(base, f, (page-1)*12))
+			res := scraper.CrawlPage[listEntry]{Cards: entries, Raw: len(entries), Done: page >= totalPages}
+			if page == 1 {
+				res.Total = totalPages * 12
 			}
-			return
-		}
-		select {
-		case work <- e:
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-func (s *Scraper) runPaginated(ctx context.Context, base string, f filter, opts scraper.ListOpts, work chan<- listEntry, out chan<- scraper.SceneResult) {
-	seen := make(map[string]bool)
-	sentTotal := false
-	for offset := 0; ; offset += 12 {
-		if ctx.Err() != nil {
-			break
-		}
-		if offset > 0 && !scraper.Pace(ctx, opts.Delay) {
-			break
-		}
-		scraper.Debugf(1, "nubiles: fetching page %d", offset)
-
-		pageURL := listingURL(base, f, offset)
-		entries, totalPages, err := s.fetchListing(ctx, pageURL)
-		if err != nil {
-			select {
-			case out <- scraper.Error(fmt.Errorf("offset %d: %w", offset, err)):
-			case <-ctx.Done():
-			}
-			break
-		}
-
-		if len(entries) == 0 {
-			break
-		}
-
-		if !sentTotal && totalPages > 0 {
-			sentTotal = true
-			select {
-			case out <- scraper.Progress(totalPages * 12):
-			case <-ctx.Done():
-			}
-		}
-
-		cancelled := false
-		hitKnown := false
-		for _, e := range entries {
-			if seen[e.id] {
-				continue
-			}
-			seen[e.id] = true
-			if opts.KnownIDs[e.id] {
-				hitKnown = true
-				break
-			}
-			select {
-			case work <- e:
-			case <-ctx.Done():
-				cancelled = true
-			}
-			if cancelled {
-				break
-			}
-		}
-		if cancelled || hitKnown {
-			if hitKnown {
-				scraper.Debugf(1, "nubiles: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-			}
-			break
-		}
-
-		currentPage := offset/12 + 1
-		if currentPage >= totalPages {
-			break
-		}
-	}
+			return res, err
+		},
+		CardID: func(e listEntry) string { return e.id },
+		Detail: func(ctx context.Context, e listEntry) (models.Scene, error) {
+			return s.fetchDetail(ctx, studioURL, e)
+		},
+	})
 }
 
 var (
@@ -457,7 +330,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, entry listE
 	now := time.Now().UTC()
 	scene := models.Scene{
 		ID:         entry.id,
-		SiteID:     "nubiles",
+		SiteID:     siteID,
 		StudioURL:  studioURL,
 		Title:      entry.title,
 		URL:        detailURL,

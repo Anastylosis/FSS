@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -28,6 +29,7 @@ type gateServer struct {
 	mu        sync.Mutex
 	queries   []string
 	handshake int
+	details   int
 }
 
 func newServer(t *testing.T) *gateServer {
@@ -72,6 +74,9 @@ func newServer(t *testing.T) *gateServer {
 		_, _ = w.Write([]byte(body))
 	}))
 	mux.HandleFunc("/product/index.php", gated(func(w http.ResponseWriter, _ *http.Request) {
+		g.mu.Lock()
+		g.details++
+		g.mu.Unlock()
 		_, _ = w.Write([]byte(detail))
 	}))
 	g.Server = httptest.NewServer(mux)
@@ -289,5 +294,20 @@ func TestMatchesURL(t *testing.T) {
 		if s.MatchesURL(u) {
 			t.Errorf("should not match %q", u)
 		}
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	g := newServer(t)
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Workers = 1
+		return g.scraper().ListScenes(context.Background(), "https://www.giga-web.jp/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	// Run 1 enriches all cards, run 2 none, run 3 the two unknown ones on page 1.
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if want := len(first) + 0 + 2; g.details != want {
+		t.Errorf("detail requests = %d, want %d", g.details, want)
 	}
 }

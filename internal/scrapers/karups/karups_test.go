@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -333,5 +334,71 @@ func TestMatchesURL(t *testing.T) {
 		if !s.MatchesURL(tt.url) {
 			t.Errorf("%s should match %s", tt.id, tt.url)
 		}
+	}
+}
+
+// knownServer serves a two-page listing (cards 100, 101 / 102) and the same
+// three cards on a model page, counting detail requests per scene path.
+func knownServer(counts map[string]int, mu *sync.Mutex) *httptest.Server {
+	var base string
+	card := func(id int) string {
+		return fmt.Sprintf(`<div class="item"><div class="item-inside"><a href="%s/video/s-%d.html"><div class="thumb"><img src="https://m/%d.jpg" alt=""><div class="meta"><span class="title">Scene %d</span><span class="date">May 5th, 2026</span></div></div></a></div></div>`, base, id, id, id)
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch p := r.URL.Path; {
+		case p == "/videos/":
+			_, _ = fmt.Fprint(w, card(100)+card(101)+`<a href="page2.html">2</a>`)
+		case p == "/videos/page2.html":
+			_, _ = fmt.Fprint(w, card(102))
+		case strings.HasPrefix(p, "/videos/page"):
+			_, _ = fmt.Fprint(w, "<html></html>")
+		case p == "/model/x-1.html":
+			_, _ = fmt.Fprintf(w, `<div class="listing-videos cf">%s%s%s</div>`, card(100), card(101), card(102))
+		case strings.HasPrefix(p, "/video/"):
+			mu.Lock()
+			counts[p]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, testDetailPage)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	base = ts.URL
+	return ts
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	for _, path := range []string{"/videos/", "/model/x-1.html"} {
+		t.Run(path, func(t *testing.T) {
+			counts := map[string]int{}
+			var mu sync.Mutex
+			ts := knownServer(counts, &mu)
+			defer ts.Close()
+			s := &Scraper{client: ts.Client(), cfg: sites[0]}
+			run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+				return s.ListScenes(context.Background(), ts.URL+path, o)
+			}
+			opts := scraper.ListOpts{Delay: time.Millisecond, Workers: 1}
+			first := testutil.KnownRoundTrip(t, run, opts)
+			// Runs 2 and 3 knew first[0] and must not fetch its detail again.
+			if got := counts["/video/s-"+first[0].ID+".html"]; got != 1 {
+				t.Errorf("scene %s: %d detail requests, want 1", first[0].ID, got)
+			}
+
+			// A known card must not end the walk before its page does.
+			opts.KnownScenes = map[scraper.SceneKey]bool{{SiteID: "karupsow", ID: "100"}: true}
+			ch, err := run(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, stopped := testutil.CollectScenesWithStop(t, ch)
+			ids := map[string]bool{}
+			for _, sc := range got {
+				ids[sc.ID] = true
+			}
+			if ids["100"] || !ids["101"] || !stopped {
+				t.Errorf("ids = %v, stopped = %v; want 101 (same page) but not 100", ids, stopped)
+			}
+		})
 	}
 }

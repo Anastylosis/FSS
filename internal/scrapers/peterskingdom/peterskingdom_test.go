@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -265,6 +267,54 @@ func TestKnownIDsStopEarly(t *testing.T) {
 	// The known scene is not enriched, so its detail page is never fetched.
 	if len(scenes[0].Performers) != 2 {
 		t.Errorf("performers = %v", scenes[0].Performers)
+	}
+}
+
+// A stored entry costs no detail request and does not hide the unenriched
+// entries after it on the page; KnownScenes alone must stop the walk.
+func TestKnownScenesSkipDetailRequests(t *testing.T) {
+	pages := map[int][]map[string]any{}
+	id := 5000
+	for p := 1; p <= 2; p++ {
+		n := perPage
+		if p == 2 {
+			n = 3 // a short page ends the walk
+		}
+		for i := 0; i < n; i++ {
+			id--
+			slug := "s" + strconv.Itoa(id)
+			pages[p] = append(pages[p], entry(id, slug, "2026-08-21T18:20:03", slug))
+		}
+	}
+	var mu sync.Mutex
+	details := map[string]int{}
+	api := newTestServer(t, pages)
+	defer api.Close()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/videos/") {
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+		}
+		api.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	s := newTestScraper(ts, siteByID(t, "rawwhitemeat"))
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/", o)
+	}, scraper.ListOpts{})
+	for _, sc := range first {
+		if len(sc.Performers) == 0 {
+			t.Errorf("scene %s was emitted without its cast", sc.ID)
+		}
+	}
+
+	mu.Lock()
+	got := details["/videos/"+first[0].Title+"/"]
+	mu.Unlock()
+	if got != 1 {
+		t.Errorf("detail of the stored scene requested %d times, want 1 (first run only)", got)
 	}
 }
 

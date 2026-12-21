@@ -181,7 +181,7 @@ func (s *Scraper) details(ctx context.Context, cards []card, studioURL string, o
 		if c.price > 0 {
 			scenes[i].AddPrice(models.PriceSnapshot{Date: now, Regular: c.price, Currency: "JPY"})
 		}
-		if opts.KnownIDs[c.id] {
+		if opts.Known(siteID, c.id) {
 			continue
 		}
 		wg.Add(1)
