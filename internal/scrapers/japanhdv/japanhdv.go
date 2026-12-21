@@ -1,10 +1,10 @@
 // Package japanhdv scrapes scene metadata from japanhdv.com, an uncensored
 // JAV studio running WordPress (custom post type vms_videos).
 //
-// Listing pages at /japan-porn/page/N/ are newest-first and carry most of a
-// scene's metadata directly in each card (title, duration, performer,
-// thumbnail). A worker pool then fetches each scene's detail page for the
-// og:description and the full Categories tag list. The scene slug is the ID.
+// The listing at /japan-porn/ (then /japan-porn/page/N/) is newest-first and
+// carries title, duration, performer, categories and thumbnail in each card. A
+// worker pool then fetches each scene's detail page for the full description,
+// tags, series and upload date. The scene slug is the ID.
 package japanhdv
 
 import (
@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -61,26 +60,25 @@ func (s *Scraper) MatchesURL(u string) bool {
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
 	return out, nil
 }
 
 var (
-	// cardRe isolates one scene card from the listing grid. Each card opens with
-	// the thumbnail anchor and runs up to (but not into) the next one.
-	cardRe = lazyre.New(`(?s)<a title="[^"]*" href="https?://[^"]*?/[a-z0-9-]+/"\s+class="video-thumb-prev">.*?<h3 class="title_desc">.*?</h3><div class="act_list">.*?</div>`)
-	// cardLinkRe pulls the scene URL (slug) and title from the thumbnail anchor.
-	cardLinkRe  = lazyre.New(`<a title="([^"]*)" href="(https?://[^"]*?/([a-z0-9-]+)/)"\s+class="video-thumb-prev">`)
+	// cardRe isolates one scene card of the listing grid.
+	cardRe      = lazyre.New(`(?s)<li class="card"[^>]*>.*?</li>`)
+	cardLinkRe  = lazyre.New(`<a class="thumb" href="(https?://[^"]*?/([a-z0-9-]+)/)"`)
+	cardTitleRe = lazyre.New(`(?s)<h3><a href="[^"]*">(.*?)</a></h3>`)
 	cardThumbRe = lazyre.New(`<img[^>]+src="([^"]+)"`)
-	cardDurRe   = lazyre.New(`<span class="th_video_duration">(\d{1,2}:\d{2}(?::\d{2})?)</span>`)
-	cardPerfRe  = lazyre.New(`<div class="act_list">(.*?)</div>`)
-	cardModelRe = lazyre.New(`<a href="https?://[^"]*?/model/[^"]*"[^>]*>([^<]+)</a>`)
+	cardDurRe   = lazyre.New(`<span class="dur">(\d{1,2}:\d{2}(?::\d{2})?)</span>`)
+	cardWhoRe   = lazyre.New(`<p class="who">([^<]*)</p>`)
+	cardMetaRe  = lazyre.New(`(?s)<p class="meta">(.*?)</p>`)
+	spanRe      = lazyre.New(`<span>([^<]+)</span>`)
 
-	// pageNumRe finds the highest /japan-porn/page/N/ number in the pagination
-	// strip, used for a one-time total estimate.
+	// pageNumRe finds the highest /japan-porn/page/N/ number in the pager,
+	// used for a one-time total estimate.
 	pageNumRe = lazyre.New(`/japan-porn/page/(\d+)/`)
-	// nextRe detects the "Next »" pagination link.
-	nextRe = lazyre.New(`class="next page-numbers"`)
+	nextRe    = lazyre.New(`class="next page-numbers"`)
 )
 
 type listItem struct {
@@ -90,39 +88,57 @@ type listItem struct {
 	thumbnail  string
 	duration   int
 	performers []string
+	categories []string
 }
 
 func (s *Scraper) run(ctx context.Context, _ string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
 	now := time.Now().UTC()
 	firstPage := true
 
-	scraper.Paginate(ctx, opts, "japanhdv", out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		pageURL := fmt.Sprintf("%s/japan-porn/page/%d/", s.base, page)
-		body, err := s.fetchPage(ctx, pageURL)
-		if err != nil {
-			return scraper.PageResult{}, err
-		}
+	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[listItem]{
+		SiteID:  "japanhdv",
+		Workers: 4,
+		CardID:  func(it listItem) string { return it.id },
+		ListPage: func(ctx context.Context, page int) (scraper.CrawlPage[listItem], error) {
+			// Page 1 is the bare /japan-porn/; /page/1/ redirects to it.
+			pageURL := s.base + "/japan-porn/"
+			if page > 1 {
+				pageURL = fmt.Sprintf("%s/japan-porn/page/%d/", s.base, page)
+			}
+			body, err := s.fetchPage(ctx, pageURL)
+			if err != nil {
+				return scraper.CrawlPage[listItem]{}, err
+			}
+			items := parseListing(body)
+			scraper.Debugf(1, "japanhdv: page %d parsed %d cards", page, len(items))
 
-		items := parseListing(body)
-		if len(items) == 0 {
-			return scraper.PageResult{}, nil
-		}
-		scraper.Debugf(1, "japanhdv: page %d parsed %d cards", page, len(items))
-
-		total := 0
-		if firstPage {
-			firstPage = false
-			total = maxPageNum(body) * len(items)
-		}
-
-		scenes := s.fetchDetails(ctx, items, opts, now)
-		return scraper.PageResult{
-			Scenes: scenes,
-			Total:  total,
-			Done:   !nextRe.Match(body),
-		}, nil
+			total := 0
+			if firstPage {
+				firstPage = false
+				total = maxPageNum(body) * len(items)
+			}
+			raw := len(cardRe.FindAllIndex(body, -1))
+			return scraper.CrawlPage[listItem]{
+				Cards: items,
+				Raw:   raw,
+				Total: total,
+				// A card-less page is never Done, so ExpectScenes can flag a changed theme.
+				Done:         raw > 0 && !nextRe.Match(body),
+				ExpectScenes: true,
+			}, nil
+		},
+		Detail: func(ctx context.Context, it listItem) (models.Scene, error) {
+			body, err := s.fetchPage(ctx, it.url)
+			if err != nil {
+				return toScene(it, detailData{}, now), err
+			}
+			d := parseDetail(body)
+			sc := toScene(it, d, now)
+			if d.dateErr != nil {
+				return sc, scraper.NonFatal(d.dateErr)
+			}
+			return sc, nil
+		},
 	})
 }
 
@@ -141,13 +157,14 @@ func parseListing(body []byte) []listItem {
 
 func parseCard(card []byte) (listItem, bool) {
 	m := cardLinkRe.FindSubmatch(card)
-	if m == nil {
+	t := cardTitleRe.FindSubmatch(card)
+	if m == nil || t == nil {
 		return listItem{}, false
 	}
 	it := listItem{
-		title: cleanText(string(m[1])),
-		url:   string(m[2]),
-		id:    string(m[3]),
+		title: cleanText(string(t[1])),
+		url:   string(m[1]),
+		id:    string(m[2]),
 	}
 	if mt := cardThumbRe.FindSubmatch(card); mt != nil {
 		it.thumbnail = absURL(string(mt[1]))
@@ -155,10 +172,15 @@ func parseCard(card []byte) (listItem, bool) {
 	if md := cardDurRe.FindSubmatch(card); md != nil {
 		it.duration = parseutil.ParseDurationColon(string(md[1]))
 	}
-	if mp := cardPerfRe.FindSubmatch(card); mp != nil {
-		for _, pm := range cardModelRe.FindAllSubmatch(mp[1], -1) {
-			if name := cleanText(string(pm[1])); name != "" {
-				it.performers = append(it.performers, name)
+	if mw := cardWhoRe.FindSubmatch(card); mw != nil {
+		if name := cleanText(string(mw[1])); name != "" {
+			it.performers = []string{name}
+		}
+	}
+	if mm := cardMetaRe.FindSubmatch(card); mm != nil {
+		for _, sm := range spanRe.FindAllSubmatch(mm[1], -1) {
+			if c := cleanText(string(sm[1])); c != "" {
+				it.categories = append(it.categories, c)
 			}
 		}
 	}
@@ -179,86 +201,39 @@ type detailData struct {
 	description string
 	performers  []string
 	categories  []string
-}
-
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) []models.Scene {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
-	scraper.Debugf(1, "japanhdv: fetching %d details with %d workers", len(items), workers)
-
-	results := make([]models.Scene, len(items))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
-
-	for i, it := range items {
-		if ctx.Err() != nil {
-			break
-		}
-		// Known IDs become lightweight stubs so Paginate's early-stop fires
-		// without spending a detail fetch on already-stored scenes.
-		if opts.Known("japanhdv", it.id) {
-			results[i] = models.Scene{ID: it.id, SiteID: "japanhdv"}
-			continue
-		}
-		wg.Add(1)
-		go func(idx int, item listItem) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			if !scraper.Pace(ctx, opts.Delay) {
-				// Leaving results[idx] unwritten is deliberate: the zero value has an
-				// empty ID and the consumer below skips those, so a cancelled fetch
-				// contributes no scene. Do not "fix" this by writing a stub here —
-				// a populated slot is emitted as a real scene with no title or URL.
-				return
-			}
-
-			detail := detailData{}
-			if body, err := s.fetchPage(ctx, item.url); err != nil {
-				scraper.Debugf(1, "japanhdv: detail %s failed: %v (using card data)", item.id, err)
-			} else {
-				detail = parseDetail(body)
-			}
-			results[idx] = toScene(item, detail, now)
-		}(i, it)
-	}
-	wg.Wait()
-
-	scenes := make([]models.Scene, 0, len(results))
-	for _, sc := range results {
-		if sc.ID == "" {
-			continue
-		}
-		scenes = append(scenes, sc)
-	}
-	return scenes
+	series      string
+	date        time.Time
+	dateErr     error
 }
 
 var (
-	// metaBlockRe scopes parsing to the scene's own metadata block (the first
-	// occurrence), keeping the related-videos sidebar's links out.
-	actressBlockRe = lazyre.New(`(?s)<strong>Actress:\s*</strong>(.*?)</(?:p|li)>`)
-	catsBlockRe    = lazyre.New(`(?s)<strong>Categories:\s*</strong>(.*?)</(?:p|li)>`)
-	tagLinkRe      = lazyre.New(`<a href="https?://[^"]*"[^>]*>([^<]+)</a>`)
+	// descRe takes the full text; og:description on this theme is truncated.
+	descRe       = lazyre.New(`(?s)<div class="desc">(.*?)(?:<p class="tags">|</div>)`)
+	tagsBlockRe  = lazyre.New(`(?s)<p class="tags">(.*?)</p>`)
+	tagLinkRe    = lazyre.New(`<a href="https?://[^"]*"[^>]*>([^<]+)</a>`)
+	chipPerfRe   = lazyre.New(`<li class="g"><a href="[^"]*/model/[^"]*">([^<]+)</a>`)
+	chipSeriesRe = lazyre.New(`<li class="s"><a href="[^"]*/series/[^"]*">([^<]+)</a>`)
+	uploadDateRe = lazyre.New(`"uploadDate":"([^"]+)"`)
 )
 
 func parseDetail(body []byte) detailData {
 	var d detailData
 
-	og := parseutil.OpenGraph(body)
-	d.description = cleanText(og["og:description"])
-
-	if m := actressBlockRe.FindSubmatch(body); m != nil {
-		for _, pm := range cardModelRe.FindAllSubmatch(m[1], -1) {
-			if name := cleanText(string(pm[1])); name != "" {
-				d.performers = append(d.performers, name)
-			}
+	if m := descRe.FindSubmatch(body); m != nil {
+		d.description = cleanText(string(m[1]))
+	}
+	if d.description == "" {
+		d.description = cleanText(parseutil.OpenGraph(body)["og:description"])
+	}
+	for _, pm := range chipPerfRe.FindAllSubmatch(body, -1) {
+		if name := cleanText(string(pm[1])); name != "" {
+			d.performers = append(d.performers, name)
 		}
 	}
-	if m := catsBlockRe.FindSubmatch(body); m != nil {
+	if m := chipSeriesRe.FindSubmatch(body); m != nil {
+		d.series = cleanText(string(m[1]))
+	}
+	if m := tagsBlockRe.FindSubmatch(body); m != nil {
 		seen := make(map[string]bool)
 		for _, tm := range tagLinkRe.FindAllSubmatch(m[1], -1) {
 			tag := cleanText(string(tm[1]))
@@ -268,6 +243,14 @@ func parseDetail(body []byte) detailData {
 			}
 		}
 	}
+	if m := uploadDateRe.FindSubmatch(body); m != nil {
+		t, err := time.Parse(time.RFC3339, string(m[1]))
+		if err != nil {
+			d.dateErr = fmt.Errorf("japanhdv: bad uploadDate %q: %w", m[1], err)
+		} else {
+			d.date = t.UTC()
+		}
+	}
 	return d
 }
 
@@ -275,6 +258,10 @@ func toScene(it listItem, d detailData, now time.Time) models.Scene {
 	performers := it.performers
 	if len(d.performers) > len(performers) {
 		performers = d.performers
+	}
+	categories := d.categories
+	if len(categories) == 0 {
+		categories = it.categories
 	}
 	return models.Scene{
 		ID:          it.id,
@@ -286,9 +273,11 @@ func toScene(it listItem, d detailData, now time.Time) models.Scene {
 		Description: d.description,
 		Thumbnail:   it.thumbnail,
 		Duration:    it.duration,
+		Date:        d.date,
+		Series:      d.series,
 		Performers:  performers,
-		Categories:  d.categories,
-		Tags:        d.categories,
+		Categories:  categories,
+		Tags:        categories,
 		ScrapedAt:   now,
 	}
 }
