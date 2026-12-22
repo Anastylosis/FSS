@@ -134,9 +134,13 @@ func AbsentError(url string, err error) error {
 // one that cost the scene its data: a detail page that was read but held, say,
 // a date that would not parse. [Crawl] (for a [CrawlConfig.Detail] error) and
 // [Paginate] (for a [PageResult.DetailErrors] entry) send the scene unmarked
-// and then err as a separate [Error]. The wrapper is transparent: its message
-// is err's, and errors.Is, errors.As and [Classify] see err, so a [ParseError]
-// stays a parse error. NonFatal(nil) is nil.
+// and then err, still wrapped, as a separate [Error]; a scraper with its own
+// walk sends the scene and then Error(NonFatal(err)) itself. The wrapper is
+// transparent: its message is err's, and errors.Is, errors.As and [Classify]
+// see err, so a [ParseError] stays a parse error. What the wrapper changes is
+// what the caller concludes: [IsNonFatal] reports it, and fss counts and
+// prints such an error without treating the run as incomplete, because
+// nothing went missing. NonFatal(nil) is nil.
 //
 // An error counts as non-fatal when its single-error unwrap chain (each step
 // an Unwrap() error, as fmt.Errorf with one %w builds) reaches a NonFatal
@@ -154,6 +158,11 @@ type nonFatalError struct{ err error }
 
 func (e *nonFatalError) Error() string { return e.err.Error() }
 func (e *nonFatalError) Unwrap() error { return e.err }
+
+// IsNonFatal reports whether err is a problem beside a complete scene, by
+// [NonFatal]'s rule for wrapped and joined errors. A consumer of a result
+// channel uses it to tell an error that cost data from one that did not.
+func IsNonFatal(err error) bool { return isNonFatal(err) }
 
 // isNonFatal applies [NonFatal]'s rule. errors.As is not used because it finds
 // a wrapper anywhere in a join, beside a real failure.
@@ -180,13 +189,8 @@ func isNonFatal(err error) bool {
 }
 
 // nonFatalReport is the error sent beside a scene whose detail error is
-// non-fatal: the error itself, without an outermost NonFatal wrapper.
-func nonFatalReport(err error) error {
-	if nf, ok := err.(*nonFatalError); ok { //nolint:errorlint // strips only an outermost wrapper
-		return nf.err
-	}
-	return err
-}
+// non-fatal. It keeps the wrapper, so the receiver can still tell.
+func nonFatalReport(err error) error { return err }
 
 // kinded is implemented by errors that classify themselves. httpx.StatusError
 // does, which is how an HTTP status reaches this package: httpx imports scraper

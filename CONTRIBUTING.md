@@ -275,6 +275,18 @@ the callbacks only fetch and parse. See [Listing walks with a detail pool](docs/
   never set `DetailMissing` yourself (`TestScrapersMarkDetailMissingThroughConstructor`).
   It is only for that one scene's own page; a failed listing page or batch call stays a
   plain `scraper.Error`.
+- **A problem that leaves the scene complete is `scraper.NonFatal(err)`.** The usual case
+  is a date the site printed and the scraper cannot read: the scene is sent as usual,
+  unmarked, and the problem is reported beside it. From a `Crawl` `Detail` callback return
+  the scene with `scraper.NonFatal(scraper.ParseError(url, fmt.Errorf("unreadable date %q",
+  raw)))`; in a `Paginate` callback put that error in `PageResult.DetailErrors`; in a
+  hand-rolled walk send `scraper.Scene(sc)` and then `scraper.Error(scraper.NonFatal(...))`.
+  `fss scrape` prints and counts such an error but does not treat the run as incomplete,
+  because nothing went missing; without the wrapper one odd date would stop `--full` and
+  `--refresh` from ever pruning. Report it only when the text is there and looks like a
+  date: an absent date, or a placeholder without a digit ("TBA"), is not an error. Before
+  reporting, make sure the parser accepts every form the site prints (a new error here has
+  twice turned out to be a date format or a language the parser did not know).
 - The classification rests on `httpx` importing `scraper`, so `scraper` cannot import
   `httpx` and the check is structural (`interface{ FailureKind() FailureKind }`). Do not
   invert that import.

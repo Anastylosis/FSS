@@ -42,9 +42,8 @@ func TestCrawl_nonFatalDetailError(t *testing.T) {
 		if got[0].Scene.DetailMissing || got[0].Err != nil || got[0].Scene.Title != "full" {
 			t.Errorf("drop=%v: scene %+v, want it complete and unmarked", drop, got[0])
 		}
-		var nf *nonFatalError
-		if !errors.Is(got[1].Err, inner) || errors.As(got[1].Err, &nf) || Classify(got[1].Err) != FailureParse {
-			t.Errorf("drop=%v: error %v, want the inner parse error", drop, got[1].Err)
+		if !errors.Is(got[1].Err, inner) || !IsNonFatal(got[1].Err) || Classify(got[1].Err) != FailureParse {
+			t.Errorf("drop=%v: error %v, want the parse error, still marked non-fatal", drop, got[1].Err)
 		}
 	}
 }

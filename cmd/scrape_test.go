@@ -1471,3 +1471,41 @@ func TestProceedAfterCollapseHonoursCtrlC(t *testing.T) {
 		t.Fatal("prompt kept waiting for Enter after Ctrl+C")
 	}
 }
+
+// A problem beside a complete scene (an unreadable date) is reported and
+// counted, but nothing is missing, so the run stays complete: otherwise one
+// odd date would stop --full and --refresh from ever pruning.
+func TestCollectScenes_nonFatalErrorKeepsTraversalComplete(t *testing.T) {
+	bad := scraper.ParseError("https://example.com/s/1", errors.New(`unreadable date "soonish"`))
+	for _, c := range []struct {
+		name       string
+		errs       []error
+		incomplete bool
+	}{
+		{"non-fatal alone", []error{scraper.NonFatal(bad)}, false},
+		{"non-fatal wrapped once more", []error{fmt.Errorf("scene 1: %w", scraper.NonFatal(bad))}, false},
+		{"the same error unmarked", []error{bad}, true},
+		{"non-fatal beside a real loss", []error{scraper.NonFatal(bad), scraper.TransportError("https://example.com/p/2", errors.New("reset"))}, true},
+		{"joined with a real loss", []error{errors.Join(scraper.NonFatal(bad), errors.New("detail failed"))}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sc := &kindedScraper{
+				id:     "kinded",
+				scenes: []models.Scene{{ID: "1", SiteID: "kinded", Title: "Scene 1"}},
+				errs:   c.errs,
+			}
+			_, tr, err := collectScenes(context.Background(), sc, "https://example.com", scraper.ListOpts{}, sceneOverrides{})
+			if err != nil {
+				t.Fatalf("collectScenes: %v", err)
+			}
+			if tr.incomplete != c.incomplete {
+				t.Errorf("incomplete=%v, want %v", tr.incomplete, c.incomplete)
+			}
+			// Still reported: the failure breakdown counts every error.
+			f := tr.failures
+			if n := f.Transport + f.Parse + f.Absent + f.Unknown; n != len(c.errs) {
+				t.Errorf("failures count %d, want %d", n, len(c.errs))
+			}
+		})
+	}
+}

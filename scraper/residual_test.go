@@ -116,9 +116,9 @@ func TestPaginate_nonFatalDetailErrors(t *testing.T) {
 	if a := got[0]; a.Kind != KindScene || a.Scene.ID != "a" || a.Scene.DetailMissing || a.Err != nil {
 		t.Errorf("a = %+v, want an unmarked scene", a)
 	}
-	var nf *nonFatalError
-	if e := got[1]; e.Kind != KindError || !errors.Is(e.Err, bad) || errors.As(e.Err, &nf) || Classify(e.Err) != FailureParse {
-		t.Errorf("after a = %+v, want the inner parse error", e)
+	// The wrapper stays on, so the receiver can tell nothing went missing.
+	if e := got[1]; e.Kind != KindError || !errors.Is(e.Err, bad) || !IsNonFatal(e.Err) || Classify(e.Err) != FailureParse {
+		t.Errorf("after a = %+v, want the parse error, still marked non-fatal", e)
 	}
 	if b := got[2]; b.Scene.ID != "b" || !b.Scene.DetailMissing || !errors.Is(b.Err, hard) {
 		t.Errorf("b = %+v, want a marked scene", b)
@@ -205,4 +205,64 @@ func TestPaginate_firstPageWaitsOnAUsedPacer(t *testing.T) {
 		}
 		return PageResult{Done: true}, nil
 	})
+}
+
+// Paginate and Crawl send a non-fatal error still wrapped, so the receiver
+// can tell it from one that cost data.
+func TestNonFatalErrorsArriveMarked(t *testing.T) {
+	bad := NonFatal(ParseError("https://example.com/s/1", errors.New("unreadable date")))
+	collect := func(ch <-chan SceneResult) (scenes int, errs []error) {
+		for r := range ch {
+			switch r.Kind {
+			case KindScene:
+				scenes++
+				if r.Err != nil {
+					t.Errorf("scene %s is marked: %v", r.Scene.ID, r.Err)
+				}
+			case KindError:
+				errs = append(errs, r.Err)
+			}
+		}
+		return scenes, errs
+	}
+	check := func(name string, scenes int, errs []error) {
+		if scenes != 1 || len(errs) != 1 || !IsNonFatal(errs[0]) || Classify(errs[0]) != FailureParse {
+			t.Errorf("%s: scenes=%d errs=%v, want one scene and one non-fatal parse error", name, scenes, errs)
+		}
+	}
+
+	out := make(chan SceneResult)
+	go func() {
+		defer close(out)
+		Paginate(context.Background(), ListOpts{}, "s", out, func(context.Context, int) (PageResult, error) {
+			return PageResult{
+				Scenes:       []models.Scene{{ID: "1", SiteID: "s", Title: "One"}},
+				DetailErrors: map[string]error{"1": bad},
+				Done:         true,
+			}, nil
+		})
+	}()
+	scenes, errs := collect(out)
+	check("Paginate", scenes, errs)
+
+	out = make(chan SceneResult)
+	go func() {
+		defer close(out)
+		Crawl(context.Background(), ListOpts{}, out, CrawlConfig[string]{
+			SiteID: "s",
+			CardID: func(c string) string { return c },
+			ListPage: func(context.Context, int) (CrawlPage[string], error) {
+				return CrawlPage[string]{Cards: []string{"1"}, Raw: 1, Done: true}, nil
+			},
+			Detail: func(_ context.Context, c string) (models.Scene, error) {
+				return models.Scene{ID: c, SiteID: "s", Title: "One"}, bad
+			},
+		})
+	}()
+	scenes, errs = collect(out)
+	check("Crawl", scenes, errs)
+
+	if IsNonFatal(ParseError("u", errors.New("x"))) || IsNonFatal(nil) {
+		t.Error("IsNonFatal is true for an ordinary or nil error")
+	}
 }
