@@ -112,6 +112,7 @@ type listItem struct {
 type detailData struct {
 	title       string
 	date        time.Time
+	badDate     string
 	duration    int
 	performers  []string
 	description string
@@ -150,7 +151,13 @@ func (s *Scraper) scrapePaginated(ctx context.Context, opts scraper.ListOpts, ou
 
 		unknown := s.unknownItems(items, opts)
 		fetched := make(map[string]models.Scene, len(unknown))
-		details, detailErrs := s.fetchDetails(ctx, unknown, opts, now)
+		details, detailErrs, dateErrs := s.fetchDetails(ctx, unknown, opts, now)
+		for id, derr := range dateErrs {
+			if detailErrs == nil {
+				detailErrs = map[string]error{}
+			}
+			detailErrs[id] = scraper.NonFatal(derr)
+		}
 		for _, sc := range details {
 			fetched[sc.ID] = sc
 		}
@@ -212,7 +219,7 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, pageURL string, opts scr
 
 	now := time.Now().UTC()
 	unknown := s.unknownItems(items, opts)
-	scenes, detailErrs := s.fetchDetails(ctx, unknown, opts, now)
+	scenes, detailErrs, dateErrs := s.fetchDetails(ctx, unknown, opts, now)
 	for _, sc := range scenes {
 		res := scraper.Scene(sc)
 		if derr, ok := detailErrs[sc.ID]; ok {
@@ -222,6 +229,13 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, pageURL string, opts scr
 		case out <- res:
 		case <-ctx.Done():
 			return
+		}
+		if derr, ok := dateErrs[sc.ID]; ok {
+			select {
+			case out <- scraper.Error(derr):
+			case <-ctx.Done():
+				return
+			}
 		}
 	}
 	if len(unknown) < len(items) && ctx.Err() == nil {
@@ -288,7 +302,7 @@ func deslugify(slug string) string {
 	return strings.TrimSpace(strings.ReplaceAll(slug, "-", " "))
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) ([]models.Scene, map[string]error) {
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) ([]models.Scene, map[string]error, map[string]error) {
 	workers := scraper.WorkerCount(opts, 4)
 
 	scraper.Debugf(1, "corbinfisher: fetching %d details with %d workers", len(items), workers)
@@ -324,7 +338,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 	wg.Wait()
 
 	scenes := make([]models.Scene, 0, len(results))
-	var errs map[string]error
+	var errs, dateErrs map[string]error
 	for _, r := range results {
 		if ctx.Err() != nil {
 			break
@@ -338,9 +352,14 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 				errs = make(map[string]error)
 			}
 			errs[r.item.id] = fmt.Errorf("detail %s: %w", r.item.slug, r.err)
+		} else if r.err == nil && r.detail.badDate != "" {
+			if dateErrs == nil {
+				dateErrs = make(map[string]error)
+			}
+			dateErrs[r.item.id] = scraper.ParseError(s.trailerURL(r.item.slug), fmt.Errorf("unreadable date %q", r.detail.badDate))
 		}
 	}
-	return scenes, errs
+	return scenes, errs, dateErrs
 }
 
 func (s *Scraper) trailerURL(slug string) string {
@@ -374,6 +393,8 @@ func parseDetailPage(body []byte) detailData {
 		raw := parseutil.StripOrdinalSuffix(strings.TrimSpace(string(m[1])))
 		if t, err := parseutil.TryParseDate(raw, "January 2, 2006", "Jan 2, 2006"); err == nil {
 			d.date = t.UTC()
+		} else if raw != "" {
+			d.badDate = raw
 		}
 	}
 

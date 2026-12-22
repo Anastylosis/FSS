@@ -459,3 +459,39 @@ func TestParseDateForms(t *testing.T) {
 		}
 	}
 }
+
+func TestModelPageFailedDetailIsOneMarkedScene(t *testing.T) {
+	var base string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/model/ellie-nova-6952.html":
+			_, _ = fmt.Fprintf(w, `<div class="listing-videos cf">%s%s</div>`, fmt.Sprintf(testCard1, base), fmt.Sprintf(testCard2, base))
+		case "/video/another-scene-12346.html":
+			_, _ = fmt.Fprint(w, testDetailPage2)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	base = ts.URL
+
+	s := &Scraper{client: ts.Client(), cfg: sites[0]}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/model/ellie-nova-6952.html", scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plain, marked, errs int
+	for r := range ch {
+		switch {
+		case r.Kind == scraper.KindError:
+			errs++
+		case r.Kind == scraper.KindScene && r.Scene.DetailMissing && r.Err != nil:
+			marked++
+		case r.Kind == scraper.KindScene && r.Err == nil:
+			plain++
+		}
+	}
+	if plain != 1 || marked != 1 || errs != 0 {
+		t.Errorf("plain = %d, marked = %d, separate errors = %d, want 1, 1, 0", plain, marked, errs)
+	}
+}

@@ -296,3 +296,44 @@ func TestFailedDetailMarksSceneAndReportsOnce(t *testing.T) {
 		t.Errorf("scenes=%d errors=%d marked=%d, want 3, 1, 1", scenes, errs, missing)
 	}
 }
+
+func TestUnreadableCardDateIsOneParseError(t *testing.T) {
+	listing := strings.Replace(readFixture(t, "listing.html"), "June 18, 2026", "next week", 1)
+	detail := readFixture(t, "detail.html")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/tour/trailers/"):
+			_, _ = fmt.Fprint(w, detail)
+		case strings.Contains(r.URL.Path, "/tour/categories/movies/1/"):
+			_, _ = fmt.Fprint(w, listing)
+		default:
+			_, _ = fmt.Fprint(w, "<html><body></body></html>")
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/tour/categories/movies/1/latest/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, undated int
+	var errs []error
+	for r := range ch {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		}
+		if r.Kind == scraper.KindScene {
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+			if r.Scene.Date.IsZero() {
+				undated++
+			}
+		}
+	}
+	if scenes != 3 || undated != 1 || len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Errorf("scenes=%d undated=%d errs=%v, want 3, 1 and one parse failure", scenes, undated, errs)
+	}
+}

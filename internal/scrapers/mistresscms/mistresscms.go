@@ -125,13 +125,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			total, _ = strconv.Atoi(m[1])
 		}
 		next := strings.Contains(body, fmt.Sprintf("/store/videos/new/p/%d/", page+1))
-		scenes := s.details(ctx, fresh, studioURL, opts, now, out)
-		var dateErrs map[string]error
+		scenes, dateErrs := s.details(ctx, fresh, studioURL, opts, now, out)
+		if dateErrs == nil {
+			dateErrs = map[string]error{}
+		}
 		for _, c := range fresh {
-			if c.badDate != "" && !opts.Known(s.cfg.SiteID, c.id) {
-				if dateErrs == nil {
-					dateErrs = map[string]error{}
-				}
+			if _, failed := dateErrs[c.id]; c.badDate != "" && !failed && !opts.Known(s.cfg.SiteID, c.id) {
 				dateErrs[c.id] = scraper.NonFatal(scraper.ParseError(c.url, fmt.Errorf("unreadable date %q", c.badDate)))
 			}
 		}
@@ -151,7 +150,8 @@ func parseListing(body string) []card {
 		if d := cardDateRe.FindStringSubmatch(block); d != nil {
 			if raw := strings.TrimSpace(d[1]); raw != "" {
 				t, err := time.Parse("2006-01-02", raw)
-				if err != nil {
+				// Text without a digit is a placeholder, not a date.
+				if err != nil && strings.ContainsAny(raw, "0123456789") {
 					c.badDate = raw
 				}
 				c.date = t
@@ -177,11 +177,15 @@ func euros(s string) float64 {
 
 // details builds each card's scene, fetching the product page for runtime,
 // description and tags. Known IDs keep a stub so Paginate can stop early;
-// a failed detail is reported and the card's own fields are kept.
-func (s *Scraper) details(ctx context.Context, cards []card, studioURL string, opts scraper.ListOpts, now time.Time, out chan<- scraper.SceneResult) []models.Scene {
+// a failed detail keeps the titled card marked through the returned errors,
+// and a card without a title is dropped with its error sent alone.
+func (s *Scraper) details(ctx context.Context, cards []card, studioURL string, opts scraper.ListOpts, now time.Time, out chan<- scraper.SceneResult) ([]models.Scene, map[string]error) {
 	workers := scraper.WorkerCount(opts, defaultWorkers)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(cards), workers)
 	scenes := make([]models.Scene, len(cards))
+	dropped := make([]bool, len(cards))
+	var mu sync.Mutex
+	var failed map[string]error
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 	for i, c := range cards {
@@ -203,17 +207,36 @@ func (s *Scraper) details(ctx context.Context, cards []card, studioURL string, o
 			}
 			body, err := s.get(ctx, c.url)
 			if err != nil {
-				select {
-				case out <- scraper.Error(err):
-				case <-ctx.Done():
+				if ctx.Err() != nil {
+					return
 				}
+				if c.title == "" {
+					dropped[i] = true
+					select {
+					case out <- scraper.Error(fmt.Errorf("detail %s: %w", c.url, err)):
+					case <-ctx.Done():
+					}
+					return
+				}
+				mu.Lock()
+				if failed == nil {
+					failed = map[string]error{}
+				}
+				failed[c.id] = fmt.Errorf("detail %s: %w", c.url, err)
+				mu.Unlock()
 				return
 			}
 			applyDetail(&scenes[i], body)
 		}(i, c)
 	}
 	wg.Wait()
-	return scenes
+	kept := scenes[:0]
+	for i, sc := range scenes {
+		if !dropped[i] {
+			kept = append(kept, sc)
+		}
+	}
+	return kept, failed
 }
 
 func (s *Scraper) baseScene(c card, studioURL string, now time.Time) models.Scene {

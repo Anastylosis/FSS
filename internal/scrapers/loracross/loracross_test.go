@@ -123,3 +123,54 @@ func TestAddPriceSale(t *testing.T) {
 		t.Errorf("price = %+v", sc.PriceHistory)
 	}
 }
+
+func TestUnreadableDateIsOneParseError(t *testing.T) {
+	products := string(fixture(t, "products.json"))
+	i := strings.LastIndex(products, `"date_gmt": "`)
+	j := i + len(`"date_gmt": "`)
+	products = products[:j] + "next week" + products[j+strings.Index(products[j:], `"`):]
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/wp-json/wp/v2/product":
+			if r.URL.Query().Get("page") != "1" {
+				http.Error(w, `{"code":"rest_post_invalid_page_number"}`, http.StatusBadRequest)
+				return
+			}
+			_, _ = w.Write([]byte(products))
+		case "/wp-json/wp/v2/model", "/wp-json/wp/v2/genre", "/wp-json/wp/v2/media", "/wp-json/wc/store/products":
+			_, _ = w.Write([]byte("[]"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	ch, err := New().ListScenes(context.Background(), "https://loracrossmodel.com", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes []models.Scene
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes = append(scenes, r.Scene)
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(scenes) != 2 || len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("scenes=%d errs=%v, want 2 scenes and one parse failure", len(scenes), errs)
+	}
+	if scenes[0].Date.IsZero() || !scenes[1].Date.IsZero() {
+		t.Errorf("dates = %v, %v", scenes[0].Date, scenes[1].Date)
+	}
+	for _, sc := range scenes {
+		if sc.DetailMissing {
+			t.Errorf("scene %s marked DetailMissing", sc.ID)
+		}
+	}
+}

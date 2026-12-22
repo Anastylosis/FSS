@@ -343,3 +343,33 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("detail requests for %s = %d, want 2", first[1].ID, n)
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	datas := map[string]string{
+		"good": "9 August 2026 • 30 minutes",
+		"bad":  "31 February 2026 • 30 minutes",
+		"none": "30 minutes",
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/sitemap.xml" {
+			_, _ = fmt.Fprint(w, sitemapXML(liveHost, "/movie/good", "/movie/bad", "/movie/none"))
+			return
+		}
+		slug := strings.TrimPrefix(r.URL.Path, "/movie/")
+		_, _ = fmt.Fprint(w, moviePage(slug, "Title "+slug, []string{"A B"}, "Synopsis.", datas[slug]))
+	}))
+	defer srv.Close()
+
+	scenes, errs, _ := collect(t, newTestScraper(srv), "https://mindcontroltheatre.com/", scraper.ListOpts{Workers: 2})
+	if len(scenes) != 3 {
+		t.Fatalf("scenes = %d, want 3", len(scenes))
+	}
+	for _, sc := range scenes {
+		if sc.DetailMissing || (sc.ID == "good") == sc.Date.IsZero() {
+			t.Errorf("scene %s: DetailMissing=%v date=%v", sc.ID, sc.DetailMissing, sc.Date)
+		}
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse || !strings.Contains(errs[0].Error(), "31 February 2026") {
+		t.Fatalf("errs = %v, want one parse failure naming the bad date", errs)
+	}
+}

@@ -128,10 +128,10 @@ func TestPerformerForRequiresASlugBoundary(t *testing.T) {
 func TestToScene(t *testing.T) {
 	s, _ := newSitemapScraper(t)
 
-	sc, ok := s.toScene(context.Background(), "https://producersfun.com",
+	sc, err := s.toScene(context.Background(), "https://producersfun.com",
 		"luna-luxe-directors-fun", []string{"luna-luxe"}, time.Now())
-	if !ok {
-		t.Fatal("toScene returned not-ok")
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	if sc.ID != "luna-luxe-directors-fun" {
@@ -178,8 +178,8 @@ func TestToSceneDropsPageWithoutTitle(t *testing.T) {
 	s := New()
 	s.Client = srv.Client()
 
-	if _, ok := s.toScene(context.Background(), "x", "slug", nil, time.Now()); ok {
-		t.Error("a page with no heading should be dropped")
+	if _, err := s.toScene(context.Background(), "x", "slug", nil, time.Now()); scraper.Classify(err) != scraper.FailureParse {
+		t.Errorf("a page with no heading gave %v, want a parse failure", err)
 	}
 }
 
@@ -284,5 +284,61 @@ func TestKnownRoundTrip(t *testing.T) {
 	// Run 1 fetches every scene, run 2 none, run 3 all but the stored one.
 	if want := int32(2*len(first) - 1); details.Load() != want {
 		t.Errorf("detail requests = %d, want %d", details.Load(), want)
+	}
+}
+
+// A scene whose own detail page fails, or parses to nothing, has no listing
+// title to keep: it is reported on its own and the rest still arrive.
+func TestDetailFailureIsReportedAlone(t *testing.T) {
+	for _, mode := range []string{"http", "empty"} {
+		t.Run(mode, func(t *testing.T) {
+			detail := readFixture(t, "detail.html")
+			sitemap := readFixture(t, "sitemap.xml")
+			var failed atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.URL.Path, "sitemapxml") {
+					_, _ = w.Write(sitemap)
+					return
+				}
+				if mode == "http" && failed.CompareAndSwap(false, true) {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if mode == "empty" && failed.CompareAndSwap(false, true) {
+					_, _ = w.Write([]byte("<html></html>"))
+					return
+				}
+				_, _ = w.Write(detail)
+			}))
+			defer srv.Close()
+			orig := siteBase
+			siteBase = srv.URL
+			defer func() { siteBase = orig }()
+			s := New()
+			s.Client = srv.Client()
+
+			ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			scenes, errs := 0, 0
+			for res := range ch {
+				switch res.Kind {
+				case scraper.KindScene:
+					scenes++
+					if res.Scene.DetailMissing {
+						t.Errorf("scene %s marked DetailMissing, want an error alone", res.Scene.ID)
+					}
+				case scraper.KindError:
+					errs++
+					if mode == "empty" && scraper.Classify(res.Err) != scraper.FailureParse {
+						t.Errorf("error %v is not a parse failure", res.Err)
+					}
+				}
+			}
+			if errs != 1 || scenes != 2 {
+				t.Errorf("got %d scenes and %d errors, want 2 and 1", scenes, errs)
+			}
+		})
 	}
 }

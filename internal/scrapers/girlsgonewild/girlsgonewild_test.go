@@ -226,3 +226,46 @@ func TestUnreadableDateIsReportedOnce(t *testing.T) {
 		t.Errorf("scenes = %d, errors = %d, want 3 and 1", scenes, errs)
 	}
 }
+
+func TestFailedDetailKeepsThePage(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/new-videos":
+			_, _ = w.Write([]byte(strings.ReplaceAll(read(t, "list.html"), "https://girlsgonewild.com", srv.URL)))
+		case strings.HasPrefix(r.URL.Path, "/watch/5540062"):
+			http.NotFound(w, r)
+		case strings.HasPrefix(r.URL.Path, "/watch/"):
+			_, _ = w.Write([]byte(read(t, "detail.html")))
+		default:
+			_, _ = w.Write([]byte("<html></html>"))
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	ch, err := New().ListScenes(context.Background(), srv.URL+"/new-videos", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, marked, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				marked++
+				if r.Scene.ID != "5540062" || r.Err == nil || r.Scene.Title == "" {
+					t.Errorf("marked scene %+v, err %v", r.Scene, r.Err)
+				}
+			}
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != 3 || marked != 1 || errs != 0 {
+		t.Errorf("scenes = %d, marked = %d, separate errors = %d, want 3, 1, 0", scenes, marked, errs)
+	}
+}

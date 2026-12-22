@@ -211,18 +211,35 @@ func (s *Scraper) runModel(ctx context.Context, studioURL string, opts scraper.L
 		if !scraper.Pace(ctx, opts.Delay) {
 			return
 		}
-		scene, err := s.processEntry(ctx, studioURL, now, e)
-		if err != nil {
+		scene, detailErr, dateErr := s.buildEntry(ctx, studioURL, now, e)
+		switch {
+		case detailErr != nil && ctx.Err() != nil:
+			return
+		case detailErr != nil && scene.Title != "":
 			select {
-			case out <- scraper.Error(err):
+			case out <- scraper.SceneWithoutDetail(scene, detailErr):
 			case <-ctx.Done():
 				return
 			}
-		}
-		select {
-		case out <- scraper.Scene(scene):
-		case <-ctx.Done():
-			return
+		case detailErr != nil:
+			select {
+			case out <- scraper.Error(detailErr):
+			case <-ctx.Done():
+				return
+			}
+		default:
+			select {
+			case out <- scraper.Scene(scene):
+			case <-ctx.Done():
+				return
+			}
+			if dateErr != nil {
+				select {
+				case out <- scraper.Error(dateErr):
+				case <-ctx.Done():
+					return
+				}
+			}
 		}
 	}
 	if skipped > 0 {
@@ -264,7 +281,17 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 // is returned either way — with the error, which the caller reports so an
 // authoritative --full Save cannot treat a half-read catalogue as complete.
 func (s *Scraper) processEntry(ctx context.Context, studioURL string, now time.Time, entry listEntry) (models.Scene, error) {
-	scene := models.Scene{
+	scene, detailErr, dateErr := s.buildEntry(ctx, studioURL, now, entry)
+	if detailErr != nil {
+		return scene, detailErr
+	}
+	return scene, dateErr
+}
+
+// buildEntry is processEntry with the two failures kept apart: detailErr when
+// the scene's own page failed, dateErr for a complete scene with a bad date.
+func (s *Scraper) buildEntry(ctx context.Context, studioURL string, now time.Time, entry listEntry) (scene models.Scene, detailErr, dateErr error) {
+	scene = models.Scene{
 		ID:        entry.id,
 		SiteID:    s.cfg.id,
 		StudioURL: studioURL,
@@ -278,9 +305,8 @@ func (s *Scraper) processEntry(ctx context.Context, studioURL string, now time.T
 
 	body, err := s.fetchPage(ctx, entry.url)
 	if err != nil {
-		return scene, fmt.Errorf("detail %s: %w", entry.url, err)
+		return scene, fmt.Errorf("detail %s: %w", entry.url, err), nil
 	}
-	var dateErr error
 	if entry.badDate != "" {
 		dateErr = scraper.NonFatal(scraper.ParseError(entry.url, fmt.Errorf("unreadable date %q", entry.badDate)))
 	}
@@ -294,7 +320,7 @@ func (s *Scraper) processEntry(ctx context.Context, studioURL string, now time.T
 		}
 	}
 
-	return scene, dateErr
+	return scene, nil, dateErr
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {

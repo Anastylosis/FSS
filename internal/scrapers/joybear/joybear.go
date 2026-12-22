@@ -27,6 +27,7 @@ package joybear
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -160,12 +161,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				scene, ok := s.toScene(ctx, studioURL, slug, now)
-				if !ok {
-					continue
+				scene, err := s.toScene(ctx, studioURL, slug, now)
+				res := scraper.Scene(scene)
+				if err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					res = scraper.Error(err)
 				}
 				select {
-				case out <- scraper.Scene(scene):
+				case out <- res:
 				case <-ctx.Done():
 					return
 				}
@@ -212,22 +217,22 @@ var (
 	tagStripRe      = lazyre.New(`<[^>]+>`)
 )
 
-func (s *Scraper) toScene(ctx context.Context, studioURL, slug string, now time.Time) (models.Scene, bool) {
+func (s *Scraper) toScene(ctx context.Context, studioURL, slug string, now time.Time) (models.Scene, error) {
 	sceneURL := siteBase + "/movies/" + slug
 
 	body, err := s.fetchPage(ctx, sceneURL)
 	if err != nil {
-		return models.Scene{}, false
+		return models.Scene{}, fmt.Errorf("fetching %s: %w", sceneURL, err)
 	}
 	detail := string(body)
 
 	m := h1Re.FindStringSubmatch(detail)
 	if m == nil {
-		return models.Scene{}, false
+		return models.Scene{}, scraper.ParseError(sceneURL, errors.New("no heading on page"))
 	}
 	title := cleanText(h1PrefixRe.ReplaceAllString(cleanText(m[1]), ""))
 	if title == "" {
-		return models.Scene{}, false
+		return models.Scene{}, scraper.ParseError(sceneURL, errors.New("empty heading on page"))
 	}
 
 	scene := models.Scene{
@@ -261,7 +266,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL, slug string, now time.
 	}
 	scene.Categories = commentedCategories(detail)
 
-	return scene, true
+	return scene, nil
 }
 
 // seriesFromTitle reads the collection out of the "Joybear.com | {Series} |

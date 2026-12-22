@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -140,5 +141,43 @@ func TestEmptyHomepageIsAParseError(t *testing.T) {
 	}
 	if errs != 1 {
 		t.Errorf("got %d errors, want 1", errs)
+	}
+}
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	card := func(slug, date string) string {
+		return `<div class="updateItem"><a href="https://www.stylerotica.com/updates/` + slug + `.html"></a>` +
+			`<h4><a href="x">` + slug + `</a></h4><span class="availdate">` + date + `</span></div></div>`
+	}
+	page := card("good", "09/11/2026") + card("bad", "13/45/2026") + card("none", "")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, page)
+	}))
+	defer srv.Close()
+	s := New()
+	s.client = srv.Client()
+	s.base = srv.URL
+
+	ch, _ := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+	var scenes []models.Scene
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes = append(scenes, r.Scene)
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(scenes) != 3 {
+		t.Fatalf("scenes = %d, want 3", len(scenes))
+	}
+	for _, sc := range scenes {
+		if sc.DetailMissing || (sc.ID == "good") == sc.Date.IsZero() {
+			t.Errorf("scene %s: DetailMissing=%v date=%v", sc.ID, sc.DetailMissing, sc.Date)
+		}
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse || !strings.Contains(errs[0].Error(), "13/45/2026") {
+		t.Fatalf("errs = %v, want one parse failure naming the bad date", errs)
 	}
 }

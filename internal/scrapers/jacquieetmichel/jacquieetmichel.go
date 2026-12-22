@@ -103,8 +103,8 @@ func (s *Scraper) run(ctx context.Context, _ string, opts scraper.ListOpts, out 
 			total = maxPageNum(body) * len(items)
 		}
 
-		scenes := s.fetchDetails(ctx, items, opts, now, out)
-		return scraper.PageResult{Scenes: scenes, Total: total}, nil
+		scenes, dateErrs := s.fetchDetails(ctx, items, opts, now, out)
+		return scraper.PageResult{Scenes: scenes, DetailErrors: dateErrs, Total: total}, nil
 	})
 }
 
@@ -144,7 +144,7 @@ func maxPageNum(body []byte) int {
 // using a worker pool. Order is preserved so Paginate's KnownIDs early-stop
 // works: known IDs become lightweight stubs (no detail fetch) and detail
 // failures are dropped (the listing has no title) and reported on out.
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time, out chan<- scraper.SceneResult) []models.Scene {
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time, out chan<- scraper.SceneResult) ([]models.Scene, map[string]error) {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -152,6 +152,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 	scraper.Debugf(1, "jacquieetmichel: fetching %d details with %d workers", len(items), workers)
 
 	results := make([]models.Scene, len(items))
+	badDate := make([]string, len(items))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 
@@ -185,8 +186,9 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 				}
 				return
 			}
-			if sc, ok := s.toScene(body, item, now); ok {
+			if sc, bad, ok := s.toScene(body, item, now); ok {
 				results[idx] = sc
+				badDate[idx] = bad
 			} else {
 				sendErr(ctx, out, scraper.ParseError(s.base+item.url, fmt.Errorf("detail %s: no VideoObject with a name", item.id)))
 			}
@@ -195,13 +197,20 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 	wg.Wait()
 
 	scenes := make([]models.Scene, 0, len(results))
-	for _, sc := range results {
+	var dateErrs map[string]error
+	for i, sc := range results {
 		if sc.ID == "" { // failed fetch (zero value); known stubs keep their ID
 			continue
 		}
+		if raw := badDate[i]; raw != "" {
+			if dateErrs == nil {
+				dateErrs = map[string]error{}
+			}
+			dateErrs[sc.ID] = scraper.NonFatal(scraper.ParseError(s.base+items[i].url, fmt.Errorf("unreadable date %q", raw)))
+		}
 		scenes = append(scenes, sc)
 	}
-	return scenes
+	return scenes, dateErrs
 }
 
 func sendErr(ctx context.Context, out chan<- scraper.SceneResult, err error) {
@@ -214,10 +223,11 @@ func sendErr(ctx context.Context, out chan<- scraper.SceneResult, err error) {
 // toScene builds a Scene from a detail page. The VideoObject lives in an
 // @graph wrapper, which parseutil.ExtractVideoObject does not unwrap, so the
 // JSON-LD is parsed here directly.
-func (s *Scraper) toScene(body []byte, it listItem, now time.Time) (models.Scene, bool) {
+// The middle result is the date text no layout could read, if any.
+func (s *Scraper) toScene(body []byte, it listItem, now time.Time) (models.Scene, string, bool) {
 	vo := extractGraphVideoObject(body)
 	if vo == nil || strings.TrimSpace(vo.Name) == "" {
-		return models.Scene{}, false
+		return models.Scene{}, "", false
 	}
 
 	scene := models.Scene{
@@ -240,6 +250,7 @@ func (s *Scraper) toScene(body []byte, it listItem, now time.Time) (models.Scene
 	if date == "" {
 		date = strings.TrimSpace(vo.UploadDate)
 	}
+	badDate := ""
 	if t, err := parseutil.TryParseDate(date,
 		"2006-01-02T15:04:05.000Z07:00",
 		time.RFC3339,
@@ -247,9 +258,11 @@ func (s *Scraper) toScene(body []byte, it listItem, now time.Time) (models.Scene
 		"2006-01-02",
 	); err == nil {
 		scene.Date = t.UTC()
+	} else if date != "" {
+		badDate = date
 	}
 
-	return scene, true
+	return scene, badDate, true
 }
 
 // graphVideoObject mirrors the JSON-LD VideoObject fields, accepting the

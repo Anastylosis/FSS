@@ -340,3 +340,57 @@ func TestDetailFailureIsReportedAndMarked(t *testing.T) {
 		}
 	}
 }
+
+func TestUnreadableDetailDateIsOneParseError(t *testing.T) {
+	listing := loadFixture(t, "listing.html")
+	detail := loadFixture(t, "detail.html")
+	bad := []byte(strings.Replace(string(detail), "June 17, 2026", "Soon", 1))
+	if string(bad) == string(detail) {
+		t.Fatal("fixture date not found")
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/tour/categories/guys/1/"), strings.HasPrefix(r.URL.Path, "/tour/models/"):
+			_, _ = w.Write(listing)
+		case strings.HasPrefix(r.URL.Path, "/tour/categories/guys/"):
+			_, _ = w.Write([]byte("<html><body></body></html>"))
+		case r.URL.Path == "/tour/trailers/Fucking-Charlie.html":
+			_, _ = w.Write(bad)
+		case strings.HasPrefix(r.URL.Path, "/tour/trailers/"):
+			_, _ = w.Write(detail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	for _, studioURL := range []string{ts.URL + "/", ts.URL + "/tour/models/Someone.html"} {
+		s := New()
+		s.base = ts.URL
+		ch, err := s.ListScenes(context.Background(), studioURL, scraper.ListOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var scenes []models.Scene
+		var errs []error
+		for res := range ch {
+			switch res.Kind {
+			case scraper.KindScene:
+				scenes = append(scenes, res.Scene)
+			case scraper.KindError:
+				errs = append(errs, res.Err)
+			}
+		}
+		if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+			t.Fatalf("%s: errors = %v, want one parse failure", studioURL, errs)
+		}
+		if len(scenes) < 2 {
+			t.Fatalf("%s: got %d scenes", studioURL, len(scenes))
+		}
+		for _, sc := range scenes {
+			if sc.DetailMissing || (sc.ID == "Fucking-Charlie") != sc.Date.IsZero() {
+				t.Errorf("%s: %s missing=%v date=%v", studioURL, sc.ID, sc.DetailMissing, sc.Date)
+			}
+		}
+	}
+}

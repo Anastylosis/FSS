@@ -336,3 +336,55 @@ func TestFailedDetailsAreReportedAndSceneDropped(t *testing.T) {
 		t.Errorf("scenes=%d parseErrs=%d otherErrs=%d, want 3/1/1", scenes, parseErrs, otherErrs)
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	listing := readFixture(t, "listing_page1.html")
+	empty := readFixture(t, "listing_empty.html")
+	const badID, noneID = "6a3053774456cf816fbae3c0", "6a2bd3b767d8650a5c794717"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/fr/content/list", func(w http.ResponseWriter, r *http.Request) {
+		if p := r.URL.Query().Get("page"); p == "" || p == "1" {
+			_, _ = fmt.Fprint(w, string(listing))
+			return
+		}
+		_, _ = fmt.Fprint(w, string(empty))
+	})
+	mux.HandleFunc("/fr/content/", func(w http.ResponseWriter, r *http.Request) {
+		id := strings.Split(strings.TrimPrefix(r.URL.Path, "/fr/content/"), "/")[0]
+		date := `"datePublished":"2026-01-01T04:00:00.000Z",`
+		switch id {
+		case badID:
+			date = `"datePublished":"1er janvier 2026",`
+		case noneID:
+			date = ""
+		}
+		_, _ = fmt.Fprintf(w, `<script type="application/ld+json">{"@graph":[{"@type":"VideoObject",%s"name":"S %s"}]}</script>`, date, id)
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	s := New()
+	s.base = ts.URL
+
+	var scenes int
+	var errs []error
+	for _, r := range collect(t, s, scraper.ListOpts{Workers: 2}) {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked", r.Scene.ID)
+			}
+			if r.Scene.Date.IsZero() != (r.Scene.ID == badID || r.Scene.ID == noneID) {
+				t.Errorf("scene %s date = %v", r.Scene.ID, r.Scene.Date)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if scenes != 5 {
+		t.Errorf("scenes = %d, want 5", scenes)
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse || !strings.Contains(errs[0].Error(), "1er janvier 2026") {
+		t.Fatalf("errs = %v, want one parse failure naming the bad date", errs)
+	}
+}

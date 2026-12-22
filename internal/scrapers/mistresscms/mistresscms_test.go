@@ -198,3 +198,51 @@ func TestUnreadableDateIsReportedOnce(t *testing.T) {
 		t.Errorf("errors = %v, want one parse failure", errs)
 	}
 }
+
+func TestFailedDetailMarksTheSceneOrDropsATitlelessCard(t *testing.T) {
+	for _, titleless := range []bool{false, true} {
+		listing, detail := fixture(t, "listing.html"), fixture(t, "detail.html")
+		if titleless {
+			listing = strings.Replace(listing, `class="videotitle">MISTRESS ISIDE - MULTI-POSITION PENETRATIONS HD<`, `class="videotitle"><`, 1)
+		}
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rewrite := func(s string) string { return strings.ReplaceAll(s, "https://www.mistress-iside.com", srv.URL) }
+			switch {
+			case r.URL.Path == "/en/store/videos/new/p/1/":
+				_, _ = w.Write([]byte(rewrite(listing)))
+			case strings.Contains(r.URL.Path, "multi-position"):
+				http.Error(w, "gone", http.StatusNotFound)
+			case strings.HasPrefix(r.URL.Path, "/en/store/videos/v/"):
+				_, _ = w.Write([]byte(rewrite(detail)))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		s := New(sites[0])
+		s.base = srv.URL
+		s.Client = srv.Client()
+
+		ch, _ := s.ListScenes(context.Background(), "https://www.mistress-iside.com/", scraper.ListOpts{})
+		var scenes, marked, failures int
+		for r := range ch {
+			if r.Err != nil && !strings.HasPrefix(r.Err.Error(), "page 2") {
+				failures++
+			}
+			if r.Kind == scraper.KindScene {
+				scenes++
+				if r.Scene.DetailMissing {
+					marked++
+				}
+			}
+		}
+		srv.Close()
+		wantScenes, wantMarked := 3, 1
+		if titleless {
+			wantScenes, wantMarked = 2, 0
+		}
+		if scenes != wantScenes || marked != wantMarked || failures != 1 {
+			t.Errorf("titleless=%v: scenes=%d marked=%d failures=%d, want %d/%d/1", titleless, scenes, marked, failures, wantScenes, wantMarked)
+		}
+	}
+}

@@ -25,6 +25,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -168,12 +169,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				scene, ok := s.toScene(ctx, studioURL, ref, now)
-				if !ok {
-					continue
+				scene, err := s.toScene(ctx, studioURL, ref, now)
+				res := scraper.Scene(scene)
+				if err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					res = scraper.Error(err)
 				}
 				select {
-				case out <- scraper.Scene(scene):
+				case out <- res:
 				case <-ctx.Done():
 					return
 				}
@@ -225,16 +230,16 @@ type videoObject struct {
 	UploadDate  string `json:"uploadDate"`
 }
 
-func (s *Scraper) toScene(ctx context.Context, studioURL string, ref sceneRef, now time.Time) (models.Scene, bool) {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, ref sceneRef, now time.Time) (models.Scene, error) {
 	body, err := s.fetchPage(ctx, ref.url)
 	if err != nil {
-		return models.Scene{}, false
+		return models.Scene{}, fmt.Errorf("fetching %s: %w", ref.url, err)
 	}
 	detail := string(body)
 
 	vo := parseVideoObject(detail)
 	if vo == nil {
-		return models.Scene{}, false
+		return models.Scene{}, scraper.ParseError(ref.url, errors.New("no VideoObject on page"))
 	}
 
 	scene := models.Scene{
@@ -257,7 +262,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, ref sceneRef, n
 	scene.Performers = titleCased(starRe, detail)
 	scene.Categories = titleCased(catRe, detail)
 
-	return scene, true
+	return scene, nil
 }
 
 // parseVideoObject returns the page's VideoObject. Pages also carry a Product

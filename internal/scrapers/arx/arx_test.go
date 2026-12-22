@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -162,9 +163,9 @@ func TestToScene(t *testing.T) {
 	s, srv := newDetailScraper(t, readFixture(t, "detail.html"))
 	now := time.Now().UTC()
 
-	sc, ok := s.toScene(context.Background(), "https://honeytrans.com", sceneRef{id: "1310", url: srv.URL + "/scenes/1310/x"}, now)
-	if !ok {
-		t.Fatal("toScene returned not-ok")
+	sc, err := s.toScene(context.Background(), "https://honeytrans.com", sceneRef{id: "1310", url: srv.URL + "/scenes/1310/x"}, now)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	if sc.ID != "1310" {
@@ -208,9 +209,9 @@ func TestToSceneExcludesRelatedRail(t *testing.T) {
 </div></body></html>`
 
 	s, srv := newDetailScraper(t, []byte(detail))
-	sc, ok := s.toScene(context.Background(), "x", sceneRef{id: "9", url: srv.URL + "/scenes/9/x"}, time.Now())
-	if !ok {
-		t.Fatal("toScene returned not-ok")
+	sc, err := s.toScene(context.Background(), "x", sceneRef{id: "9", url: srv.URL + "/scenes/9/x"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
 	}
 	if slices.Contains(sc.Performers, "Other Performer") {
 		t.Errorf("Performers = %v; the related rail leaked in", sc.Performers)
@@ -223,8 +224,8 @@ func TestToSceneExcludesRelatedRail(t *testing.T) {
 // A page with no og:title is not a scene.
 func TestToSceneDropsUntitledPage(t *testing.T) {
 	s, srv := newDetailScraper(t, []byte(`<html><body>nothing</body></html>`))
-	if _, ok := s.toScene(context.Background(), "x", sceneRef{id: "1", url: srv.URL + "/scenes/1/x"}, time.Now()); ok {
-		t.Error("a page with no og:title should be dropped")
+	if _, err := s.toScene(context.Background(), "x", sceneRef{id: "1", url: srv.URL + "/scenes/1/x"}, time.Now()); scraper.Classify(err) != scraper.FailureParse {
+		t.Errorf("a page with no og:title gave %v, want a parse failure", err)
 	}
 }
 
@@ -367,5 +368,60 @@ func TestKnownRoundTrip(t *testing.T) {
 	}
 	if total != 3 {
 		t.Errorf("detail requests = %d, want 3", total)
+	}
+}
+
+// A scene whose own detail page fails, or parses to nothing, has no listing
+// title to keep: it is reported on its own and the rest still arrive.
+func TestDetailFailureIsReportedAlone(t *testing.T) {
+	for _, mode := range []string{"http", "empty"} {
+		t.Run(mode, func(t *testing.T) {
+			detail := readFixture(t, "detail.html")
+
+			var failed atomic.Bool
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/sitemap.xml" {
+					_, _ = fmt.Fprintf(w, `<urlset><url><loc>%s/scenes/11/a</loc></url><url><loc>%s/scenes/12/b</loc></url></urlset>`, srv.URL, srv.URL)
+					return
+				}
+				if mode == "http" && failed.CompareAndSwap(false, true) {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if mode == "empty" && failed.CompareAndSwap(false, true) {
+					_, _ = w.Write([]byte("<html></html>"))
+					return
+				}
+				_, _ = w.Write(detail)
+			}))
+			defer srv.Close()
+			s := newScraper(siteByID(t, "honeytrans"))
+			s.Client = srv.Client()
+			s.base = srv.URL
+
+			ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			scenes, errs := 0, 0
+			for res := range ch {
+				switch res.Kind {
+				case scraper.KindScene:
+					scenes++
+					if res.Scene.DetailMissing {
+						t.Errorf("scene %s marked DetailMissing, want an error alone", res.Scene.ID)
+					}
+				case scraper.KindError:
+					errs++
+					if mode == "empty" && scraper.Classify(res.Err) != scraper.FailureParse {
+						t.Errorf("error %v is not a parse failure", res.Err)
+					}
+				}
+			}
+			if errs != 1 || scenes != 1 {
+				t.Errorf("got %d scenes and %d errors, want 1 and 1", scenes, errs)
+			}
+		})
 	}
 }
