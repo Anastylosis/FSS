@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -331,11 +332,55 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(results) != 2 {
-		t.Fatalf("got %d scenes, want 2", len(results))
+	// The page is finished: the card after the stored one is still emitted.
+	if len(results) != 3 {
+		t.Fatalf("got %d scenes, want 3", len(results))
 	}
-	if results[0].ID != "1" || results[1].ID != "2" {
-		t.Errorf("scenes = %v, %v", results[0].ID, results[1].ID)
+	if results[0].ID != "1" || results[1].ID != "2" || results[2].ID != "4" {
+		t.Errorf("scenes = %v, %v, %v", results[0].ID, results[1].ID, results[2].ID)
+	}
+}
+
+// Stateless server: the page is picked from the request's offset, so the
+// round trip can walk the same listing three times.
+func TestKnownRoundTrip(t *testing.T) {
+	all := make([]testVideo, perPage+2)
+	for i := range all {
+		all[i] = testVideo{id: i + 1, title: fmt.Sprintf("Scene %d", i+1), duration: 300, date: "2026-01-01T00:00:00+00:00", price: 10}
+	}
+	var mu sync.Mutex
+	page2Hits := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = fmt.Fprint(w, tokenPage())
+			return
+		}
+		var req struct {
+			Variables struct {
+				Offset int `json:"offset"`
+			} `json:"variables"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		off := min(req.Variables.Offset, len(all))
+		if off > 0 {
+			mu.Lock()
+			page2Hits++
+			mu.Unlock()
+		}
+		_, _ = w.Write(gqlVideosResponse(all[off:min(off+perPage, len(all))], len(all), "tester"))
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/en/amateur/tester/videos/", o)
+	}, scraper.ListOpts{})
+	if len(first) != len(all) {
+		t.Fatalf("first run emitted %d scenes, want %d", len(first), len(all))
+	}
+	// Only the first run walks past page 1; both known runs stop there.
+	if page2Hits != 1 {
+		t.Errorf("page 2 requested %d times, want 1", page2Hits)
 	}
 }
 

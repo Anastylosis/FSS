@@ -97,13 +97,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	// The catalogue is newest-first, so everything before the first known
-	// scene is new.
-	fresh := items
-	for i, it := range items {
-		if opts.KnownIDs[it.id] {
-			fresh = items[:i]
-			break
+	// One listing is the whole "page": skip stored scenes, keep the rest.
+	fresh := make([]item, 0, len(items))
+	for _, it := range items {
+		if !opts.Known(siteID, it.id) {
+			fresh = append(fresh, it)
 		}
 	}
 

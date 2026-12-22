@@ -81,6 +81,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
+	stopped := false
+	// finish reports a known hit once, after the page it was on.
+	finish := func() {
+		if stopped {
+			send(ctx, out, scraper.StoppedEarly())
+		}
+	}
+
 	for offset := 0; ; offset += perPage {
 		if ctx.Err() != nil {
 			return
@@ -98,6 +106,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		if len(videos) == 0 {
+			finish()
 			return
 		}
 
@@ -112,10 +121,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		for _, v := range videos {
 			id := strconv.Itoa(v.ID)
 
-			if opts.KnownIDs[id] {
-				scraper.Debugf(1, "visitx: hit known ID, stopping early")
-				send(ctx, out, scraper.StoppedEarly())
-				return
+			if opts.Known(siteID, id) {
+				scraper.Debugf(1, "visitx: known ID %s, stopping after this page", id)
+				stopped = true
+				continue
 			}
 
 			scene := toScene(v, studioURL, now)
@@ -124,7 +133,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 		}
 
-		if offset+len(videos) >= total {
+		if stopped || offset+len(videos) >= total {
+			finish()
 			return
 		}
 	}

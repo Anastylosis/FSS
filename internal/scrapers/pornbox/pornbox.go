@@ -42,7 +42,9 @@ func init() {
 	scraper.Register(New())
 }
 
-func (s *Scraper) ID() string { return "pornbox" }
+const siteID = "pornbox"
+
+func (s *Scraper) ID() string { return siteID }
 
 func (s *Scraper) Patterns() []string {
 	return []string{
@@ -185,16 +187,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return
 		}
 
+		hitKnown := false
 		for _, item := range listing.Contents {
-			sceneID := strconv.Itoa(item.ID)
-
-			if opts.KnownIDs[sceneID] {
-				scraper.Debugf(1, "pornbox: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, strconv.Itoa(item.ID)) {
+				hitKnown = true
+				continue
 			}
 
 			scene := toScene(item, studioURL, studioName)
@@ -204,6 +201,15 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			case <-ctx.Done():
 				return
 			}
+		}
+
+		if hitKnown {
+			scraper.Debugf(1, "pornbox: known scene, stopping after this page")
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 
 		if page >= listing.TotalPages-1 {
@@ -254,7 +260,7 @@ func toScene(item contentItem, studioURL, studioName string) models.Scene {
 
 	sc := models.Scene{
 		ID:         sceneID,
-		SiteID:     "pornbox",
+		SiteID:     siteID,
 		StudioURL:  studioURL,
 		Title:      item.SceneName,
 		URL:        fmt.Sprintf("https://pornbox.com/application/watch/%d", item.ID),

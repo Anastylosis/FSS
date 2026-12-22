@@ -45,7 +45,9 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 
 func init() { scraper.Register(New()) }
 
-func (s *Scraper) ID() string { return "dreamtranny" }
+const scraperID = "dreamtranny"
+
+func (s *Scraper) ID() string { return scraperID }
 
 func (s *Scraper) Patterns() []string {
 	return []string{"dreamtranny.com", "dreamtranny.com/update/{id}"}
@@ -95,11 +97,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	// fetches new scenes; the cmd layer merges these with existing state.
 	work := items[:0]
 	for _, it := range items {
-		if !opts.KnownIDs[it.id] {
+		if !opts.Known(scraperID, it.id) {
 			work = append(work, it)
 		}
 	}
-	if len(opts.KnownIDs) > 0 {
+	if len(work) < len(items) {
 		scraper.Debugf(1, "dreamtranny: %d new scenes after known-ID filter", len(work))
 	}
 
@@ -214,7 +216,7 @@ func (s *Scraper) fetchScene(ctx context.Context, studioURL string, it sitemapIt
 
 	scene := models.Scene{
 		ID:        it.id,
-		SiteID:    "dreamtranny",
+		SiteID:    scraperID,
 		StudioURL: studioURL,
 		URL:       it.url,
 		Studio:    "Dream Tranny",

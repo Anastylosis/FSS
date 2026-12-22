@@ -188,7 +188,7 @@ func (s *Scraper) unorderedPages(category, sort string, known scraper.ListOpts, 
 			}
 			fresh := items[:0:0]
 			for _, it := range items {
-				if !known.Known(s.cfg.SiteID, it.id) && !known.KnownIDs[it.id] {
+				if !known.Known(s.cfg.SiteID, it.id) {
 					fresh = append(fresh, it)
 				}
 			}

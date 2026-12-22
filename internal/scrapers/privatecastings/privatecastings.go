@@ -232,18 +232,22 @@ func (s *Scraper) scrapePornstarPage(ctx context.Context, studioURL string, opts
 		return
 	}
 
+	skipped := false
 	for _, item := range items {
-		if opts.KnownIDs[item.id] {
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(scraperID, item.id) {
+			skipped = true
+			continue
 		}
 		select {
 		case out <- scraper.Scene(s.toScene(item, studioURL, now)):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if skipped {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

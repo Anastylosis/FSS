@@ -240,7 +240,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	now := time.Now().UTC()
 	skipped := 0
 	for _, c := range cards {
-		if opts.KnownIDs[c.slug] {
+		if opts.Known(s.cfg.ID, c.slug) {
 			skipped++
 			continue
 		}

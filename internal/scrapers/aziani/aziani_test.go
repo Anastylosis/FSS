@@ -288,3 +288,34 @@ func TestSiteTableIntegrity(t *testing.T) {
 	}
 	testutil.CheckSiteTable(t, rows)
 }
+
+// KnownScenes alone (a multi-site studio) must skip stored scenes, finish the
+// listing and report StoppedEarly. The listing is one request, so there is no
+// detail request to count.
+func TestListScenes_knownScenesRoundTrip(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.Contains(r.URL.RawQuery, "slug=/"):
+			_, _ = fmt.Fprint(w, `{"success":true,"slug":"/","blocks":[{"cms_block_id":"42","settings":{"type":"set_list"}}]}`)
+		case strings.Contains(r.URL.Path, "/content/sets"):
+			_, _ = fmt.Fprint(w, `{"success":true,"total_count":"3","sets":[`+
+				`{"cms_set_id":"1001","name":"A","slug":"a","added_nice":"2026-01-07"},`+
+				`{"cms_set_id":"1002","name":"B","slug":"b","added_nice":"2026-01-06"},`+
+				`{"cms_set_id":"1003","name":"C","slug":"c","added_nice":"2026-01-05"}]}`)
+		case strings.Contains(r.URL.Path, "/content/servers"):
+			_, _ = fmt.Fprint(w, `{"success":true,"servers":[]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	cfg := SiteConfig{ID: "aziani", SiteBase: "https://example.com", SiteName: "X", CMSAreaID: "1"}
+	s := New(cfg)
+	s.client = ts.Client()
+	s.apiBase = ts.URL
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), cfg.SiteBase, o)
+	}, scraper.ListOpts{})
+}

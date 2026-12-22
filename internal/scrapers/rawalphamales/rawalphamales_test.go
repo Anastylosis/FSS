@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -311,10 +314,58 @@ func TestKnownIDsStopsEarly(t *testing.T) {
 			t.Errorf("unexpected error: %v", r.Err)
 		}
 	}
-	if scenes != 1 {
-		t.Errorf("got %d scenes, want 1", scenes)
+	// The page is finished: the card after the stored one is still emitted.
+	if scenes != 2 {
+		t.Errorf("got %d scenes, want 2", scenes)
 	}
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch {
+		case r.URL.Path == "/page/1/":
+			_, _ = fmt.Fprint(w, listingHTML)
+		case r.URL.Path == "/page/2/":
+			_, _ = fmt.Fprint(w, `<html><body>
+<div class="video-container post-content">
+	<h3>
+		<small>Feb 1st, 2026</small>
+		<a href="/video/fourth-scene/" title="Fourth Scene">Fourth Scene</a>
+	</h3>
+</div>
+<div class='wp-pagenavi'><span class='pages'>Page 2 of 2</span></div>
+</body></html>`)
+		case strings.HasPrefix(r.URL.Path, "/video/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailHTML)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), baseOverride: ts.URL}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}, scraper.ListOpts{Workers: 1})
+	if len(first) != 4 {
+		t.Fatalf("first run: %d scenes, want 4", len(first))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details["/video/"+first[0].ID+"/"]; n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1 (first run only)", n)
+	}
+	if n := details["/video/fourth-scene/"]; n != 1 {
+		t.Errorf("page 2 detail requested %d times, want 1 (first run only)", n)
 	}
 }

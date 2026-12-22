@@ -126,8 +126,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	// The feed is newest-first in practice, but sorting makes the KnownIDs stop
-	// below mean what it says rather than depend on that holding.
+	// Newest-first, so the report order is stable; stored scenes are filtered
+	// out wherever they sit, since the whole feed is a single page.
 	sort.SliceStable(scenes, func(i, j int) bool {
 		if !scenes[i].Date.Equal(scenes[j].Date) {
 			return scenes[i].Date.After(scenes[j].Date)
@@ -135,15 +135,19 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return numericID(scenes[i].ID) > numericID(scenes[j].ID)
 	})
 
-	pending := scenes
-	for i, sc := range scenes {
-		if opts.KnownIDs[sc.ID] {
-			scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, sc.ID)
-			pending = scenes[:i]
-			if !send(ctx, out, scraper.StoppedEarly()) {
-				return
-			}
-			break
+	pending := make([]models.Scene, 0, len(scenes))
+	skipped := false
+	for _, sc := range scenes {
+		if opts.Known(siteID, sc.ID) {
+			skipped = true
+			continue
+		}
+		pending = append(pending, sc)
+	}
+	if skipped {
+		scraper.Debugf(1, "%s: skipped stored scenes, stopping early", siteID)
+		if !send(ctx, out, scraper.StoppedEarly()) {
+			return
 		}
 	}
 	if len(pending) == 0 {

@@ -111,6 +111,17 @@ func (s *Scraper) runListingFrom(ctx context.Context, studioURL string, opts scr
 		// cursor walks the unfiltered feed.
 		page := issues
 		issues = videoIssues(issues)
+		// Stored issues get no model request; the page is still finished.
+		hitKnown := false
+		fresh := issues[:0:0]
+		for _, iss := range issues {
+			if opts.Known(siteID, strconv.Itoa(iss.ID)) {
+				hitKnown = true
+				continue
+			}
+			fresh = append(fresh, iss)
+		}
+		issues = fresh
 
 		type result struct {
 			scene models.Scene
@@ -150,18 +161,19 @@ func (s *Scraper) runListingFrom(ctx context.Context, studioURL string, opts scr
 		}
 
 		for _, r := range results {
-			if opts.KnownIDs != nil && opts.KnownIDs[r.scene.ID] {
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
-			}
 			select {
 			case out <- scraper.Scene(r.scene):
 			case <-ctx.Done():
 				return
 			}
+		}
+		if hitKnown {
+			scraper.Debugf(1, "%s: known scene, stopping early", siteID)
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 
 		if len(page) < pageSize {
@@ -208,13 +220,11 @@ func (s *Scraper) runModelFrom(ctx context.Context, modelSlug, studioURL string,
 		}
 	}
 
+	hitKnown := false
 	for _, issue := range issues {
-		if opts.KnownIDs != nil && opts.KnownIDs[strconv.Itoa(issue.ID)] {
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(siteID, strconv.Itoa(issue.ID)) {
+			hitKnown = true
+			continue
 		}
 
 		scene := toScene(studioURL, issue, now)
@@ -224,6 +234,13 @@ func (s *Scraper) runModelFrom(ctx context.Context, modelSlug, studioURL string,
 		case out <- scraper.Scene(scene):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if hitKnown {
+		scraper.Debugf(1, "%s: known scene, stopping early", siteID)
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

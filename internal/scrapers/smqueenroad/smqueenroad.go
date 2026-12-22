@@ -202,14 +202,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}()
 	}
 
+	skipped := false
 	for _, item := range items {
-		if opts.KnownIDs[item.id] {
-			scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, item.id)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			break
+		if opts.Known(siteID, item.id) {
+			skipped = true
+			continue
 		}
 		select {
 		case work <- item:
@@ -222,6 +219,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	close(work)
 	wg.Wait()
+	if skipped && ctx.Err() == nil {
+		scraper.Debugf(1, "%s: known scenes skipped, stopping early", siteID)
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem) (models.Scene, error) {

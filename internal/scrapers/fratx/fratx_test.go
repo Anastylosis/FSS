@@ -196,7 +196,7 @@ func TestUnionIsSortedNewestFirst(t *testing.T) {
 	}
 }
 
-func TestKnownIDStopsAfterSorting(t *testing.T) {
+func TestKnownIDSkipsItAndFinishesTheSweep(t *testing.T) {
 	site := newSite(t)
 	defer site.Close()
 
@@ -207,9 +207,32 @@ func TestKnownIDStopsAfterSorting(t *testing.T) {
 	if !stopped {
 		t.Error("StoppedEarly was not reported")
 	}
-	// 460 (Oct 2025) and 455 (Sep 2025) precede 452 (Jul 2025).
-	if len(scenes) != 2 {
-		t.Fatalf("got %d scenes, want the 2 newer than the known one", len(scenes))
+	// 452 is skipped; 430, older and unknown, is still fetched.
+	if len(scenes) != 3 {
+		t.Fatalf("got %d scenes, want 3 (everything but the known one)", len(scenes))
+	}
+	if site.count("/trailer.php?id=452") != 0 {
+		t.Error("the known scene's detail page was fetched")
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	site := newSite(t)
+	defer site.Close()
+
+	s := newTestScraper(site.Server)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://fratx.com/", o)
+	}, scraper.ListOpts{Workers: 1})
+
+	// Run 1 fetches every scene once; run 2 none; run 3 all but the known one.
+	want := len(first) + (len(first) - 1)
+	got := 0
+	for _, sc := range first {
+		got += site.count("/trailer.php?id=" + sc.ID)
+	}
+	if got != want {
+		t.Errorf("detail requests = %d, want %d", got, want)
 	}
 }
 

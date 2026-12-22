@@ -96,6 +96,8 @@ type category struct {
 // RecommendedDelay is the pace this scraper was written against. It is **not**
 // silently enforced — the operator's `opts.Delay` is always honoured, including
 // `--delay 0` — but `WarnDelayBelow` surfaces a one-shot stderr warning below it.
+const siteID = "r18dev"
+
 const RecommendedDelay = 500 * time.Millisecond
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -134,6 +136,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}()
 	}
 
+	hitKnown := false
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -181,13 +184,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 			for _, item := range lr.Results {
 				id := itemID(item)
-				if opts.KnownIDs[id] {
-					scraper.Debugf(1, "r18dev: hit known ID, stopping early")
-					select {
-					case out <- scraper.StoppedEarly():
-					case <-ctx.Done():
-					}
-					return
+				if opts.Known(siteID, id) {
+					hitKnown = true
+					continue
 				}
 				if seen[id] {
 					continue
@@ -198,6 +197,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				case <-ctx.Done():
 					return
 				}
+			}
+
+			if hitKnown {
+				return
 			}
 
 			if lr.TotalResults > 0 {
@@ -212,6 +215,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}()
 
 	wg.Wait()
+	if hitKnown && ctx.Err() == nil {
+		scraper.Debugf(1, "r18dev: known scene, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 // ---- URL helpers ----
@@ -275,7 +285,7 @@ func toScene(studioURL string, dr detailResponse) models.Scene {
 
 	scene := models.Scene{
 		ID:        id,
-		SiteID:    "r18dev",
+		SiteID:    siteID,
 		StudioURL: studioURL,
 		URL:       sceneURL(dr.ContentID),
 		Studio:    studio,

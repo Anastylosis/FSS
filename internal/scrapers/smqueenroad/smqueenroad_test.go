@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -198,7 +200,52 @@ func TestRunKnownIDs(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(scenes) != 1 {
-		t.Fatalf("got %d scenes, want 1", len(scenes))
+	// The stored scene is skipped; the one listed after it is still emitted.
+	if len(scenes) != 2 {
+		t.Fatalf("got %d scenes, want 2", len(scenes))
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	ts := newTestServer([]listingItem{
+		{id: "111", name: "Scene One"},
+		{id: "222", name: "Scene Two"},
+		{id: "333", name: "Scene Three"},
+	})
+	defer ts.Close()
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	inner := ts.Config.Handler
+	ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/Front/ItemDetail/") {
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+		}
+		inner.ServeHTTP(w, r)
+	})
+
+	s := &Scraper{client: ts.Client(), siteBase: ts.URL}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Workers = 1
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(first))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details["/Front/ItemDetail/"+first[0].ID]; n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1 (first run only)", n)
+	}
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	// Run 1 fetches 3 details, run 2 none, run 3 the two that are not known.
+	if total != 5 {
+		t.Errorf("detail requests = %d, want 5", total)
 	}
 }

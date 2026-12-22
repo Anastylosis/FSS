@@ -168,20 +168,26 @@ func (s *Scraper) enqueueListing(ctx context.Context, client *http.Client, opts 
 		if len(scenes) == 0 {
 			return
 		}
+		hitKnown := false
 		for _, ls := range scenes {
-			if opts.KnownIDs[ls.id] {
-				scraper.Debugf(1, "stasyqvr: hit known ID %s, stopping early", ls.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, ls.id) {
+				hitKnown = true
+				continue
 			}
 			select {
 			case work <- ls:
 			case <-ctx.Done():
 				return
 			}
+		}
+		// Newest-first: the page holding a stored scene is the last one walked.
+		if hitKnown {
+			scraper.Debugf(1, "stasyqvr: skipped stored scenes, stopping early")
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 	}
 }

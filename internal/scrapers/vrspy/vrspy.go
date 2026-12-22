@@ -212,18 +212,23 @@ func (s *Scraper) collect(ctx context.Context, actor string, opts scraper.ListOp
 			}
 		}
 
+		hitKnown := false
 		for _, v := range vp.Content {
-			if opts.KnownIDs[v.ID] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, v.ID)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return items, true
+			if opts.Known(siteID, v.ID) {
+				hitKnown = true
+				continue
 			}
 			items = append(items, v)
 		}
 
+		if hitKnown {
+			scraper.Debugf(1, "%s: known scene on page %d, stopping early", siteID, page+1)
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return items, true
+		}
 		if vp.TotalPages > 0 && page+1 >= vp.TotalPages {
 			return items, true
 		}

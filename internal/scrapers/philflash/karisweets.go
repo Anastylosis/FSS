@@ -99,7 +99,7 @@ func (s *KariSweets) run(ctx context.Context, studioURL string, opts scraper.Lis
 
 	skipped := 0
 	for _, r := range refs {
-		if opts.KnownIDs[r.id] {
+		if opts.Known(kariSiteID, r.id) {
 			skipped++
 			continue
 		}

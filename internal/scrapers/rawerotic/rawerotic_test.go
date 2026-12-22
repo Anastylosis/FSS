@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -193,6 +195,53 @@ func TestListScenesStopsAtKnownID(t *testing.T) {
 	}
 	if scenes != 1 {
 		t.Errorf("scenes = %d, want 1", scenes)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/watch/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(readFixture(t, "detail.html"))
+		case r.URL.Query().Get("page") == "1":
+			_, _ = w.Write(serveFixture(t, "listing_page1.html", srv.URL))
+		case r.URL.Query().Get("page") == "2":
+			page2 := strings.NewReplacer("75780", "85780", "76142", "86142").Replace(string(serveFixture(t, "listing_page1.html", srv.URL)))
+			_, _ = w.Write([]byte(page2))
+		default:
+			_, _ = w.Write([]byte(`<html><body></body></html>`))
+		}
+	}))
+	defer srv.Close()
+
+	s := newFor("rawerotic")
+	s.base = srv.URL
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Workers = 1
+		return s.ListScenes(context.Background(), "https://rawerotic.com/", o)
+	}, scraper.ListOpts{})
+	if len(first) != 4 {
+		t.Fatalf("first run: %d scenes, want 4", len(first))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	// Run 1 fetches 4, run 2 none, run 3 the other card on the known card's page only.
+	if total != 5 {
+		t.Errorf("detail requests = %d (%v), want 5", total, details)
+	}
+	if n := details[strings.TrimPrefix(first[0].URL, srv.URL)]; n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1 (first run only)", n)
 	}
 }
 

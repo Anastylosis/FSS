@@ -259,7 +259,7 @@ func (s *Scraper) sitemapIDs(ctx context.Context) ([]string, error) {
 func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	var todo []int
 	for i, sc := range scenes {
-		if !opts.KnownIDs[sc.ID] {
+		if !opts.Known(sc.SiteID, sc.ID) {
 			todo = append(todo, i)
 		}
 	}

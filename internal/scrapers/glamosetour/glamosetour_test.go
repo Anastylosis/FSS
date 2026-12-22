@@ -1,7 +1,15 @@
 package glamosetour
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"testing"
+
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/scraper"
 )
 
 const fixtureCard = `<div class="row"><div class="itemmain col-md-3 col-sm-6 col-xs-12">
@@ -113,5 +121,30 @@ func TestMatchesURL(t *testing.T) {
 		if got := s.MatchesURL(c.url); got != c.want {
 			t.Errorf("MatchesURL(%q) = %v, want %v", c.url, got, c.want)
 		}
+	}
+}
+
+type rewriteTransport struct{ target string }
+
+func (rt rewriteTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	u, _ := url.Parse(rt.target)
+	r2 := r.Clone(r.Context())
+	r2.URL.Scheme, r2.URL.Host = u.Scheme, u.Host
+	return http.DefaultTransport.RoundTrip(r2)
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, fixtureCard)
+	}))
+	defer ts.Close()
+
+	s := New(SiteConfig{SiteID: "pantyamateur", Domain: "pantyamateur.com", StudioName: "Panty Amateur"})
+	s.client = &http.Client{Transport: rewriteTransport{target: ts.URL}}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://www.pantyamateur.com/", o)
+	}, scraper.ListOpts{})
+	if len(first) != 2 {
+		t.Fatalf("got %d scenes, want 2", len(first))
 	}
 }

@@ -1,8 +1,17 @@
 package portagloryhole
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/scraper"
 )
 
 const fixtureCard = `
@@ -142,5 +151,37 @@ func TestMatchesURL(t *testing.T) {
 		if got := s.MatchesURL(c.url); got != c.want {
 			t.Errorf("MatchesURL(%q) = %v, want %v", c.url, got, c.want)
 		}
+	}
+}
+
+type rewriteTransport struct{ target *url.URL }
+
+func (rt rewriteTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = rt.target.Scheme, rt.target.Host
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	page2 := strings.NewReplacer("3949", "3950", "3821", "3822").Replace(fixtureCard)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		q, _ := url.ParseQuery(string(b))
+		switch q.Get("aParams[page]") {
+		case "1":
+			_, _ = w.Write([]byte(fixtureCard))
+		case "2":
+			_, _ = w.Write([]byte(page2))
+		}
+	}))
+	defer ts.Close()
+	u, _ := url.Parse(ts.URL)
+	s := &Scraper{client: &http.Client{Transport: rewriteTransport{u}}}
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://www.portagloryhole.com/", o)
+	}, scraper.ListOpts{})
+	if len(first) != 4 {
+		t.Errorf("first run %d scenes, want 4", len(first))
 	}
 }

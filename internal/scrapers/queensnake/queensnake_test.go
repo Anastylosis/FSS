@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -329,8 +331,35 @@ func TestKnownIDsStopsEarly(t *testing.T) {
 	if !stopped {
 		t.Error("expected StoppedEarly")
 	}
-	if scenes != 2 {
-		t.Errorf("scenes = %d, want 2", scenes)
+	// The page is finished: the cards after the stored one are still emitted.
+	if scenes != 4 {
+		t.Errorf("scenes = %d, want 4", scenes)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	page0 := makeListingPage(3, 1, true)
+	page1 := strings.ReplaceAll(makeListingPage(2, 1, false), "scene-", "other-")
+	var page1Hits atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/1") {
+			page1Hits.Add(1)
+			_, _ = fmt.Fprint(w, page1)
+			return
+		}
+		_, _ = fmt.Fprint(w, page0)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), siteBase: ts.URL}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}, scraper.ListOpts{})
+	if len(first) != 5 {
+		t.Fatalf("first run %d scenes, want 5", len(first))
+	}
+	if n := page1Hits.Load(); n != 1 {
+		t.Errorf("second page requested %d times, want 1 (first run only)", n)
 	}
 }
 

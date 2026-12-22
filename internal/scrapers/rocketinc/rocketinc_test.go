@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -354,6 +355,8 @@ func TestListScenesKnownIDs(t *testing.T) {
 			_, _ = fmt.Fprint(w, listingPageHTML([]string{"rctd-728", "rcts-050", "rctd-727"}, false, 1))
 		case "/works/rctd-728/":
 			_, _ = fmt.Fprint(w, detailPageHTML("rctd-728", "Title One", []string{"A"}, "", nil, "", 60, "2026年01月01日"))
+		case "/works/rctd-727/":
+			_, _ = fmt.Fprint(w, detailPageHTML("rctd-727", "Title Three", []string{"A"}, "", nil, "", 60, "2026年01月01日"))
 		default:
 			http.NotFound(w, r)
 		}
@@ -372,11 +375,53 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stopped {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(scenes) != 1 {
-		t.Errorf("got %d scenes, want 1", len(scenes))
+	// The page is finished: the card after the stored one is still emitted.
+	if len(scenes) != 2 {
+		t.Fatalf("got %d scenes, want 2", len(scenes))
 	}
-	if len(scenes) > 0 && scenes[0].ID != "rctd-728" {
-		t.Errorf("scene ID = %q, want %q", scenes[0].ID, "rctd-728")
+	got := map[string]bool{scenes[0].ID: true, scenes[1].ID: true}
+	if !got["rctd-728"] || !got["rctd-727"] {
+		t.Errorf("scene IDs = %v, want rctd-728 and rctd-727", got)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/works/":
+			_, _ = fmt.Fprint(w, listingPageHTML([]string{"rctd-728", "rcts-050"}, true, 2))
+		case r.URL.Path == "/works/page/2/":
+			_, _ = fmt.Fprint(w, listingPageHTML([]string{"rctd-727", "rcts-049"}, false, 2))
+		case strings.HasPrefix(r.URL.Path, "/works/"):
+			slug := strings.Trim(strings.TrimPrefix(r.URL.Path, "/works/"), "/")
+			mu.Lock()
+			details[slug]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailPageHTML(slug, "Title "+slug, []string{"A"}, "", nil, "", 60, "2026年01月01日"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Workers = 1
+		return s.ListScenes(context.Background(), ts.URL+"/works/", o)
+	}, scraper.ListOpts{})
+	if len(first) != 4 {
+		t.Fatalf("first run: %d scenes, want 4", len(first))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[first[0].ID]; n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1 (first run only)", n)
+	}
+	if n := details["rctd-727"] + details["rcts-049"]; n != 2 {
+		t.Errorf("page 2 details requested %d times, want 2 (first run only)", n)
 	}
 }
 

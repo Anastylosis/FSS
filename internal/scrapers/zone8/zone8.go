@@ -166,18 +166,21 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	// The sitemap is not in a dependable order, and English Lads carries the
 	// publication date in every URL, so sorting here is what makes the
-	// KnownIDs stop below mean "everything older is already stored". Fit Young
-	// Men has no date in its URLs; its ids are sequential and stand in.
+	// walk newest-first. Fit Young Men has no date in its URLs; its ids are
+	// sequential and stand in.
 	sortNewestFirst(entries)
 
-	pending := entries
+	// Stored shoots get no detail request; the rest of the sitemap is still
+	// walked, since one sitemap is one page.
+	pending := entries[:0:0]
 	stopped := false
-	for i, e := range entries {
-		if opts.KnownIDs[e.id] {
-			scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, e.id)
-			pending, stopped = entries[:i], true
-			break
+	for _, e := range entries {
+		if opts.Known(s.cfg.SiteID, e.id) {
+			scraper.Debugf(1, "%s: known ID %s, skipping", s.cfg.SiteID, e.id)
+			stopped = true
+			continue
 		}
+		pending = append(pending, e)
 	}
 	if stopped && !send(ctx, out, scraper.StoppedEarly()) {
 		return

@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -190,5 +192,51 @@ func TestMatchesURL(t *testing.T) {
 func TestSceneID(t *testing.T) {
 	if got := sceneID("https://www.pjgirls.com/en/video/4284-bonus-with-silvia-black/"); got != "4284" {
 		t.Errorf("sceneID = %q, want 4284", got)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	hits := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits[r.URL.Path]++
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/sitemap.xml":
+			_, _ = fmt.Fprint(w, fixtureSitemap)
+		case "/en/video/12-joy-of-pee/":
+			_, _ = fmt.Fprint(w, fixtureDetail)
+		case "/en/video/2000-diamond-shaped-pussy/":
+			_, _ = fmt.Fprint(w, fixtureDetail2)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	s := New()
+	s.client = ts.Client()
+	s.siteBase = ts.URL
+
+	var detail []int
+	scenes := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		detail = append(detail, hits["/en/video/12-joy-of-pee/"]+hits["/en/video/2000-diamond-shaped-pussy/"])
+		mu.Unlock()
+		return s.ListScenes(context.Background(), "https://www.pjgirls.com/", o)
+	}, scraper.ListOpts{})
+	mu.Lock()
+	detail = append(detail, hits["/en/video/12-joy-of-pee/"]+hits["/en/video/2000-diamond-shaped-pussy/"])
+	mu.Unlock()
+	if len(scenes) != 2 {
+		t.Fatalf("scenes = %d", len(scenes))
+	}
+	// detail[i+1]-detail[i] is run i+1's detail requests: run 2 knows both
+	// scenes, run 3 knows one.
+	if n := detail[2] - detail[1]; n != 0 {
+		t.Errorf("all known: %d detail requests", n)
+	}
+	if n := detail[3] - detail[2]; n != 1 {
+		t.Errorf("one known: %d detail requests, want 1", n)
 	}
 }

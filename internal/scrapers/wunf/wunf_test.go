@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -345,5 +347,76 @@ func TestTitleH3ParsesClosedAndUnclosedTags(t *testing.T) {
 				t.Errorf("title = %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// cards builds n listing cards with ids from..from+n-1.
+func cards(from, n int) string {
+	var sb strings.Builder
+	sb.WriteString("<html><body><h1>KENZA</h1>")
+	for i := from; i < from+n; i++ {
+		fmt.Fprintf(&sb, `<a href="/scene/s-wunf-%d_%d" class="scene item"><div class="picture"><p class="timer">10:00</p><img src="https://cdn.example.com/%d.jpg" alt="x"/></div><div class="informations"><h3>Scene %d</h3><p class="sub">Kenza</p></div></a>`, i, i, i, i)
+	}
+	sb.WriteString("</body></html>")
+	return sb.String()
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch {
+		case r.URL.Path == "/scene":
+			if r.URL.Query().Get("page") == "2" {
+				_, _ = fmt.Fprint(w, cards(1000, 2))
+				return
+			}
+			_, _ = fmt.Fprint(w, cards(1, pageSize))
+		case r.URL.Path == "/actor/kenza_1":
+			_, _ = fmt.Fprint(w, cards(1, 3))
+		case strings.HasPrefix(r.URL.Path, "/scene/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, testDetailHTML)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{Client: ts.Client(), base: ts.URL}
+	for _, mode := range []struct {
+		name, url string
+		want      int
+		detail    bool
+	}{
+		{"listing", ts.URL + "/", pageSize + 2, true},
+		{"actor", ts.URL + "/actor/kenza_1", 3, false},
+	} {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), mode.url, o)
+		}, scraper.ListOpts{Workers: 2})
+		if len(first) != mode.want {
+			t.Fatalf("%s: first run %d scenes, want %d", mode.name, len(first), mode.want)
+		}
+		if !mode.detail {
+			continue
+		}
+		mu.Lock()
+		n := 0
+		for p, c := range details {
+			if strings.HasSuffix(p, "_"+first[0].ID) {
+				n += c
+			}
+		}
+		mu.Unlock()
+		if n != 1 {
+			t.Errorf("%s: stored scene's detail requested %d times, want 1 (first run only)", mode.name, n)
+		}
 	}
 }

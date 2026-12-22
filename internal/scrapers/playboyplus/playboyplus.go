@@ -126,15 +126,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		now := time.Now().UTC()
+		hitKnown := false
 		for _, hit := range hits {
 			id := strconv.Itoa(hit.SetID)
-			if opts.KnownIDs[id] {
-				scraper.Debugf(1, "%s: hit known ID, stopping early", siteID)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, id) {
+				hitKnown = true
+				continue
 			}
 
 			scene := toScene(studioURL, hit, now)
@@ -143,6 +140,15 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			case <-ctx.Done():
 				return
 			}
+		}
+
+		if hitKnown {
+			scraper.Debugf(1, "%s: known scene, stopping after this page", siteID)
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 
 		if (page+1)*hitsPerPage >= total {

@@ -32,7 +32,9 @@ func init() {
 	scraper.Register(New())
 }
 
-func (s *Scraper) ID() string { return "titanmen" }
+const siteID = "titanmen"
+
+func (s *Scraper) ID() string { return siteID }
 
 func (s *Scraper) Patterns() []string {
 	return []string{
@@ -176,7 +178,7 @@ func (s *Scraper) runSinglePage(ctx context.Context, studioURL string, opts scra
 	// so known scenes are skipped and the rest of the page is still queued.
 	skipped := 0
 	for _, e := range entries {
-		if opts.KnownIDs[e.sceneID] {
+		if opts.Known(siteID, e.sceneID) {
 			skipped++
 			continue
 		}
@@ -227,6 +229,7 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 	}
 
 	sentTotal := false
+	hitKnown := false
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
 			break
@@ -261,11 +264,10 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 		}
 
 		cancelled := false
-		hitKnown := false
 		for _, e := range entries {
-			if opts.KnownIDs[e.sceneID] {
+			if opts.Known(siteID, e.sceneID) {
 				hitKnown = true
-				break
+				continue
 			}
 			select {
 			case work <- e:
@@ -277,13 +279,6 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 			}
 		}
 		if cancelled || hitKnown {
-			if hitKnown {
-				scraper.Debugf(1, "titanmen: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-			}
 			break
 		}
 
@@ -294,6 +289,13 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, opts scrap
 
 	close(work)
 	wg.Wait()
+	if hitKnown && ctx.Err() == nil {
+		scraper.Debugf(1, "titanmen: skipped stored scenes, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 func (s *Scraper) buildBaseURL(rawURL string, mode urlMode) string {
@@ -407,7 +409,7 @@ func parseDetail(body []byte, entry listEntry, studioURL string) models.Scene {
 	now := time.Now().UTC()
 	scene := models.Scene{
 		ID:         entry.sceneID,
-		SiteID:     "titanmen",
+		SiteID:     siteID,
 		StudioURL:  studioURL,
 		Title:      entry.title,
 		URL:        fmt.Sprintf("https://www.titanmen.com/dvds.php?id=%s&sceneid=%s", entry.dvdID, entry.sceneID),

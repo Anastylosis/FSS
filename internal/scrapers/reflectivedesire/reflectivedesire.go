@@ -140,12 +140,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	work := items[:0]
 	for _, it := range items {
-		if !opts.KnownIDs[it.id] {
+		if !opts.Known(siteID, it.id) {
 			work = append(work, it)
 		}
 	}
-	if len(opts.KnownIDs) > 0 {
-		scraper.Debugf(1, "reflectivedesire: %d new scenes after known-ID filter", len(work))
+	if len(work) < len(items) {
+		scraper.Debugf(1, "reflectivedesire: %d new scenes after known filter", len(work))
 	}
 
 	if len(work) < len(items) {

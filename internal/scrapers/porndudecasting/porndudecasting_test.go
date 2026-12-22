@@ -163,8 +163,8 @@ func TestDescriptionIsFlattenedAndTimestampsRemoved(t *testing.T) {
 	}
 }
 
-// The feed is newest-first in practice, but sorting is what makes the KnownIDs
-// stop mean "everything older is stored" rather than depend on that holding.
+// A stored scene is filtered out wherever it sits; the rest of the feed is
+// still emitted, then StoppedEarly.
 func TestScenesAreSortedNewestFirstAndKnownIDsStop(t *testing.T) {
 	srv := newServer(t, sitemapXML(
 		entry(800, "older-model", "Older", "2024-01-01", nil),
@@ -186,8 +186,8 @@ func TestScenesAreSortedNewestFirstAndKnownIDsStop(t *testing.T) {
 	if !stopped {
 		t.Error("StoppedEarly was not reported")
 	}
-	if len(stoppedScenes) != 1 || stoppedScenes[0].ID != "846" {
-		t.Errorf("got %v, want just the newest", stoppedScenes)
+	if len(stoppedScenes) != 2 || stoppedScenes[0].ID != "846" || stoppedScenes[1].ID != "800" {
+		t.Errorf("got %v, want 846 and 800 without the stored 820", stoppedScenes)
 	}
 }
 
@@ -269,5 +269,21 @@ func TestContextCancellationStopsTheWalk(t *testing.T) {
 	}
 	cancel()
 	for range ch { //nolint:revive // drain so the goroutine can finish its sends
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	srv := newServer(t, sitemapXML(
+		entry(800, "older-model", "Older", "2024-01-01", nil),
+		entry(846, "newest-model", "Newest", "2026-08-14", nil),
+		entry(820, "middle-model", "Middle", "2025-06-01", nil),
+	))
+	defer srv.Close()
+	s := newTestScraper(srv)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://porndudecasting.com/", o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Errorf("first run %d scenes, want 3", len(first))
 	}
 }

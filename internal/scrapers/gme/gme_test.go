@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -181,5 +182,40 @@ func TestListingWithJunkRowsIsParseError(t *testing.T) {
 	}
 	if errs != 1 || scenes != 0 {
 		t.Errorf("errors=%d scenes=%d, want 1 and 0", errs, scenes)
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/product_list.html":
+			_, _ = fmt.Fprint(w, read(t, "list.html"))
+		case strings.HasSuffix(r.URL.Path, ".html"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, read(t, "detail.html"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := New()
+	s.base = srv.URL
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "http://www.gme-inc.net/product_list.html?label_id=629969", o)
+	}, scraper.ListOpts{Workers: 1})
+
+	// Run 1 fetches every detail once, run 2 none, run 3 all but the known one.
+	want := 2*len(first) - 1
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	if total != want {
+		t.Errorf("detail requests = %d, want %d (%v)", total, want, details)
 	}
 }

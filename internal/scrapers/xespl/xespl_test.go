@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -376,8 +377,44 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(results) != 2 {
-		t.Fatalf("got %d scenes, want 2", len(results))
+	// The page is finished: the card after the stored one is still emitted.
+	if len(results) != 3 {
+		t.Fatalf("got %d scenes, want 3", len(results))
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := newTestServer([][]int{{1, 2, 3, 4}, {5, 6}})
+	defer ts.Close()
+	inner := ts.Config.Handler
+	ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/epizod,") {
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+		}
+		inner.ServeHTTP(w, r)
+	})
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/katalog_filmow,1.html", o)
+	}, scraper.ListOpts{Workers: 1})
+	if len(first) != 6 {
+		t.Fatalf("first run %d scenes, want 6", len(first))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	n := 0
+	for p, c := range details {
+		if strings.HasPrefix(p, "/epizod,"+first[0].ID+",") {
+			n += c
+		}
+	}
+	if n != 1 {
+		t.Errorf("stored scene's detail requested %d times (%v), want 1 (first run only)", n, details)
 	}
 }
 

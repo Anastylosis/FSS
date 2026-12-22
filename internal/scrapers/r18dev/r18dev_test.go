@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -271,6 +273,8 @@ func TestListScenesKnownIDs(t *testing.T) {
 			_, _ = fmt.Fprint(w, listJSON(items, 3))
 		case "/videos/vod/movies/detail/-/combined=new001/json":
 			_, _ = fmt.Fprint(w, detailJSON(sampleDetail("new001", "NEW-001")))
+		case "/videos/vod/movies/detail/-/combined=old002/json":
+			_, _ = fmt.Fprint(w, detailJSON(sampleDetail("old002", "OLD-002")))
 		default:
 			http.NotFound(w, r)
 		}
@@ -298,11 +302,57 @@ func TestListScenesKnownIDs(t *testing.T) {
 			t.Errorf("unexpected error: %v", r.Err)
 		}
 	}
-	if scenes != 1 {
-		t.Errorf("got %d scenes, want 1", scenes)
+	// The page is finished: the card after the stored one is still emitted.
+	if scenes != 2 {
+		t.Errorf("got %d scenes, want 2", scenes)
 	}
 	if stopped != 1 {
 		t.Errorf("got %d stopped, want 1", stopped)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	pages := map[string][]listItem{
+		"1": {{ContentID: "a001", DvdID: strPtr("A-001")}, {ContentID: "a002", DvdID: strPtr("A-002")}},
+		"2": {{ContentID: "b001", DvdID: strPtr("B-001")}, {ContentID: "b002", DvdID: strPtr("B-002")}},
+	}
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const detailPrefix = "/videos/vod/movies/detail/-/combined="
+		switch {
+		case r.URL.Path == "/videos/vod/movies/list2/json":
+			_, _ = fmt.Fprint(w, listJSON(pages[r.URL.Query().Get("page")], 4))
+		case strings.HasPrefix(r.URL.Path, detailPrefix):
+			cid := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, detailPrefix), "/json")
+			mu.Lock()
+			details[cid]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailJSON(sampleDetail(cid, strings.ToUpper(cid[:1])+"-"+cid[1:])))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := New()
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Workers = 1
+		return s.ListScenes(context.Background(), ts.URL+"/videos/vod/movies/list/?id=1&type=studio", o)
+	}, scraper.ListOpts{Delay: time.Millisecond})
+	if len(first) != 4 {
+		t.Fatalf("first run: %d scenes, want 4", len(first))
+	}
+
+	// Run 1 fetches all 4; run 2 none; run 3 stops after page 1 (the other card only).
+	mu.Lock()
+	defer mu.Unlock()
+	cid := strings.ToLower(strings.ReplaceAll(first[0].ID, "-", ""))
+	if details[cid] != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1 (first run only)", details[cid])
+	}
+	if n := details["b001"] + details["b002"]; n != 1+1 {
+		t.Errorf("page 2 details requested %d times, want 2 (first run only)", n)
 	}
 }
 

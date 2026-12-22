@@ -92,14 +92,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 		}
 
+		hitKnown := false
 		for _, ps := range scenes {
-			if opts.KnownIDs[ps.filmID] {
-				scraper.Debugf(1, "queensnake: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, ps.filmID) {
+				hitKnown = true
+				continue
 			}
 
 			scene := toScene(ps, s.siteBase, studioURL, now)
@@ -110,11 +107,22 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 		}
 
+		if hitKnown {
+			scraper.Debugf(1, "queensnake: known scene, stopping after this page")
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
+		}
+
 		if !hasNextPage(body) {
 			return
 		}
 	}
 }
+
+const siteID = "queensnake"
 
 func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{
@@ -225,7 +233,7 @@ func hasNextPage(body []byte) bool {
 func toScene(ps parsedScene, siteBase, studioURL string, now time.Time) models.Scene {
 	scene := models.Scene{
 		ID:          ps.filmID,
-		SiteID:      "queensnake",
+		SiteID:      siteID,
 		StudioURL:   studioURL,
 		Title:       ps.title,
 		URL:         siteBase + "/previewmovie/" + ps.filmID,

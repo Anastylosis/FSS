@@ -28,7 +28,9 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 
 func init() { scraper.Register(New()) }
 
-func (s *Scraper) ID() string { return "rawalphamales" }
+const siteID = "rawalphamales"
+
+func (s *Scraper) ID() string { return siteID }
 
 func (s *Scraper) Patterns() []string {
 	return []string{
@@ -108,6 +110,7 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL, pathPrefix string
 	}
 
 	sentTotal := false
+	hitKnown := false
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
 			break
@@ -144,11 +147,10 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL, pathPrefix string
 		}
 
 		cancelled := false
-		hitKnown := false
 		for _, e := range entries {
-			if opts.KnownIDs[e.slug] {
+			if opts.Known(siteID, e.slug) {
 				hitKnown = true
-				break
+				continue
 			}
 			select {
 			case work <- e:
@@ -160,13 +162,6 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL, pathPrefix string
 			}
 		}
 		if cancelled || hitKnown {
-			if hitKnown {
-				scraper.Debugf(1, "rawalphamales: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-			}
 			break
 		}
 
@@ -177,6 +172,13 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL, pathPrefix string
 
 	close(work)
 	wg.Wait()
+	if hitKnown && ctx.Err() == nil {
+		scraper.Debugf(1, "rawalphamales: known scene, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 var (
@@ -294,7 +296,7 @@ func parseDetail(body []byte, entry listEntry, studioURL string) models.Scene {
 	now := time.Now().UTC()
 	scene := models.Scene{
 		ID:         entry.slug,
-		SiteID:     "rawalphamales",
+		SiteID:     siteID,
 		StudioURL:  studioURL,
 		Title:      entry.title,
 		URL:        entry.url,

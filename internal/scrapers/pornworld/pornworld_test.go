@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -217,10 +219,15 @@ func TestKnownIDsStopEarly(t *testing.T) {
 	}
 
 	var gotStoppedEarly bool
+	scenes := 0
 	for r := range ch {
 		switch r.Kind {
 		case scraper.KindScene:
-			t.Error("should not have received a scene")
+			// The page is finished: only the card after the stored one is emitted.
+			scenes++
+			if r.Scene.ID != "4625100-44820" {
+				t.Errorf("unexpected scene %s", r.Scene.ID)
+			}
 		case scraper.KindStoppedEarly:
 			gotStoppedEarly = true
 		case scraper.KindError:
@@ -229,6 +236,56 @@ func TestKnownIDsStopEarly(t *testing.T) {
 	}
 	if !gotStoppedEarly {
 		t.Error("expected StoppedEarly")
+	}
+	if scenes != 1 {
+		t.Errorf("got %d scenes, want 1", scenes)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	page2 := strings.NewReplacer("4625222-44821", "4625300-44830", "4625100-44820", "4625301-44831").Replace(fixtureListing)
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/videos" {
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, fixtureDetail)
+			return
+		}
+		switch r.URL.Query().Get("page") {
+		case "1":
+			_, _ = fmt.Fprint(w, fixtureListing)
+		case "2":
+			_, _ = fmt.Fprint(w, page2)
+		default:
+			_, _ = fmt.Fprint(w, fixtureEmpty)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}, scraper.ListOpts{})
+	if len(first) != 4 {
+		t.Fatalf("first run %d scenes, want 4", len(first))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	// Run 1 fetches 4, run 2 none, run 3 the 3 unstored scenes of page 1 or 2.
+	if total != 4+0+1 && total != 4+0+3 {
+		t.Errorf("detail requests = %d (%v)", total, details)
+	}
+	for path, n := range details {
+		if strings.Contains(path, first[0].ID) && n != 1 {
+			t.Errorf("known scene's detail requested %d times, want 1", n)
+		}
 	}
 }
 

@@ -281,3 +281,34 @@ func TestSiteTableIntegrity(t *testing.T) {
 	testutil.CheckSiteTable(t, rows)
 	testutil.CheckSiteTableDomains(t, rows)
 }
+
+func TestKnownRoundTripListing(t *testing.T) {
+	ts := newTestServer([][]int{{1, 2, 3}, {4, 5}})
+	defer ts.Close()
+	s := &Scraper{cfg: testConfig(ts.URL), client: ts.Client()}
+	scenes := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/", o)
+	}, scraper.ListOpts{Delay: time.Millisecond})
+	if len(scenes) != 5 {
+		t.Fatalf("scenes = %d, want 5", len(scenes))
+	}
+}
+
+func TestKnownRoundTripModelPage(t *testing.T) {
+	block := func(id int) string {
+		return fmt.Sprintf(`<div class="update_block"><span class="update_title">Scene %d</span>
+<span class="update_date">October 10, 2025</span>
+<img id="set-target-%d-1" class="large_update_thumb" src="/t/%d.jpg" /></div>`, id, id, id)
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, block(11)+block(12)+block(13))
+	}))
+	defer ts.Close()
+	s := &Scraper{cfg: testConfig(ts.URL), client: ts.Client()}
+	scenes := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/models/x.html", o)
+	}, scraper.ListOpts{})
+	if len(scenes) != 3 {
+		t.Fatalf("scenes = %d, want 3", len(scenes))
+	}
+}

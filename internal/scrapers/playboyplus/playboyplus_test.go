@@ -424,3 +424,30 @@ func TestGoldenAlgoliaCarriesNoKey(t *testing.T) {
 		t.Error(`fixture lost the quoted "num_of_pictures":"30" — a re-encode may have made it numeric`)
 	}
 }
+
+func TestKnownRoundTrip(t *testing.T) {
+	var all []photosetHit
+	for i := 1; i <= hitsPerPage+2; i++ {
+		all = append(all, photosetHit{SetID: i, Title: "Set " + strconv.Itoa(i), DateOnline: "2026-01-15"})
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/en/updates" {
+			_, _ = w.Write([]byte(`<html><script>"algolia":{"apiKey":"testkey123"}</script></html>`))
+			return
+		}
+		var q algoliaQuery
+		_ = json.NewDecoder(r.Body).Decode(&q)
+		lo := min(q.Page*hitsPerPage, len(all))
+		hi := min(lo+hitsPerPage, len(all))
+		_ = json.NewEncoder(w).Encode(algoliaResponse{Hits: all[lo:hi], NbHits: len(all)})
+	}))
+	defer ts.Close()
+
+	s := &Scraper{Client: ts.Client(), algoliaHost: ts.URL, siteBaseURL: ts.URL}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://www.playboyplus.com/", o)
+	}, scraper.ListOpts{})
+	if len(first) != len(all) {
+		t.Errorf("first run %d scenes, want %d", len(first), len(all))
+	}
+}

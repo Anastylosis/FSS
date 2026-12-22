@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -303,6 +306,74 @@ func TestSplitCast(t *testing.T) {
 				t.Errorf("splitCast(%q) = %v, want %v", c.in, got, c.want)
 				break
 			}
+		}
+	}
+}
+
+// cards builds a listing page of n cards with ids from..from+n-1.
+func cards(from, n int) string {
+	var sb strings.Builder
+	sb.WriteString("<html><body><h1>STORM</h1>")
+	for i := from; i < from+n; i++ {
+		fmt.Fprintf(&sb, `<div class="block_960_item"><a href="/scene/s-%d_%d" ><div class="item_title">S</div><div class="item_image"><img src="https://cdn.example.com/%d.jpg" alt="x"/></div><div class="item_infos"><h3>Scene %d</h3>Length : 14min<br>Casting : Storm</div></a></div>`, i, i, i, i)
+	}
+	sb.WriteString("</body></html>")
+	return sb.String()
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch {
+		case r.URL.Path == "/scene" || r.URL.Path == "/pornstar/storm_900":
+			if r.URL.Query().Get("page") == "2" {
+				_, _ = fmt.Fprint(w, cards(1000, 2))
+				return
+			}
+			_, _ = fmt.Fprint(w, cards(1, pageSize))
+		case strings.HasPrefix(r.URL.Path, "/scene/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, testDetailHTML)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{Client: ts.Client(), base: ts.URL}
+	for _, mode := range []struct {
+		name, url string
+		detail    bool
+	}{
+		{"listing", ts.URL + "/", true},
+		{"pornstar", ts.URL + "/pornstar/storm_900", false},
+	} {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), mode.url, o)
+		}, scraper.ListOpts{Workers: 2})
+		if len(first) != pageSize+2 {
+			t.Fatalf("%s: first run %d scenes, want %d", mode.name, len(first), pageSize+2)
+		}
+		if !mode.detail {
+			continue
+		}
+		mu.Lock()
+		n := 0
+		for p, c := range details {
+			if strings.HasSuffix(p, "_"+first[0].ID) {
+				n += c
+			}
+		}
+		mu.Unlock()
+		if n != 1 {
+			t.Errorf("%s: stored scene's detail requested %d times, want 1 (first run only)", mode.name, n)
 		}
 	}
 }
