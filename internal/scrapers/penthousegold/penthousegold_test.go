@@ -205,3 +205,35 @@ func TestKnownScenesRoundTrip(t *testing.T) {
 		t.Error("detail requested for a stored scene")
 	}
 }
+
+func TestFailedDetailIsReportedOnce(t *testing.T) {
+	detail, err := os.ReadFile("testdata/sex-opera.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			_, _ = fmt.Fprint(w, `<a href="/scenes/Sex-Opera_vids.html">a</a><a href="/scenes/Broken-One_vids.html">b</a>`)
+		case "/scenes/Sex-Opera_vids.html":
+			_, _ = fmt.Fprint(w, string(detail))
+		case "/scenes/Broken-One_vids.html":
+			http.Error(w, "boom", http.StatusInternalServerError)
+		default:
+			_, _ = fmt.Fprint(w, "<html></html>")
+		}
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	s := New()
+	s.base = ts.URL
+
+	scenes, errs := collect(t, s, scraper.ListOpts{})
+	if len(scenes) != 1 || scenes[0].ID != "Sex-Opera" {
+		t.Errorf("scenes = %v, want only Sex-Opera", scenes)
+	}
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "Broken-One") {
+		t.Errorf("errors = %v, want one for Broken-One", errs)
+	}
+}

@@ -287,17 +287,25 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 		done := len(items) == 0 || (totalPages > 0 && page >= totalPages)
 		scenes := make([]models.Scene, 0, len(items))
+		var detailErrs map[string]error
 		for _, item := range items {
 			if s.cfg.skips(item) {
 				continue
 			}
-			scenes = append(scenes, s.toScene(item, studioURL, now))
+			sc := s.toScene(item, studioURL, now)
+			scenes = append(scenes, sc)
+			if derr := s.dateError(item, sc.URL); derr != nil {
+				if detailErrs == nil {
+					detailErrs = map[string]error{}
+				}
+				detailErrs[sc.ID] = scraper.NonFatal(derr)
+			}
 		}
 		if s.cfg.OnlySiteDomain != "" {
 			// The feed total counts the sister site's scenes too.
 			total = 0
 		}
-		return scraper.PageResult{Scenes: scenes, Total: total, Done: done, Continue: !done}, nil
+		return scraper.PageResult{Scenes: scenes, Total: total, Done: done, Continue: !done, DetailErrors: detailErrs}, nil
 	})
 }
 
@@ -360,10 +368,18 @@ func (s *Scraper) scrapeModelPage(ctx context.Context, studioURL string, _ scrap
 		}
 	}
 	for _, item := range items {
+		sc := s.toScene(item, studioURL, now)
 		select {
-		case out <- scraper.Scene(s.toScene(item, studioURL, now)):
+		case out <- scraper.Scene(sc):
 		case <-ctx.Done():
 			return
+		}
+		if derr := s.dateError(item, sc.URL); derr != nil {
+			select {
+			case out <- scraper.Error(derr):
+			case <-ctx.Done():
+				return
+			}
 		}
 	}
 }
@@ -412,10 +428,24 @@ func (s *Scraper) sceneURL(item contentItem) string {
 	return fmt.Sprintf("https://%s/%s/%s", s.cfg.Domain, s.cfg.listPath(), item.Slug)
 }
 
+const publishDateLayout = "2006/01/02 15:04:05"
+
+// dateError is the parse failure to report for an emitted scene whose
+// publish date is present but unreadable; an absent date is not an error.
+func (s *Scraper) dateError(item contentItem, sceneURL string) error {
+	if item.PublishDate == "" {
+		return nil
+	}
+	if _, err := time.Parse(publishDateLayout, item.PublishDate); err != nil {
+		return scraper.ParseError(sceneURL, fmt.Errorf("unreadable date %q", item.PublishDate))
+	}
+	return nil
+}
+
 func (s *Scraper) toScene(item contentItem, studioURL string, now time.Time) models.Scene {
 	var date time.Time
 	if item.PublishDate != "" {
-		date, _ = time.Parse("2006/01/02 15:04:05", item.PublishDate)
+		date, _ = time.Parse(publishDateLayout, item.PublishDate)
 		date = date.UTC()
 	}
 

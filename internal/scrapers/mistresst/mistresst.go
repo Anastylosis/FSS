@@ -95,6 +95,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
+	// Sitemap order is arbitrary, so stored scenes are skipped but never end the walk.
+	todo := urls[:0:0]
+	for _, u := range urls {
+		if opts.Known(siteID, slugOf(u)) {
+			continue
+		}
+		todo = append(todo, u)
+	}
+	if len(todo) < len(urls) {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+			return
+		}
+	}
+	urls = todo
+
 	workers := scraper.WorkerCount(opts, defaultWorker)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(urls), workers)
 
@@ -173,6 +190,13 @@ var (
 	posterRe   = lazyre.New(`(?s)field-name-field-video-poster.*?<img [^>]*src="([^"]+)"`)
 )
 
+func slugOf(pageURL string) string {
+	if i := strings.LastIndex(pageURL, "/content/"); i >= 0 {
+		return pageURL[i+len("/content/"):]
+	}
+	return pageURL
+}
+
 func (s *Scraper) fetchScene(ctx context.Context, studioURL, pageURL string, now time.Time) (models.Scene, error) {
 	body, err := s.get(ctx, pageURL)
 	if err != nil {
@@ -181,10 +205,7 @@ func (s *Scraper) fetchScene(ctx context.Context, studioURL, pageURL string, now
 	detail := string(body)
 	og := parseutil.OpenGraph(body)
 
-	slug := pageURL
-	if i := strings.LastIndex(slug, "/content/"); i >= 0 {
-		slug = slug[i+len("/content/"):]
-	}
+	slug := slugOf(pageURL)
 
 	url := pageURL
 	if v := og["og:url"]; v != "" {

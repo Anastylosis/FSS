@@ -113,7 +113,7 @@ func (s *Scraper) run(ctx context.Context, _ string, opts scraper.ListOpts, out 
 			return scraper.PageResult{}, nil
 		}
 
-		scenes := s.fetchDetails(ctx, slugs, opts, now)
+		scenes := s.fetchDetails(ctx, out, slugs, opts, now)
 		return scraper.PageResult{
 			Scenes: scenes,
 			Done:   !nextPageRe.Match(body),
@@ -135,7 +135,9 @@ func listingSlugs(body []byte) []string {
 	return slugs
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, slugs []string, opts scraper.ListOpts, now time.Time) []models.Scene {
+// fetchDetails sends an error for a scene whose detail failed: the listing
+// carries only the slug, so there is nothing worth storing without the page.
+func (s *Scraper) fetchDetails(ctx context.Context, out chan<- scraper.SceneResult, slugs []string, opts scraper.ListOpts, now time.Time) []models.Scene {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -175,6 +177,12 @@ func (s *Scraper) fetchDetails(ctx context.Context, slugs []string, opts scraper
 			body, err := s.fetchPage(ctx, detailURL)
 			if err != nil {
 				scraper.Debugf(1, "premiumbukkake: detail %s failed: %v (skipping)", slug, err)
+				if ctx.Err() == nil {
+					select {
+					case out <- scraper.Error(fmt.Errorf("%s: %w", detailURL, err)):
+					case <-ctx.Done():
+					}
+				}
 				return
 			}
 			results[idx] = s.parseDetail(body, slug, detailURL, now)

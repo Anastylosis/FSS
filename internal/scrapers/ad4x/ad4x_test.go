@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -247,5 +248,50 @@ func TestMatchesURL(t *testing.T) {
 		if got := s.MatchesURL(tt.url); got != tt.want {
 			t.Errorf("MatchesURL(%q) = %v, want %v", tt.url, got, tt.want)
 		}
+	}
+}
+
+func TestUnreadableDateIsReported(t *testing.T) {
+	bad := strings.Replace(listingPage, "2026/05/10 10:30:00", "someday soon", 1)
+	badModel := strings.Replace(modelPage, "2026/04/01 08:00:00", "someday soon", 1)
+	for name, tc := range map[string]struct{ path, body string }{
+		"listing": {"/en/videos", bad},
+		"model":   {"/en/models/jane-doe", badModel},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprint(w, tc.body)
+			}))
+			defer ts.Close()
+			s := New()
+			s.Client = ts.Client()
+			s.baseURL = ts.URL
+			ch, err := s.ListScenes(context.Background(), ts.URL+tc.path, scraper.ListOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var scenes, errs int
+			for r := range ch {
+				switch r.Kind {
+				case scraper.KindScene:
+					scenes++
+					if r.Scene.DetailMissing {
+						t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+					}
+				case scraper.KindError:
+					errs++
+					if scraper.Classify(r.Err) != scraper.FailureParse {
+						t.Errorf("error %v is not a parse failure", r.Err)
+					}
+				}
+			}
+			want := 2
+			if name == "model" {
+				want = 1
+			}
+			if scenes != want || errs != 1 {
+				t.Errorf("scenes=%d errs=%d, want %d and 1", scenes, errs, want)
+			}
+		})
 	}
 }

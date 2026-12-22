@@ -132,10 +132,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 		return
 	}
-	scraper.Debugf(1, "%s: %d scenes in sitemap", siteID, len(slugs))
+	// The sitemap has no useful order: skip stored scenes, never end early.
+	todo := slugs[:0:0]
+	for _, slug := range slugs {
+		if !opts.Known(siteID, slug) {
+			todo = append(todo, slug)
+		}
+	}
+	skipped := len(slugs) - len(todo)
+	scraper.Debugf(1, "%s: %d scenes in sitemap (%d stored)", siteID, len(slugs), skipped)
 
 	select {
-	case out <- scraper.Progress(len(slugs)):
+	case out <- scraper.Progress(len(todo)):
 	case <-ctx.Done():
 		return
 	}
@@ -165,7 +173,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}()
 	}
 
-	for _, slug := range slugs {
+	for _, slug := range todo {
 		select {
 		case work <- slug:
 		case <-ctx.Done():
@@ -176,6 +184,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	close(work)
 	wg.Wait()
+	if skipped > 0 && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 // ---- detail ----

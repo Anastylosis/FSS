@@ -3,6 +3,7 @@ package mymemberutil
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -186,6 +187,7 @@ func (s *Scraper) FetchPage(ctx context.Context, page int) (VideosPage, error) {
 func (s *Scraper) BuildScene(ctx context.Context, studioURL string, vid APIVideo) (models.Scene, error) {
 	now := time.Now().UTC()
 
+	date, dateErr := parseDate(vid.PublishDate)
 	scene := models.Scene{
 		ID:        strconv.Itoa(vid.ID),
 		SiteID:    s.cfg.SiteID,
@@ -195,12 +197,16 @@ func (s *Scraper) BuildScene(ctx context.Context, studioURL string, vid APIVideo
 		Thumbnail: vid.PosterSrc,
 		Preview:   vid.SystemPreviewVideoFullSrc,
 		Duration:  vid.Duration,
-		Date:      ParseDate(vid.PublishDate),
+		Date:      date,
 		Studio:    s.cfg.StudioName,
 		Views:     vid.ViewsCount,
 		Likes:     vid.LikesCount,
 		Comments:  vid.CommentsCount,
 		ScrapedAt: now,
+	}
+
+	if dateErr != nil {
+		dateErr = scraper.NonFatal(scraper.ParseError(scene.URL, dateErr))
 	}
 
 	if vid.Has4K {
@@ -227,7 +233,7 @@ func (s *Scraper) BuildScene(ctx context.Context, studioURL string, vid APIVideo
 	// spelling costs nothing.
 	detail, err := s.FetchDetail(ctx, scene.URL)
 	if err != nil {
-		return scene, fmt.Errorf("detail %s: %w", scene.URL, err)
+		return scene, errors.Join(fmt.Errorf("detail %s: %w", scene.URL, err), dateErr)
 	}
 	{
 		if detail.Description != "" && (s.cfg.DropDescription == nil || !s.cfg.DropDescription(detail.Description)) {
@@ -247,7 +253,7 @@ func (s *Scraper) BuildScene(ctx context.Context, studioURL string, vid APIVideo
 		scene.Performers = TitlePerformers(scene.Title, s.cfg.KnownPerformers)
 	}
 
-	return scene, nil
+	return scene, dateErr
 }
 
 // TitlePerformers returns the known performers whose names appear in title,
@@ -351,8 +357,21 @@ func SplitKeywords(keywords string, known map[string]bool) (performers, tags []s
 
 // ParseDate parses the RFC3339-style timestamps from the API.
 func ParseDate(s string) time.Time {
-	t, _ := parseutil.TryParseDate(s, time.RFC3339Nano, "2006-01-02T15:04:05.000000Z")
-	return t.UTC()
+	t, _ := parseDate(s)
+	return t
+}
+
+// parseDate is ParseDate that also reports unreadable text. An empty date is
+// no date.
+func parseDate(s string) (time.Time, error) {
+	if strings.TrimSpace(s) == "" {
+		return time.Time{}, nil
+	}
+	t, err := parseutil.TryParseDate(s, time.RFC3339Nano, "2006-01-02T15:04:05.000000Z")
+	if err != nil {
+		return time.Time{}, fmt.Errorf("unreadable date %q", s)
+	}
+	return t.UTC(), nil
 }
 
 var nonAlphaNum = lazyre.New(`[^a-z0-9]+`)

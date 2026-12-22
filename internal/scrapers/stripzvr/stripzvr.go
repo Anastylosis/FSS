@@ -16,6 +16,7 @@ package stripzvr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -113,10 +114,15 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	paths, err := s.discover(ctx, base, opts)
+	paths, sitemapErrs, err := s.discover(ctx, base, opts)
 	if err != nil {
 		send(ctx, out, scraper.Error(err))
 		return
+	}
+	for _, e := range sitemapErrs {
+		if !send(ctx, out, scraper.Error(e)) {
+			return
+		}
 	}
 	if len(paths) == 0 {
 		send(ctx, out, scraper.Error(scraper.ParseError(base+sitemaps[0],
@@ -132,28 +138,35 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 // discover reads the page sitemaps and returns the scene paths, de-duplicated
-// and in sitemap order.
-func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOpts) ([]string, error) {
+// and in sitemap order, plus the failures of the optional later sitemaps.
+func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOpts) ([]string, []error, error) {
 	seen := make(map[string]bool)
 	var paths []string
+	var softErrs []error
 
 	for i, sm := range sitemaps {
 		if ctx.Err() != nil {
-			return paths, ctx.Err()
+			return paths, softErrs, ctx.Err()
 		}
 		if i > 0 && !scraper.Pace(ctx, opts.Delay) {
-			return paths, ctx.Err()
+			return paths, softErrs, ctx.Err()
 		}
 		scraper.Debugf(1, "%s: reading sitemap %s", siteID, sm)
 		body, err := s.fetch(ctx, base+sm)
 		if err != nil {
 			// The second sitemap only exists while the catalogue is large
-			// enough to need it. Missing the first one is fatal; missing a
-			// later one is not worth failing the whole run over.
+			// enough to need it. Missing the first one is fatal; a later one
+			// that is simply not there (404) is normal, any other failure
+			// means part of the catalogue was not read and is reported.
 			if i == 0 {
-				return nil, fmt.Errorf("sitemap %s: %w", sm, err)
+				return nil, nil, fmt.Errorf("sitemap %s: %w", sm, err)
 			}
-			scraper.Debugf(1, "%s: sitemap %s unavailable: %v", siteID, sm, err)
+			var se *httpx.StatusError
+			if errors.As(err, &se) && se.StatusCode == http.StatusNotFound {
+				scraper.Debugf(1, "%s: sitemap %s not published", siteID, sm)
+			} else {
+				softErrs = append(softErrs, fmt.Errorf("sitemap %s: %w", sm, err))
+			}
 			continue
 		}
 		for _, m := range locRe.FindAllStringSubmatch(string(body), -1) {
@@ -165,7 +178,7 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 			paths = append(paths, p)
 		}
 	}
-	return paths, nil
+	return paths, softErrs, nil
 }
 
 // scenePath reports whether a URL names a scene page, and returns its path.
@@ -192,10 +205,6 @@ func scenePath(rawURL string) (string, bool) {
 func (s *Scraper) fetchAll(ctx context.Context, studioURL, base string, paths []string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	work := make(chan string)
 	var wg sync.WaitGroup
-	// LIFO: close(work) ends the workers' range loops, then wg.Wait blocks
-	// until they are gone, so a ctx.Done bail below cannot leak them.
-	defer wg.Wait()
-	defer close(work)
 
 	for i := 0; i < opts.Workers; i++ {
 		wg.Add(1)
@@ -216,13 +225,32 @@ func (s *Scraper) fetchAll(ctx context.Context, studioURL, base string, paths []
 		}()
 	}
 
+	// Sitemap order carries no recency, so stored scenes are skipped and the
+	// walk is never cut short.
+	skipped := false
+feed:
 	for _, p := range paths {
+		if opts.Known(siteID, sceneID(p)) {
+			skipped = true
+			continue
+		}
 		select {
 		case work <- p:
 		case <-ctx.Done():
-			return
+			break feed
 		}
 	}
+	// close(work) ends the workers' range loops; wg.Wait leaves none behind.
+	close(work)
+	wg.Wait()
+	if skipped && ctx.Err() == nil {
+		send(ctx, out, scraper.StoppedEarly())
+	}
+}
+
+// sceneID is the stored ID of the scene at a `/{performer}/{scene}/` path.
+func sceneID(path string) string {
+	return strings.Trim(path, "/")
 }
 
 // buildScene fetches one scene page. A zero-value ID means the page could not
@@ -248,7 +276,7 @@ func (s *Scraper) buildScene(ctx context.Context, studioURL, base, path string, 
 		// the scene slug alone is not unique: the site reuses titles across
 		// performers (`/alisia/hot-pants/` and `/arina-shy/hot-pants/`), which
 		// collapsed 357 scenes to 306 when the slug was the id on its own.
-		ID:          segs[0] + "/" + segs[1],
+		ID:          sceneID(path),
 		SiteID:      siteID,
 		StudioURL:   studioURL,
 		Title:       page.title,

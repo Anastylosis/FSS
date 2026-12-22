@@ -102,10 +102,17 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		scenes := make([]models.Scene, len(items))
+		var detailErrs map[string]error
 		for i, item := range items {
 			scenes[i] = item.toScene(studioURL, now)
+			if item.badDate != "" {
+				if detailErrs == nil {
+					detailErrs = map[string]error{}
+				}
+				detailErrs[item.id] = scraper.NonFatal(scraper.ParseError(scenes[i].URL, fmt.Errorf("unreadable date %q", item.badDate)))
+			}
 		}
-		return scraper.PageResult{Scenes: scenes, Total: total}, nil
+		return scraper.PageResult{Scenes: scenes, Total: total, DetailErrors: detailErrs}, nil
 	})
 }
 
@@ -114,6 +121,7 @@ type sceneItem struct {
 	title    string
 	thumb    string
 	date     time.Time
+	badDate  string
 	subSite  string
 	category string
 }
@@ -151,7 +159,10 @@ func parseListingPage(body []byte) []sceneItem {
 		}
 
 		if m := dateRe.FindStringSubmatch(block); m != nil {
-			item.date = parseDate(strings.TrimSpace(m[1]))
+			raw := strings.TrimSpace(m[1])
+			if item.date = parseDate(raw); item.date.IsZero() && raw != "" {
+				item.badDate = raw
+			}
 		}
 
 		if m := siteNameRe.FindStringSubmatch(block); m != nil {

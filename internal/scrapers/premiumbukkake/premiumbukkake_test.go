@@ -246,3 +246,49 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }
+
+func TestFailedDetailReportsOneError(t *testing.T) {
+	listing := mustFixture(t, "listing.html")
+	listingLast := mustFixture(t, "listing_last.html")
+	detail := mustFixture(t, "detail.html")
+	bad := listingSlugs([]byte(listing))[0]
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/tour2/updates/page_1.html", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, listing)
+	})
+	mux.HandleFunc("/tour2/updates/page_2.html", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, listingLast)
+	})
+	mux.HandleFunc("/tour2/updates/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tour2/updates/"+bad+".html" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprint(w, detail)
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	s := New()
+	s.base = ts.URL
+	s.client = ts.Client()
+
+	var scenes, errs int
+	for _, r := range collect(t, s, scraper.ListOpts{}) {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.ID == bad {
+				t.Errorf("failed scene %s was emitted", bad)
+			}
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if errs != 1 {
+		t.Errorf("errors = %d, want 1", errs)
+	}
+	if scenes != 2 {
+		t.Errorf("scenes = %d, want 2 (the rest of the run)", scenes)
+	}
+}

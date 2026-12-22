@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -93,5 +94,30 @@ func TestListScenesSkipsHolesAndDuplicates(t *testing.T) {
 	}
 	if want := 3 + maxGap; len(requested) != want {
 		t.Errorf("requested %d pages: %v", len(requested), requested)
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/updates.html":
+			_, _ = w.Write([]byte(fixture(t, "page1.html")))
+		case "/updates2.html":
+			_, _ = w.Write([]byte(fixture(t, "page2.html")))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	s := New()
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), srv.URL+"/updates.html", o)
+	}, scraper.ListOpts{})
+	if len(first) != 4 {
+		t.Fatalf("first run emitted %d scenes, want 4", len(first))
 	}
 }

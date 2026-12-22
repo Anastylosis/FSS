@@ -395,3 +395,60 @@ func TestKnownRoundTripSysero(t *testing.T) {
 		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }
+
+func TestFailedDetailMarksSceneAndReports(t *testing.T) {
+	list := loadFixture(t, "kimholland_list.html")
+	detail := loadFixture(t, "kimholland_detail.html")
+	s0 := newFor("kimholland")
+	ids := s0.parseKHListing(list)
+	if len(ids) < 2 {
+		t.Fatal("fixture needs two cards")
+	}
+	bad := ids[0].id
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/videos" && r.URL.Query().Get("page") == "":
+			_, _ = w.Write(list)
+		case r.URL.Path == "/videos":
+			_, _ = w.Write(loadFixture(t, "kimholland_list_empty.html"))
+		case r.URL.Path == "/video/"+bad:
+			http.NotFound(w, r)
+		default:
+			_, _ = w.Write(detail)
+		}
+	}))
+	defer ts.Close()
+	s := newFor("kimholland")
+	s.base = ts.URL
+	s.Client = ts.Client()
+
+	out, err := s.ListScenes(context.Background(), s.base, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes []models.Scene
+	var errs []error
+	for r := range out {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes = append(scenes, r.Scene)
+			if r.Err != nil {
+				errs = append(errs, r.Err)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(scenes) != len(ids) {
+		t.Fatalf("got %d scenes, want %d", len(scenes), len(ids))
+	}
+	if len(errs) != 1 {
+		t.Fatalf("got %d errors, want 1: %v", len(errs), errs)
+	}
+	for _, sc := range scenes {
+		if sc.DetailMissing != (sc.ID == bad) {
+			t.Errorf("scene %s DetailMissing = %v", sc.ID, sc.DetailMissing)
+		}
+	}
+}

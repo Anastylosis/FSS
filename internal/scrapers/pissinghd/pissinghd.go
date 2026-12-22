@@ -164,8 +164,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			if !scraper.Pace(ctx, opts.Delay) {
 				return
 			}
+			var detailErr error
 			if d, err := s.fetchPage(ctx, item.url); err != nil {
+				if ctx.Err() != nil {
+					return
+				}
 				scraper.Debugf(1, "pissinghd: detail %s: %v", item.id, err)
+				detailErr = fmt.Errorf("detail %s: %w", item.url, err)
 			} else {
 				item.description = parseDescription(d)
 			}
@@ -181,7 +186,15 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				Studio:      "Pissing",
 				ScrapedAt:   now,
 			}
-			if !send(scraper.Scene(sc)) {
+			res := scraper.Scene(sc)
+			switch {
+			case detailErr == nil:
+			case sc.Title == "":
+				res = scraper.Error(detailErr)
+			default:
+				res = scraper.SceneWithoutDetail(sc, detailErr)
+			}
+			if !send(res) {
 				return
 			}
 		}

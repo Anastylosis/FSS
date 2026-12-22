@@ -158,3 +158,53 @@ func TestRoundTripKnownScenesOnly(t *testing.T) {
 		})
 	}
 }
+
+// A failed index leaves some scene's date or cast unknown, and the pages do not
+// say whose, so every scene of the run is stored marked and the run reports it.
+func TestFailedIndexIsReported(t *testing.T) {
+	for _, failPath := range []string{"/rss", "/models/vienna-rose-90.html", "/models/page1.html"} {
+		t.Run(failPath, func(t *testing.T) {
+			ts := newTestServer(t)
+			defer ts.Close()
+			front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == failPath {
+					http.NotFound(w, r)
+					return
+				}
+				req, _ := http.NewRequestWithContext(r.Context(), r.Method, ts.URL+r.URL.RequestURI(), nil)
+				resp, err := ts.Client().Do(req)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadGateway)
+					return
+				}
+				defer func() { _ = resp.Body.Close() }()
+				w.WriteHeader(resp.StatusCode)
+				_, _ = io.Copy(w, resp.Body)
+			}))
+			defer front.Close()
+			s := newTestScraper(front)
+			ch, _ := s.ListScenes(context.Background(), front.URL, scraper.ListOpts{Workers: 1})
+			scenes, marked, errs := 0, 0, 0
+			for r := range ch {
+				switch r.Kind {
+				case scraper.KindError:
+					errs++
+				case scraper.KindScene:
+					scenes++
+					if r.Err != nil {
+						marked++
+					}
+				}
+			}
+			// The feed only carries dates: one error, no marks. A cast
+			// failure marks every scene.
+			wantMarked, wantErrs := 2, 0
+			if failPath == "/rss" {
+				wantMarked, wantErrs = 0, 1
+			}
+			if scenes != 2 || marked != wantMarked || errs != wantErrs {
+				t.Errorf("scenes=%d marked=%d errs=%d, want 2, %d and %d", scenes, marked, errs, wantMarked, wantErrs)
+			}
+		})
+	}
+}

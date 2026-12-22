@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -674,6 +675,48 @@ func TestKnownRoundTrip(t *testing.T) {
 		mu.Unlock()
 		if got != 1 {
 			t.Errorf("stored scene's models requested %d times, want 1 (first run only)", got)
+		}
+	}
+}
+
+func TestFailedModelsFetchMarksSceneAndReports(t *testing.T) {
+	issues := []issue{
+		{ID: 1, Title: "One", SimpleTitle: "one", Datetime: "2026-06-09T02:00:00.000Z", VideoPresent: 1},
+		{ID: 2, Title: "Two", SimpleTitle: "two", Datetime: "2026-06-08T02:00:00.000Z", VideoPresent: 1},
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/issues":
+			_ = json.NewEncoder(w).Encode(issues)
+		case "/api/issues/one/models":
+			_ = json.NewEncoder(w).Encode([]issueModelsResp{{IssueID: 1, Models: []issueModel{{ModelNickname: "Ann"}}}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{Client: ts.Client(), apiBase: ts.URL}
+	out := make(chan scraper.SceneResult, 10)
+	s.runListingFrom(context.Background(), ts.URL+"/", scraper.ListOpts{}, out, ts.URL+"/api")
+	close(out)
+
+	var scenes []models.Scene
+	var errs int
+	for r := range out {
+		if r.Err != nil {
+			errs++
+		}
+		if r.Kind == scraper.KindScene {
+			scenes = append(scenes, r.Scene)
+		}
+	}
+	if len(scenes) != 2 || errs != 1 {
+		t.Fatalf("scenes = %d, errors = %d; want 2 and 1", len(scenes), errs)
+	}
+	for _, sc := range scenes {
+		if want := sc.ID == "2"; sc.DetailMissing != want {
+			t.Errorf("scene %s DetailMissing = %v, want %v", sc.ID, sc.DetailMissing, want)
 		}
 	}
 }

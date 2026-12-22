@@ -285,3 +285,58 @@ func TestKnownScenesSkipDetailRequests(t *testing.T) {
 		}
 	}
 }
+
+// A scene whose own trailer page fails is kept from the listing, marked
+// DetailMissing, with exactly one error; the rest of the run still arrives.
+func TestDetailFailureIsReportedAndMarked(t *testing.T) {
+	listing := loadFixture(t, "listing.html")
+	detail := loadFixture(t, "detail.html")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/tour/categories/guys/1/"), strings.HasPrefix(r.URL.Path, "/tour/models/"):
+			_, _ = w.Write(listing)
+		case strings.HasPrefix(r.URL.Path, "/tour/categories/guys/"):
+			_, _ = w.Write([]byte("<html><body></body></html>"))
+		case r.URL.Path == "/tour/trailers/Fucking-Charlie.html":
+			http.NotFound(w, r)
+		case strings.HasPrefix(r.URL.Path, "/tour/trailers/"):
+			_, _ = w.Write(detail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	for _, studioURL := range []string{ts.URL + "/", ts.URL + "/tour/models/Someone.html"} {
+		s := New()
+		s.base = ts.URL
+		ch, err := s.ListScenes(context.Background(), studioURL, scraper.ListOpts{})
+		if err != nil {
+			t.Fatalf("ListScenes: %v", err)
+		}
+		var scenes []models.Scene
+		var errs []error
+		for res := range ch {
+			switch res.Kind {
+			case scraper.KindScene:
+				scenes = append(scenes, res.Scene)
+				if res.Err != nil {
+					errs = append(errs, res.Err)
+				}
+			case scraper.KindError:
+				errs = append(errs, res.Err)
+			}
+		}
+		if len(errs) != 1 {
+			t.Fatalf("%s: got %d errors, want 1: %v", studioURL, len(errs), errs)
+		}
+		if len(scenes) < 2 {
+			t.Fatalf("%s: got %d scenes, want the whole page", studioURL, len(scenes))
+		}
+		for _, sc := range scenes {
+			if want := sc.ID == "Fucking-Charlie"; sc.DetailMissing != want {
+				t.Errorf("%s: %s DetailMissing = %v, want %v", studioURL, sc.ID, sc.DetailMissing, want)
+			}
+		}
+	}
+}

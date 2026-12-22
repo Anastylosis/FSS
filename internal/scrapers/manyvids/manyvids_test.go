@@ -567,3 +567,47 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("known scene's detail requested %d times, want 1", n)
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	details := map[string]detailItem{
+		"111": {ID: "111", Title: "Good", Model: mvModel{DisplayName: "A"}, LaunchDate: "2026-01-01T00:00:00Z"},
+		"222": {ID: "222", Title: "Bad", Model: mvModel{DisplayName: "A"}, LaunchDate: "soon-ish"},
+		"333": {ID: "333", Title: "NoDate", Model: mvModel{DisplayName: "A"}},
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/store/videos/") {
+			_ = json.NewEncoder(w).Encode(listResponse{
+				Data:       []listItem{{ID: "111"}, {ID: "222"}, {ID: "333"}},
+				Pagination: pagination{TotalPages: 1, CurrentPage: 1},
+			})
+			return
+		}
+		parts := strings.Split(strings.TrimSuffix(r.URL.Path, "/"), "/")
+		_ = json.NewEncoder(w).Encode(detailResponse{StatusCode: 200, Data: details[parts[len(parts)-1]]})
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), apiBase: ts.URL, siteBase: defaultSiteBase}
+	ch, err := s.ListScenes(context.Background(), testStudioURL, scraper.ListOpts{Workers: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, errs := 0, 0
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs++
+			if scraper.Classify(r.Err) != scraper.FailureParse {
+				t.Errorf("error %v is not a parse failure", r.Err)
+			}
+		}
+	}
+	if scenes != 3 || errs != 1 {
+		t.Errorf("scenes=%d errs=%d, want 3/1", scenes, errs)
+	}
+}

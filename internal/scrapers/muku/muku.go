@@ -87,7 +87,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			send(ctx, out, scraper.Error(scraper.ParseError(studioURL, fmt.Errorf("no works found"))))
 			return
 		}
-		s.fetchWorks(ctx, codes, studioURL, workers, opts.Delay, now, out)
+		skipped := s.fetchWorks(ctx, codes, studioURL, workers, opts, now, out)
+		stoppedEarly(ctx, out, skipped)
 		return
 	}
 	s.catalogue(ctx, studioURL, workers, opts, now, out)
@@ -99,7 +100,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // whole index walk (several minutes) to finish first.
 func (s *Scraper) catalogue(ctx context.Context, studioURL string, workers int, opts scraper.ListOpts, now time.Time, out chan<- scraper.SceneResult) {
 	seen := map[string]bool{}
-	total := 0
+	total, skipped := 0, 0
 	emit := func(pageURL string) {
 		found, err := s.codesFrom(ctx, pageURL)
 		if err != nil {
@@ -114,7 +115,7 @@ func (s *Scraper) catalogue(ctx context.Context, studioURL string, workers int, 
 			}
 		}
 		total += len(fresh)
-		s.fetchWorks(ctx, fresh, studioURL, workers, opts.Delay, now, out)
+		skipped += s.fetchWorks(ctx, fresh, studioURL, workers, opts, now, out)
 	}
 
 	emit(s.base + "/works/list/release/")
@@ -151,6 +152,15 @@ func (s *Scraper) catalogue(ctx context.Context, studioURL string, workers int, 
 		emit(fmt.Sprintf("%s/actress/detail/%s", s.base, id))
 	}
 	scraper.Debugf(1, "muku: %d works in the catalogue", total)
+	stoppedEarly(ctx, out, skipped)
+}
+
+// stoppedEarly reports skipped stored works. The index is not in date order,
+// so the walk itself never ends early.
+func stoppedEarly(ctx context.Context, out chan<- scraper.SceneResult, skipped int) {
+	if skipped > 0 && ctx.Err() == nil {
+		send(ctx, out, scraper.StoppedEarly())
+	}
 }
 
 func (s *Scraper) codesFrom(ctx context.Context, pageURL string) ([]string, error) {
@@ -170,7 +180,10 @@ func (s *Scraper) codesFrom(ctx context.Context, pageURL string) ([]string, erro
 	return codes, nil
 }
 
-func (s *Scraper) fetchWorks(ctx context.Context, codes []string, studioURL string, workers int, pause time.Duration, now time.Time, out chan<- scraper.SceneResult) {
+// fetchWorks fetches the works not already stored and returns how many it skipped.
+func (s *Scraper) fetchWorks(ctx context.Context, codes []string, studioURL string, workers int, opts scraper.ListOpts, now time.Time, out chan<- scraper.SceneResult) int {
+	pause := opts.Delay
+	skipped := 0
 	work := make(chan string)
 	var wg sync.WaitGroup
 	for i := 0; i < workers; i++ {
@@ -197,16 +210,21 @@ func (s *Scraper) fetchWorks(ctx context.Context, codes []string, studioURL stri
 		}()
 	}
 	for _, code := range codes {
+		if opts.Known(siteID, code) {
+			skipped++
+			continue
+		}
 		select {
 		case work <- code:
 		case <-ctx.Done():
 			close(work)
 			wg.Wait()
-			return
+			return skipped
 		}
 	}
 	close(work)
 	wg.Wait()
+	return skipped
 }
 
 // parseWork reads the release's own metadata table: 発売日 (date), 収録時間

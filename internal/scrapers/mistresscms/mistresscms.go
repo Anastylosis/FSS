@@ -77,7 +77,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 var (
 	cardSplitRe  = lazyre.New(`<div class="col-md-4 text-center video">`)
 	cardLinkRe   = lazyre.New(`<a href="([^"]+/store/videos/v/[^"]+)" class="videotitle">([^<]*)</a>`)
-	cardDateRe   = lazyre.New(`<div class="videodate">(\d{4}-\d{2}-\d{2})</div>`)
+	cardDateRe   = lazyre.New(`<div class="videodate">([^<]*)</div>`)
 	cardPriceRe  = lazyre.New(`<div class="videoprice"><strong>([\d.,]+)€</strong>`)
 	cardPosterRe = lazyre.New(`poster="([^"]+)"`)
 	productIDRe  = lazyre.New(`product_id=(\d+)`)
@@ -93,6 +93,7 @@ var (
 
 type card struct {
 	id, url, title, thumb string
+	badDate               string
 	date                  time.Time
 	price                 float64
 }
@@ -125,7 +126,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 		next := strings.Contains(body, fmt.Sprintf("/store/videos/new/p/%d/", page+1))
 		scenes := s.details(ctx, fresh, studioURL, opts, now, out)
-		return scraper.PageResult{Scenes: scenes, Total: total, Done: !next || len(fresh) == 0}, nil
+		var dateErrs map[string]error
+		for _, c := range fresh {
+			if c.badDate != "" && !opts.Known(s.cfg.SiteID, c.id) {
+				if dateErrs == nil {
+					dateErrs = map[string]error{}
+				}
+				dateErrs[c.id] = scraper.NonFatal(scraper.ParseError(c.url, fmt.Errorf("unreadable date %q", c.badDate)))
+			}
+		}
+		return scraper.PageResult{Scenes: scenes, DetailErrors: dateErrs, Total: total, Done: !next || len(fresh) == 0}, nil
 	})
 }
 
@@ -139,7 +149,13 @@ func parseListing(body string) []card {
 		}
 		c := card{id: id[1], url: html.UnescapeString(m[1]), title: clean(m[2])}
 		if d := cardDateRe.FindStringSubmatch(block); d != nil {
-			c.date, _ = time.Parse("2006-01-02", d[1])
+			if raw := strings.TrimSpace(d[1]); raw != "" {
+				t, err := time.Parse("2006-01-02", raw)
+				if err != nil {
+					c.badDate = raw
+				}
+				c.date = t
+			}
 		}
 		if p := cardPriceRe.FindStringSubmatch(block); p != nil {
 			c.price = euros(p[1])

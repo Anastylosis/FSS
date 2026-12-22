@@ -346,3 +346,42 @@ func TestNonRomeroRowOptions(t *testing.T) {
 		t.Errorf("Tags = %v, Performers = %v", sc.Tags, sc.Performers)
 	}
 }
+
+func TestListScenes_unreadableDateReportedOnce(t *testing.T) {
+	body := strings.Replace(listingJSON, `"2026-05-18T12:00:00"`, `"last Tuesday"`, 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "1" {
+			w.Header().Set("X-WP-TotalPages", "1")
+			_, _ = fmt.Fprint(w, body)
+			return
+		}
+		_, _ = fmt.Fprint(w, emptyJSON)
+	}))
+	defer ts.Close()
+
+	s := New(testConfig(ts.URL))
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes := 0
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if scenes != 3 {
+		t.Errorf("got %d scenes, want 3", scenes)
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Errorf("errors = %v, want one parse failure", errs)
+	}
+}

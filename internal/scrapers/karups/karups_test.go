@@ -402,3 +402,50 @@ func TestKnownScenesRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	var base string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bad := strings.Replace(fmt.Sprintf(testCard1, base), "May 5th, 2026", "Smarch 5th, 2026", 1)
+		switch r.URL.Path {
+		case "/videos/", "/model/ellie-nova-6952.html":
+			_, _ = fmt.Fprintf(w, `<div class="listing-videos cf">%s%s</div>`, bad, fmt.Sprintf(testCard2, base))
+		case "/video/test-scene-one-12345.html":
+			_, _ = fmt.Fprint(w, testDetailPage)
+		case "/video/another-scene-12346.html":
+			_, _ = fmt.Fprint(w, testDetailPage2)
+		default:
+			_, _ = fmt.Fprint(w, "<html></html>")
+		}
+	}))
+	defer ts.Close()
+	base = ts.URL
+
+	for _, path := range []string{"/videos/", "/model/ellie-nova-6952.html"} {
+		t.Run(path, func(t *testing.T) {
+			s := &Scraper{client: ts.Client(), cfg: sites[0]}
+			ch, err := s.ListScenes(context.Background(), ts.URL+path, scraper.ListOpts{Workers: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var scenes, errs int
+			for r := range ch {
+				switch r.Kind {
+				case scraper.KindScene:
+					scenes++
+					if r.Scene.DetailMissing {
+						t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+					}
+				case scraper.KindError:
+					errs++
+					if scraper.Classify(r.Err) != scraper.FailureParse {
+						t.Errorf("error %v is not a parse failure", r.Err)
+					}
+				}
+			}
+			if scenes != 2 || errs != 1 {
+				t.Errorf("scenes = %d, errors = %d, want 2 and 1", scenes, errs)
+			}
+		})
+	}
+}

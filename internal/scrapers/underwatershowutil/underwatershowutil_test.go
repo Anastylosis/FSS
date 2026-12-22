@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -158,5 +159,27 @@ func TestListScenes(t *testing.T) {
 	}
 	if got["water_shmandora"] != "Nora Shmandora" || got["yuna_noir1"] != "Yuna Noir" || got["jane_doe"] != "Jane Doe" {
 		t.Errorf("scenes = %v", got)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("skip") {
+		case "0":
+			_, _ = fmt.Fprint(w, uwsFigure+"\n"+acFigure)
+		case "6":
+			_, _ = fmt.Fprint(w, plainFigure)
+		default:
+			_, _ = fmt.Fprint(w, "  \n")
+		}
+	}))
+	defer ts.Close()
+
+	s := New(testCfg(ts.URL))
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "studioURL", o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Errorf("first run %d scenes, want 3", len(first))
 	}
 }

@@ -152,7 +152,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			continue
 		}
 
-		scene, err := s.fetchDetail(ctx, u, studioURL, performers)
+		scene, badDate, err := s.fetchDetail(ctx, u, studioURL, performers)
 		if err != nil {
 			// One unreachable trailer is not the catalogue. Report it and keep
 			// going: returning here handed an authoritative --full save every
@@ -169,6 +169,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		case out <- scraper.Scene(scene):
 		case <-ctx.Done():
 			return
+		}
+		if badDate != "" {
+			select {
+			case out <- scraper.Error(scraper.ParseError(u, fmt.Errorf("unreadable date %q", badDate))):
+			case <-ctx.Done():
+				return
+			}
 		}
 	}
 
@@ -208,31 +215,34 @@ func (s *Scraper) fetchSitemap(ctx context.Context, sitemapURL string) ([]string
 	return urls, nil
 }
 
-func (s *Scraper) fetchDetail(ctx context.Context, pageURL, studioURL string, listingPerformers map[string][]string) (models.Scene, error) {
+func (s *Scraper) fetchDetail(ctx context.Context, pageURL, studioURL string, listingPerformers map[string][]string) (scene models.Scene, badDate string, err error) {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{
 		URL:     pageURL,
 		Headers: httpx.BrowserHeaders(httpx.UserAgentChrome),
 	})
 	if err != nil {
-		return models.Scene{}, err
+		return models.Scene{}, "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := httpx.ReadBody(resp.Body)
 	if err != nil {
-		return models.Scene{}, err
+		return models.Scene{}, "", err
 	}
 
 	vo := parseutil.ExtractVideoObject(body)
 	if vo == nil {
-		return models.Scene{}, fmt.Errorf("no JSON-LD found")
+		return models.Scene{}, "", fmt.Errorf("no JSON-LD found")
 	}
 
 	slug := extractSlug(pageURL)
 
 	var date time.Time
 	if vo.UploadDate != "" {
-		date, _ = time.Parse("2006-01-02", vo.UploadDate)
+		var perr error
+		if date, perr = time.Parse("2006-01-02", vo.UploadDate); perr != nil {
+			badDate = vo.UploadDate
+		}
 	}
 
 	performers := parseDescriptionPerformers(vo.Description)
@@ -252,7 +262,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, pageURL, studioURL string, li
 		Performers: performers,
 		Studio:     s.cfg.StudioName,
 		ScrapedAt:  time.Now().UTC(),
-	}, nil
+	}, badDate, nil
 }
 
 var performerTagRe = lazyre.New(`<a[^>]*data-property="model"[^>]*>([^<]+)</a>`)

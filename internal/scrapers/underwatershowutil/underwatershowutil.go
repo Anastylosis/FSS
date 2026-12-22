@@ -78,6 +78,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	defer close(out)
 
 	now := time.Now().UTC()
+	skipped := false
+	defer func() {
+		if skipped && ctx.Err() == nil {
+			s.send(ctx, out, scraper.StoppedEarly())
+		}
+	}()
 	for skip := 0; skip <= maxSkip; skip += pageStep {
 		if ctx.Err() != nil {
 			return
@@ -99,6 +105,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 		for _, b := range blocks {
 			if sc, ok := s.toScene(studioURL, b, now); ok {
+				// The gallery has no dates to confirm it is newest-first, so a stored scene never ends the walk.
+				if opts.Known(s.cfg.ID, sc.ID) {
+					skipped = true
+					continue
+				}
 				s.send(ctx, out, scraper.Scene(sc))
 			}
 		}

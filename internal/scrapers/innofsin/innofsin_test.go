@@ -471,3 +471,44 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("detail requests = %d, want %d", details, want)
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/wp-json/wp/v2/posts" {
+			_, _ = fmt.Fprint(w, detailHTML)
+			return
+		}
+		w.Header().Set("X-WP-Total", "2")
+		w.Header().Set("X-WP-TotalPages", "1")
+		body := strings.ReplaceAll(postsJSON, "BASEURL", ts.URL)
+		body = strings.Replace(body, "2026-05-10T10:30:00", "10 May 2026", 1)
+		_, _ = fmt.Fprint(w, body)
+	}))
+	defer ts.Close()
+
+	s := &siteScraper{cfg: sites[0], client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes int
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if scenes != 2 {
+		t.Errorf("got %d scenes, want 2", scenes)
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Errorf("errors = %v, want exactly one parse failure", errs)
+	}
+}

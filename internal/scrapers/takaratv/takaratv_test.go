@@ -540,3 +540,52 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("known scene's detail requested %d times, want 1", n)
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search.php":
+			_, _ = fmt.Fprint(w, listingPageHTML([]testItem{
+				{"ALDN-1", "Good　A", "2026-04-14"},
+				{"ALDN-2", "Bad　B", "2026-13-45"},
+				{"ALDN-3", "Detail rescues　C", "2026-13-45"},
+			}, 3, false))
+		case "/dvd_detail.php":
+			switch r.URL.Query().Get("code") {
+			case "ALDN-1":
+				_, _ = fmt.Fprint(w, detailPageHTML("ALDN-1", "Good　A", "d", "A", "", 100, "2026年4月14日"))
+			case "ALDN-2":
+				_, _ = fmt.Fprint(w, detailPageHTML("ALDN-2", "Bad　B", "d", "B", "", 100, "未定"))
+			default:
+				_, _ = fmt.Fprint(w, detailPageHTML("ALDN-3", "Detail rescues　C", "d", "C", "", 100, "2026年5月1日"))
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/search.php?search_flag=top", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dated := map[string]bool{}
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			dated[r.Scene.ID] = !r.Scene.Date.IsZero()
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(dated) != 3 || !dated["ALDN-1"] || dated["ALDN-2"] || !dated["ALDN-3"] {
+		t.Errorf("scenes (ID -> has date) = %v", dated)
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("errs = %v, want one parse failure", errs)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -681,5 +682,69 @@ func TestKnownRoundTrip(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	card1 := sceneCardHTML("401", "good", "Good", "https://cdn.example.com/t1.jpg", []string{"Alice"})
+	card2 := sceneCardHTML("402", "bad", "Bad", "https://cdn.example.com/t2.jpg", []string{"Alice"})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/en/":
+		case "/en/pornstar/alice":
+			_, _ = fmt.Fprint(w, listingPage([]string{card1, card2}, false))
+		case "/en/scene/401/good":
+			_, _ = fmt.Fprint(w, detailPage("January 01, 2026", "10", "00", "D.", "", "", "", nil))
+		case "/en/scene/402/bad":
+			_, _ = fmt.Fprint(w, detailPage("1. Januar 2026", "10", "00", "D.", "", "", "", nil))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	c := ts.Client()
+	c.Jar = jar
+	c.Transport = &redirectTransport{base: c.Transport, tsURL: ts.URL, targetURL: siteBase}
+	s := &Scraper{client: c, base: ts.URL}
+
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/en/pornstar/alice", scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes int
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if scenes != 2 {
+		t.Errorf("got %d scenes, want 2", scenes)
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Errorf("errors = %v, want exactly one parse failure", errs)
+	}
+}
+
+// The three forms the site printed on 2026-12-08, one per language.
+func TestParseDateLanguages(t *testing.T) {
+	want := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	for _, raw := range []string{"December 7, 2026", "07 décembre 2026", "07 dezember 2026"} {
+		if got, err := parseDate(raw); err != nil || !got.Equal(want) {
+			t.Errorf("parseDate(%q) = %v, %v", raw, got, err)
+		}
+	}
+	for _, raw := range []string{"31 février 2026", "07 smarch 2026", "soon"} {
+		if _, err := parseDate(raw); err == nil {
+			t.Errorf("parseDate(%q) succeeded", raw)
+		}
 	}
 }

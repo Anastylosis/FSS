@@ -181,7 +181,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}()
 	}
 
+	skipped := false
 	for _, ref := range refs {
+		// Sitemap order says nothing about age, so a stored scene never ends the walk.
+		if opts.Known(siteID, ref.id) {
+			skipped = true
+			continue
+		}
 		select {
 		case work <- ref:
 		case <-ctx.Done():
@@ -192,6 +198,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	close(work)
 	wg.Wait()
+	if skipped && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 // ---- detail ----

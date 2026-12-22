@@ -189,3 +189,45 @@ func TestKnownRoundTripSkipsDetail(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedDetailIsReported(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		base := "http://" + r.Host
+		switch r.URL.Path {
+		case "/videos":
+			_, _ = fmt.Fprint(w, listing(1,
+				card(base, "1", "Titled", "10:00"),
+				card(base, "2", "", "10:00"),
+				card(base, "3", "Fine", "10:00")))
+		case "/view/1/slug-1", "/view/2/slug-2":
+			http.NotFound(w, r)
+		default:
+			_, _ = fmt.Fprint(w, detailPage)
+		}
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]bool{} // ID -> DetailMissing
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			byID[r.Scene.ID] = r.Scene.DetailMissing
+			if r.Err != nil {
+				errs = append(errs, r.Err)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(errs) != 2 {
+		t.Errorf("errors = %v, want 2 (titled and untitled failures)", errs)
+	}
+	if len(byID) != 2 || !byID["1"] || byID["3"] {
+		t.Errorf("scenes (ID -> DetailMissing) = %v, want 1 marked, 3 intact, 2 absent", byID)
+	}
+}

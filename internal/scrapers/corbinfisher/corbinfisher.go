@@ -150,7 +150,8 @@ func (s *Scraper) scrapePaginated(ctx context.Context, opts scraper.ListOpts, ou
 
 		unknown := s.unknownItems(items, opts)
 		fetched := make(map[string]models.Scene, len(unknown))
-		for _, sc := range s.fetchDetails(ctx, unknown, opts, now) {
+		details, detailErrs := s.fetchDetails(ctx, unknown, opts, now)
+		for _, sc := range details {
 			fetched[sc.ID] = sc
 		}
 		// Stored cards go back as stubs for Paginate to drop and stop on.
@@ -163,8 +164,9 @@ func (s *Scraper) scrapePaginated(ctx context.Context, opts scraper.ListOpts, ou
 			}
 		}
 		return scraper.PageResult{
-			Scenes: scenes,
-			Done:   !more,
+			Scenes:       scenes,
+			Done:         !more,
+			DetailErrors: detailErrs,
 		}, nil
 	})
 }
@@ -210,10 +212,14 @@ func (s *Scraper) scrapeSinglePage(ctx context.Context, pageURL string, opts scr
 
 	now := time.Now().UTC()
 	unknown := s.unknownItems(items, opts)
-	scenes := s.fetchDetails(ctx, unknown, opts, now)
+	scenes, detailErrs := s.fetchDetails(ctx, unknown, opts, now)
 	for _, sc := range scenes {
+		res := scraper.Scene(sc)
+		if derr, ok := detailErrs[sc.ID]; ok {
+			res = scraper.SceneWithoutDetail(sc, derr)
+		}
 		select {
-		case out <- scraper.Scene(sc):
+		case out <- res:
 		case <-ctx.Done():
 			return
 		}
@@ -282,7 +288,7 @@ func deslugify(slug string) string {
 	return strings.TrimSpace(strings.ReplaceAll(slug, "-", " "))
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) []models.Scene {
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) ([]models.Scene, map[string]error) {
 	workers := scraper.WorkerCount(opts, 4)
 
 	scraper.Debugf(1, "corbinfisher: fetching %d details with %d workers", len(items), workers)
@@ -290,7 +296,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 	type enriched struct {
 		item   listItem
 		detail detailData
-		ok     bool
+		err    error
 	}
 
 	results := make([]enriched, len(items))
@@ -312,15 +318,13 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			}
 
 			detail, err := s.fetchDetail(ctx, s.trailerURL(item.slug))
-			results[idx] = enriched{item: item, detail: detail, ok: err == nil}
-			if err != nil {
-				scraper.Debugf(1, "corbinfisher: detail %s failed: %v (using listing data)", item.slug, err)
-			}
+			results[idx] = enriched{item: item, detail: detail, err: err}
 		}(i, it)
 	}
 	wg.Wait()
 
 	scenes := make([]models.Scene, 0, len(results))
+	var errs map[string]error
 	for _, r := range results {
 		if ctx.Err() != nil {
 			break
@@ -329,8 +333,14 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			continue
 		}
 		scenes = append(scenes, s.toScene(r.item, r.detail, now))
+		if r.err != nil && ctx.Err() == nil {
+			if errs == nil {
+				errs = make(map[string]error)
+			}
+			errs[r.item.id] = fmt.Errorf("detail %s: %w", r.item.slug, r.err)
+		}
 	}
-	return scenes
+	return scenes, errs
 }
 
 func (s *Scraper) trailerURL(slug string) string {

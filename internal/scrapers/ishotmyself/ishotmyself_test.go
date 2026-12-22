@@ -269,3 +269,43 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("listing requests = %v, want 3 + 1 + 1", offsets)
 	}
 }
+
+// A card whose date does not parse is still emitted, with one parse error.
+func TestUnreadableDateIsReported(t *testing.T) {
+	type item = struct{ artistID, folio, performer, date string }
+	page0 := buildISMPage([]item{{"F100", "vid_1", "Alice", "01 Jan 21"}, {"F101", "vid_2", "Bob", "15 Foo 20"}})
+	empty := buildISMPage(nil)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("offset") == "0" {
+			_, _ = fmt.Fprint(w, page0)
+			return
+		}
+		_, _ = fmt.Fprint(w, empty)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes []string
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes = append(scenes, r.Scene.ID)
+			if r.Scene.DetailMissing {
+				t.Errorf("%s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(scenes) != 2 {
+		t.Fatalf("got %d scenes, want 2", len(scenes))
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("errors = %v, want exactly one parse failure", errs)
+	}
+}

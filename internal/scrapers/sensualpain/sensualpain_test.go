@@ -125,20 +125,22 @@ func TestListScenes(t *testing.T) {
 		t.Fatalf("got %d scenes, want 3", len(scenes))
 	}
 
-	var total, errs int
+	var total int
 	for _, r := range others {
 		switch r.Kind {
 		case scraper.KindTotal:
 			total = r.Total
 		case scraper.KindError:
-			errs++
+			t.Errorf("stray error %v: a failed detail rides on its scene", r.Err)
 		}
 	}
 	if total != 3 {
 		t.Errorf("total = %d, want 3", total)
 	}
-	if errs != 2 {
-		t.Errorf("errors = %d, want 2 (detail pages that 404)", errs)
+	// The two detail pages that 404 report once each, on their marked scenes.
+	if scenes[0].DetailMissing || !scenes[1].DetailMissing || !scenes[2].DetailMissing {
+		t.Errorf("DetailMissing = %v %v %v, want false true true",
+			scenes[0].DetailMissing, scenes[1].DetailMissing, scenes[2].DetailMissing)
 	}
 
 	sc := scenes[0]
@@ -255,5 +257,36 @@ func TestListScenesNoRecordingsIsParseError(t *testing.T) {
 	}
 	if scraper.Classify(others[0].Err) != scraper.FailureParse {
 		t.Errorf("kind = %v, want parse", scraper.Classify(others[0].Err))
+	}
+}
+
+func TestFailedDetailIsOneMarkedScene(t *testing.T) {
+	ts := newTestServer(t)
+	defer ts.Close()
+	s := New()
+	s.base = ts.URL
+	s.client = ts.Client()
+
+	ch, err := s.ListScenes(context.Background(), "https://sensualpain.com", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, marked, errs int
+	for r := range ch {
+		if r.Err != nil {
+			errs++
+		}
+		if r.Kind == scraper.KindScene {
+			scenes++
+			if r.Scene.DetailMissing {
+				marked++
+				if r.Err == nil {
+					t.Errorf("marked scene %s carries no error", r.Scene.ID)
+				}
+			}
+		}
+	}
+	if scenes != 3 || marked != 2 || errs != 2 {
+		t.Errorf("scenes=%d marked=%d errs=%d, want 3, 2, 2 (one error per failed detail, none loose)", scenes, marked, errs)
 	}
 }

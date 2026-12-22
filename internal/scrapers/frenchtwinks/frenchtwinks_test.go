@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -334,5 +335,42 @@ func TestContextCancellation(t *testing.T) {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("channel did not close after context cancellation")
+	}
+}
+
+// A stored scene must not cost a detail request.
+func TestKnownScenesSkipDetailRequests(t *testing.T) {
+	sitemap := readFixture(t, "sitemap.xml")
+	detail := readFixture(t, "detail.html")
+	var mu sync.Mutex
+	hits := map[string]int{}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/sitemap.xml" {
+			_, _ = w.Write([]byte(strings.ReplaceAll(string(sitemap), "https://www.french-twinks.com", srv.URL)))
+			return
+		}
+		mu.Lock()
+		hits[r.URL.Path]++
+		mu.Unlock()
+		_, _ = w.Write(detail)
+	}))
+	defer srv.Close()
+
+	orig := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = orig }()
+	s := New()
+	s.Client = srv.Client()
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}, scraper.ListOpts{})
+
+	stored := strings.TrimPrefix(first[0].URL, srv.URL)
+	mu.Lock()
+	defer mu.Unlock()
+	if hits[stored] != 1 {
+		t.Errorf("detail of the stored scene requested %d times, want 1 (first run only)", hits[stored])
 	}
 }

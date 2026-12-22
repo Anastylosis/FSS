@@ -542,3 +542,45 @@ func TestLanguagesAdvertisesEnglishFirst(t *testing.T) {
 		}
 	}
 }
+
+// A scene whose date does not parse is emitted unmarked with one parse error.
+func TestListScenesReportsUnreadableDate(t *testing.T) {
+	items := []mdhItem{
+		{UID: 1, UVID: 101, Nick: "TestUser", Title: "Scene A", Price: "500", Duration: "5:00", LatestPictureChange: "2025-01-01T00:00:00Z"},
+		{UID: 1, UVID: 102, Nick: "TestUser", Title: "Scene B", Price: "600", Duration: "6:00", LatestPictureChange: "yesterday"},
+		{UID: 1, UVID: 103, Nick: "TestUser", Title: "Scene C", Price: "700", Duration: "7:00"},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(makeResponse(items, 3, 1, 1))
+	}))
+	defer srv.Close()
+
+	s := &Scraper{client: srv.Client(), siteBase: srv.URL, contentBase: srv.URL, pageSize: 20}
+	ch, err := s.ListScenes(context.Background(), srv.URL+"/profil/1-TestUser/videos", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			ids = append(ids, r.Scene.ID)
+			if r.Scene.DetailMissing {
+				t.Errorf("%s marked DetailMissing", r.Scene.ID)
+			}
+			if r.Err != nil {
+				errs = append(errs, r.Err)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(ids) != 3 {
+		t.Fatalf("got %d scenes, want 3", len(ids))
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("errors = %v, want exactly one parse failure", errs)
+	}
+}

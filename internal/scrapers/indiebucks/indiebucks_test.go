@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -203,4 +204,35 @@ func TestSiteTableIntegrity(t *testing.T) {
 		rows = append(rows, testutil.DomainRow{ID: c.id, Domain: c.domain, Studio: c.studio})
 	}
 	testutil.CheckSiteDomainTable(t, rows)
+}
+
+func TestUnreadableDateIsReported(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, strings.Replace(listingHTML, "2026-05-10 00:00:00", "May 10th", 1))
+	}))
+	defer ts.Close()
+
+	s := &siteScraper{cfg: sites[0], client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/videos", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs++
+			if scraper.Classify(r.Err) != scraper.FailureParse {
+				t.Errorf("error %v is not a parse failure", r.Err)
+			}
+		}
+	}
+	if scenes != 2 || errs != 1 {
+		t.Errorf("scenes=%d errs=%d, want 2 and 1", scenes, errs)
+	}
 }

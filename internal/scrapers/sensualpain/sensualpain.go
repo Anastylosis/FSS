@@ -177,6 +177,7 @@ func (s *Scraper) stream(ctx context.Context, scenes []models.Scene, opts scrape
 	ctx, cancel := context.WithCancel(ctx)
 
 	done := make([]chan struct{}, len(scenes))
+	failed := make([]error, len(scenes))
 	for i := range done {
 		done[i] = make(chan struct{})
 	}
@@ -191,7 +192,7 @@ func (s *Scraper) stream(ctx context.Context, scenes []models.Scene, opts scrape
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				s.fetchDetail(ctx, &scenes[i], opts, out)
+				failed[i] = s.fetchDetail(ctx, &scenes[i], opts)
 				close(done[i])
 			}
 		}()
@@ -213,24 +214,31 @@ func (s *Scraper) stream(ctx context.Context, scenes []models.Scene, opts scrape
 		case <-ctx.Done():
 			return false
 		}
-		if !send(ctx, out, scraper.Scene(scenes[i])) {
+		res := scraper.Scene(scenes[i])
+		if failed[i] != nil {
+			if ctx.Err() != nil {
+				return false
+			}
+			res = scraper.SceneWithoutDetail(scenes[i], failed[i])
+		}
+		if !send(ctx, out, res) {
 			return false
 		}
 	}
 	return true
 }
 
-func (s *Scraper) fetchDetail(ctx context.Context, sc *models.Scene, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+func (s *Scraper) fetchDetail(ctx context.Context, sc *models.Scene, opts scraper.ListOpts) error {
 	if !scraper.Pace(ctx, opts.Delay) {
-		return
+		return ctx.Err()
 	}
 	body, err := s.fetch(ctx, sc.URL)
 	if err != nil {
 		scraper.Debugf(1, "%s: detail %s: %v", siteID, sc.URL, err)
-		send(ctx, out, scraper.Error(err))
-		return
+		return err
 	}
 	applyDetail(sc, body)
+	return nil
 }
 
 func applyDetail(sc *models.Scene, body []byte) {

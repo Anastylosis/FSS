@@ -385,3 +385,42 @@ func TestContextCancellationStopsTheWalk(t *testing.T) {
 	for range ch { //nolint:revive // drain so the goroutines can finish their sends
 	}
 }
+
+// A stored scene costs no page request; the sitemaps are always read in full.
+func TestKnownScenesSkipPageRequests(t *testing.T) {
+	site := newSite(t)
+	defer site.Close()
+
+	s := newTestScraper(site.Server)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://www.stripzvr.com/", o)
+	}, scraper.ListOpts{Workers: 2})
+
+	if got := site.count("/" + first[0].ID + "/"); got != 1 {
+		t.Errorf("page of the stored scene requested %d times, want 1 (first run only)", got)
+	}
+}
+
+// A later sitemap that fails for a reason other than 404 is reported once and
+// the scenes of the first sitemap still arrive.
+func TestFailedSecondSitemapIsReported(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/page-sitemap.xml":
+			_, _ = fmt.Fprint(w, sitemapXML(liveHost, "/tiny-tina/cum-back-for-you/"))
+		case "/page-sitemap2.xml":
+			http.Error(w, "no", http.StatusForbidden)
+		default:
+			_, _ = fmt.Fprint(w, scenePageHTML("A Scene featuring Tiny Tina @ StripzVR.com", "d", "t", "2021-05-15T12:27:23+00:00"))
+		}
+	}))
+	defer srv.Close()
+
+	scenes, errs, _ := collect(t, newTestScraper(srv), "https://www.stripzvr.com/", scraper.ListOpts{Workers: 1})
+	if len(errs) != 1 {
+		t.Fatalf("got %d errors, want 1: %v", len(errs), errs)
+	}
+	if len(scenes) != 1 {
+		t.Fatalf("got %d scenes, want 1", len(scenes))
+	}
+}

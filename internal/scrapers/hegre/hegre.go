@@ -31,6 +31,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -218,6 +219,7 @@ func (s *Scraper) emitFromChan(ctx context.Context, studioURL string, slugCh <-c
 
 	var seenMu sync.Mutex
 	seen := map[string]bool{}
+	var skipped atomic.Bool
 
 	var wg sync.WaitGroup
 	for i := 0; i < workers; i++ {
@@ -242,6 +244,11 @@ func (s *Scraper) emitFromChan(ctx context.Context, studioURL string, slugCh <-c
 				if dup {
 					continue
 				}
+				// Models are walked alphabetically, so a stored film says nothing about the rest.
+				if opts.Known("hegre", slug) {
+					skipped.Store(true)
+					continue
+				}
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
@@ -256,6 +263,9 @@ func (s *Scraper) emitFromChan(ctx context.Context, studioURL string, slugCh <-c
 		}()
 	}
 	wg.Wait()
+	if skipped.Load() && ctx.Err() == nil {
+		s.send(ctx, out, scraper.StoppedEarly())
+	}
 }
 
 // fetchFilm fetches and parses one film detail page.

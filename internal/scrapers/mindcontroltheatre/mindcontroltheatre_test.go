@@ -326,3 +326,20 @@ func TestContextCancellationStopsTheWalk(t *testing.T) {
 	for range ch { //nolint:revive // drain so the goroutines can finish their sends
 	}
 }
+
+func TestKnownRoundTrip(t *testing.T) {
+	site := newSite(t)
+	defer site.Close()
+	s := newTestScraper(site.Server)
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://mindcontroltheatre.com/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 2})
+	// Run 1 fetches both movies, run 2 none, run 3 only the one not stored.
+	if n := site.count("/movie/" + first[0].ID); n != 1 {
+		t.Errorf("detail requests for stored scene %s = %d, want 1 (run 1 only)", first[0].ID, n)
+	}
+	if n := site.count("/movie/" + first[1].ID); n != 2 {
+		t.Errorf("detail requests for %s = %d, want 2", first[1].ID, n)
+	}
+}

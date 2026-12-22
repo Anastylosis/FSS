@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -250,5 +251,47 @@ func TestKnownScenesRoundTripSkipsDetail(t *testing.T) {
 	}
 	if len(details) != 1 {
 		t.Errorf("one known: %d detail requests, want the other 1 on its page", len(details))
+	}
+}
+
+func TestFailedDetailIsReportedAndMarked(t *testing.T) {
+	var n atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/scene/"):
+			if n.Add(1) == 1 {
+				http.Error(w, "boom", http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(mustRead(t, "detail.html"))
+		case strings.HasPrefix(r.URL.Path, "/updates/manojob/1"):
+			_, _ = w.Write(mustRead(t, "listing_page1.html"))
+		case strings.HasPrefix(r.URL.Path, "/updates/manojob/2"):
+			_, _ = w.Write(mustRead(t, "listing_page2.html"))
+		default:
+			_, _ = w.Write(mustRead(t, "listing_empty.html"))
+		}
+	}))
+	defer ts.Close()
+
+	s := newFor("manojob")
+	s.Client = ts.Client()
+	s.base = ts.URL
+	var marked, complete, errs int
+	for _, r := range collect(t, s, scraper.ListOpts{Workers: 1}) {
+		switch {
+		case r.Kind == scraper.KindError:
+			errs++
+		case r.Kind == scraper.KindScene && r.Scene.DetailMissing:
+			marked++
+			if r.Err == nil {
+				t.Error("marked scene carries no error")
+			}
+		case r.Kind == scraper.KindScene:
+			complete++
+		}
+	}
+	if marked != 1 || complete != 2 || errs != 0 {
+		t.Errorf("marked=%d complete=%d separate errors=%d, want 1, 2, 0 (the error rides with the marked scene)", marked, complete, errs)
 	}
 }

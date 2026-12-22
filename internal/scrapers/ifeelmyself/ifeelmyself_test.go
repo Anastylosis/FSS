@@ -468,3 +468,50 @@ func TestSearchWalksEveryOffset(t *testing.T) {
 		}
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	page := buildIFMPage([]ifmItem{
+		{sceneID: "1", price: "0", artistID: "A1", performer: "P", date: "05 Mar 2024"},
+		{sceneID: "2", price: "0", artistID: "A2", performer: "Q", date: "05 Sept 2024"},
+		{sceneID: "3", price: "0", artistID: "A3", performer: "R"},
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("offset") == "0" {
+			_, _ = fmt.Fprint(w, page)
+			return
+		}
+		_, _ = fmt.Fprint(w, "<html></html>")
+	}))
+	defer srv.Close()
+	restore := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = restore }()
+
+	s := New()
+	s.client = srv.Client()
+	ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes []models.Scene
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes = append(scenes, r.Scene)
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(scenes) != 3 {
+		t.Fatalf("got %d scenes, want 3", len(scenes))
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("errors = %v, want exactly one parse failure", errs)
+	}
+	for _, sc := range scenes {
+		if sc.DetailMissing {
+			t.Errorf("scene %s marked DetailMissing", sc.ID)
+		}
+	}
+}

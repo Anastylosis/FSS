@@ -140,8 +140,22 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
-		return scraper.PageResult{Scenes: scenes}, nil
+		scenes, failed := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		kept := scenes[:0]
+		for _, sc := range scenes {
+			// Paginate would store an untitled scene as a marked stub; send the error alone.
+			if err, bad := failed[sc.ID]; bad && sc.Title == "" {
+				select {
+				case out <- scraper.Error(err):
+				case <-ctx.Done():
+					return scraper.PageResult{}, ctx.Err()
+				}
+				delete(failed, sc.ID)
+				continue
+			}
+			kept = append(kept, sc)
+		}
+		return scraper.PageResult{Scenes: kept, DetailErrors: failed}, nil
 	})
 }
 
@@ -231,9 +245,10 @@ func parsePerformers(block string) []string {
 	return out
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
 	scraper.Debugf(1, "%s: fetching %d scene details with %d workers", siteID, len(items), workers)
 	scenes := make([]models.Scene, len(items))
+	errs := make([]error, len(items))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 	for i, it := range items {
@@ -249,17 +264,25 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			scenes[i] = s.toScene(ctx, studioURL, it, now)
+			scenes[i], errs[i] = s.toScene(ctx, studioURL, it, now)
 		}(i, it)
 	}
 	wg.Wait()
 	out := scenes[:0]
-	for _, sc := range scenes {
-		if sc.ID != "" {
-			out = append(out, sc)
+	var failed map[string]error
+	for i, sc := range scenes {
+		if sc.ID == "" {
+			continue
+		}
+		out = append(out, sc)
+		if errs[i] != nil && ctx.Err() == nil {
+			if failed == nil {
+				failed = map[string]error{}
+			}
+			failed[sc.ID] = errs[i]
 		}
 	}
-	return out
+	return out, failed
 }
 
 type detail struct {
@@ -295,7 +318,7 @@ func parseDetail(body string) detail {
 	return d
 }
 
-func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) (models.Scene, error) {
 	scene := models.Scene{
 		ID:         it.id,
 		SiteID:     siteID,
@@ -311,7 +334,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 	body, err := s.get(ctx, it.url)
 	if err != nil {
 		scraper.Debugf(1, "%s: detail %s: %v", siteID, it.url, err)
-		return scene
+		return scene, err
 	}
 	d := parseDetail(string(body))
 	scene.Date = d.date
@@ -320,7 +343,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 	if d.studio != "" {
 		scene.Studio = d.studio
 	}
-	return scene
+	return scene, nil
 }
 
 func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {

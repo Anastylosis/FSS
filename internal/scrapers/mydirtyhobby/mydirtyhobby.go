@@ -115,13 +115,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, uid int, nick strin
 			return scraper.PageResult{}, err
 		}
 		scenes := make([]models.Scene, len(items))
+		var detailErrs map[string]error
 		for i, item := range items {
 			scenes[i] = toScene(studioURL, s.siteBase, uid, nick, item, now)
+			if raw := strings.TrimSpace(item.LatestPictureChange); raw != "" {
+				if _, ok := parseDateOK(raw); !ok {
+					if detailErrs == nil {
+						detailErrs = map[string]error{}
+					}
+					detailErrs[scenes[i].ID] = scraper.NonFatal(scraper.ParseError(scenes[i].URL, fmt.Errorf("unreadable date %q", raw)))
+				}
+			}
 		}
 		return scraper.PageResult{
-			Scenes: scenes,
-			Total:  total,
-			Done:   page >= totalPages,
+			Scenes:       scenes,
+			Total:        total,
+			Done:         page >= totalPages,
+			DetailErrors: detailErrs,
 		}, nil
 	})
 }
@@ -270,6 +280,11 @@ func profileParams(studioURL string) (int, string, error) {
 
 // parseDate parses ISO 8601 timestamps with timezone offset.
 func parseDate(s string) time.Time {
-	t, _ := parseutil.TryParseDate(s, time.RFC3339, "2006-01-02T15:04:05-07:00")
-	return t.UTC()
+	t, _ := parseDateOK(s)
+	return t
+}
+
+func parseDateOK(s string) (time.Time, bool) {
+	t, err := parseutil.TryParseDate(s, time.RFC3339, "2006-01-02T15:04:05-07:00")
+	return t.UTC(), err == nil
 }

@@ -603,3 +603,38 @@ func TestSceneValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	page := buildNuxtData([]map[string]any{
+		{"id": float64(1), "cachedSlug": "good", "title": "Good", "releasedAt": "2025-01-01T00:00:00.000Z"},
+		{"id": float64(2), "cachedSlug": "bad", "title": "Bad", "releasedAt": "yesterday-ish"},
+		{"id": float64(3), "cachedSlug": "none", "title": "None"},
+	}, false)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, wrapHTML(page))
+	}))
+	defer ts.Close()
+	s := New(SiteConfig{SiteID: "test", Domain: strings.TrimPrefix(ts.URL, "http://"), StudioName: "Test"})
+	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, errs := 0, []error{}
+	for res := range ch {
+		switch res.Kind {
+		case scraper.KindScene:
+			scenes++
+			if res.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", res.Scene.ID)
+			}
+		case scraper.KindError:
+			errs = append(errs, res.Err)
+		}
+	}
+	if scenes != 3 {
+		t.Errorf("scenes = %d, want 3", scenes)
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("errs = %v, want one parse failure", errs)
+	}
+}

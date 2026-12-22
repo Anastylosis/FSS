@@ -107,7 +107,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		go func() {
 			defer wg.Done()
 			for item := range work {
-				scene, err := s.fetchDetail(ctx, item, studioURL, delay, opts.Language)
+				scene, badDate, err := s.fetchDetail(ctx, item, studioURL, delay, opts.Language)
 				if err != nil {
 					select {
 					case out <- scraper.Error(err):
@@ -120,6 +120,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				case out <- scraper.Scene(scene):
 				case <-ctx.Done():
 					return
+				}
+				if badDate != "" {
+					select {
+					case out <- scraper.Error(scraper.ParseError(item.url, fmt.Errorf("unreadable date %q", badDate))):
+					case <-ctx.Done():
+						return
+					}
 				}
 			}
 		}()
@@ -382,19 +389,51 @@ var (
 	detailActressRe  = lazyre.New(`(?s)<div class="actress">(.*?)</div>`)
 )
 
-func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL string, delay time.Duration, language string) (models.Scene, error) {
+// localMonths maps the French and German month names the site prints to
+// their number; the English page uses "January 2, 2006".
+var localMonths = map[string]time.Month{
+	"janvier": 1, "février": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
+	"juillet": 7, "août": 8, "septembre": 9, "octobre": 10, "novembre": 11, "décembre": 12,
+	"januar": 1, "februar": 2, "märz": 3, "april": 4, "juni": 6,
+	"juli": 7, "august": 8, "september": 9, "oktober": 10, "dezember": 12,
+}
+
+// parseDate reads "January 2, 2006" (en) and "02 janvier 2006" (fr, de).
+func parseDate(raw string) (time.Time, error) {
+	if t, err := time.Parse("January 2, 2006", raw); err == nil {
+		return t, nil
+	}
+	f := strings.Fields(strings.ToLower(raw))
+	if len(f) == 3 {
+		day, derr := strconv.Atoi(f[0])
+		year, yerr := strconv.Atoi(f[2])
+		if m, ok := localMonths[f[1]]; ok && derr == nil && yerr == nil {
+			t := time.Date(year, m, day, 0, 0, 0, 0, time.UTC)
+			if t.Day() == day {
+				return t, nil
+			}
+		}
+	}
+	return time.Time{}, fmt.Errorf("unknown date format %q", raw)
+}
+
+func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL string, delay time.Duration, language string) (scene models.Scene, badDate string, err error) {
 	if !scraper.Pace(ctx, delay) {
-		return models.Scene{}, ctx.Err()
+		return models.Scene{}, "", ctx.Err()
 	}
 
 	body, err := s.fetchPage(ctx, item.url, language)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", item.url, err)
+		return models.Scene{}, "", fmt.Errorf("detail %s: %w", item.url, err)
 	}
 
 	var date time.Time
 	if m := detailDateRe.FindStringSubmatch(body); m != nil {
-		date, _ = time.Parse("January 2, 2006", strings.TrimSpace(m[1]))
+		raw := strings.TrimSpace(m[1])
+		var perr error
+		if date, perr = parseDate(raw); perr != nil && raw != "" {
+			badDate = raw
+		}
 	}
 
 	var duration int
@@ -445,7 +484,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL stri
 		Series:      series,
 		Duration:    duration,
 		ScrapedAt:   now,
-	}, nil
+	}, badDate, nil
 }
 
 var tagStripRe = lazyre.New(`<[^>]*>`)

@@ -93,3 +93,43 @@ func listingHandler(videos []APIVideo) http.Handler {
 		_ = json.NewEncoder(w).Encode(outer)
 	})
 }
+
+func TestRunUnreadableDateIsReportedOnce(t *testing.T) {
+	videos := makeTestVideos()[:2]
+	videos[1].PublishDate = "garbled"
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == apiPath {
+			listingHandler(videos).ServeHTTP(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(detailHTML))
+	}))
+	defer ts.Close()
+
+	s := New(testConfig())
+	s.Client = ts.Client()
+	s.SiteBase = ts.URL
+	out := make(chan scraper.SceneResult)
+	go func() {
+		defer close(out)
+		s.Run(context.Background(), ts.URL, scraper.ListOpts{Workers: 1}, out)
+	}()
+	scenes, errs := 0, 0
+	for r := range out {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing || r.Err != nil {
+				t.Errorf("scene %s: DetailMissing=%v err=%v", r.Scene.ID, r.Scene.DetailMissing, r.Err)
+			}
+		case scraper.KindError:
+			errs++
+			if scraper.Classify(r.Err) != scraper.FailureParse {
+				t.Errorf("not a parse failure: %v", r.Err)
+			}
+		}
+	}
+	if scenes != 2 || errs != 1 {
+		t.Errorf("scenes=%d errs=%d, want 2/1", scenes, errs)
+	}
+}

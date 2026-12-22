@@ -227,8 +227,12 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now tim
 	if m := ogImageRe.FindStringSubmatch(detail); m != nil {
 		scene.Thumbnail = normalizeURL(m[1])
 	}
-	if d := parseDate(firstSubmatch(releasedRe, detail)); !d.IsZero() {
+	var dateErr error
+	rawDate := strings.TrimSpace(firstSubmatch(releasedRe, detail))
+	if d := parseDate(rawDate); !d.IsZero() {
 		scene.Date = d
+	} else if rawDate != "" {
+		dateErr = scraper.NonFatal(scraper.ParseError(c.url, fmt.Errorf("unreadable date %q", rawDate)))
 	}
 	scene.Duration = parseDuration(detail)
 	if scene.Duration == 0 {
@@ -238,7 +242,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now tim
 	if desc := parseDescription(detail); desc != "" {
 		scene.Description = desc
 	}
-	return scene, nil
+	return scene, dateErr
 }
 
 // titleFromSlug derives a human title from a URL slug, e.g.

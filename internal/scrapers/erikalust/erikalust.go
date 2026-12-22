@@ -37,6 +37,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -298,8 +299,15 @@ func rebase(rawURL, base string) string {
 func (s *Scraper) fetchAll(ctx context.Context, studioURL, base string, paths []string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	work := make(chan string)
 	var wg sync.WaitGroup
-	// LIFO: close(work) ends the workers' range loops, then wg.Wait blocks
-	// until they are gone, so a ctx.Done bail below cannot leak them.
+	var skipped atomic.Bool
+	// LIFO: close(work) ends the workers' range loops, wg.Wait blocks until
+	// they are gone, so a ctx.Done bail below cannot leak them, and only then
+	// is it known whether anything was skipped.
+	defer func() {
+		if skipped.Load() && ctx.Err() == nil {
+			send(ctx, out, scraper.StoppedEarly())
+		}
+	}()
 	defer wg.Wait()
 	defer close(work)
 
@@ -308,6 +316,11 @@ func (s *Scraper) fetchAll(ctx context.Context, studioURL, base string, paths []
 		go func() {
 			defer wg.Done()
 			for p := range work {
+				// Sitemap order says nothing about age: skip, never end early.
+				if opts.Known(s.cfg.SiteID, strings.TrimPrefix(p, "/"+s.cfg.ScenePrefix+"/")) {
+					skipped.Store(true)
+					continue
+				}
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}

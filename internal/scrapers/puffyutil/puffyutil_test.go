@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/Anastylosis/FSS/scraper"
@@ -243,5 +244,51 @@ func TestAbsURL(t *testing.T) {
 		if got := s.absURL(c.in); got != c.want {
 			t.Errorf("absURL(%q) = %q, want %q", c.in, got, c.want)
 		}
+	}
+}
+
+// A detail page whose "Released on" text is unreadable still yields a
+// complete, unmarked scene and exactly one parse error; the other scene is clean.
+func TestUnreadableReleaseDateIsReported(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/videos/", "/videos/page-2/":
+			_, _ = fmt.Fprint(w, listingHTML(srv.URL))
+		case "/videos/victoria-sucked/":
+			_, _ = fmt.Fprint(w, strings.Replace(detailA, "Jun 26, 2026", "someday", 1))
+		case "/videos/video-diana-gold":
+			_, _ = fmt.Fprint(w, detailB)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	ch, err := New(testConfig(srv.URL)).ListScenes(context.Background(), srv.URL, scraper.ListOpts{Workers: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes := 0
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("%s marked DetailMissing", r.Scene.ID)
+			}
+			if r.Err != nil {
+				errs = append(errs, r.Err)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if scenes != 2 {
+		t.Fatalf("got %d scenes, want 2", scenes)
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("errors = %v, want exactly one parse failure", errs)
 	}
 }

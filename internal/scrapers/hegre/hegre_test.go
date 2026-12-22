@@ -6,9 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -280,5 +283,40 @@ func TestListScenes_singleModel(t *testing.T) {
 	}
 	if len(ids) != 2 || !ids["sensual-massage"] || !ids["morning-light"] {
 		t.Errorf("anna films = %v, want sensual-massage+morning-light", ids)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	films := map[string]int{}
+	inner := hegreServer(t)
+	defer inner.Close()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/films/") {
+			mu.Lock()
+			films[r.URL.Path]++
+			mu.Unlock()
+		}
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	old := siteBase
+	siteBase = ts.URL
+	defer func() { siteBase = old }()
+	s := New()
+	s.client = ts.Client()
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Workers = 2
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run %d scenes, want 3", len(first))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if n := films["/films/"+first[0].ID]; n != 1 {
+		t.Errorf("known film's detail requested %d times, want 1 (first run only)", n)
 	}
 }

@@ -259,8 +259,8 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 			total = s.maxPageNum(body) * len(items)
 		}
 
-		scenes := s.fetchDetails(ctx, items, opts, now)
-		return scraper.PageResult{Scenes: scenes, Total: total}, nil
+		scenes, detailErrs := s.fetchDetails(ctx, items, opts, now)
+		return scraper.PageResult{Scenes: scenes, Total: total, DetailErrors: detailErrs}, nil
 	})
 }
 
@@ -286,7 +286,7 @@ func (s *Scraper) maxPageNum(body []byte) int {
 // fetchDetails enriches each listing item from its detail page with a worker
 // pool. Order is preserved so Paginate's KnownIDs early-stop fires on the
 // right scene; known IDs become lightweight stubs (no detail fetch).
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) []models.Scene {
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) ([]models.Scene, map[string]error) {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -294,6 +294,8 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
 
 	results := make([]models.Scene, len(items))
+	var mu sync.Mutex
+	var detailErrs map[string]error
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 
@@ -322,6 +324,14 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			var d detailData
 			if body, err := s.fetchPage(ctx, s.base+item.url); err != nil {
 				scraper.Debugf(1, "%s: detail %s failed: %v (using card data)", s.cfg.SiteID, item.id, err)
+				if ctx.Err() == nil {
+					mu.Lock()
+					if detailErrs == nil {
+						detailErrs = map[string]error{}
+					}
+					detailErrs[item.id] = err
+					mu.Unlock()
+				}
 			} else {
 				d = s.parseDetail(body)
 			}
@@ -337,7 +347,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		}
 		scenes = append(scenes, sc)
 	}
-	return scenes
+	return scenes, detailErrs
 }
 
 func (s *Scraper) toScene(it listItem, d detailData, now time.Time) models.Scene {

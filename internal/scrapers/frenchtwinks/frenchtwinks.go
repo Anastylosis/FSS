@@ -213,7 +213,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}()
 	}
 
+	skipped := false
 	for _, it := range items {
+		if opts.Known(siteID, it.id) {
+			skipped = true
+			continue
+		}
 		select {
 		case work <- it:
 		case <-ctx.Done():
@@ -224,6 +229,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	close(work)
 	wg.Wait()
+	// Sitemap order carries no recency, so stored scenes are skipped and the
+	// walk is never cut short.
+	if skipped && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 // ---- detail ----

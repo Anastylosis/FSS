@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -170,5 +172,41 @@ func TestListScenes(t *testing.T) {
 	}
 	if scenes != 2 {
 		t.Errorf("got %d scenes, want 2", scenes)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var base string
+	var mu sync.Mutex
+	hits := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/sitemap.xml" {
+			_, _ = fmt.Fprintf(w, sitemapXML, base, base, base, base, base, base)
+			return
+		}
+		mu.Lock()
+		hits[r.URL.Path]++
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, detailHTML)
+	}))
+	defer ts.Close()
+	base = ts.URL
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		s := New()
+		s.base = ts.URL
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	// Run 1 fetches both, run 2 none, run 3 only the scene not stored.
+	total := 0
+	for _, n := range hits {
+		total += n
+	}
+	if total != 3 {
+		t.Errorf("detail requests = %d, want 3 (2 + 0 + 1)", total)
+	}
+	if n := hits["/content/"+first[0].ID]; n != 1 {
+		t.Errorf("stored scene %s fetched %d times, want 1", first[0].ID, n)
 	}
 }

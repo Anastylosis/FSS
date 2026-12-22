@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -569,3 +571,41 @@ const moviePage = `<!doctype html><html><head>
 <a href="/cast/king-noire" title="King Noire"><img src="x"></a>
 <a href="/cast/jet-setting-jasmine" title="Jet Setting Jasmine"><img src="x"></a>
 </body></html>`
+
+func TestKnownRoundTrip(t *testing.T) {
+	var details atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/sitemap.xml", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<urlset><url><loc>https://xconfessions.com</loc></url></urlset>`)
+	})
+	mux.HandleFunc("/film", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("page") {
+		case "1":
+			_, _ = fmt.Fprint(w, `<a href="/film/one">x</a><a href="/film/two">x</a>`)
+		case "2":
+			_, _ = fmt.Fprint(w, `<a href="/film/three">x</a>`)
+		default:
+			_, _ = fmt.Fprint(w, `<a href="/film/three">x</a>`)
+		}
+	})
+	mux.HandleFunc("/film/", func(w http.ResponseWriter, _ *http.Request) {
+		details.Add(1)
+		_, _ = fmt.Fprint(w, filmPage)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	s := newTestScraper(t, "xconfessions", srv)
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		details.Store(0)
+		return s.ListScenes(context.Background(), srv.URL+"/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 2})
+	if len(first) != 3 {
+		t.Fatalf("first run emitted %d scenes, want 3", len(first))
+	}
+	// The last run knew first[0], so only the other two scene pages are fetched.
+	if got := details.Load(); got != 2 {
+		t.Errorf("one known: %d detail requests, want 2", got)
+	}
+}

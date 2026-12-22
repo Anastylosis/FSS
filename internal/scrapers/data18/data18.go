@@ -306,8 +306,12 @@ func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, studioURL st
 		ScrapedAt:  now,
 	}
 
+	badDate := ""
 	if entry.date != "" {
 		scene.Date = parseDate(entry.date)
+		if scene.Date.IsZero() {
+			badDate = entry.date
+		}
 	}
 
 	body, err := s.fetchPage(ctx, entry.url)
@@ -357,11 +361,20 @@ func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, studioURL st
 	if scene.Date.IsZero() {
 		if m := detailDateFullRe.FindSubmatch(body); m != nil {
 			scene.Date = parseDate(string(m[1]))
+			if scene.Date.IsZero() {
+				badDate = string(m[1])
+			}
 		} else if m := detailDateMonthRe.FindSubmatch(body); m != nil {
 			scene.Date = parseMonthYear(string(m[1]))
+			if scene.Date.IsZero() {
+				badDate = string(m[1])
+			}
 		}
 	}
 
+	if scene.Date.IsZero() && badDate != "" {
+		return scene, scraper.NonFatal(scraper.ParseError(entry.url, fmt.Errorf("unreadable date %q", badDate)))
+	}
 	return scene, nil
 }
 

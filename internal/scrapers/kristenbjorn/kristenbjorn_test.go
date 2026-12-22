@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -291,5 +292,43 @@ func TestContextCancellation(t *testing.T) {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("channel did not close after context cancellation")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	sitemap := readFixture(t, "sitemap.xml")
+	detail := readFixture(t, "detail.html")
+	var mu sync.Mutex
+	details := map[string]int{}
+	var host string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/sitemap.xml" {
+			_, _ = w.Write([]byte(strings.ReplaceAll(string(sitemap), "https://www.kristenbjorn.com", host)))
+			return
+		}
+		mu.Lock()
+		details[r.URL.Path]++
+		mu.Unlock()
+		_, _ = w.Write(detail)
+	}))
+	defer srv.Close()
+	host = srv.URL
+
+	orig := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = orig }()
+	s := New()
+	s.Client = srv.Client()
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run %d scenes, want 3", len(first))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[strings.TrimPrefix(first[0].URL, srv.URL)]; n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1 (first run only)", n)
 	}
 }

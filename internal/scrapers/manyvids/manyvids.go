@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -95,7 +96,7 @@ func (s *Scraper) run(ctx context.Context, studioURL, cid string, opts scraper.L
 					return
 				}
 				scene, err := s.fetchDetail(ctx, studioURL, entry.id, entry.previewURL)
-				if err != nil {
+				if err != nil && scene.ID == "" {
 					select {
 					case out <- scraper.Error(err):
 					case <-ctx.Done():
@@ -107,6 +108,14 @@ func (s *Scraper) run(ctx context.Context, studioURL, cid string, opts scraper.L
 				case out <- scraper.Scene(scene):
 				case <-ctx.Done():
 					return
+				}
+				if err != nil {
+					// A complete scene with an unreadable date.
+					select {
+					case out <- scraper.Error(err):
+					case <-ctx.Done():
+						return
+					}
 				}
 			}
 		}()
@@ -230,13 +239,14 @@ func toScene(studioURL, siteBase string, item detailItem, previewURL string, now
 	regular, regularErr := strconv.ParseFloat(item.Price.Regular, 64)
 	discounted, _ := strconv.ParseFloat(item.Price.DiscountedPrice, 64)
 
+	date, dateErr := parseDate(item.LaunchDate)
 	scene := models.Scene{
 		ID:          item.ID,
 		SiteID:      "manyvids",
 		StudioURL:   studioURL,
 		Title:       item.Title,
 		URL:         siteBase + item.URL,
-		Date:        parseDate(item.LaunchDate),
+		Date:        date,
 		Description: html.UnescapeString(item.Description),
 		Thumbnail:   item.Screenshot,
 		Preview:     previewURL,
@@ -265,6 +275,9 @@ func toScene(studioURL, siteBase string, item detailItem, previewURL string, now
 		})
 	}
 
+	if dateErr != nil {
+		return scene, scraper.NonFatal(scraper.ParseError(scene.URL, dateErr))
+	}
 	return scene, nil
 }
 
@@ -279,9 +292,16 @@ func creatorID(studioURL string) (string, error) {
 }
 
 // parseDate parses ManyVids API timestamps (RFC3339 with optional milliseconds).
-func parseDate(s string) time.Time {
-	t, _ := parseutil.TryParseDate(s, time.RFC3339Nano, time.RFC3339)
-	return t.UTC()
+// An empty string is no date, not an error.
+func parseDate(s string) (time.Time, error) {
+	if strings.TrimSpace(s) == "" {
+		return time.Time{}, nil
+	}
+	t, err := parseutil.TryParseDate(s, time.RFC3339Nano, time.RFC3339)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("unreadable date %q", s)
+	}
+	return t.UTC(), nil
 }
 
 // ---- API response types ----

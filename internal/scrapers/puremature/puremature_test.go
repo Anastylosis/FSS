@@ -380,3 +380,43 @@ func TestModelPageIgnoresKnownIDs(t *testing.T) {
 		t.Error("model page must not stop early on a known ID")
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	good := makeTestScene(100, "scene-a", "Scene A")
+	bad := makeTestScene(101, "scene-b", "Scene B")
+	bad.ReleasedAt = "not a date"
+	none := makeTestScene(102, "scene-c", "Scene C")
+	none.ReleasedAt = ""
+	page := fakeAPIResponse([]apiScene{good, bad, none}, 3, false)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(page)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	out := make(chan scraper.SceneResult)
+	go func() {
+		defer close(out)
+		s.runWithBase(context.Background(), ts.URL+"/api/releases?sort=latest", ts.URL, scraper.ListOpts{}, out)
+	}()
+	scenes, errs := 0, 0
+	for r := range out {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs++
+			if scraper.Classify(r.Err) != scraper.FailureParse {
+				t.Errorf("not a parse failure: %v", r.Err)
+			}
+		}
+	}
+	if scenes != 3 || errs != 1 {
+		t.Errorf("scenes=%d errs=%d, want 3/1", scenes, errs)
+	}
+}

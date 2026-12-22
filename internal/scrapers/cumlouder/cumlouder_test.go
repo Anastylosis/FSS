@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -342,5 +344,44 @@ func TestListScenesGirlFollowsThePager(t *testing.T) {
 	}
 	if len(ids) != 3 || !ids["a"] || !ids["b"] || !ids["c"] {
 		t.Errorf("scene IDs = %v, want a, b and c", ids)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var details atomic.Int32
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/site/test"):
+			var b strings.Builder
+			b.WriteString("<html>")
+			for _, n := range []string{"one", "two", "three"} {
+				fmt.Fprintf(&b, `<a class="muestra-escena" href="%s/porn-video/scene-%s/">
+  <img class="thumb lazy" data-src="https://cdn/%s.jpg" alt="Scene %s">
+  <h2><span class="ico-h2 sprite"></span> Scene %s</h2>
+</a>`, ts.URL, n, n, n, n)
+			}
+			_, _ = fmt.Fprint(w, b.String(), "</html>")
+		case strings.HasPrefix(r.URL.Path, "/porn-video/"):
+			details.Add(1)
+			_, _ = fmt.Fprint(w, "<html></html>")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		details.Store(0)
+		return s.ListScenes(context.Background(), ts.URL+"/site/test/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run emitted %d scenes, want 3", len(first))
+	}
+	// The last run knew first[0], so only the other two cards cost a detail request.
+	if got := details.Load(); got != 2 {
+		t.Errorf("one known: %d detail requests, want 2", got)
 	}
 }

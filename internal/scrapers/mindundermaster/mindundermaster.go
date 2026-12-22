@@ -138,8 +138,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	var (
 		datesOnce sync.Once
 		dates     map[string]time.Time
+		datesErr  error
 		castOnce  sync.Once
 		cast      map[string][]string
+		castErr   error
 	)
 
 	scraper.Crawl(ctx, opts, out, scraper.CrawlConfig[card]{
@@ -169,8 +171,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			// The card's pacer slot goes to the feed request; the index walk
 			// paces its own requests, and the detail page then needs a slot.
 			loaded := false
-			datesOnce.Do(func() { loaded = true; dates = s.fetchDates(ctx) })
-			castOnce.Do(func() { cast = s.fetchCast(ctx, opts) })
+			datesOnce.Do(func() { loaded = true; dates, datesErr = s.fetchDates(ctx) })
+			castOnce.Do(func() { cast, castErr = s.fetchCast(ctx, opts) })
 			if loaded && !scraper.Pace(ctx, opts.Delay) {
 				return models.Scene{}, ctx.Err()
 			}
@@ -180,9 +182,22 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				return sc, fmt.Errorf("detail %s: %w", c.id, err)
 			}
 			applyDetail(&sc, body)
+			// A missing cast entry may belong to any scene of the run, so a
+			// failed cast index marks them all and a later run fetches them again.
+			if ctx.Err() == nil && castErr != nil {
+				return sc, castErr
+			}
 			return sc, nil
 		},
 	})
+	// A failed feed costs only dates, which most of the catalogue never has:
+	// reported once, and the scenes stay unmarked.
+	if datesErr != nil && ctx.Err() == nil {
+		select {
+		case out <- scraper.Error(datesErr):
+		case <-ctx.Done():
+		}
+	}
 }
 
 // parseListing reads the scene cards on a listing page.
@@ -271,17 +286,17 @@ var rssLayouts = []string{
 // fetchDates indexes the RSS feed by scene ID. The feed carries the most recent
 // 100 entries and is the only place the site publishes a release date, so older
 // scenes simply have none.
-func (s *Scraper) fetchDates(ctx context.Context) map[string]time.Time {
+func (s *Scraper) fetchDates(ctx context.Context) (map[string]time.Time, error) {
 	dates := map[string]time.Time{}
 	body, err := s.fetchBytes(ctx, s.base+"/rss")
 	if err != nil {
 		scraper.Debugf(1, "%s: rss unavailable: %v", siteID, err)
-		return dates
+		return dates, fmt.Errorf("rss feed (the only release-date source): %w", err)
 	}
 	var feed rssFeed
 	if err := parseutil.DecodeXML(body, &feed); err != nil {
 		scraper.Debugf(1, "%s: rss parse failed: %v", siteID, err)
-		return dates
+		return dates, scraper.ParseError(s.base+"/rss", err)
 	}
 	for _, it := range feed.Items {
 		id := videoIDRe.FindStringSubmatch(strings.TrimSpace(it.Link))
@@ -295,7 +310,7 @@ func (s *Scraper) fetchDates(ctx context.Context) map[string]time.Time {
 		dates[id[1]] = time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 	}
 	scraper.Debugf(1, "%s: %d release dates from rss", siteID, len(dates))
-	return dates
+	return dates, nil
 }
 
 // ---- cast index ----
@@ -303,19 +318,29 @@ func (s *Scraper) fetchDates(ctx context.Context) map[string]time.Time {
 // fetchCast builds a scene ID to performer names index by walking the model
 // directory. Scene pages never name their cast; each model page lists the
 // scenes that performer appears in, so the index has to be inverted.
-func (s *Scraper) fetchCast(ctx context.Context, opts scraper.ListOpts) map[string][]string {
-	paths := s.modelPaths(ctx, opts)
+func (s *Scraper) fetchCast(ctx context.Context, opts scraper.ListOpts) (map[string][]string, error) {
+	paths, err := s.modelPaths(ctx, opts)
 	if len(paths) == 0 {
-		return nil
+		return nil, err
 	}
 	scraper.Debugf(1, "%s: fetching %d model pages with %d workers", siteID, len(paths), detailWorkers)
 
 	var mu sync.Mutex
+	failed := 0
+	var firstErr error
 	cast := map[string][]string{}
 	s.pool(ctx, scraper.WorkerCount(opts, detailWorkers), len(paths), opts.Delay, func(i int) {
 		body, err := s.fetch(ctx, s.base+paths[i])
 		if err != nil {
 			scraper.Debugf(1, "%s: model page %s: %v", siteID, paths[i], err)
+			if ctx.Err() == nil {
+				mu.Lock()
+				failed++
+				if firstErr == nil {
+					firstErr = fmt.Errorf("model page %s: %w", paths[i], err)
+				}
+				mu.Unlock()
+			}
 			return
 		}
 		name := ""
@@ -334,25 +359,31 @@ func (s *Scraper) fetchCast(ctx context.Context, opts scraper.ListOpts) map[stri
 	for id := range cast {
 		sort.Strings(cast[id])
 	}
-	return cast
+	if firstErr != nil {
+		err = fmt.Errorf("cast incomplete, %d of %d model pages failed (first: %w)", failed, len(paths), firstErr)
+	}
+	return cast, err
 }
 
 // modelPaths walks the paginated model directory and returns each model page's
 // path, in directory order.
-func (s *Scraper) modelPaths(ctx context.Context, opts scraper.ListOpts) []string {
+func (s *Scraper) modelPaths(ctx context.Context, opts scraper.ListOpts) ([]string, error) {
 	var paths []string
 	seen := map[string]bool{}
 	for page := 1; page <= 200; page++ {
 		if ctx.Err() != nil {
-			return paths
+			return paths, nil
 		}
 		if !scraper.Pace(ctx, opts.Delay) {
-			return paths
+			return paths, nil
 		}
 		body, err := s.fetch(ctx, fmt.Sprintf("%s/models/page%d.html", s.base, page))
 		if err != nil {
 			scraper.Debugf(1, "%s: model index page %d: %v", siteID, page, err)
-			return paths
+			if ctx.Err() != nil {
+				return paths, nil
+			}
+			return paths, fmt.Errorf("cast incomplete, model index page %d: %w", page, err)
 		}
 		added := 0
 		for _, m := range modelLinkRe.FindAllStringSubmatch(body, -1) {
@@ -369,10 +400,10 @@ func (s *Scraper) modelPaths(ctx context.Context, opts scraper.ListOpts) []strin
 			added++
 		}
 		if added == 0 {
-			return paths
+			return paths, nil
 		}
 	}
-	return paths
+	return paths, nil
 }
 
 // ---- plumbing ----
