@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -408,5 +409,64 @@ func TestListScenesSeries(t *testing.T) {
 		if want := ts.URL + "/series/test-series"; sc.StudioURL != want {
 			t.Errorf("StudioURL = %q, want %q", sc.StudioURL, want)
 		}
+	}
+}
+
+func TestKnownRoundTripModes(t *testing.T) {
+	page2 := strings.NewReplacer("108031", "208031", "107986", "207986").Replace(listingHTML)
+	for _, tc := range []struct {
+		name, path string
+		want       int
+	}{
+		{"shoots", "/channel/some-channel", 4},
+		{"direct page", "/tag/some-tag", 4},
+		{"series", "/series/test-series", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			details := map[string]int{}
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasPrefix(r.URL.Path, "/shoot/"):
+					mu.Lock()
+					details[r.URL.Path]++
+					mu.Unlock()
+					_, _ = fmt.Fprint(w, detailHTML)
+				case strings.HasPrefix(r.URL.Path, "/series/"):
+					_, _ = fmt.Fprint(w, seriesHTML)
+				case r.URL.Query().Get("page") == "" || r.URL.Query().Get("page") == "1":
+					_, _ = fmt.Fprint(w, listingHTML)
+				case r.URL.Query().Get("page") == "2":
+					_, _ = fmt.Fprint(w, page2)
+				default:
+					_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+				}
+			}))
+			defer ts.Close()
+
+			s := &Scraper{client: ts.Client()}
+			first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+				return s.ListScenes(context.Background(), ts.URL+tc.path, o)
+			}, scraper.ListOpts{Workers: 1})
+			if len(first) != tc.want {
+				t.Fatalf("first run emitted %d scenes, want %d", len(first), tc.want)
+			}
+			total := 0
+			for _, n := range details {
+				total += n
+			}
+			// Run 1 fetches everything, run 2 nothing, run 3 everything but the
+			// known scene (page-mode runs also stop after the known card's page).
+			want := 2*len(first) - 1
+			if tc.want == 4 {
+				want = len(first) + 1
+			}
+			if total != want {
+				t.Errorf("detail requests = %d (%v), want %d", total, details, want)
+			}
+			if n := details["/shoot/"+first[0].ID]; n != 1 {
+				t.Errorf("known scene's detail requested %d times, want 1", n)
+			}
+		})
 	}
 }

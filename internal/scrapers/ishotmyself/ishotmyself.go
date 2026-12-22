@@ -107,20 +107,25 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			totalSent = true
 		}
 
+		stored := false
 		for _, scene := range scenes {
-			if opts.KnownIDs[scene.ID] {
-				scraper.Debugf(1, "ishotmyself: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(scene.SiteID, scene.ID) {
+				stored = true
+				continue
 			}
 			select {
 			case out <- scraper.Scene(scene):
 			case <-ctx.Done():
 				return
 			}
+		}
+		if stored {
+			scraper.Debugf(1, "ishotmyself: page held known scenes, stopping early")
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 	}
 }

@@ -210,21 +210,32 @@ func (s *Scraper) scrapeHTMLPage(ctx context.Context, pageURL string, opts scrap
 		}
 	}
 
+	s.queuePage(ctx, items, opts, out, work)
+}
+
+// queuePage skips stored cards, queues the rest and reports whether the page
+// held any stored card; StoppedEarly is sent once after the whole page is queued.
+func (s *Scraper) queuePage(ctx context.Context, items []workItem, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- workItem) (known, ok bool) {
 	for _, item := range items {
-		if opts.KnownIDs[item.id] {
-			scraper.Debugf(1, "dorcelclub: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(siteID, item.id) {
+			known = true
+			continue
 		}
 		select {
 		case work <- item:
 		case <-ctx.Done():
-			return
+			return known, false
 		}
 	}
+	if known {
+		scraper.Debugf(1, "dorcelclub: page held stored scenes, stopping")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+			return known, false
+		}
+	}
+	return known, true
 }
 
 func (s *Scraper) paginateAJAX(ctx context.Context, basePath, sorting string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- workItem, delay time.Duration) {
@@ -265,20 +276,8 @@ func (s *Scraper) paginateAJAX(ctx context.Context, basePath, sorting string, op
 			totalSent = true
 		}
 
-		for _, item := range items {
-			if opts.KnownIDs[item.id] {
-				scraper.Debugf(1, "dorcelclub: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
-			}
-			select {
-			case work <- item:
-			case <-ctx.Done():
-				return
-			}
+		if known, ok := s.queuePage(ctx, items, opts, out, work); known || !ok {
+			return
 		}
 
 		if !hasNext {

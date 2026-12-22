@@ -101,15 +101,20 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		items := parseProducts(pageBody)
+		stop := false
 		for _, item := range items {
-			if opts.KnownIDs[item.code] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, item.code)
-				sendResult(ctx, out, scraper.StoppedEarly())
-				return
+			if opts.Known(siteID, item.code) {
+				scraper.Debugf(1, "%s: hit known ID %s, stopping after this page", siteID, item.code)
+				stop = true
+				continue
 			}
 			if !sendResult(ctx, out, scraper.Scene(item.toScene(studioURL, s.base, pageURL, now))) {
 				return
 			}
+		}
+		if stop {
+			sendResult(ctx, out, scraper.StoppedEarly())
+			return
 		}
 	}
 }

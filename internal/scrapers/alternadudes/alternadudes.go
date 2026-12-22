@@ -17,6 +17,8 @@ import (
 	"github.com/Anastylosis/FSS/scraper"
 )
 
+const siteID = "alternadudes"
+
 type Scraper struct {
 	client *http.Client
 	// base is the site root used for *fetches*, a field so offline tests can
@@ -202,18 +204,26 @@ func (s *Scraper) produceModel(ctx context.Context, studioURL string, opts scrap
 		}
 	}
 	seen := make(map[string]bool)
+	skipped := false
 	for _, e := range entries {
 		if seen[e.id] {
 			continue
 		}
 		seen[e.id] = true
-		if opts.KnownIDs[e.id] {
+		if opts.Known(siteID, e.id) {
+			skipped = true
 			continue
 		}
 		select {
 		case work <- e:
 		case <-ctx.Done():
 			return
+		}
+	}
+	if skipped {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }
@@ -262,9 +272,9 @@ func (s *Scraper) produceListing(ctx context.Context, base string, opts scraper.
 				continue
 			}
 			seen[e.id] = true
-			if opts.KnownIDs[e.id] {
+			if opts.Known(siteID, e.id) {
 				hitKnown = true
-				break
+				continue
 			}
 			select {
 			case work <- e:
@@ -277,7 +287,7 @@ func (s *Scraper) produceListing(ctx context.Context, base string, opts scraper.
 		}
 		if cancelled || hitKnown {
 			if hitKnown {
-				scraper.Debugf(1, "alternadudes: hit known ID, stopping early")
+				scraper.Debugf(1, "alternadudes: known ID on page %d, stopping after it", page)
 				select {
 				case out <- scraper.StoppedEarly():
 				case <-ctx.Done():
@@ -297,7 +307,7 @@ func (s *Scraper) processEntry(ctx context.Context, base, studioURL string, entr
 	now := time.Now().UTC()
 	scene := models.Scene{
 		ID:        entry.id,
-		SiteID:    "alternadudes",
+		SiteID:    siteID,
 		StudioURL: studioURL,
 		Title:     entry.title,
 		Thumbnail: entry.thumbnail,

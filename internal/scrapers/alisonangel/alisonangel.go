@@ -22,6 +22,8 @@ import (
 // still serves the public tour.
 const siteBase = "http://alisonangel.com"
 
+const siteID = "alisonangel"
+
 type Scraper struct {
 	client *http.Client
 	base   string
@@ -206,7 +208,19 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		enrichment[e.id] = e
 	}
 
-	allEps := s.discoverChain(ctx, homepageEps, opts, out)
+	// The homepage is one page: a stored card on it ends the walk after the
+	// page, so the chain behind it is not discovered.
+	allEps := homepageEps
+	homeKnown := false
+	for _, ep := range homepageEps {
+		if opts.Known(siteID, ep.id) {
+			homeKnown = true
+			break
+		}
+	}
+	if !homeKnown {
+		allEps = s.discoverChain(ctx, homepageEps, opts, out)
+	}
 
 	select {
 	case out <- scraper.Progress(len(allEps)):
@@ -242,15 +256,15 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}()
 	}
 
-	cancelled := false
-	for _, ep := range allEps {
-		if opts.KnownIDs[ep.id] {
+	cancelled, stopped := false, false
+	for i, ep := range allEps {
+		if opts.Known(siteID, ep.id) {
 			scraper.Debugf(1, "alisonangel: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
+			stopped = true
+			if i >= len(homepageEps) {
+				break
 			}
-			break
+			continue
 		}
 		select {
 		case work <- ep:
@@ -264,6 +278,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	close(work)
 	wg.Wait()
+	if stopped && !cancelled && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 // discoverChain walks the "next episode" chain from the homepage's last card.
@@ -343,7 +363,7 @@ func (s *Scraper) fetchScene(ctx context.Context, ep episode, studioURL string, 
 	now := time.Now().UTC()
 	scene := models.Scene{
 		ID:          ep.id,
-		SiteID:      "alisonangel",
+		SiteID:      siteID,
 		StudioURL:   studioURL,
 		URL:         url,
 		Title:       d.title,

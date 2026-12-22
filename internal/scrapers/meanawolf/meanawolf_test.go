@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -150,5 +151,59 @@ func TestListScenesEndToEnd(t *testing.T) {
 		if sc.Duration == 0 {
 			t.Errorf("scene %q has zero Duration — the detail RUNTIME was not parsed", sc.ID)
 		}
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	page2 := strings.NewReplacer("Convince-Him", "Older-One", "Nonutchallenge2", "Older-Two").Replace(listingFixture)
+	for _, tc := range []struct {
+		name, path string
+		want       int
+	}{
+		{"listing", "/updates/page_1.html", 4},
+		{"model page", "/models/MeanaWolf.html", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			details := map[string]int{}
+			var ts *httptest.Server
+			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasPrefix(r.URL.Path, "/scenes/"):
+					mu.Lock()
+					details[r.URL.Path]++
+					mu.Unlock()
+					_, _ = fmt.Fprint(w, detailFixture)
+				case strings.HasPrefix(r.URL.Path, "/models/"), strings.HasSuffix(r.URL.Path, "page_1.html"):
+					_, _ = fmt.Fprint(w, strings.ReplaceAll(listingFixture, "https://meanawolf.com", ts.URL))
+				case strings.HasSuffix(r.URL.Path, "page_2.html"):
+					_, _ = fmt.Fprint(w, strings.ReplaceAll(page2, "https://meanawolf.com", ts.URL))
+				default:
+					_, _ = fmt.Fprint(w, `<div class="none"></div>`)
+				}
+			}))
+			defer ts.Close()
+
+			s := New()
+			s.client = ts.Client()
+			s.base = ts.URL
+			first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+				return s.ListScenes(context.Background(), ts.URL+tc.path, o)
+			}, scraper.ListOpts{Workers: 1})
+			if len(first) != tc.want {
+				t.Fatalf("first run emitted %d scenes, want %d", len(first), tc.want)
+			}
+			total := 0
+			for _, n := range details {
+				total += n
+			}
+			// Run 1 fetches all, run 2 none, run 3 the rest of the known card's page.
+			if want := len(first) + 1; total != want {
+				t.Errorf("detail requests = %d (%v), want %d", total, details, want)
+			}
+			if n := details["/scenes/"+first[0].ID+"_vids.html"]; n != 1 {
+				t.Errorf("known scene's detail requested %d times, want 1", n)
+			}
+		})
 	}
 }

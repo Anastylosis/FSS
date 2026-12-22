@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -228,6 +229,49 @@ func TestListScenesKnownIDs(t *testing.T) {
 	}
 	if stopped != 1 {
 		t.Errorf("got %d stopped, want 1", stopped)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	html := homepageHTML(
+		videoBlock("143938", "New Scene", "https://cdn.example.com/1.jpg", "April 26, 2026", 22),
+		videoBlock("143700", "Mid Scene", "https://cdn.example.com/3.jpg", "April 12, 2026", 20),
+		videoBlock("143603", "Old Scene", "https://cdn.example.com/2.jpg", "April 05, 2026", 23),
+	)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, html)
+	}))
+	defer ts.Close()
+
+	s := New()
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/", o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Errorf("first run: %d scenes, want 3", len(first))
+	}
+}
+
+// A known card ahead of newer ones must not cut the listing short.
+func TestKnownFirstCardKeepsRest(t *testing.T) {
+	html := homepageHTML(
+		videoBlock("143938", "New Scene", "https://cdn.example.com/1.jpg", "April 26, 2026", 22),
+		videoBlock("143603", "Old Scene", "https://cdn.example.com/2.jpg", "April 05, 2026", 23),
+	)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, html)
+	}))
+	defer ts.Close()
+
+	ch, err := New().ListScenes(context.Background(), ts.URL+"/", scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "grandparentsx", ID: "143938"}: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, stopped := testutil.CollectScenesWithStop(t, ch)
+	if len(scenes) != 1 || scenes[0].ID != "143603" || !stopped {
+		t.Errorf("scenes = %d, stopped = %v, want only 143603 and a stop", len(scenes), stopped)
 	}
 }
 

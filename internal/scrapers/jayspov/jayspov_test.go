@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -190,6 +192,36 @@ func TestKnownIDEarlyStop(t *testing.T) {
 	// Only the first card (1791872) is enqueued before the known ID is hit.
 	if count != 1 {
 		t.Errorf("expected 1 scene before early stop, got %d", count)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	inner := newTestServer(t)
+	defer inner.Close()
+	var mu sync.Mutex
+	details := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "streaming-scene-video.html") {
+			mu.Lock()
+			details++
+			mu.Unlock()
+		}
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.client = ts.Client()
+	s.baseURL = ts.URL
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/jays-pov-updates.html", o)
+	}, scraper.ListOpts{Workers: 1})
+
+	// Run 1 fetches every detail, run 2 none, run 3 the page minus the stored scene.
+	mu.Lock()
+	defer mu.Unlock()
+	if want := len(first) + 1; details != want {
+		t.Errorf("detail requests = %d, want %d", details, want)
 	}
 }
 

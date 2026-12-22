@@ -136,31 +136,37 @@ func (s *Scraper) enqueueListing(ctx context.Context, opts scraper.ListOpts, out
 			scraper.Debugf(1, "footfetishdaily: page %d empty, stopping", page)
 			return
 		}
-		if !s.enqueue(ctx, scenes, opts, out, work) {
+		known, ok := s.enqueue(ctx, scenes, opts, work)
+		if !ok {
+			return
+		}
+		if known {
+			scraper.Debugf(1, "footfetishdaily: page %d held stored scenes, stopping", page)
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
 			return
 		}
 	}
 }
 
-// enqueue sends scenes to the work channel, honouring KnownIDs early-stop.
-// Returns false when the caller should stop paginating.
-func (s *Scraper) enqueue(ctx context.Context, scenes []listingScene, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listingScene) bool {
+// enqueue queues the page's new scenes and skips stored ones, so the page is
+// always finished. known reports a stored scene on the page; ok is false when
+// ctx ended.
+func (s *Scraper) enqueue(ctx context.Context, scenes []listingScene, opts scraper.ListOpts, work chan<- listingScene) (known, ok bool) {
 	for _, ls := range scenes {
-		if opts.KnownIDs[ls.id] {
-			scraper.Debugf(1, "footfetishdaily: hit known ID %s, stopping early", ls.id)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return false
+		if opts.Known(siteID, ls.id) {
+			known = true
+			continue
 		}
 		select {
 		case work <- ls:
 		case <-ctx.Done():
-			return false
+			return known, false
 		}
 	}
-	return true
+	return known, true
 }
 
 var (

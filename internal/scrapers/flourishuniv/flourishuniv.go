@@ -229,14 +229,20 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	for _, ep := range eps {
-		if opts.KnownIDs[ep.slug] {
-			scraper.Debugf(1, "flourishuniv: hit known ID, stopping early")
+	// One flat listing: stored episodes are filtered out, not a stop point.
+	skipped := false
+	defer func() {
+		if skipped && ctx.Err() == nil {
 			select {
 			case out <- scraper.StoppedEarly():
 			case <-ctx.Done():
 			}
-			return
+		}
+	}()
+	for _, ep := range eps {
+		if opts.Known(siteID, ep.slug) {
+			skipped = true
+			continue
 		}
 
 		if !scraper.Pace(ctx, opts.Delay) {

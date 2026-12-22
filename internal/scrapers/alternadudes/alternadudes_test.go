@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -188,8 +190,8 @@ func TestKnownIDs(t *testing.T) {
 	}
 
 	got, stopped := testutil.CollectScenesWithStop(t, ch)
-	if len(got) != 1 {
-		t.Fatalf("got %d scenes, want 1", len(got))
+	if len(got) != 2 {
+		t.Fatalf("got %d scenes, want 2 (the page is finished past the known card)", len(got))
 	}
 	if !stopped {
 		t.Error("expected StoppedEarly")
@@ -259,5 +261,75 @@ func TestPagination(t *testing.T) {
 	got := testutil.CollectScenes(t, ch)
 	if len(got) != 3 {
 		t.Fatalf("got %d scenes, want 3", len(got))
+	}
+}
+
+// roundTripServer serves a listing of two pages and a model page whose cards
+// each link to their own trailer page, and counts trailer requests per path.
+func roundTripServer(mu *sync.Mutex, trailerHits map[string]int) *httptest.Server {
+	card := func(id string) string {
+		return fmt.Sprintf(`<div class="item col-lg-4 col-md-4 col-12 padx"><div class="product-item"><div class="pi-img-wrapper">
+<a href="/trailers/T-%s.html"><img src="/content/contentthumbs/00/00/%s-1x.jpg" alt="Scene %s" class="img-fluid"></a></div></div></div>`, id, id, id)
+	}
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/trailers/"):
+			mu.Lock()
+			trailerHits[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailPage)
+		case r.URL.Path == "/models/M.html":
+			_, _ = fmt.Fprint(w, card("1")+card("2"))
+		case strings.Contains(r.URL.Path, "movies_2_d"):
+			_, _ = fmt.Fprint(w, `<a href="movies_2_d.html">2</a>`+card("3"))
+		case strings.Contains(r.URL.Path, "movies_"):
+		default:
+			_, _ = fmt.Fprint(w, `<a href="movies_2_d.html">2</a>`+card("1")+card("2"))
+		}
+	}))
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	for name, path := range map[string]string{"listing": "", "model": "/models/M.html"} {
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex
+			hits := map[string]int{}
+			ts := roundTripServer(&mu, hits)
+			defer ts.Close()
+
+			s := &Scraper{client: ts.Client(), base: ts.URL}
+			var runs int
+			first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+				mu.Lock()
+				runs++
+				if runs == 2 {
+					clear(hits)
+				}
+				mu.Unlock()
+				return s.ListScenes(context.Background(), ts.URL+path, o)
+			}, scraper.ListOpts{Workers: 1, Delay: time.Millisecond})
+			want := 3
+			if name == "model" {
+				want = 2
+			}
+			if len(first) != want {
+				t.Fatalf("first run emitted %d scenes, want %d", len(first), want)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			// Hits now cover runs 2 and 3: run 2 knew everything, run 3 all but one.
+			if len(hits) > want-1 {
+				t.Errorf("trailer pages requested after run 1: %v", hits)
+			}
+			for p, n := range hits {
+				if n > 1 {
+					t.Errorf("%s requested %d times over the two known runs", p, n)
+				}
+			}
+			if hits["/trailers/T-"+first[0].ID+".html"] != 0 {
+				t.Errorf("stored scene %s had its trailer requested", first[0].ID)
+			}
+		})
 	}
 }

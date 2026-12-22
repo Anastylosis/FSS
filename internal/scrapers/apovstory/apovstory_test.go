@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -449,5 +450,64 @@ func TestListScenesKnownIDs(t *testing.T) {
 	}
 	if len(scenes) != 1 || scenes[0].ID != "117" {
 		t.Errorf("got scenes %v, want [117]", scenes)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	for _, mode := range []string{"listing", "model"} {
+		t.Run(mode, func(t *testing.T) {
+			var mu sync.Mutex
+			var runs int
+			trailers := map[int]map[string]int{}
+			var ts *httptest.Server
+			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				p := r.URL.Path
+				switch {
+				case strings.Contains(p, "trailers/"):
+					mu.Lock()
+					if trailers[runs] == nil {
+						trailers[runs] = map[string]int{}
+					}
+					trailers[runs][p]++
+					mu.Unlock()
+					_, _ = w.Write([]byte(fixtureDetailPage))
+				case strings.Contains(p, "/models/"):
+					_, _ = fmt.Fprintf(w, fixtureModelPage, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL)
+				case strings.Contains(p, "page_1"):
+					_, _ = fmt.Fprintf(w, fixtureListPage, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL)
+				case strings.Contains(p, "page_2"):
+					page := fmt.Sprintf(fixtureListPage, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL)
+					_, _ = strings.NewReplacer(`"117"`, `"115"`, `"116"`, `"114"`,
+						"Making-a-Man-II", "Page-Two-A", "Another-Scene", "Page-Two-B").WriteString(w, page)
+				default:
+					_, _ = w.Write([]byte(`<html><body><h2><span>Latest Updates</span></h2><h2><span>Most Popular Updates</span></h2></body></html>`))
+				}
+			}))
+			defer ts.Close()
+
+			url, want := ts.URL, 4
+			if mode == "model" {
+				url, want = ts.URL+"/models/ReaganFoxx.html", 2
+			}
+			s := &Scraper{client: ts.Client(), siteBase: ts.URL}
+			first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+				mu.Lock()
+				runs++
+				mu.Unlock()
+				return s.ListScenes(context.Background(), url, o)
+			}, scraper.ListOpts{Workers: 1})
+			if len(first) != want {
+				t.Fatalf("first run emitted %d scenes, want %d", len(first), want)
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			if n := len(trailers[2]); n != 0 {
+				t.Errorf("all known: %d detail pages requested: %v", n, trailers[2])
+			}
+			if trailers[3][strings.TrimPrefix(first[0].URL, ts.URL)] != 0 {
+				t.Errorf("one known: stored scene %s had its detail page requested: %v", first[0].ID, trailers[3])
+			}
+		})
 	}
 }

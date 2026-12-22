@@ -3,9 +3,11 @@ package alisonangel
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -341,5 +343,48 @@ func TestListScenesOffSiteRedirectIsReported(t *testing.T) {
 	}
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "redirected off-site") {
 		t.Fatalf("errors = %v, want one off-site redirect error", errs)
+	}
+}
+
+func TestListScenesKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	var phase int
+	hits := map[int]map[string]int{}
+	inner := newTestServer([]int{5, 4, 3})
+	defer inner.Close()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		if hits[phase] == nil {
+			hits[phase] = map[string]int{}
+		}
+		hits[phase][r.URL.Path]++
+		mu.Unlock()
+		resp, err := inner.Client().Get(inner.URL + r.URL.Path)
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		defer func() { _ = resp.Body.Close() }()
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		phase++
+		mu.Unlock()
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}, scraper.ListOpts{})
+
+	mu.Lock()
+	defer mu.Unlock()
+	for path, n := range hits[2] {
+		if strings.HasPrefix(path, "/episode/") {
+			t.Errorf("all known: requested %s %d times", path, n)
+		}
+	}
+	if n := hits[3]["/episode/ep-"+first[0].ID+".html"]; n != 0 {
+		t.Errorf("one known: stored scene's detail requested %d times", n)
 	}
 }

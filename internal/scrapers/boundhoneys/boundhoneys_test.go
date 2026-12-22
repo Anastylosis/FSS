@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -211,4 +212,36 @@ func readFixture(t *testing.T, name string) []byte {
 		t.Fatalf("reading fixture %s: %v", name, err)
 	}
 	return b
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		details int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/bondage-video/") {
+			mu.Lock()
+			details++
+			mu.Unlock()
+			_, _ = w.Write(readFixture(t, "detail.html"))
+			return
+		}
+		_, _ = w.Write(readFixture(t, "listing.html"))
+	}))
+	defer srv.Close()
+
+	s := New()
+	s.base = srv.URL
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://boundhoneys.com/", o)
+	}, scraper.ListOpts{Workers: 1})
+
+	// The first run fetches every detail, the all-known run none, and the
+	// one-known run only the other scene.
+	mu.Lock()
+	defer mu.Unlock()
+	if want := len(first) + len(first) - 1; details != want {
+		t.Errorf("detail requests = %d, want %d", details, want)
+	}
 }

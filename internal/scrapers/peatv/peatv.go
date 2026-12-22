@@ -157,10 +157,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		hitKnown := false
 		cancelled := false
 		for _, item := range items {
-			if opts.KnownIDs[item.code] {
-				scraper.Debugf(1, "peatv: hit known ID %s, stopping early", item.code)
+			if opts.Known("peatv", item.code) {
+				scraper.Debugf(1, "peatv: known ID %s, stopping after this page", item.code)
 				hitKnown = true
-				break
+				continue
 			}
 			select {
 			case work <- item:
@@ -176,11 +176,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			break
 		}
 		if hitKnown {
-			if opts.KnownIDs != nil {
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
 			}
 			break
 		}

@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -232,6 +234,74 @@ func TestKnownIDsStopTheWalkEarly(t *testing.T) {
 	}
 	if *hits != 1 {
 		t.Errorf("listing pages fetched = %d, want 1 — the walk should stop on the known ID", *hits)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	pages := [][]string{
+		{card("147", "a", "A", "00:01:00"), card("146", "b", "B", "00:01:00")},
+		{card("145", "c", "C", "00:01:00"), card("144", "d", "D", "00:01:00")},
+	}
+	var mu sync.Mutex
+	details := map[string]int{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/all/video", func(w http.ResponseWriter, r *http.Request) {
+		page := 1
+		if p := r.URL.Query().Get("page"); p != "" {
+			_, _ = fmt.Sscanf(p, "%d", &page)
+		}
+		if page > len(pages) {
+			_, _ = fmt.Fprint(w, `<html><body>no results</body></html>`)
+			return
+		}
+		_, _ = fmt.Fprint(w, "<html><body>"+strings.Join(pages[page-1], "")+"</body></html>")
+	})
+	mux.HandleFunc("/v/", func(w http.ResponseWriter, r *http.Request) {
+		slug := strings.TrimPrefix(r.URL.Path, "/v/")
+		mu.Lock()
+		details[slug]++
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, detailPage("Title "+slug, "Desc", "2026-08-18T12:18:35+00:00",
+			[]string{"Emma"}, []string{"Footjobs"}, "00:09:16"))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	s := New(testCfg(srv.URL))
+	s.Client = srv.Client()
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), srv.URL+"/", o)
+	}, scraper.ListOpts{})
+	if len(first) != 4 {
+		t.Fatalf("first run: %d scenes, want 4", len(first))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	known := strings.TrimPrefix(first[0].URL, srv.URL+"/v/")
+	if details[known] != 1 {
+		t.Errorf("known scene %s requested %d times, want 1 (first run only)", known, details[known])
+	}
+}
+
+// A known card ahead of newer ones on its page must not cut the page short.
+func TestKnownFirstCardKeepsRestOfPage(t *testing.T) {
+	srv, hits := server(t, [][]string{
+		{card("147", "a", "A", "00:01:00"), card("146", "b", "B", "00:01:00")},
+		{card("145", "c", "C", "00:01:00")},
+	})
+	s := New(testCfg(srv.URL))
+	s.Client = srv.Client()
+
+	known := map[scraper.SceneKey]bool{{SiteID: "goddessfootdomination", ID: "147"}: true}
+	scenes, errs := collect(t, s, srv.URL+"/", scraper.ListOpts{KnownScenes: known})
+	if len(errs) != 0 {
+		t.Fatalf("errors: %v", errs)
+	}
+	if len(scenes) != 1 || scenes[0].ID != "146" {
+		t.Fatalf("scenes = %+v, want only 146", scenes)
+	}
+	if *hits != 1 {
+		t.Errorf("listing pages fetched = %d, want 1", *hits)
 	}
 }
 

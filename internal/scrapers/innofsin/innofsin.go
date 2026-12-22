@@ -294,18 +294,21 @@ func (s *siteScraper) fetchDetailsAndEmit(ctx context.Context, _ string, posts [
 		}()
 	}
 
+	stored := false
 	for _, post := range posts {
-		id := strconv.Itoa(post.ID)
-		if opts.KnownIDs[id] {
-			scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.id, id)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			break
+		if opts.Known(s.cfg.id, strconv.Itoa(post.ID)) {
+			stored = true
+			continue
 		}
 		select {
 		case work <- post:
+		case <-ctx.Done():
+		}
+	}
+	if stored {
+		scraper.Debugf(1, "%s: skipped known posts, stopping early", s.cfg.id)
+		select {
+		case out <- scraper.StoppedEarly():
 		case <-ctx.Done():
 		}
 	}

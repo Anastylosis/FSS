@@ -117,19 +117,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	go func() {
 		defer close(work)
+		sawKnown := false
 		for _, slug := range slugs {
-			if opts.KnownIDs[slug] {
-				scraper.Debugf(1, "pissplay: hit known ID %s, stopping early", slug)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, slug) {
+				sawKnown = true
+				continue
 			}
 			select {
 			case work <- slug:
 			case <-ctx.Done():
 				return
+			}
+		}
+		if sawKnown {
+			scraper.Debugf(1, "pissplay: known scenes skipped, stopping early")
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
 			}
 		}
 	}()

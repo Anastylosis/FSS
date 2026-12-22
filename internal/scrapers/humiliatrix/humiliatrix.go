@@ -96,16 +96,20 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	if !send(ctx, out, scraper.Progress(len(scenes))) {
 		return
 	}
-	// The page runs newest-first, so the first known id ends the run.
+	// The whole catalogue is one page: skip stored updates, then report the stop.
+	known := false
 	for _, sc := range scenes {
-		if opts.KnownIDs[sc.ID] {
-			scraper.Debugf(1, "%s: hit known ID, stopping early", siteID)
-			send(ctx, out, scraper.StoppedEarly())
-			return
+		if opts.Known(sc.SiteID, sc.ID) {
+			known = true
+			continue
 		}
 		if !send(ctx, out, scraper.Scene(sc)) {
 			return
 		}
+	}
+	if known {
+		scraper.Debugf(1, "%s: skipped known updates, stopping early", siteID)
+		send(ctx, out, scraper.StoppedEarly())
 	}
 }
 

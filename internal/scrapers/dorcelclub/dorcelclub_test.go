@@ -7,7 +7,9 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -493,6 +495,8 @@ func TestRunPornstarKnownIDs(t *testing.T) {
 			_, _ = fmt.Fprint(w, listingPage([]string{card1, card2, card3}, false))
 		case "/en/scene/201/first-scene":
 			_, _ = fmt.Fprint(w, detailPage("January 01, 2026", "10", "00", "First.", "", "", "", nil))
+		case "/en/scene/203/third-scene":
+			_, _ = fmt.Fprint(w, detailPage("January 03, 2026", "10", "00", "Third.", "", "", "", nil))
 		default:
 			http.NotFound(w, r)
 		}
@@ -523,11 +527,13 @@ func TestRunPornstarKnownIDs(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(scenes) != 1 {
-		t.Fatalf("got %d scenes, want 1", len(scenes))
+	if len(scenes) != 2 {
+		t.Fatalf("got %d scenes, want 2 (the page is finished past the known card)", len(scenes))
 	}
-	if scenes[0].ID != "201" {
-		t.Errorf("scene ID = %q, want %q", scenes[0].ID, "201")
+	ids := []string{scenes[0].ID, scenes[1].ID}
+	sort.Strings(ids)
+	if ids[0] != "201" || ids[1] != "203" {
+		t.Errorf("scene IDs = %v, want [201 203]", ids)
 	}
 }
 
@@ -611,5 +617,69 @@ func TestLanguagesAdvertisesEnglishFirst(t *testing.T) {
 		if tag, err := scraper.NormalizeLanguage(l); err != nil || tag != l {
 			t.Errorf("Languages() entry %q is not a normalized tag", l)
 		}
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	cards := map[string]string{}
+	for _, id := range []string{"301", "302", "303"} {
+		cards[id] = sceneCardHTML(id, "s"+id, "Scene "+id, "https://cdn.example.com/t.jpg", []string{"Alice"})
+	}
+	for _, mode := range []string{"pornstar", "ajax"} {
+		t.Run(mode, func(t *testing.T) {
+			var mu sync.Mutex
+			details := map[string]int{}
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/en/":
+					w.WriteHeader(http.StatusOK)
+				case r.URL.Path == "/en/pornstar/alice":
+					_, _ = fmt.Fprint(w, listingPage([]string{cards["301"], cards["302"], cards["303"]}, false))
+				case r.URL.Path == "/scene/list/more/":
+					if r.URL.Query().Get("page") == "1" {
+						_, _ = fmt.Fprint(w, listingPage([]string{cards["301"], cards["302"]}, true))
+					} else {
+						_, _ = fmt.Fprint(w, listingPage([]string{cards["303"]}, false))
+					}
+				case strings.HasPrefix(r.URL.Path, "/en/scene/"):
+					mu.Lock()
+					details[r.URL.Path]++
+					mu.Unlock()
+					_, _ = fmt.Fprint(w, detailPage("January 01, 2026", "10", "00", "D.", "", "", "", nil))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer ts.Close()
+
+			jar, _ := cookiejar.New(nil)
+			c := ts.Client()
+			c.Jar = jar
+			c.Transport = &redirectTransport{base: c.Transport, tsURL: ts.URL, targetURL: siteBase}
+			s := &Scraper{client: c, base: ts.URL}
+			studio := ts.URL
+			if mode == "pornstar" {
+				studio = ts.URL + "/en/pornstar/alice"
+			}
+			run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+				return s.ListScenes(context.Background(), studio, o)
+			}
+			first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 1})
+			if len(first) != 3 {
+				t.Fatalf("first run: %d scenes, want 3", len(first))
+			}
+			mu.Lock()
+			clear(details)
+			mu.Unlock()
+			known := first[0].ID
+			ch, _ := run(scraper.ListOpts{Workers: 1, KnownScenes: map[scraper.SceneKey]bool{{SiteID: siteID, ID: known}: true}})
+			for range ch {
+			}
+			for path := range details {
+				if strings.Contains(path, "/scene/"+known+"/") {
+					t.Errorf("detail requested for known scene: %s", path)
+				}
+			}
+		})
 	}
 }

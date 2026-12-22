@@ -98,19 +98,24 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 
 	now := time.Now().UTC()
+	skipped := false
 	for _, it := range items {
-		if opts.KnownIDs[it.id] {
-			scraper.Debugf(1, "alsangels: hit known ID %s, stopping early", it.id)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(siteID, it.id) {
+			scraper.Debugf(1, "alsangels: known ID %s, stopping after the page", it.id)
+			skipped = true
+			continue
 		}
 		select {
 		case out <- scraper.Scene(s.toScene(it, studioURL, now)):
 		case <-ctx.Done():
 			return
+		}
+	}
+
+	if skipped {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

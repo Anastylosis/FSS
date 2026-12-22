@@ -187,9 +187,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 // walkListing pages the REST listing newest-first, keeping the videos that pass
-// the filters. It returns early once a stored id shows up, which is sound here
+// the filters. It ends after the page a stored id shows up on, which is sound here
 // because the endpoint is explicitly date-ordered.
 func (s *Scraper) walkListing(ctx context.Context, base string, catID, videosID int, only map[string]bool, opts scraper.ListOpts, out chan<- scraper.SceneResult) (items []listItem, stoppedEarly, failed bool) {
+	known := false
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
 			return items, false, false
@@ -221,11 +222,15 @@ func (s *Scraper) walkListing(ctx context.Context, base string, catID, videosID 
 			if only != nil && !only[it.slug()] {
 				continue
 			}
-			if opts.KnownIDs[it.id()] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, it.id())
-				return items, true, false
+			if opts.Known(siteID, it.id()) {
+				known = true
+				continue
 			}
 			items = append(items, it)
+		}
+		if known {
+			scraper.Debugf(1, "%s: known scene on page %d, stopping early", siteID, page)
+			return items, true, false
 		}
 
 		if len(batch) < pageSize {

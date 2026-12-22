@@ -197,9 +197,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 			seen[item.id] = true
 			fresh++
-			if opts.KnownIDs[item.id] {
+			if opts.Known("gasm", item.id) {
 				hitKnown = true
-				break
+				continue
 			}
 			select {
 			case work <- item:
@@ -211,8 +211,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 		}
 		if cancelled || hitKnown {
-			if hitKnown {
-				scraper.Debugf(1, "gasm: hit known ID, stopping early")
+			if hitKnown && !cancelled {
+				scraper.Debugf(1, "gasm: page %d held stored scenes, stopping", page)
 				select {
 				case out <- scraper.StoppedEarly():
 				case <-ctx.Done():

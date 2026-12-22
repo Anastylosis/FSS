@@ -317,11 +317,34 @@ func TestKnownIDStopsTheWalkEarly(t *testing.T) {
 	if !stopped {
 		t.Error("StoppedEarly was not reported")
 	}
-	if len(scenes) != 2 {
-		t.Fatalf("got %d scenes, want the 2 before the known id", len(scenes))
+	// 1003 follows the known 1002 on the same page and is still scraped.
+	if len(scenes) != 3 {
+		t.Fatalf("got %d scenes, want 1000, 1001 and 1003", len(scenes))
+	}
+	if site.count("/movie/1002") != 0 {
+		t.Error("the stored scene's detail page was requested")
 	}
 	if site.count("/listpages/all_2") != 0 {
-		t.Error("the walk continued past the known id")
+		t.Error("the walk continued past the page holding the known id")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	site := catalogueServer(t, 3, 4)
+	defer site.Close()
+
+	s := newTestScraper(site.Server)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://www.heyzo.com/", o)
+	}, scraper.ListOpts{Workers: 2})
+	if len(first) != 12 {
+		t.Fatalf("first run: %d scenes, want 12", len(first))
+	}
+	// Run 1 fetches each detail once; the later runs may only add the
+	// unknown ones of page 1 (run 3), never a known scene again.
+	known := "/movie/" + first[0].ID
+	if n := site.count(known); n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1 (first run only)", n)
 	}
 }
 

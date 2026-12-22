@@ -171,19 +171,26 @@ func (s *siteScraper) scrapeSitemap(ctx context.Context, opts scraper.ListOpts, 
 		return
 	}
 
+	filtered := false
+	// The sitemap is one flat index, so stored scenes are filtered out of it
+	// rather than ending the walk.
+	defer func() {
+		if filtered && ctx.Err() == nil {
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+		}
+	}()
 	for _, m := range matches {
 		if ctx.Err() != nil {
 			return
 		}
 
 		id := m[2]
-		if opts.KnownIDs[id] {
-			scraper.Debugf(1, "%s: hit known ID, stopping early", s.config.SiteID)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(s.config.SiteID, id) {
+			filtered = true
+			continue
 		}
 
 		item := workItem{
@@ -259,7 +266,7 @@ func (s *siteScraper) scrapeModelPage(ctx context.Context, pageURL string, opts 
 
 		hitKnown := false
 		for _, item := range fresh {
-			if opts.KnownIDs[item.id] {
+			if opts.Known(s.config.SiteID, item.id) {
 				hitKnown = true
 				continue
 			}

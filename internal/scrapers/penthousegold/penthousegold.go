@@ -115,22 +115,26 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	now := time.Now().UTC()
 	scenes := s.fetchDetails(ctx, refs, studioURL, opts, now)
 
+	sawKnown := false
 	for _, sc := range scenes {
 		if sc.ID == "" {
 			continue // failed detail fetch
 		}
-		if opts.KnownIDs[sc.ID] {
-			scraper.Debugf(1, "penthousegold: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known("penthousegold", sc.ID) {
+			sawKnown = true
+			continue
 		}
 		select {
 		case out <- scraper.Scene(sc):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if sawKnown {
+		scraper.Debugf(1, "penthousegold: known scenes skipped, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }
@@ -207,9 +211,8 @@ func (s *Scraper) fetchDetails(ctx context.Context, refs []sceneRef, studioURL s
 		if ctx.Err() != nil {
 			break
 		}
-		// Known IDs become lightweight stubs (no detail fetch) so the
-		// ordered early-stop in run() still fires.
-		if opts.KnownIDs[ref.id] {
+		// Stored scenes become stubs (no detail fetch); run() drops them.
+		if opts.Known("penthousegold", ref.id) {
 			results[i] = models.Scene{ID: ref.id, SiteID: "penthousegold"}
 			continue
 		}

@@ -184,6 +184,7 @@ func (s *Scraper) listingURL(page int) string {
 func (s *Scraper) collectListing(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) (items []listItem, stoppedEarly bool) {
 	seen := make(map[string]bool)
 	sentTotal := false
+	known := false
 
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
@@ -234,12 +235,16 @@ func (s *Scraper) collectListing(ctx context.Context, opts scraper.ListOpts, out
 				continue
 			}
 			seen[it.id] = true
-			if opts.KnownIDs[it.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, it.id)
-				return items, true
+			if opts.Known(s.cfg.SiteID, it.id) {
+				known = true
+				continue
 			}
 			fresh++
 			items = append(items, it)
+		}
+		if known {
+			scraper.Debugf(1, "%s: known scene on page %d, stopping early", s.cfg.SiteID, page)
+			return items, true
 		}
 
 		// Past the last page the guest listing clamps to it rather than 404ing,

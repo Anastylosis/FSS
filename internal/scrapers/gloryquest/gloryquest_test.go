@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -320,8 +321,8 @@ func TestListScenesKnownIDs(t *testing.T) {
 			_, _ = fmt.Fprint(w, listingPageHTML(codes))
 		case "/item.php":
 			switch r.URL.Query().Get("id") {
-			case "GVH-801":
-				_, _ = fmt.Fprint(w, detailPageHTML("GVH-801", "Title One", "", "2025年12月9日", "90分", "2,980円(+税)", "", "", "", ""))
+			case "GVH-801", "GVH-803":
+				_, _ = fmt.Fprint(w, detailPageHTML(r.URL.Query().Get("id"), "Title", "", "2025年12月9日", "90分", "2,980円(+税)", "", "", "", ""))
 			default:
 				http.NotFound(w, r)
 			}
@@ -343,11 +344,47 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stopped {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(scenes) != 1 {
-		t.Errorf("got %d scenes, want 1", len(scenes))
+	// GVH-803 follows the known card on the same page and must still be scraped.
+	if len(scenes) != 2 {
+		t.Errorf("got %d scenes, want 2", len(scenes))
 	}
-	if len(scenes) > 0 && scenes[0].ID != "GVH-801" {
-		t.Errorf("scene ID = %q, want %q", scenes[0].ID, "GVH-801")
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search.php":
+			_, _ = fmt.Fprint(w, listingPageHTML([]string{"GVH-801", "GVH-802", "GVH-803"}))
+		case "/item.php":
+			id := r.URL.Query().Get("id")
+			mu.Lock()
+			details[id]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailPageHTML(id, "Title "+id, "", "2025年12月9日", "90分", "2,980円(+税)", "", "", "", ""))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/search.php?KeyWord=", o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(first))
+	}
+	// Run 1 fetches all three, run 2 none, run 3 the two not known.
+	mu.Lock()
+	defer mu.Unlock()
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	if total != 5 || details[first[0].ID] != 1 {
+		t.Errorf("detail requests = %v, want 5 in total and the known scene %s once", details, first[0].ID)
 	}
 }
 

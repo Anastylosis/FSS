@@ -168,23 +168,29 @@ func (s *Scraper) enqueuePages(ctx context.Context, base, listingURL string, opt
 			sentProgress = true
 		}
 
+		stored := false
 		for _, item := range items {
 			if item.url == "" {
 				item.url = base + "/title/" + strings.ToLower(strings.ReplaceAll(item.sku, "-", "")) + "/"
 			}
-			if opts.KnownIDs[item.sku] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, item.sku)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, item.sku) {
+				stored = true
+				continue
 			}
 			select {
 			case work <- item:
 			case <-ctx.Done():
 				return
 			}
+		}
+
+		if stored {
+			scraper.Debugf(1, "%s: page %d held known scenes, stopping early", siteID, page)
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 
 		if !hasNextPage(body, page) {

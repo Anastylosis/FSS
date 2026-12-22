@@ -167,23 +167,29 @@ func (s *Scraper) enqueueModelPage(ctx context.Context, modelURL string, opts sc
 	s.enqueue(ctx, scenes, opts, out, work)
 }
 
-// enqueue sends scenes to the work channel, honouring KnownIDs early-stop.
-// Returns false when the caller should stop paginating.
+// enqueue sends the page's unstored scenes to the work channel. A stored scene
+// is skipped but the page is finished; it then reports StoppedEarly and
+// returns false, as it does when ctx ends, so the caller stops paginating.
 func (s *Scraper) enqueue(ctx context.Context, scenes []listingScene, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listingScene) bool {
+	known := false
 	for _, ls := range scenes {
-		if opts.KnownIDs[ls.slug] {
-			scraper.Debugf(1, "meanawolf: hit known ID %s, stopping early", ls.slug)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return false
+		if opts.Known(siteID, ls.slug) {
+			known = true
+			continue
 		}
 		select {
 		case work <- ls:
 		case <-ctx.Done():
 			return false
 		}
+	}
+	if known {
+		scraper.Debugf(1, "meanawolf: known scene, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+		return false
 	}
 	return true
 }

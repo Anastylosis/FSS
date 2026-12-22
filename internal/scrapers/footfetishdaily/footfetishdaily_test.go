@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -202,6 +203,59 @@ func TestListScenesEndToEnd(t *testing.T) {
 		}
 		if sc.Title == "" {
 			t.Errorf("scene %q has empty Title", sc.ID)
+		}
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	const page2 = `<h2><a href="/update/900/Third_Scene">Third Scene</a></h2>`
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/videos/1":
+			_, _ = fmt.Fprint(w, listingFixture)
+		case r.URL.Path == "/videos/2":
+			_, _ = fmt.Fprint(w, page2)
+		case strings.HasPrefix(r.URL.Path, "/videos/"):
+			_, _ = fmt.Fprint(w, `<div class="container"></div>`)
+		case strings.HasPrefix(r.URL.Path, "/update/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailFixture)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.client = ts.Client()
+	s.base = ts.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/videos/1", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 2})
+	if len(first) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(first))
+	}
+	mu.Lock()
+	clear(details)
+	mu.Unlock()
+	ch, _ := run(scraper.ListOpts{Workers: 2, KnownScenes: map[scraper.SceneKey]bool{{SiteID: siteID, ID: "788"}: true}})
+	got := map[string]bool{}
+	for r := range ch {
+		if r.Kind == scraper.KindScene {
+			got[r.Scene.ID] = true
+		}
+	}
+	if !got["5656"] || got["788"] || got["900"] {
+		t.Errorf("scenes = %v, want only 5656 (rest of the page, then stop)", got)
+	}
+	for path := range details {
+		if strings.Contains(path, "/788/") {
+			t.Errorf("detail requested for known scene: %s", path)
 		}
 	}
 }
