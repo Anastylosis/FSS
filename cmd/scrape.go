@@ -717,7 +717,7 @@ func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, s
 		// SiteIDs a new scene could be taken for a stored one from another site.
 		if sites > 1 {
 			opts.KnownIDs = nil
-			scrapeWarn(ctx, errOf(ctx), levelNotice, "multi_site", fmt.Sprintf("  note: stored scenes span %d sites; unless the scraper tells sites apart, walking the whole listing instead of stopping at stored IDs\n", sites))
+			scrapeWarn(ctx, errOf(ctx), levelNotice, "multi_site", fmt.Sprintf("  note: stored scenes span %d sites; stored scenes are matched by site and ID\n", sites))
 		}
 		if retry > 0 {
 			scrapeWarn(ctx, errOf(ctx), levelNotice, "detail_retry", fmt.Sprintf("  note: retrying %d scene(s) stored without their detail page\n", retry))

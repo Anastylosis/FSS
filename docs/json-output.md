@@ -712,7 +712,7 @@ Targets dropped by `--stale` are not reported as lines.
 | `fetch_error` | warn | A page failed during the traversal; one line per failure |
 | `incomplete_traversal` | warn | Fetch errors cost scenes, so `--full`/`--refresh` will not drop or soft-delete |
 | `zero_scenes`, `coverage_collapse`, `all_new`, `field_churn` | warn | A save guard fired; same names as `refusalReason` |
-| `multi_site` | notice | Stored scenes span several sites, so the incremental early stop is off unless the scraper tells sites apart |
+| `multi_site` | notice | Stored scenes span several sites; stored scenes are matched by site and ID, not by ID alone |
 | `detail_retry` | notice | An incremental run is fetching again scenes stored without their detail page (within 30 days of `firstSeenAt`) |
 | `url_fallthrough` | warn | The URL has a path the scraper does not recognise; it scraped the whole catalogue |
 | `pacing` | notice | `--delay` spaces the whole run, not each worker (once per process) |
