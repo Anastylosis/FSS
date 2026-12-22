@@ -449,3 +449,13 @@ func TestUnreadableDateIsReportedOnce(t *testing.T) {
 		})
 	}
 }
+
+// "04 Dec 2026" is what the listing printed on 2026-12-08.
+func TestParseDateForms(t *testing.T) {
+	want := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
+	for _, raw := range []string{"December 4th, 2026", "Dec 4, 2026", "04 Dec 2026", "4 Dec 2026"} {
+		if got := parseDate(raw); !got.Equal(want) {
+			t.Errorf("parseDate(%q) = %v", raw, got)
+		}
+	}
+}
