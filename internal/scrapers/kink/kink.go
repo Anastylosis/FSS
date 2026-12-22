@@ -3,6 +3,7 @@ package kink
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -148,6 +149,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		if len(entries) == 0 {
+			if page == 1 && lc.unfiltered() {
+				select {
+				case out <- scraper.Error(scraper.ParseError(pageURL, errors.New("page 1 of the full catalogue listing has no shoots"))):
+				case <-ctx.Done():
+				}
+			}
 			break
 		}
 
@@ -320,6 +327,12 @@ func resolveListingConfig(rawURL string) listingConfig {
 	return listingConfig{mode: modeShootsAPI, baseURL: base + "/shoots?sort=published"}
 }
 
+// unfiltered reports the plain /shoots catalogue, the only listing that is
+// never legitimately empty; channel, model and tag pages can be.
+func (lc listingConfig) unfiltered() bool {
+	return lc.mode == modeShootsAPI && strings.HasSuffix(lc.baseURL, "/shoots?sort=published")
+}
+
 func (lc listingConfig) pageURL(page int) string {
 	switch lc.mode {
 	case modeDirectPage:
@@ -333,11 +346,11 @@ func (lc listingConfig) pageURL(page int) string {
 }
 
 var (
-	shootCardRe = lazyre.New(`(?s)<div class="card shoot-thumbnail[^"]*">.*?</div>\s*</div>\s*</div>`)
+	shootCardRe = lazyre.New(`(?s)<div\b[^>]*\bclass="card shoot-thumbnail[^"]*"[^>]*>.*?</div>\s*</div>\s*</div>`)
 	shootLinkRe = lazyre.New(`href="/shoot/(\d+)"`)
 	titleAttrRe = lazyre.New(`title="([^"]+)"[^>]*class="d-block overflow-hidden text-elipsis h5"`)
 	titleTextRe = lazyre.New(`class="d-block overflow-hidden text-elipsis h5">\s*([^<]+?)\s*</a>`)
-	imgSrcRe    = lazyre.New(`data-src="([^"]+)"[^>]*alt="Video shoot"`)
+	imgSrcRe    = lazyre.New(`<img\b[^>]*\bdata-src="([^"]+)"`)
 	trailerRe   = lazyre.New(`data-trailer-url="([^"]+)"`)
 	modelLnkRe  = lazyre.New(`href="/model/\d+/[^"]*"[^>]*>([^<]+)</a>`)
 	channelRe   = lazyre.New(`href="/channel/([^"]+)"[^>]*class="channel-tag[^"]*">\s*<small>\s*([^<]+?)\s*</small>`)
@@ -407,6 +420,10 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL, listBase string) ([
 		}
 
 		entries = append(entries, e)
+	}
+
+	if len(entries) == 0 && shootLinkRe.Match(body) {
+		return nil, 0, scraper.ParseError(pageURL, errors.New("page links to shoots but no shoot card matched; markup changed"))
 	}
 
 	return entries, totalPages, nil
