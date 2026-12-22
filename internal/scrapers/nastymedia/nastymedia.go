@@ -109,6 +109,7 @@ type cardScene struct {
 	header  string // item1 — usually a date header or short title
 	desc    string // item3 — usually the scene description / long title
 	rawDate string
+	badDate string // date-shaped header text that no layout read
 	dateOK  bool
 	date    time.Time
 }
@@ -169,6 +170,8 @@ func parseCards(body []byte, baseURL string) []cardScene {
 					sc.rawDate = sc.header
 					sc.date = d
 					sc.dateOK = true
+				} else {
+					sc.badDate = dm[0]
 				}
 			}
 		}
@@ -248,6 +251,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		case out <- scraper.Scene(s.toScene(c, studioURL, now)):
 		case <-ctx.Done():
 			return
+		}
+		if c.badDate != "" {
+			select {
+			case out <- scraper.Error(scraper.ParseError(c.url, fmt.Errorf("unreadable date %q", c.badDate))):
+			case <-ctx.Done():
+				return
+			}
 		}
 	}
 

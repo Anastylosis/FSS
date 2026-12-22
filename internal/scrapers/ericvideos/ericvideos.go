@@ -94,8 +94,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
+	// No page is known to be newest-first, so stored cards are skipped and the
+	// walk is never cut short; a run with nothing new skips the actor walk.
+	fresh := cards[:0:0]
+	for _, c := range cards {
+		if !opts.Known(siteID, c.id) {
+			fresh = append(fresh, c)
+		}
+	}
+	skipped := len(fresh) < len(cards)
+	cards = fresh
+
 	// Scenes without cast are still delivered; the errors mark them incomplete.
-	cast, castErrs := s.castByVideo(ctx, opts)
+	var cast map[string][]string
+	var castErrs []error
+	if len(cards) > 0 {
+		cast, castErrs = s.castByVideo(ctx, opts)
+	}
 	for _, e := range castErrs {
 		if !send(ctx, out, scraper.Error(e)) {
 			return
@@ -121,6 +136,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if !send(ctx, out, scraper.Scene(scene)) {
 			return
 		}
+	}
+	if skipped {
+		send(ctx, out, scraper.StoppedEarly())
 	}
 }
 

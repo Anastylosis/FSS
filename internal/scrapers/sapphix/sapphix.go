@@ -209,12 +209,14 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 			return scraper.PageResult{}, nil
 		}
 
-		scenes := s.fetchDetails(ctx, fresh, opts, now)
-		return scraper.PageResult{Scenes: scenes}, nil
+		scenes, detailErrs := s.fetchDetails(ctx, out, fresh, opts, now)
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs}, nil
 	})
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) []models.Scene {
+// fetchDetails keeps a scene whose detail failed when the listing gave it a
+// title (marked through the returned errors); otherwise it sends the error alone.
+func (s *Scraper) fetchDetails(ctx context.Context, out chan<- scraper.SceneResult, items []listItem, opts scraper.ListOpts, now time.Time) ([]models.Scene, map[string]error) {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -222,7 +224,11 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
 
 	results := make([]models.Scene, len(items))
-	var wg sync.WaitGroup
+	var (
+		wg         sync.WaitGroup
+		mu         sync.Mutex
+		detailErrs map[string]error
+	)
 	sem := make(chan struct{}, workers)
 
 	for i, it := range items {
@@ -252,6 +258,24 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			d, err := s.fetchDetail(ctx, s.base+"/movies/"+item.id+"/")
 			if err != nil {
 				scraper.Debugf(1, "%s: detail %s failed: %v (skipping)", s.cfg.SiteID, item.id, err)
+				if ctx.Err() != nil {
+					return
+				}
+				err = fmt.Errorf("%s: %w", s.base+"/movies/"+item.id+"/", err)
+				if item.title == "" {
+					select {
+					case out <- scraper.Error(err):
+					case <-ctx.Done():
+					}
+					return
+				}
+				mu.Lock()
+				if detailErrs == nil {
+					detailErrs = map[string]error{}
+				}
+				detailErrs[item.id] = err
+				mu.Unlock()
+				results[idx] = s.toScene(item, detailData{}, now)
 				return
 			}
 			results[idx] = s.toScene(item, d, now)
@@ -266,7 +290,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		}
 		scenes = append(scenes, sc)
 	}
-	return scenes
+	return scenes, detailErrs
 }
 
 func (s *Scraper) fetchDetail(ctx context.Context, rawURL string) (detailData, error) {

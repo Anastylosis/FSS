@@ -11,6 +11,7 @@ package penthousegold
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"net/http"
 	"strings"
@@ -113,7 +114,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 
 	now := time.Now().UTC()
-	scenes := s.fetchDetails(ctx, refs, studioURL, opts, now)
+	scenes := s.fetchDetails(ctx, refs, studioURL, opts, now, out)
 
 	sawKnown := false
 	for _, sc := range scenes {
@@ -196,7 +197,7 @@ func (s *Scraper) addRef(refs *[]sceneRef, seen map[string]bool, slug string) {
 	})
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, refs []sceneRef, studioURL string, opts scraper.ListOpts, now time.Time) []models.Scene {
+func (s *Scraper) fetchDetails(ctx context.Context, refs []sceneRef, studioURL string, opts scraper.ListOpts, now time.Time, out chan<- scraper.SceneResult) []models.Scene {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -233,6 +234,12 @@ func (s *Scraper) fetchDetails(ctx context.Context, refs []sceneRef, studioURL s
 			body, err := s.fetchPage(ctx, ref.url)
 			if err != nil {
 				scraper.Debugf(1, "penthousegold: detail %s failed: %v (skipping)", ref.id, err)
+				if ctx.Err() == nil {
+					select {
+					case out <- scraper.Error(fmt.Errorf("detail %s: %w", ref.id, err)):
+					case <-ctx.Done():
+					}
+				}
 				return
 			}
 			results[idx] = parseDetail(body, ref, studioURL, now)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -357,5 +358,46 @@ func TestModelPageShapes(t *testing.T) {
 				t.Errorf("unexpected errors: %d", errs)
 			}
 		})
+	}
+}
+
+// A scene whose publish date is unreadable is still emitted, unmarked, with
+// exactly one parse error; this holds on the listing walk and a model page.
+func TestUnreadableDateIsReported(t *testing.T) {
+	page := strings.Replace(listingPage, `"2026/04/01 08:00:00"`, `"soon"`, 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, page)
+	}))
+	defer ts.Close()
+
+	for _, studioURL := range []string{ts.URL + "/videos", ts.URL + "/models/jane"} {
+		s := New(SiteConfig{SiteID: "testsite", Domain: "test.com", StudioName: "Test Studio"})
+		s.client = ts.Client()
+		ch, err := s.ListScenes(context.Background(), studioURL, scraper.ListOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		scenes := 0
+		var errs []error
+		for r := range ch {
+			switch r.Kind {
+			case scraper.KindScene:
+				scenes++
+				if r.Scene.DetailMissing {
+					t.Errorf("%s: %s marked DetailMissing", studioURL, r.Scene.ID)
+				}
+				if r.Err != nil {
+					errs = append(errs, r.Err)
+				}
+			case scraper.KindError:
+				errs = append(errs, r.Err)
+			}
+		}
+		if scenes != 2 {
+			t.Errorf("%s: got %d scenes, want 2", studioURL, scenes)
+		}
+		if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+			t.Errorf("%s: errors = %v, want exactly one parse failure", studioURL, errs)
+		}
 	}
 }

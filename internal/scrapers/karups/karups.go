@@ -102,6 +102,7 @@ type listEntry struct {
 	title     string
 	thumbnail string
 	date      time.Time
+	badDate   string
 }
 
 func parseListingPage(body []byte) []listEntry {
@@ -113,13 +114,18 @@ func parseListingPage(body []byte) []listEntry {
 		if idMatch == nil {
 			continue
 		}
-		entries = append(entries, listEntry{
+		e := listEntry{
 			id:        idMatch[1],
 			url:       url,
 			title:     strings.TrimSpace(html.UnescapeString(string(m[3]))),
 			thumbnail: string(m[2]),
-			date:      parseDate(string(m[4])),
-		})
+		}
+		if raw := strings.TrimSpace(string(m[4])); raw != "" {
+			if e.date = parseDate(raw); e.date.IsZero() {
+				e.badDate = raw
+			}
+		}
+		entries = append(entries, e)
 	}
 	return entries
 }
@@ -274,6 +280,10 @@ func (s *Scraper) processEntry(ctx context.Context, studioURL string, now time.T
 	if err != nil {
 		return scene, fmt.Errorf("detail %s: %w", entry.url, err)
 	}
+	var dateErr error
+	if entry.badDate != "" {
+		dateErr = scraper.NonFatal(scraper.ParseError(entry.url, fmt.Errorf("unreadable date %q", entry.badDate)))
+	}
 
 	if m := modelsRe.FindSubmatch(body); m != nil {
 		for _, name := range modelNameRe.FindAllSubmatch(m[1], -1) {
@@ -284,7 +294,7 @@ func (s *Scraper) processEntry(ctx context.Context, studioURL string, now time.T
 		}
 	}
 
-	return scene, nil
+	return scene, dateErr
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {

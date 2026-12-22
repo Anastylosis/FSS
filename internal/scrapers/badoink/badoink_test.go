@@ -285,7 +285,7 @@ func TestCancelledDetailFetchContributesNoScene(t *testing.T) {
 	cancel() // cancelled before any goroutine runs
 
 	items := []listItem{{id: "a", url: "/vrpornvideo/a"}, {id: "b", url: "/vrpornvideo/b"}}
-	got := s.fetchDetails(ctx, items, scraper.ListOpts{Workers: 2}, time.Now().UTC())
+	got, _ := s.fetchDetails(ctx, items, scraper.ListOpts{Workers: 2}, time.Now().UTC())
 
 	// fetchDetails filters the zero-value slots itself, so a fully cancelled run
 	// yields nothing at all rather than a set of hollow scenes.
@@ -341,5 +341,57 @@ func TestKnownScenesRoundTripSkipsDetail(t *testing.T) {
 	}
 	if len(details) != 4 {
 		t.Errorf("one known: %d detail requests, want the other 4 on its page", len(details))
+	}
+}
+
+func TestFailedDetailMarksSceneAndReportsOnce(t *testing.T) {
+	listing := readFixture(t, "listing.html")
+	detail := readFixture(t, "detail.html")
+	var bad string
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/vrpornvideo/"):
+			if bad != "" && r.URL.Path == bad {
+				http.Error(w, "boom", http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write([]byte(detail))
+		case r.URL.Path == "/vrpornvideos":
+			_, _ = w.Write([]byte(listing))
+		default:
+			_, _ = w.Write([]byte("<html><body></body></html>"))
+		}
+	})
+	s, _ := newTestScraper(t, handler)
+	items := s.parseListing([]byte(listing))
+	if len(items) < 2 {
+		t.Fatalf("fixture has %d cards", len(items))
+	}
+	bad = items[0].url
+
+	ch, err := s.ListScenes(context.Background(), s.base, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, errs, missing int
+	for res := range ch {
+		switch res.Kind {
+		case scraper.KindScene:
+			scenes++
+			if res.Scene.DetailMissing {
+				missing++
+				if res.Scene.ID != items[0].id {
+					t.Errorf("marked scene %s, want %s", res.Scene.ID, items[0].id)
+				}
+			}
+			if res.Err != nil {
+				errs++
+			}
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != len(items) || missing != 1 || errs != 1 {
+		t.Errorf("scenes=%d missing=%d errs=%d, want %d/1/1", scenes, missing, errs, len(items))
 	}
 }

@@ -99,6 +99,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	if len(cards) == 0 {
 		return
 	}
+
+	// The listing is newest-first and the walk ended after the page holding a
+	// stored card, so everything past it is stored too.
+	fresh := cards[:0:0]
+	for _, c := range cards {
+		if !opts.Known(siteID, c.slug) {
+			fresh = append(fresh, c)
+		}
+	}
+	if len(fresh) < len(cards) {
+		defer s.send(ctx, out, scraper.StoppedEarly())
+	}
+	cards = fresh
+	if len(cards) == 0 {
+		return
+	}
+
 	s.send(ctx, out, scraper.Progress(len(cards)))
 
 	// Scenes without cast are still delivered; the errors mark them incomplete.
@@ -119,7 +136,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 }
 
-// walkListing pages through the catalogue until a page yields no cards.
+// walkListing pages through the catalogue until a page yields no cards or
+// holds a stored scene. Stored cards stay in the result for the caller to drop.
 func (s *Scraper) walkListing(ctx context.Context, opts scraper.ListOpts) ([]card, error) {
 	var cards []card
 	seen := map[string]bool{}
@@ -162,6 +180,12 @@ func (s *Scraper) walkListing(ctx context.Context, opts scraper.ListOpts) ([]car
 		// without this the walk never ends.
 		if fresh == 0 {
 			return cards, nil
+		}
+		// A stored scene ends the walk, after this page.
+		for _, c := range found {
+			if opts.Known(siteID, c.slug) {
+				return cards, nil
+			}
 		}
 	}
 }

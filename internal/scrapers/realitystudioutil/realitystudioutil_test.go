@@ -207,7 +207,10 @@ func TestDateLayouts(t *testing.T) {
 	}
 	for _, c := range cases {
 		row := []string{"", "fn", "title", c.raw, "0", "", ""}
-		scene := s.toScene("https://x.test", 1, row, now)
+		scene, bad := s.toScene("https://x.test", 1, row, now)
+		if bad != "" {
+			t.Errorf("date %q reported unreadable", c.raw)
+		}
 		if scene.Date.Year() != c.y || int(scene.Date.Month()) != c.m || scene.Date.Day() != c.d {
 			t.Errorf("date %q parsed to %v, want %04d-%02d-%02d", c.raw, scene.Date, c.y, c.m, c.d)
 		}
@@ -225,5 +228,38 @@ func TestMatchesURL(t *testing.T) {
 	}
 	if s.MatchesURL("https://example.com/") {
 		t.Error("unexpected match")
+	}
+}
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, `var ClipDatabase = [
+["scene-one","One","01-15-26","1","","",""],
+["scene-two","Two","13-45-26","1","","",""]
+];`)
+	}))
+	defer ts.Close()
+	s := New(SiteConfig{ID: "x", Studio: "X", SiteBase: ts.URL, MatchRe: regexp.MustCompile(`.*`)})
+	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs++
+			if scraper.Classify(r.Err) != scraper.FailureParse {
+				t.Errorf("error %v is not a parse failure", r.Err)
+			}
+		}
+	}
+	if scenes != 2 || errs != 1 {
+		t.Errorf("scenes = %d, errors = %d, want 2 and 1", scenes, errs)
 	}
 }

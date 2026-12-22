@@ -263,3 +263,51 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }
+
+func TestFailedDetailKeepsMarkedScene(t *testing.T) {
+	listing, detail := readFixture(t, "listing.html"), readFixture(t, "detail.html")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/movies/page-"):
+			_, _ = w.Write(listing)
+		case r.URL.Path == "/movies/got-boobs/":
+			http.NotFound(w, r)
+		default:
+			_, _ = w.Write(detail)
+		}
+	}))
+	defer srv.Close()
+	s := New(sites[0])
+	s.base = srv.URL
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ch, err := s.ListScenes(ctx, s.base, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes []models.Scene
+	var reported int
+	for r := range ch {
+		if r.Err != nil {
+			reported++
+		}
+		if r.Kind == scraper.KindScene {
+			scenes = append(scenes, r.Scene)
+		}
+	}
+	if len(scenes) != 3 {
+		t.Fatalf("got %d scenes, want 3", len(scenes))
+	}
+	if reported != 1 {
+		t.Errorf("errors = %d, want 1", reported)
+	}
+	for _, sc := range scenes {
+		if want := sc.ID == "got-boobs"; sc.DetailMissing != want {
+			t.Errorf("%s DetailMissing = %v, want %v", sc.ID, sc.DetailMissing, want)
+		}
+		if sc.ID == "got-boobs" && sc.Title == "" {
+			t.Error("kept scene lost its listing title")
+		}
+	}
+}

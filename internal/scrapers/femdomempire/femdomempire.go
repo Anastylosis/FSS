@@ -128,10 +128,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{}, nil
 		}
 
-		scenes := s.fetchDetails(ctx, items, opts, now)
+		scenes, detailErrs := s.fetchDetails(ctx, items, opts, now)
 		// No reliable total on the listing; report per-page progress so the
 		// loop keeps walking until an empty page (Done) ends it.
-		return scraper.PageResult{Scenes: scenes}, nil
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs}, nil
 	})
 }
 
@@ -208,7 +208,7 @@ func parseCard(card []byte) (listItem, bool) {
 	return it, true
 }
 
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) []models.Scene {
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) ([]models.Scene, map[string]error) {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -221,6 +221,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 	}
 
 	results := make([]enriched, len(items))
+	failed := make([]error, len(items))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 
@@ -251,6 +252,9 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			if err != nil {
 				scraper.Debugf(1, "femdomempire: detail %s failed: %v (using listing data)", item.id, err)
 				results[idx] = enriched{item: item}
+				if ctx.Err() == nil {
+					failed[idx] = fmt.Errorf("detail %s: %w", item.id, err)
+				}
 				return
 			}
 			results[idx] = enriched{item: item, detail: parseDetailPage(body)}
@@ -259,13 +263,20 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 	wg.Wait()
 
 	scenes := make([]models.Scene, 0, len(results))
-	for _, r := range results {
+	var detailErrs map[string]error
+	for i, r := range results {
 		if r.item.id == "" {
 			continue
 		}
 		scenes = append(scenes, toScene(s.base, r.item, r.detail, now))
+		if failed[i] != nil {
+			if detailErrs == nil {
+				detailErrs = map[string]error{}
+			}
+			detailErrs[r.item.id] = failed[i]
+		}
 	}
-	return scenes
+	return scenes, detailErrs
 }
 
 func parseDetailPage(body []byte) detailData {

@@ -325,3 +325,36 @@ func TestUnorderedSortEndsWithErrorOnEndlessStoredPages(t *testing.T) {
 		t.Errorf("%d page requests, want at most the cap of 15", got)
 	}
 }
+
+// An unreadable date reports once and keeps the scene complete and unmarked.
+func TestUnreadableDateIsReported(t *testing.T) {
+	var base string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/models/") {
+			_, _ = fmt.Fprint(w, buildVideoBlocks(base, []int{100, 200}))
+			return
+		}
+		page := fmt.Sprintf(detailPageTpl, 1)
+		if strings.Contains(r.URL.Path, "scene-200") {
+			page = strings.Replace(page, "05/01/2026", "13/45/2026", 1)
+		}
+		_, _ = fmt.Fprint(w, page)
+	}))
+	defer ts.Close()
+	base = ts.URL
+	cfg := testCfg
+	cfg.SiteBase = ts.URL
+
+	r := runWalk(t, ts.URL+"/tour_ts/models/x.html", cfg, scraper.ListOpts{})
+	if len(r.scenes) != 2 || len(r.errs) != 1 {
+		t.Fatalf("scenes=%d errs=%v, want 2 and 1", len(r.scenes), r.errs)
+	}
+	if scraper.Classify(r.errs[0]) != scraper.FailureParse {
+		t.Errorf("error %v is not a parse failure", r.errs[0])
+	}
+	for _, res := range r.scenes {
+		if res.Scene.DetailMissing || res.Scene.Description == "" {
+			t.Errorf("scene %s not complete and unmarked: %+v", res.Scene.ID, res.Scene)
+		}
+	}
+}

@@ -152,3 +152,49 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("known scene %s: detail requests %v, want the others only", first[0].ID, details)
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	listing := strings.Replace(fixture(t, "listing.html"), ">2026-10-26<", ">26th October<", 1)
+	listing = strings.ReplaceAll(listing, "/store/videos/new/p/2/", "/store/videos/new/p/x/")
+	detail := fixture(t, "detail.html")
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rewrite := func(s string) string { return strings.ReplaceAll(s, "https://www.mistress-iside.com", srv.URL) }
+		switch {
+		case r.URL.Path == "/en/store/videos/new/p/1/":
+			_, _ = w.Write([]byte(rewrite(listing)))
+		case strings.HasPrefix(r.URL.Path, "/en/store/videos/v/"):
+			_, _ = w.Write([]byte(rewrite(detail)))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	s := New(sites[0])
+	s.base = srv.URL
+	s.Client = srv.Client()
+
+	ch, _ := s.ListScenes(context.Background(), "https://www.mistress-iside.com/", scraper.ListOpts{})
+	scenes, dated := 0, 0
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if !r.Scene.Date.IsZero() {
+				dated++
+			}
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if scenes != 3 || dated != 2 {
+		t.Errorf("scenes=%d dated=%d, want 3 and 2", scenes, dated)
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Errorf("errors = %v, want one parse failure", errs)
+	}
+}

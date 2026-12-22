@@ -289,3 +289,50 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }
+
+func TestFailedDetailsAreReportedAndSceneDropped(t *testing.T) {
+	listing := readFixture(t, "listing_page1.html")
+	empty := readFixture(t, "listing_empty.html")
+	mux := http.NewServeMux()
+	mux.HandleFunc("/fr/content/list", func(w http.ResponseWriter, r *http.Request) {
+		if p := r.URL.Query().Get("page"); p == "" || p == "1" {
+			_, _ = fmt.Fprint(w, string(listing))
+			return
+		}
+		_, _ = fmt.Fprint(w, string(empty))
+	})
+	mux.HandleFunc("/fr/content/", func(w http.ResponseWriter, r *http.Request) {
+		switch id := strings.Split(strings.TrimPrefix(r.URL.Path, "/fr/content/"), "/")[0]; id {
+		case "6a3053774456cf816fbae3c0":
+			http.Error(w, "boom", http.StatusInternalServerError)
+		case "6a2bd3b767d8650a5c794717":
+			_, _ = fmt.Fprint(w, "<html><body>no json-ld</body></html>")
+		default:
+			_, _ = fmt.Fprintf(w, `<script type="application/ld+json">{"@graph":[{"@type":"VideoObject","name":"S %s"}]}</script>`, id)
+		}
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	s := New()
+	s.base = ts.URL
+
+	var scenes, parseErrs, otherErrs int
+	for _, r := range collect(t, s, scraper.ListOpts{Workers: 2}) {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked", r.Scene.ID)
+			}
+		case scraper.KindError:
+			if scraper.Classify(r.Err) == scraper.FailureParse {
+				parseErrs++
+			} else {
+				otherErrs++
+			}
+		}
+	}
+	if scenes != 3 || parseErrs != 1 || otherErrs != 1 {
+		t.Errorf("scenes=%d parseErrs=%d otherErrs=%d, want 3/1/1", scenes, parseErrs, otherErrs)
+	}
+}

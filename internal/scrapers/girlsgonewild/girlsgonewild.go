@@ -77,6 +77,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 type card struct {
 	id, url, title, thumb string
 	date                  time.Time
+	badDate               string
 	duration              int
 }
 
@@ -108,6 +109,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		last := lastPage(string(body), path)
 		scenes := make([]models.Scene, len(cards))
 		errs := make([]error, len(cards))
+		badDates := make([]string, len(cards))
 
 		var wg sync.WaitGroup
 		sem := make(chan struct{}, workers)
@@ -130,7 +132,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 					errs[i] = err
 					return
 				}
-				scenes[i] = toScene(c, string(detail), studioURL, now)
+				scenes[i], badDates[i] = toSceneRaw(c, string(detail), studioURL, now)
 			}()
 		}
 		wg.Wait()
@@ -139,7 +141,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				return scraper.PageResult{}, err
 			}
 		}
-		return scraper.PageResult{Scenes: scenes, Done: page >= last}, nil
+		res := scraper.PageResult{Scenes: scenes, Done: page >= last}
+		for i, raw := range badDates {
+			if raw != "" {
+				if res.DetailErrors == nil {
+					res.DetailErrors = map[string]error{}
+				}
+				res.DetailErrors[scenes[i].ID] = scraper.NonFatal(scraper.ParseError(cards[i].url, fmt.Errorf("unreadable date %q", raw)))
+			}
+		}
+		return res, nil
 	})
 }
 
@@ -176,7 +187,10 @@ func parseCards(page string) []card {
 		c := card{id: m[1], url: html.UnescapeString(m[3]), title: clean(m[4])}
 		if t := cardTime.FindStringSubmatch(m[2]); t != nil {
 			c.duration = cardDuration(t[1])
-			c.date, _ = time.Parse("2006-01-02", t[2])
+			var err error
+			if c.date, err = time.Parse("2006-01-02", t[2]); err != nil {
+				c.badDate = t[2]
+			}
 		}
 		if th := cardThumb.FindStringSubmatch(m[2]); th != nil {
 			c.thumb = html.UnescapeString(th[1])
@@ -197,6 +211,14 @@ func cardDuration(s string) int {
 }
 
 func toScene(c card, page, studioURL string, now time.Time) models.Scene {
+	sc, _ := toSceneRaw(c, page, studioURL, now)
+	return sc
+}
+
+// toSceneRaw also returns the raw date text when the scene ended up with no
+// date because the text could not be read.
+func toSceneRaw(c card, page, studioURL string, now time.Time) (models.Scene, string) {
+	badRaw := c.badDate
 	sc := models.Scene{
 		ID:        c.id,
 		SiteID:    siteID,
@@ -226,6 +248,8 @@ func toScene(c card, page, studioURL string, now time.Time) models.Scene {
 	if m := dateRe.FindStringSubmatch(page); m != nil {
 		if t, err := time.Parse("2006-01-02", m[1]); err == nil {
 			sc.Date = t
+		} else {
+			badRaw = m[1]
 		}
 	}
 	if m := clockRe.FindStringSubmatch(page); m != nil {
@@ -243,7 +267,10 @@ func toScene(c card, page, studioURL string, now time.Time) models.Scene {
 	if m := descRe.FindStringSubmatch(page); m != nil {
 		sc.Description = clean(m[1])
 	}
-	return sc
+	if !sc.Date.IsZero() {
+		badRaw = ""
+	}
+	return sc, badRaw
 }
 
 func clean(s string) string {

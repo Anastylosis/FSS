@@ -276,3 +276,20 @@ func TestRetryAfterRateLimitTakesItsOwnSlot(t *testing.T) {
 		t.Errorf("the retry came %v after the first attempt, want a pacer slot (%v)", gap, delay)
 	}
 }
+
+func TestListingFailureWithHomepageFallbackIsReported(t *testing.T) {
+	r := runWork(t, scraper.ListOpts{}, func(w http.ResponseWriter, req *http.Request, base string) {
+		switch {
+		case strings.HasPrefix(req.URL.Path, "/work/"):
+			w.WriteHeader(http.StatusNotFound)
+		case strings.HasPrefix(req.URL.Path, "/works/"):
+			code, _ := detailPath(req)
+			_, _ = fmt.Fprint(w, detailHTML(code, "T "+code, "P", "M"))
+		default:
+			_, _ = fmt.Fprint(w, listingHTMLWithBase([]string{"fthtd-1", "fthtd-2"}, 1, base))
+		}
+	})
+	if len(r.scenes) != 2 || len(r.errs) != 1 {
+		t.Errorf("scenes = %d, errors = %d, want 2 and 1", len(r.scenes), len(r.errs))
+	}
+}

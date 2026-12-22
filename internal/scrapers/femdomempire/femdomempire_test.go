@@ -254,3 +254,45 @@ func TestKnownScenesRoundTripSkipsDetail(t *testing.T) {
 		t.Errorf("one known: %d detail requests, want the other 2 on its page", len(details))
 	}
 }
+
+func TestFailedDetailMarksSceneAndReportsOnce(t *testing.T) {
+	listing := readFixture(t, "listing.html")
+	detail := readFixture(t, "detail.html")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/Forever-a-Footboy.html"):
+			w.WriteHeader(http.StatusNotFound)
+		case strings.Contains(r.URL.Path, "/tour/trailers/"):
+			_, _ = fmt.Fprint(w, detail)
+		case strings.Contains(r.URL.Path, "/tour/categories/movies/1/"):
+			_, _ = fmt.Fprint(w, listing)
+		default:
+			_, _ = fmt.Fprint(w, "<html><body></body></html>")
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/tour/categories/movies/1/latest/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, errs, missing int
+	for r := range ch {
+		if r.Err != nil {
+			errs++
+		}
+		if r.Kind == scraper.KindScene {
+			scenes++
+			if r.Scene.DetailMissing {
+				missing++
+				if r.Err == nil {
+					t.Error("marked scene carries no error")
+				}
+			}
+		}
+	}
+	if scenes != 3 || errs != 1 || missing != 1 {
+		t.Errorf("scenes=%d errors=%d marked=%d, want 3, 1, 1", scenes, errs, missing)
+	}
+}

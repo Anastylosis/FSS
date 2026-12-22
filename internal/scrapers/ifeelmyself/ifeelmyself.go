@@ -102,14 +102,14 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL string, _ time.Dur
 		if err != nil {
 			return scraper.PageResult{}, err
 		}
-		scenes := parseListingPage(body, studioURL)
+		scenes, dateErrs := parseListingCards(body, studioURL)
 		if len(scenes) == 0 {
 			return unparsedPage(&dry, pageURL, len(splitBlocks(body)), true)
 		}
 		dry = 0
 		scenes = freshScenes(scenes, seen)
 		markKnown(opts, known, scenes)
-		return scraper.PageResult{Scenes: scenes, ExpectScenes: true}, nil
+		return scraper.PageResult{Scenes: scenes, ExpectScenes: true, DetailErrors: dateErrs}, nil
 	})
 }
 
@@ -232,7 +232,7 @@ func (s *Scraper) runSearch(ctx context.Context, studioURL string, keyword, arti
 
 		// Novelty is judged before the artist filter: a page of scenes that all
 		// belong to other artists is still progress through the result set.
-		parsed := parseListingPage(body, studioURL)
+		parsed, dateErrs := parseListingCards(body, studioURL)
 		if len(parsed) == 0 {
 			return unparsedPage(&dry, keyword, len(splitBlocks(body)), false)
 		}
@@ -245,7 +245,7 @@ func (s *Scraper) runSearch(ctx context.Context, studioURL string, keyword, arti
 			scenes = filterByArtist(scenes, artistID)
 		}
 		markKnown(opts, known, scenes)
-		return scraper.PageResult{Scenes: scenes, Continue: true}, nil
+		return scraper.PageResult{Scenes: scenes, Continue: true, DetailErrors: dateErrs}, nil
 	})
 }
 
@@ -309,6 +309,14 @@ func filterByArtist(scenes []models.Scene, artistID string) []models.Scene {
 }
 
 func parseListingPage(body []byte, studioURL string) []models.Scene {
+	scenes, _ := parseListingCards(body, studioURL)
+	return scenes
+}
+
+// parseListingCards also returns, by scene ID, a NonFatal error for each card
+// whose date text did not parse; the scene itself is still complete.
+func parseListingCards(body []byte, studioURL string) ([]models.Scene, map[string]error) {
+	var dateErrs map[string]error
 	// Find the text before each card for performer/title/date/duration.
 	// Cards are preceded by a DispResults table with metadata.
 	blocks := splitBlocks(body)
@@ -356,8 +364,10 @@ func parseListingPage(body []byte, studioURL string) []models.Scene {
 		}
 
 		var date time.Time
+		rawDate := ""
 		if dtm := dateRe.FindSubmatch(block); dtm != nil {
-			date, _ = time.Parse("2 Jan 2006", strings.TrimSpace(string(dtm[1])))
+			rawDate = strings.TrimSpace(string(dtm[1]))
+			date, _ = time.Parse("2 Jan 2006", rawDate)
 		}
 
 		var thumbnail string
@@ -435,10 +445,17 @@ func parseListingPage(body []byte, studioURL string) []models.Scene {
 			})
 		}
 
+		if rawDate != "" && date.IsZero() {
+			if dateErrs == nil {
+				dateErrs = map[string]error{}
+			}
+			dateErrs[sceneID] = scraper.NonFatal(scraper.ParseError(sceneURL, fmt.Errorf("unreadable date %q", rawDate)))
+		}
+
 		scenes = append(scenes, scene)
 	}
 
-	return scenes
+	return scenes, dateErrs
 }
 
 var blockSplitRe = lazyre.New(`(?s)<div class="ThumbRec">`)

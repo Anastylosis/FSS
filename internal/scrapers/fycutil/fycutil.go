@@ -103,10 +103,17 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		scenes := make([]models.Scene, len(releases))
+		var dateErrs map[string]error
 		for i, rel := range releases {
 			scenes[i] = s.toScene(rel, studioURL)
+			if raw, _ := rel["releasedAt"].(string); raw != "" && scenes[i].Date.IsZero() {
+				if dateErrs == nil {
+					dateErrs = map[string]error{}
+				}
+				dateErrs[scenes[i].ID] = scraper.NonFatal(scraper.ParseError(scenes[i].URL, fmt.Errorf("unreadable date %q", raw)))
+			}
 		}
-		return scraper.PageResult{Scenes: scenes, Done: !hasNext}, nil
+		return scraper.PageResult{Scenes: scenes, Done: !hasNext, DetailErrors: dateErrs}, nil
 	})
 }
 

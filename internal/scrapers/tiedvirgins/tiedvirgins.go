@@ -81,6 +81,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	now := time.Now().UTC()
 	seen := make(map[string]bool)
 	gap := 0
+	skipped := 0
+	// The pages are not known to run newest-first (the oldest fixture entry
+	// sits on page 1), so a stored scene is skipped but never ends the walk.
+	defer func() {
+		if skipped > 0 && ctx.Err() == nil {
+			send(ctx, out, scraper.StoppedEarly())
+		}
+	}()
 
 	for page := 1; page <= maxPage && gap < maxGap; page++ {
 		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
@@ -113,6 +121,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				continue
 			}
 			seen[sc.ID] = true
+			if opts.Known(siteID, sc.ID) {
+				skipped++
+				continue
+			}
 			if !send(ctx, out, scraper.Scene(sc)) {
 				return
 			}

@@ -96,13 +96,21 @@ func (s *Scraper) paginate(ctx context.Context, baseURL, studioURL string, opts 
 		}
 
 		scenes := make([]models.Scene, len(result.Items))
+		var detailErrs map[string]error
 		for i, item := range result.Items {
 			scenes[i] = itemToScene(item, studioURL, now)
+			if raw := strings.TrimSpace(item.ReleasedAt); raw != "" && scenes[i].Date.IsZero() {
+				if detailErrs == nil {
+					detailErrs = map[string]error{}
+				}
+				detailErrs[scenes[i].ID] = scraper.NonFatal(scraper.ParseError(scenes[i].URL, fmt.Errorf("unreadable date %q", raw)))
+			}
 		}
 		return scraper.PageResult{
-			Scenes: scenes,
-			Total:  result.Pagination.TotalItems,
-			Done:   result.Pagination.NextPage == nil,
+			Scenes:       scenes,
+			DetailErrors: detailErrs,
+			Total:        result.Pagination.TotalItems,
+			Done:         result.Pagination.NextPage == nil,
 		}, nil
 	})
 }

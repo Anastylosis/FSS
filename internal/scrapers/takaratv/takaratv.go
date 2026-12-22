@@ -67,6 +67,8 @@ type listingItem struct {
 	title string
 	date  time.Time
 	thumb string
+	// badDate is the listing's date text when it did not parse.
+	badDate string
 }
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
@@ -86,7 +88,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			for item := range work {
 				detailURL := buildDetailURL(studioURL, item.code)
 				scene, err := s.fetchDetail(ctx, studioURL, item, detailURL, opts.Delay)
-				if err != nil {
+				if err != nil && scene.ID == "" {
 					select {
 					case out <- scraper.Error(err):
 					case <-ctx.Done():
@@ -98,6 +100,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				case out <- scraper.Scene(scene):
 				case <-ctx.Done():
 					return
+				}
+				if err != nil {
+					select {
+					case out <- scraper.Error(err):
+					case <-ctx.Done():
+						return
+					}
 				}
 			}
 		}()
@@ -238,7 +247,12 @@ func parseListingItems(body []byte) []listingItem {
 		seen[code] = true
 
 		dateStr := string(body[loc[2]:loc[3]])
-		date, _ := time.Parse("2006-01-02", dateStr)
+		date, derr := time.Parse("2006-01-02", dateStr)
+		badDate := ""
+		// 0000-00-00 is the database's "no date", not a parse failure.
+		if derr != nil && strings.Trim(dateStr, "0-") != "" {
+			badDate = dateStr
+		}
 
 		thumb := string(body[loc[6]:loc[7]])
 		if strings.Contains(thumb, "no_image") {
@@ -252,6 +266,8 @@ func parseListingItems(body []byte) []listingItem {
 			title: title,
 			date:  date,
 			thumb: thumb,
+
+			badDate: badDate,
 		})
 	}
 	return items
@@ -305,7 +321,30 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listin
 		return models.Scene{}, fmt.Errorf("detail %s: %w", item.code, err)
 	}
 
-	return parseDetail(body, studioURL, item, detailURL), nil
+	scene := parseDetail(body, studioURL, item, detailURL)
+	if !scene.Date.IsZero() {
+		return scene, nil
+	}
+	// No date parsed: the scene is complete otherwise, so it goes out with a
+	// non-fatal parse error.
+	raw := item.badDate
+	if m := dateFieldRe.FindSubmatch(body); m != nil {
+		raw = fmt.Sprintf("%s年%s月%s日", m[1], m[2], m[3])
+	}
+	if raw == "" {
+		return scene, nil
+	}
+	return scene, scraper.NonFatal(scraper.ParseError(detailURL, fmt.Errorf("unreadable date %q", raw)))
+}
+
+// ymd builds a date from the three captures of dateFieldRe, rejecting values
+// time.Date would silently roll over (month 13, day 0, year 0).
+func ymd(m [][]byte) (time.Time, bool) {
+	y, _ := strconv.Atoi(string(m[1]))
+	mo, _ := strconv.Atoi(string(m[2]))
+	d, _ := strconv.Atoi(string(m[3]))
+	t := time.Date(y, time.Month(mo), d, 0, 0, 0, 0, time.UTC)
+	return t, y > 0 && t.Year() == y && int(t.Month()) == mo && t.Day() == d
 }
 
 func parseDetail(body []byte, studioURL string, item listingItem, detailURL string) models.Scene {
@@ -332,10 +371,9 @@ func parseDetail(body []byte, studioURL string, item listingItem, detailURL stri
 	}
 
 	if m := dateFieldRe.FindSubmatch(body); m != nil {
-		y, _ := strconv.Atoi(string(m[1]))
-		mo, _ := strconv.Atoi(string(m[2]))
-		d, _ := strconv.Atoi(string(m[3]))
-		scene.Date = time.Date(y, time.Month(mo), d, 0, 0, 0, 0, time.UTC)
+		if t, ok := ymd(m); ok {
+			scene.Date = t
+		}
 	}
 
 	if m := durationFieldRe.FindSubmatch(body); m != nil {

@@ -137,12 +137,27 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	scraper.Debugf(1, "%s: %d movies in the sitemap, fetching with %d workers", siteID, len(paths), opts.Workers)
-	if !send(ctx, out, scraper.Progress(len(paths))) {
+	// The sitemap has no useful order: skip stored scenes, never end early.
+	todo := paths[:0:0]
+	for _, p := range paths {
+		if !opts.Known(siteID, sceneID(p)) {
+			todo = append(todo, p)
+		}
+	}
+	skipped := len(paths) - len(todo)
+
+	scraper.Debugf(1, "%s: %d movies in the sitemap (%d stored), fetching with %d workers", siteID, len(paths), skipped, opts.Workers)
+	if !send(ctx, out, scraper.Progress(len(todo))) {
 		return
 	}
-	s.fetchAll(ctx, studioURL, base, paths, opts, out)
+	s.fetchAll(ctx, studioURL, base, todo, opts, out)
+	if skipped > 0 {
+		send(ctx, out, scraper.StoppedEarly())
+	}
 }
+
+// sceneID is the ID buildScene stores for a movie path.
+func sceneID(path string) string { return strings.TrimPrefix(path, "/movie/") }
 
 // scenePath reports whether a URL names a movie page, and returns its path.
 func scenePath(rawURL string) (string, bool) {
@@ -211,7 +226,7 @@ func (s *Scraper) buildScene(ctx context.Context, studioURL, base, path string, 
 	}
 
 	scene := models.Scene{
-		ID:          strings.TrimPrefix(path, "/movie/"),
+		ID:          sceneID(path),
 		SiteID:      siteID,
 		StudioURL:   studioURL,
 		Title:       d.title,

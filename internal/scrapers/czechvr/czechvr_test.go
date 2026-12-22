@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -578,5 +579,50 @@ func TestKnownRoundTrip(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/sitemap.php":
+			_, _ = fmt.Fprint(w, `<loc>https://www.czechvrnetwork.com/detail-1-good</loc><loc>https://www.czechvrnetwork.com/detail-2-bad</loc>`)
+		case "/detail-2-bad":
+			_, _ = fmt.Fprint(w, strings.Replace(detailFixtureHTML, "January 15, 2026", "Soon-ish", 1))
+		default:
+			_, _ = fmt.Fprint(w, detailFixtureHTML)
+		}
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	s := newSiteScraper(sites[0])
+	s.client = &http.Client{Transport: rewriteTransport{u}}
+	ch, err := s.ListScenes(context.Background(), "https://czechvrnetwork.com", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes []models.Scene
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes = append(scenes, r.Scene)
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(scenes) != 2 {
+		t.Fatalf("scenes = %d, want 2", len(scenes))
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("errs = %v, want one parse failure", errs)
+	}
+	for _, sc := range scenes {
+		if sc.DetailMissing {
+			t.Errorf("scene %s marked DetailMissing", sc.ID)
+		}
+		if (sc.ID == "2") == !sc.Date.IsZero() {
+			t.Errorf("scene %s date = %v", sc.ID, sc.Date)
+		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -320,5 +321,53 @@ func TestWalkListingStatusPastFirstPage(t *testing.T) {
 	s.base = srv.URL
 	if _, err := s.walkListing(context.Background(), scraper.ListOpts{}); err == nil {
 		t.Error("404 on page 1 must stay an error")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	hits := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		mu.Lock()
+		hits[p]++
+		mu.Unlock()
+		switch {
+		case strings.HasPrefix(p, "/tour/categories/movies/1/"):
+			_, _ = fmt.Fprint(w, cardHTML("scene-a", "Scene A", "2025-03-22", "19:01")+cardHTML("scene-b", "Scene B", "2025-03-08", "10:00"))
+		case strings.HasPrefix(p, "/tour/categories/movies/2/"):
+			_, _ = fmt.Fprint(w, cardHTML("scene-c", "Scene C", "2025-02-22", "19:01")+cardHTML("scene-d", "Scene D", "2025-02-08", "10:00"))
+		case strings.HasPrefix(p, "/tour/categories/movies/"):
+			_, _ = fmt.Fprint(w, `<html>no cards</html>`)
+		case strings.HasPrefix(p, "/tour/models/1/"):
+			_, _ = fmt.Fprint(w, `<a href="/tour/models/clark.html">x</a>`)
+		case strings.HasPrefix(p, "/tour/models/2/"):
+			_, _ = fmt.Fprint(w, `<html>no models</html>`)
+		case p == "/tour/models/clark.html":
+			_, _ = fmt.Fprint(w, `<h2>About Clark Tatum</h2>`+cardHTML("scene-a", "Scene A", "2025-03-22", "19:01"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	s := New()
+	s.client = srv.Client()
+	s.base = srv.URL
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 2})
+	if len(first) != 4 {
+		t.Fatalf("first run emitted %d scenes, want 4", len(first))
+	}
+	// Run 1 reads pages 1-3, runs 2 and 3 stop after page 1.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := hits["/tour/categories/movies/2/latest/"]; n != 1 {
+		t.Errorf("page 2 requested %d times, want 1 (run 1 only)", n)
+	}
+	if n := hits["/tour/categories/movies/1/latest/"]; n != 3 {
+		t.Errorf("page 1 requested %d times, want 3", n)
 	}
 }

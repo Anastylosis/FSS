@@ -176,6 +176,10 @@ func (s *Scraper) scrapeListing(ctx context.Context, studioURL, base string, opt
 					if home, herr := s.fetchPage(ctx, base+"/"); herr == nil {
 						if urls := parseWorkURLs(home, base); len(urls) > 0 {
 							scraper.Debugf(1, "%s: /work/ listing failed (%v); using %d works from homepage", siteID, err, len(urls))
+							// The homepage holds only part of the catalogue.
+							if !sendResult(ctx, out, scraper.Error(fmt.Errorf("listing page 1 failed, only the homepage's works were scraped: %w", err))) {
+								return true
+							}
 							_, ok := feed(urls)
 							return !ok
 						}

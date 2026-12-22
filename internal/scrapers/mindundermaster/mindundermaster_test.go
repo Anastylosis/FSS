@@ -384,7 +384,7 @@ func TestModelPathsSkipsPagerLinks(t *testing.T) {
 	defer ts.Close()
 
 	s := newTestScraper(ts)
-	paths := s.modelPaths(context.Background(), scraper.ListOpts{})
+	paths, _ := s.modelPaths(context.Background(), scraper.ListOpts{})
 	want := []string{"/models/vienna-rose-90.html", "/models/payton-preslee-91.html"}
 	if len(paths) != len(want) {
 		t.Fatalf("paths = %v, want %v", paths, want)
@@ -401,7 +401,7 @@ func TestFetchDatesSkipsNonVideoItems(t *testing.T) {
 	defer ts.Close()
 
 	s := newTestScraper(ts)
-	dates := s.fetchDates(context.Background())
+	dates, _ := s.fetchDates(context.Background())
 	if len(dates) != 1 {
 		t.Fatalf("dates = %v, want one entry", dates)
 	}

@@ -215,3 +215,46 @@ func TestMatchesURL(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedDetailMarksSceneAndReportsOnce(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/video", func(w http.ResponseWriter, r *http.Request) {
+		if p := r.URL.Query().Get("page"); p == "1" || p == "" {
+			_, _ = fmt.Fprint(w, listingPage1)
+			return
+		}
+		_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+	})
+	mux.HandleFunc("/video/hot-medellin-jacuzzi-orgy", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, detailOrgy)
+	})
+	mux.HandleFunc("/video/chini-and-viktor-rom", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	s := New()
+	s.base = ts.URL
+
+	out := make(chan scraper.SceneResult)
+	go s.run(context.Background(), scraper.ListOpts{}, out)
+	var scenes, errs int
+	var marked []string
+	for res := range out {
+		switch res.Kind {
+		case scraper.KindScene:
+			scenes++
+			if res.Scene.DetailMissing {
+				marked = append(marked, res.Scene.ID)
+			}
+			if res.Err != nil {
+				errs++
+			}
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != 2 || errs != 1 || len(marked) != 1 || marked[0] != "chini-and-viktor-rom" {
+		t.Errorf("scenes=%d errs=%d marked=%v", scenes, errs, marked)
+	}
+}

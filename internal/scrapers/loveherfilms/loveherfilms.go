@@ -208,19 +208,21 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 			total = listingTotal(body)
 		}
 
-		scenes := s.fetchDetails(ctx, items, opts, now)
+		scenes, detailErrs := s.fetchDetails(ctx, items, opts, now)
 		return scraper.PageResult{
-			Scenes: scenes,
-			Total:  total,
-			Done:   len(items) < pageSize,
+			Scenes:       scenes,
+			Total:        total,
+			Done:         len(items) < pageSize,
+			DetailErrors: detailErrs,
 		}, nil
 	})
 }
 
 // fetchDetails enriches each listing item from its detail page with a worker
 // pool. Order is preserved so Paginate's KnownIDs early-stop fires on the right
-// scene; known IDs become lightweight stubs (no detail fetch).
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) []models.Scene {
+// scene; known IDs become lightweight stubs (no detail fetch). A scene whose
+// detail page failed is built from its listing item and returned in the error map.
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) ([]models.Scene, map[string]error) {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -228,6 +230,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
 
 	results := make([]models.Scene, len(items))
+	failed := make([]error, len(items))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 
@@ -255,6 +258,10 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 
 			var d detailData
 			if body, err := s.fetchPage(ctx, s.detailURL(item.id)); err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				failed[idx] = err
 				scraper.Debugf(1, "%s: detail %s failed: %v (using listing data)", s.cfg.SiteID, item.id, err)
 			} else {
 				d = parseDetail(body)
@@ -265,13 +272,20 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 	wg.Wait()
 
 	scenes := make([]models.Scene, 0, len(results))
-	for _, sc := range results {
+	var detailErrs map[string]error
+	for i, sc := range results {
 		if sc.ID == "" {
 			continue
 		}
 		scenes = append(scenes, sc)
+		if failed[i] != nil {
+			if detailErrs == nil {
+				detailErrs = map[string]error{}
+			}
+			detailErrs[sc.ID] = failed[i]
+		}
 	}
-	return scenes
+	return scenes, detailErrs
 }
 
 func (s *Scraper) detailURL(slug string) string {

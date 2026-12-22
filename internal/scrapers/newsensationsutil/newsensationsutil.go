@@ -336,8 +336,12 @@ func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL stri
 
 	var date time.Time
 	var duration int
+	var dateErr error
 	if m := detailDateRe.FindStringSubmatch(page); m != nil {
-		date, _ = time.Parse("01/02/2006", m[1])
+		var err error
+		if date, err = time.Parse("01/02/2006", m[1]); err != nil {
+			dateErr = scraper.NonFatal(scraper.ParseError(item.url, fmt.Errorf("unreadable date %q", m[1])))
+		}
 		duration, _ = strconv.Atoi(m[2])
 		duration *= 60
 	}
@@ -366,7 +370,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, item workItem, studioURL stri
 		Series:      series,
 		Duration:    duration,
 		ScrapedAt:   now,
-	}, nil
+	}, dateErr
 }
 
 func (s *Scraper) extractTagsAndSeries(page string) ([]string, string) {

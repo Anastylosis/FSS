@@ -186,16 +186,20 @@ func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {
 }
 
 // fetchDetails enriches each listing item from its detail page using a worker
-// pool, preserving order so KnownIDs early-stop works. Failed fetches keep the
-// listing data already collected.
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, enrich func(body []byte, it *listItem)) {
+// pool, preserving order so KnownIDs early-stop works. A failed fetch keeps the
+// listing data already collected and is returned by item ID.
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, enrich func(body []byte, it *listItem)) map[string]error {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
 	}
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
 
-	var wg sync.WaitGroup
+	var (
+		wg     sync.WaitGroup
+		mu     sync.Mutex
+		failed = map[string]error{}
+	)
 	sem := make(chan struct{}, workers)
 	for i := range items {
 		if ctx.Err() != nil {
@@ -215,12 +219,44 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			body, err := s.fetchPage(ctx, items[idx].url)
 			if err != nil {
 				scraper.Debugf(1, "%s: detail %s failed: %v (keeping listing data)", s.cfg.SiteID, items[idx].id, err)
+				if ctx.Err() == nil {
+					mu.Lock()
+					failed[items[idx].id] = err
+					mu.Unlock()
+				}
 				return
 			}
 			enrich(body, &items[idx])
 		}(i)
 	}
 	wg.Wait()
+	return failed
+}
+
+// buildScenes turns enriched items into scenes. A scene whose detail failed
+// keeps its listing data, marked through DetailErrors; one with no title is
+// not worth storing, so only the error is sent.
+func (s *Scraper) buildScenes(ctx context.Context, out chan<- scraper.SceneResult, items []listItem, failed map[string]error, now time.Time) ([]models.Scene, map[string]error) {
+	scenes := make([]models.Scene, 0, len(items))
+	var detailErrs map[string]error
+	for _, it := range items {
+		if err := failed[it.id]; err != nil {
+			err = fmt.Errorf("%s: %w", it.url, err)
+			if it.title == "" {
+				select {
+				case out <- scraper.Error(err):
+				case <-ctx.Done():
+				}
+				continue
+			}
+			if detailErrs == nil {
+				detailErrs = map[string]error{}
+			}
+			detailErrs[it.id] = err
+		}
+		scenes = append(scenes, s.toScene(it, now))
+	}
+	return scenes, detailErrs
 }
 
 func cleanText(s string) string {
@@ -267,12 +303,9 @@ func (s *Scraper) runKimHolland(ctx context.Context, opts scraper.ListOpts, out 
 		if len(items) == 0 {
 			return scraper.PageResult{}, nil
 		}
-		s.fetchDetails(ctx, items, opts, parseKHDetail)
-		scenes := make([]models.Scene, 0, len(items))
-		for _, it := range items {
-			scenes = append(scenes, s.toScene(it, now))
-		}
-		return scraper.PageResult{Scenes: scenes}, nil
+		failed := s.fetchDetails(ctx, items, opts, parseKHDetail)
+		scenes, detailErrs := s.buildScenes(ctx, out, items, failed, now)
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs}, nil
 	})
 }
 
@@ -363,12 +396,9 @@ func (s *Scraper) runSysero(ctx context.Context, opts scraper.ListOpts, out chan
 		if len(items) == 0 {
 			return scraper.PageResult{}, nil
 		}
-		s.fetchDetails(ctx, items, opts, parseSyseroDetail)
-		scenes := make([]models.Scene, 0, len(items))
-		for _, it := range items {
-			scenes = append(scenes, s.toScene(it, now))
-		}
-		return scraper.PageResult{Scenes: scenes, Total: len(items), Done: true}, nil
+		failed := s.fetchDetails(ctx, items, opts, parseSyseroDetail)
+		scenes, detailErrs := s.buildScenes(ctx, out, items, failed, now)
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs, Total: len(items), Done: true}, nil
 	})
 }
 

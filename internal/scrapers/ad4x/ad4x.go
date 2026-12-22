@@ -120,13 +120,21 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{}, err
 		}
 		scenes := make([]models.Scene, len(items))
+		var detailErrs map[string]error
 		for i, item := range items {
 			scenes[i] = toScene(item, studioURL, now)
+			if err := dateError(item, scenes[i].URL); err != nil {
+				if detailErrs == nil {
+					detailErrs = map[string]error{}
+				}
+				detailErrs[scenes[i].ID] = err
+			}
 		}
 		return scraper.PageResult{
-			Scenes: scenes,
-			Total:  total,
-			Done:   len(items) == 0 || (totalPages > 0 && page >= totalPages),
+			Scenes:       scenes,
+			Total:        total,
+			Done:         len(items) == 0 || (totalPages > 0 && page >= totalPages),
+			DetailErrors: detailErrs,
 		}, nil
 	})
 }
@@ -173,6 +181,13 @@ func (s *Scraper) scrapeModelPage(ctx context.Context, studioURL string, _ scrap
 		case <-ctx.Done():
 			return
 		}
+		if err := dateError(item, scene.URL); err != nil {
+			select {
+			case out <- scraper.Error(err):
+			case <-ctx.Done():
+				return
+			}
+		}
 	}
 }
 
@@ -215,13 +230,27 @@ func parseNextData(body []byte) (nextData, error) {
 	return nd, nil
 }
 
+// A date-only value and a T-separated one both occur.
+func parseDate(raw string) (time.Time, error) {
+	d, err := parseutil.TryParseDate(raw,
+		"2006/01/02 15:04:05", "2006-01-02 15:04:05", "2006/01/02", time.RFC3339)
+	return d.UTC(), err
+}
+
+func dateError(item contentItem, sceneURL string) error {
+	if item.PublishDate == "" {
+		return nil
+	}
+	if _, err := parseDate(item.PublishDate); err != nil {
+		return scraper.NonFatal(scraper.ParseError(sceneURL, fmt.Errorf("unreadable date %q", item.PublishDate)))
+	}
+	return nil
+}
+
 func toScene(item contentItem, studioURL string, now time.Time) models.Scene {
 	var date time.Time
 	if item.PublishDate != "" {
-		// A date-only value and a T-separated one both occur.
-		date, _ = parseutil.TryParseDate(item.PublishDate,
-			"2006/01/02 15:04:05", "2006-01-02 15:04:05", "2006/01/02", time.RFC3339)
-		date = date.UTC()
+		date, _ = parseDate(item.PublishDate)
 	}
 
 	var performers []string

@@ -262,3 +262,46 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("page 2 requested %d times, want only by the first run", hits["20"])
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	type items = []struct {
+		id, date, thumb string
+		hd              bool
+	}
+	page := buildBAPage(items{{id: "2", date: "02 Jan 2024"}, {id: "1", date: "30 Feb 2024"}})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("offset") == "0" {
+			_, _ = fmt.Fprint(w, page)
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	t.Cleanup(func() { siteBase = old })
+
+	s := New()
+	s.client = srv.Client()
+	ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			ids = append(ids, r.Scene.ID)
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(ids) != 2 {
+		t.Errorf("scenes = %v, want 2", ids)
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Errorf("errors = %v, want one parse failure", errs)
+	}
+}

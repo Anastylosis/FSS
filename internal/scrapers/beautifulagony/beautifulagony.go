@@ -74,7 +74,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		scraper.Debugf(1, "beautifulagony: fetching page %d", offset)
 
 		pageURL := fmt.Sprintf("%s/public/main.php?page=view&mode=all&offset=%d", siteBase, offset)
-		scenes, err := s.fetchPage(ctx, pageURL, studioURL)
+		scenes, badDates, err := s.fetchPage(ctx, pageURL, studioURL)
 		if err != nil {
 			select {
 			case out <- scraper.Error(fmt.Errorf("offset %d: %w", offset, err)):
@@ -115,6 +115,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			case <-ctx.Done():
 				return
 			}
+			if raw, bad := badDates[scene.ID]; bad {
+				select {
+				case out <- scraper.Error(scraper.ParseError(scene.URL, fmt.Errorf("unreadable date %q", raw))):
+				case <-ctx.Done():
+					return
+				}
+			}
 		}
 		if stop {
 			select {
@@ -138,25 +145,34 @@ var (
 	hdRe    = lazyre.New(`class="hdtext"`)
 )
 
-func (s *Scraper) fetchPage(ctx context.Context, pageURL, studioURL string) ([]models.Scene, error) {
+func (s *Scraper) fetchPage(ctx context.Context, pageURL, studioURL string) ([]models.Scene, map[string]string, error) {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{
 		URL:     pageURL,
 		Headers: httpx.BrowserHeaders(httpx.UserAgentFirefox),
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := httpx.ReadBody(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return parseListingPage(body, studioURL), nil
+	scenes, badDates := parseListing(body, studioURL)
+	return scenes, badDates, nil
 }
 
 func parseListingPage(body []byte, studioURL string) []models.Scene {
+	scenes, _ := parseListing(body, studioURL)
+	return scenes
+}
+
+// parseListing also returns the raw date text of each scene whose date no
+// layout could read, keyed by scene ID.
+func parseListing(body []byte, studioURL string) ([]models.Scene, map[string]string) {
+	badDates := map[string]string{}
 	blocks := splitVidBlocks(body)
 	now := time.Now().UTC()
 
@@ -170,7 +186,11 @@ func parseListingPage(body []byte, studioURL string) []models.Scene {
 
 		var date time.Time
 		if dm := dateRe.FindSubmatch(block); dm != nil {
-			date, _ = time.Parse("2 Jan 2006", strings.TrimSpace(string(dm[1])))
+			raw := strings.TrimSpace(string(dm[1]))
+			var ok bool
+			if date, ok = parseDate(raw); !ok {
+				badDates[agonyID] = raw
+			}
 		}
 
 		var thumbnail string
@@ -197,7 +217,16 @@ func parseListingPage(body []byte, studioURL string) []models.Scene {
 		})
 	}
 
-	return scenes
+	return scenes, badDates
+}
+
+func parseDate(raw string) (time.Time, bool) {
+	for _, layout := range []string{"2 Jan 2006", "2 January 2006"} {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
 }
 
 var vidBlockRe = lazyre.New(`(?s)<div class="vid">`)

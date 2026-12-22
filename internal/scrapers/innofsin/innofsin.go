@@ -290,6 +290,13 @@ func (s *siteScraper) fetchDetailsAndEmit(ctx context.Context, _ string, posts [
 				case <-ctx.Done():
 					return
 				}
+				if post.Date != "" && scene.Date.IsZero() {
+					select {
+					case out <- scraper.Error(scraper.ParseError(post.Link, fmt.Errorf("unreadable date %q", post.Date))):
+					case <-ctx.Done():
+						return
+					}
+				}
 			}
 		}()
 	}
@@ -321,6 +328,7 @@ func buildScene(post wpPost, performers []string, cfg siteConfig, studioURL stri
 
 	var date time.Time
 	if post.Date != "" {
+		// A failed parse leaves the zero time, which the caller reports.
 		date, _ = time.Parse("2006-01-02T15:04:05", post.Date)
 		date = date.UTC()
 	}

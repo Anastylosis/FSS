@@ -311,3 +311,49 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }
+
+func TestFailedDetailIsReportedAndMarked(t *testing.T) {
+	listing := readFixture(t, "listing.html")
+	detail := readFixture(t, "detail.html")
+	var n atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/tour/trailers/"):
+			if n.Add(1) == 1 {
+				http.Error(w, "boom", http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(detail)
+		case strings.Contains(r.URL.Path, "/tour/categories/movies/1/"):
+			_, _ = w.Write(listing)
+		default:
+			_, _ = w.Write([]byte("<html><body></body></html>"))
+		}
+	}))
+	defer ts.Close()
+
+	s := New(SiteConfig{SiteID: "loveherfeet", Domain: "loveherfeet.com", StudioName: "Love Her Feet"})
+	s.Client = ts.Client()
+	s.base = ts.URL
+	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var marked, complete, errs int
+	for r := range ch {
+		switch {
+		case r.Kind == scraper.KindError:
+			errs++
+		case r.Kind == scraper.KindScene && r.Scene.DetailMissing:
+			marked++
+			if r.Err == nil {
+				t.Error("marked scene carries no error")
+			}
+		case r.Kind == scraper.KindScene:
+			complete++
+		}
+	}
+	if marked != 1 || complete == 0 || errs != 0 {
+		t.Errorf("marked=%d complete=%d separate errors=%d, want 1, >0, 0 (the error rides with the marked scene)", marked, complete, errs)
+	}
+}

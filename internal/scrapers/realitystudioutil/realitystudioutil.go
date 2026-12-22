@@ -107,11 +107,20 @@ func (s *Scraper) run(ctx context.Context, studioURL string, _ scraper.ListOpts,
 			return
 		default:
 		}
-		s.send(ctx, out, scraper.Scene(s.toScene(studioURL, idx, r, now)))
+		sc, badDate := s.toScene(studioURL, idx, r, now)
+		if !s.send(ctx, out, scraper.Scene(sc)) {
+			return
+		}
+		if badDate != "" {
+			if !s.send(ctx, out, scraper.Error(scraper.ParseError(sc.URL, fmt.Errorf("unreadable date %q", badDate)))) {
+				return
+			}
+		}
 	}
 }
 
-func (s *Scraper) toScene(studioURL string, idx int, r []string, now time.Time) models.Scene {
+// toScene also returns the raw date text when no layout could read it.
+func (s *Scraper) toScene(studioURL string, idx int, r []string, now time.Time) (models.Scene, string) {
 	filename := r[1]
 	title := html.UnescapeString(strings.TrimSpace(r[2]))
 	if title == "" {
@@ -119,8 +128,12 @@ func (s *Scraper) toScene(studioURL string, idx int, r []string, now time.Time) 
 	}
 
 	var date time.Time
+	var badDate string
 	if d := strings.TrimSpace(r[3]); d != "" {
-		date, _ = parseutil.TryParseDate(d, dateLayouts...)
+		var err error
+		if date, err = parseutil.TryParseDate(d, dateLayouts...); err != nil {
+			badDate = d
+		}
 	}
 
 	performers := splitList(r[5])
@@ -138,7 +151,7 @@ func (s *Scraper) toScene(studioURL string, idx int, r []string, now time.Time) 
 		Tags:       tags,
 		Studio:     s.cfg.Studio,
 		ScrapedAt:  now,
-	}
+	}, badDate
 }
 
 func splitList(s string) []string {
@@ -155,9 +168,11 @@ func splitList(s string) []string {
 	return out
 }
 
-func (s *Scraper) send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneResult) {
+func (s *Scraper) send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneResult) bool {
 	select {
 	case out <- r:
+		return true
 	case <-ctx.Done():
+		return false
 	}
 }

@@ -304,3 +304,35 @@ func TestKnownScenesRoundTrip(t *testing.T) {
 		t.Fatalf("got %d scenes, want 3", len(first))
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	home := strings.Replace(fixtureHOME, "UPDATE FEBRUARY 15TH, 2025", "UPDATE FEBTEMBER 15TH, 2025", 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, home)
+	}))
+	defer ts.Close()
+	s := New(SiteConfig{ID: "test", BaseURL: ts.URL, SiteName: "Test", MatchRe: regexp.MustCompile(`.`)})
+	s.client = ts.Client()
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs++
+			if scraper.Classify(r.Err) != scraper.FailureParse {
+				t.Errorf("error %v is not a parse failure", r.Err)
+			}
+		}
+	}
+	if scenes != 3 || errs != 1 {
+		t.Errorf("scenes = %d, errors = %d, want 3 and 1", scenes, errs)
+	}
+}

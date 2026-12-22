@@ -489,3 +489,48 @@ func TestKnownRoundTripSkipsDetail(t *testing.T) {
 		t.Errorf("detail requests = %d, want %d", details, want)
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/sitemap.xml":
+			_, _ = fmt.Fprint(w, strings.ReplaceAll(testSitemap, "https://example.com", "http://"+r.Host))
+		case "/tour/whats-new":
+			_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+		case "/tour/trailer/trailers/scene-one":
+			_, _ = fmt.Fprint(w, detailPage(testJSONLD("Scene One", "15 Feb 2020", "PT30M0S")))
+		case "/tour/trailer/trailers/scene-two":
+			_, _ = fmt.Fprint(w, detailPage(testJSONLD("Scene Two", "2020-02-15", "PT30M0S")))
+		case "/tour/trailer/whatsnew/scene-three":
+			_, _ = fmt.Fprint(w, detailPage(testJSONLD("Scene Three", "", "PT20M0S")))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := New(SiteConfig{SiteID: "test", Domain: strings.TrimPrefix(ts.URL, "http://"), StudioName: "Test"})
+	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{Delay: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes int
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if scenes != 3 {
+		t.Errorf("got %d scenes, want 3", scenes)
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Errorf("errors = %v, want exactly one parse failure (an absent date is not one)", errs)
+	}
+}

@@ -151,12 +151,20 @@ func (s *siteScraper) run(ctx context.Context, studioURL string, opts scraper.Li
 			return scraper.PageResult{}, err
 		}
 		scenes := make([]models.Scene, len(movies))
+		var detailErrs map[string]error
 		for i, m := range movies {
 			scenes[i] = s.toScene(m, studioURL, now)
+			if m.DatePublished != "" && scenes[i].Date.IsZero() {
+				if detailErrs == nil {
+					detailErrs = map[string]error{}
+				}
+				detailErrs[scenes[i].ID] = scraper.NonFatal(scraper.ParseError(m.URL, fmt.Errorf("unreadable date %q", m.DatePublished)))
+			}
 		}
 		return scraper.PageResult{
-			Scenes: scenes,
-			Done:   len(movies) == 0 || (lastPage > 0 && page >= lastPage),
+			Scenes:       scenes,
+			Done:         len(movies) == 0 || (lastPage > 0 && page >= lastPage),
+			DetailErrors: detailErrs,
 		}, nil
 	})
 }

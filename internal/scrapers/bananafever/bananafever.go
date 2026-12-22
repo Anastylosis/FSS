@@ -143,11 +143,32 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	scraper.Debugf(1, "%s: %d scenes in the sitemap, fetching with %d workers", siteID, len(paths), opts.Workers)
-	if !send(ctx, out, scraper.Progress(len(paths))) {
+	// The sitemap is in no useful order, so stored scenes are skipped but the
+	// walk never ends early.
+	todo := paths[:0:0]
+	for _, p := range paths {
+		if !opts.Known(siteID, sceneID(p)) {
+			todo = append(todo, p)
+		}
+	}
+	skipped := len(paths) - len(todo)
+
+	scraper.Debugf(1, "%s: %d scenes in the sitemap (%d stored), fetching with %d workers", siteID, len(paths), skipped, opts.Workers)
+	if !send(ctx, out, scraper.Progress(len(todo))) {
 		return
 	}
-	s.fetchAll(ctx, studioURL, base, paths, opts, out)
+	s.fetchAll(ctx, studioURL, base, todo, opts, out)
+	if skipped > 0 {
+		send(ctx, out, scraper.StoppedEarly())
+	}
+}
+
+// sceneID is the ID buildScene stores for a scene path.
+func sceneID(path string) string {
+	if id := firstSubmatch(sceneIDRe, path); id != "" {
+		return id
+	}
+	return strings.TrimPrefix(path, "/video/")
 }
 
 // scenePath reports whether a URL names a scene page, and returns its path.
@@ -217,11 +238,7 @@ func (s *Scraper) buildScene(ctx context.Context, studioURL, base, path string, 
 		return models.Scene{}
 	}
 
-	id := firstSubmatch(sceneIDRe, path)
-	if id == "" {
-		// No short id on the tail — the slug is the next-best stable key.
-		id = strings.TrimPrefix(path, "/video/")
-	}
+	id := sceneID(path)
 
 	scene := models.Scene{
 		ID:          id,

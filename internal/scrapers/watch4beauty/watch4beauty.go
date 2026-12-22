@@ -126,6 +126,7 @@ func (s *Scraper) runListingFrom(ctx context.Context, studioURL string, opts scr
 		type result struct {
 			scene models.Scene
 			order int
+			err   error // the issue's own models request failed
 		}
 
 		results := make([]result, len(issues))
@@ -148,6 +149,7 @@ func (s *Scraper) runListingFrom(ctx context.Context, studioURL string, opts scr
 				performers, err := s.fetchIssueModelsFrom(ctx, base+"/issues/"+slug+"/models")
 				if err != nil {
 					scraper.Debugf(1, "%s: failed to fetch models for %s: %v", siteID, slug, err)
+					results[idx].err = fmt.Errorf("%s: %w", base+"/issues/"+slug+"/models", err)
 					return
 				}
 				results[idx].scene.Performers = performers
@@ -161,8 +163,17 @@ func (s *Scraper) runListingFrom(ctx context.Context, studioURL string, opts scr
 		}
 
 		for _, r := range results {
+			// The cast is the scene's own detail: keep the scene marked so a
+			// later run asks again; with no title there is nothing to keep.
+			res := scraper.Scene(r.scene)
+			switch {
+			case r.err != nil && r.scene.Title == "":
+				res = scraper.Error(r.err)
+			case r.err != nil:
+				res = scraper.SceneWithoutDetail(r.scene, r.err)
+			}
 			select {
-			case out <- scraper.Scene(r.scene):
+			case out <- res:
 			case <-ctx.Done():
 				return
 			}

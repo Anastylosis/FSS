@@ -103,7 +103,7 @@ func (s *Scraper) run(ctx context.Context, _ string, opts scraper.ListOpts, out 
 			total = maxPageNum(body) * len(items)
 		}
 
-		scenes := s.fetchDetails(ctx, items, opts, now)
+		scenes := s.fetchDetails(ctx, items, opts, now, out)
 		return scraper.PageResult{Scenes: scenes, Total: total}, nil
 	})
 }
@@ -143,8 +143,8 @@ func maxPageNum(body []byte) int {
 // fetchDetails enriches each listing item with its detail-page VideoObject
 // using a worker pool. Order is preserved so Paginate's KnownIDs early-stop
 // works: known IDs become lightweight stubs (no detail fetch) and detail
-// failures are dropped.
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time) []models.Scene {
+// failures are dropped (the listing has no title) and reported on out.
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, now time.Time, out chan<- scraper.SceneResult) []models.Scene {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -180,10 +180,15 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			body, err := s.fetchPage(ctx, s.base+item.url)
 			if err != nil {
 				scraper.Debugf(1, "jacquieetmichel: detail %s failed: %v (skipping)", item.id, err)
+				if ctx.Err() == nil {
+					sendErr(ctx, out, fmt.Errorf("detail %s: %w", item.id, err))
+				}
 				return
 			}
 			if sc, ok := s.toScene(body, item, now); ok {
 				results[idx] = sc
+			} else {
+				sendErr(ctx, out, scraper.ParseError(s.base+item.url, fmt.Errorf("detail %s: no VideoObject with a name", item.id)))
 			}
 		}(i, it)
 	}
@@ -197,6 +202,13 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		scenes = append(scenes, sc)
 	}
 	return scenes
+}
+
+func sendErr(ctx context.Context, out chan<- scraper.SceneResult, err error) {
+	select {
+	case out <- scraper.Error(err):
+	case <-ctx.Done():
+	}
 }
 
 // toScene builds a Scene from a detail page. The VideoObject lives in an

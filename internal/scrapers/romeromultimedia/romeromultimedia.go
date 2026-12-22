@@ -176,13 +176,23 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		scenes := make([]models.Scene, len(posts))
+		var dateErrs map[string]error
 		for i, post := range posts {
 			scenes[i] = s.toScene(post, studioURL, now)
+			// WordPress writes 0000-00-00 for a post with no date; that is not an error.
+			raw := strings.TrimSpace(post.DateGMT)
+			if raw != "" && !strings.HasPrefix(raw, "0000-00-00") && scenes[i].Date.IsZero() && !opts.Known(s.cfg.ID, scenes[i].ID) {
+				if dateErrs == nil {
+					dateErrs = map[string]error{}
+				}
+				dateErrs[scenes[i].ID] = scraper.NonFatal(scraper.ParseError(scenes[i].URL, fmt.Errorf("unreadable date %q", raw)))
+			}
 		}
 		return scraper.PageResult{
-			Scenes: scenes,
-			Total:  total,
-			Done:   totalPages > 0 && page >= totalPages,
+			Scenes:       scenes,
+			DetailErrors: dateErrs,
+			Total:        total,
+			Done:         totalPages > 0 && page >= totalPages,
 		}, nil
 	})
 }

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -174,6 +175,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	close(work)
 
 	results := make(chan detailResult, len(items))
+	var skipped atomic.Bool
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)
@@ -182,6 +184,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			for i := range work {
 				if ctx.Err() != nil {
 					return
+				}
+				// The listing order is not guaranteed newest-first (model and
+				// site pages), so stored scenes are skipped but never end the walk.
+				if opts.Known("cumlouder", items[i].slug) {
+					skipped.Store(true)
+					continue
 				}
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
@@ -212,6 +220,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		case out <- scraper.Scene(r.scene):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if skipped.Load() && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -208,5 +209,67 @@ func TestPreferredStudioURLFoldsMirrorHost(t *testing.T) {
 		if got := s.PreferredStudioURL(in); got != want {
 			t.Errorf("PreferredStudioURL(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestFailedDetailReportsOnce(t *testing.T) {
+	listing := fixture(t, "listing.html")
+	untitled := regexp.MustCompile(`(?s)<h6[^>]*>.*?</h6>`).ReplaceAllString(listing, "")
+	detail := fixture(t, "detail.html")
+	for name, tc := range map[string]struct {
+		listing    string
+		wantScenes int
+	}{
+		"titled":   {listing, 2},
+		"untitled": {untitled, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasPrefix(r.URL.Path, "/watch-newest-"):
+					if r.URL.Query().Get("page") == "1" {
+						_, _ = w.Write([]byte(tc.listing))
+						return
+					}
+					_, _ = w.Write([]byte("<html></html>"))
+				case strings.HasPrefix(r.URL.Path, "/1757791/"):
+					http.NotFound(w, r)
+				case strings.HasSuffix(r.URL.Path, "-streaming-scene-video.html"):
+					_, _ = w.Write([]byte(detail))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer ts.Close()
+			u, _ := url.Parse(ts.URL)
+			siteHosts[u.Host] = siteHosts["blackmassivecocks.com"]
+			defer delete(siteHosts, u.Host)
+
+			s := &Scraper{client: ts.Client()}
+			ch, err := s.ListScenes(context.Background(), ts.URL+"/", scraper.ListOpts{Workers: 2})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var scenes, errs int
+			for r := range ch {
+				if r.Err != nil {
+					errs++
+				}
+				if r.Kind != scraper.KindScene {
+					continue
+				}
+				scenes++
+				if r.Scene.ID == "1757791" {
+					if name == "untitled" || !r.Scene.DetailMissing {
+						t.Errorf("failed scene: untitled=%v marked=%v", name == "untitled", r.Scene.DetailMissing)
+					}
+				} else if r.Scene.DetailMissing || r.Err != nil {
+					t.Errorf("good scene %s marked or errored", r.Scene.ID)
+				}
+			}
+			if scenes != tc.wantScenes || errs != 1 {
+				t.Errorf("scenes=%d errs=%d, want %d and 1", scenes, errs, tc.wantScenes)
+			}
+		})
 	}
 }

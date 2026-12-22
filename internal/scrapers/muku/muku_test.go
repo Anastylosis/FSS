@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -229,5 +231,33 @@ func TestCatalogueStreamsReleasesFirstAndReportsFailedPages(t *testing.T) {
 	}
 	if errs != 1 {
 		t.Errorf("got %d errors, want the failed kana page reported once", errs)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var details atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/works/detail/"):
+			details.Add(1)
+			_, _ = fmt.Fprint(w, workPage)
+		case r.URL.Path == "/works/list/release/":
+			_, _ = fmt.Fprint(w, `<a href="/works/detail/MUCD360">x</a><a href="/works/detail/MUCD361">y</a>`)
+		default:
+			_, _ = fmt.Fprint(w, `<html>nothing</html>`)
+		}
+	}))
+	defer srv.Close()
+
+	s := New()
+	s.client = srv.Client()
+	s.base = srv.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}
+	testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 1})
+	// Run 1 fetches both, run 2 none, run 3 the one not stored.
+	if n := details.Load(); n != 3 {
+		t.Errorf("detail requests = %d, want 3", n)
 	}
 }

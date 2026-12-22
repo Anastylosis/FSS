@@ -71,6 +71,7 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 		}
 
 		scenes := make([]models.Scene, 0, len(cards))
+		var detailErrs map[string]error
 		for _, c := range cards {
 			if ctx.Err() != nil {
 				return scraper.PageResult{}, ctx.Err()
@@ -97,6 +98,12 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 				}
 			} else {
 				scraper.Debugf(1, "%s: detail fetch failed for %s: %v", siteID, c.url, derr)
+				if ctx.Err() == nil {
+					if detailErrs == nil {
+						detailErrs = map[string]error{}
+					}
+					detailErrs[sc.ID] = derr
+				}
 			}
 			// No price snapshot: Fuckermate is a members-only paid site with no
 			// public per-scene price, and scenes are not free — emitting a
@@ -106,7 +113,7 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 
 		// rel="next" is the only reliable end-of-listing signal — the per-page
 		// card count is not fixed (live pages return ~18, not a round 24).
-		return scraper.PageResult{Scenes: scenes, Done: !hasNext}, nil
+		return scraper.PageResult{Scenes: scenes, Done: !hasNext, DetailErrors: detailErrs}, nil
 	})
 }
 

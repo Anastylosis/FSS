@@ -202,7 +202,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}()
 	}
 
+	skipped := 0
 	for _, slug := range cat.slugs {
+		if opts.Known(siteID, slug) {
+			skipped++
+			continue
+		}
 		select {
 		case work <- slug:
 		case <-ctx.Done():
@@ -213,6 +218,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	close(work)
 	wg.Wait()
+	// The sitemap has no date order, so stored scenes are skipped but the walk goes on.
+	if skipped > 0 && ctx.Err() == nil {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 // ---- detail ----

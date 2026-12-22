@@ -133,3 +133,31 @@ func TestEmptyFirstPageIsAnError(t *testing.T) {
 		t.Errorf("errors = %v, want one parse error", res.errs)
 	}
 }
+
+func TestUnreadableDateIsReportedOnce(t *testing.T) {
+	res := runWalk(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/studios/x":
+			_, _ = fmt.Fprint(w, `<div id="listing_results">
+<div id="item1"><a href="/scenes/1" class="gen12 bold">Good</a> May 25, 2026</div>
+<div id="item2"><a href="/scenes/2" class="gen12 bold">Bad</a> Feb 30, 2026</div></div>`)
+		case strings.HasPrefix(r.URL.Path, "/scenes/"):
+			_, _ = fmt.Fprint(w, "<html></html>")
+		}
+	}, "/studios/x", scraper.ListOpts{})
+
+	if len(res.scenes) != 2 {
+		t.Fatalf("got %d scenes, want 2", len(res.scenes))
+	}
+	for _, r := range res.scenes {
+		if r.Scene.DetailMissing {
+			t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+		}
+		if r.Scene.ID == "1" && r.Scene.Date.IsZero() {
+			t.Error("good date was lost")
+		}
+	}
+	if len(res.errs) != 1 || scraper.Classify(res.errs[0]) != scraper.FailureParse {
+		t.Errorf("errors = %v, want one parse failure", res.errs)
+	}
+}

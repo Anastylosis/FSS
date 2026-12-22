@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -308,5 +309,38 @@ func TestKnownIDs(t *testing.T) {
 	}
 	if !stopped {
 		t.Error("expected StoppedEarly")
+	}
+}
+
+func TestUnreadableDateIsReported(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		page := buildPage([]int{1, 2}, 1)
+		i := strings.LastIndex(page, "January 1, 2025")
+		page = page[:i] + "Someday" + page[i+len("January 1, 2025"):]
+		_, _ = fmt.Fprint(w, page)
+	}))
+	defer ts.Close()
+
+	ch, err := New().ListScenes(context.Background(), ts.URL+"/t2/show.php?a=1765_1", scraper.ListOpts{Delay: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs++
+			if scraper.Classify(r.Err) != scraper.FailureParse {
+				t.Errorf("error %v is not a parse failure", r.Err)
+			}
+		}
+	}
+	if scenes != 2 || errs != 1 {
+		t.Errorf("scenes=%d errs=%d, want 2 and 1", scenes, errs)
 	}
 }

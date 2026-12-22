@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -254,5 +255,34 @@ func TestContextCancellation(t *testing.T) {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("channel did not close after context cancellation")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	sitemap := readFixture(t, "sitemap.xml")
+	detail := readFixture(t, "detail.html")
+	var details atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "sitemapxml") {
+			_, _ = w.Write(sitemap)
+			return
+		}
+		details.Add(1)
+		_, _ = w.Write(detail)
+	}))
+	defer srv.Close()
+	orig := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = orig }()
+	s := New()
+	s.Client = srv.Client()
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	// Run 1 fetches every scene, run 2 none, run 3 all but the stored one.
+	if want := int32(2*len(first) - 1); details.Load() != want {
+		t.Errorf("detail requests = %d, want %d", details.Load(), want)
 	}
 }

@@ -84,6 +84,7 @@ type workItem struct {
 	thumb      string
 	preview    string
 	date       time.Time
+	badDate    string // raw date text no layout parsed
 	duration   int
 }
 
@@ -104,7 +105,7 @@ func (s *siteScraper) run(ctx context.Context, studioURL string, opts scraper.Li
 			defer wg.Done()
 			for item := range work {
 				scene, err := s.fetchDetail(ctx, item, studioURL, delay)
-				if err != nil {
+				if err != nil && scene.ID == "" {
 					select {
 					case out <- scraper.Error(err):
 					case <-ctx.Done():
@@ -116,6 +117,13 @@ func (s *siteScraper) run(ctx context.Context, studioURL string, opts scraper.Li
 				case out <- scraper.Scene(scene):
 				case <-ctx.Done():
 					return
+				}
+				if err != nil {
+					select {
+					case out <- scraper.Error(err):
+					case <-ctx.Done():
+						return
+					}
 				}
 			}
 		}()
@@ -335,7 +343,7 @@ func (s *siteScraper) parseListingCards(page string) []workItem {
 		}
 
 		if dm := cardDateRe.FindStringSubmatch(block); dm != nil {
-			item.date = parseDate(strings.TrimSpace(dm[1]))
+			item.setDate(dm[1])
 		}
 
 		if tm := cardTimeRe.FindStringSubmatch(block); tm != nil {
@@ -414,7 +422,7 @@ func (s *siteScraper) fetchDetail(ctx context.Context, item workItem, studioURL 
 
 	if item.date.IsZero() {
 		if m := detailDateRe.FindStringSubmatch(body); m != nil {
-			item.date = parseDate(strings.TrimSpace(m[1]))
+			item.setDate(m[1])
 		}
 	}
 
@@ -458,6 +466,11 @@ func (s *siteScraper) fetchDetail(ctx context.Context, item workItem, studioURL 
 		}
 	}
 
+	var dateErr error
+	if item.date.IsZero() && item.badDate != "" {
+		dateErr = scraper.NonFatal(scraper.ParseError(item.url, fmt.Errorf("unreadable date %q", item.badDate)))
+	}
+
 	now := time.Now().UTC()
 	return models.Scene{
 		ID:          item.id,
@@ -474,7 +487,7 @@ func (s *siteScraper) fetchDetail(ctx context.Context, item workItem, studioURL 
 		Tags:        tags,
 		Duration:    item.duration,
 		ScrapedAt:   now,
-	}, nil
+	}, dateErr
 }
 
 func (s *siteScraper) fetchPage(ctx context.Context, pageURL string) (string, error) {
@@ -510,6 +523,20 @@ func (s *siteScraper) resolveURL(u string) string {
 		return s.siteBase() + u
 	}
 	return s.siteBase() + "/" + u
+}
+
+// setDate records a parsed date, or the raw text when nothing parses it so
+// fetchDetail can report it.
+func (w *workItem) setDate(raw string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return
+	}
+	if t := parseDate(raw); !t.IsZero() {
+		w.date, w.badDate = t, ""
+		return
+	}
+	w.badDate = raw
 }
 
 func parseDate(s string) time.Time {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -249,5 +250,43 @@ func TestCastByVideoReturnsOnCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("castByVideo did not return after cancel")
+	}
+}
+
+// A stored card is not re-emitted and a run with nothing new skips the actor
+// walk; the walk itself is never cut short.
+func TestKnownScenesRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	indexHits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/warning-all.php"):
+			_, _ = fmt.Fprint(w, "ok")
+		case r.URL.Path == "/EN/vod/1/page1":
+			_, _ = fmt.Fprint(w, listingCard("1", "one", "One", "10")+listingCard("2", "two", "Two", "20"))
+		case r.URL.Path == "/EN/vod/1/page2":
+			_, _ = fmt.Fprint(w, listingCard("3", "three", "Three", "30"))
+		case r.URL.Path == "/EN/acteurs/":
+			mu.Lock()
+			indexHits++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, `<a href="/EN/acteurs/11/Tiago">Tiago</a>`)
+		case strings.HasPrefix(r.URL.Path, "/EN/acteurs/11/"):
+			_, _ = fmt.Fprint(w, `<a href="/EN/vod/1/1/one">One</a>`)
+		default:
+			_, _ = fmt.Fprint(w, `<html>no cards</html>`)
+		}
+	}))
+	defer srv.Close()
+
+	s := New()
+	s.client.Transport = srv.Client().Transport
+	s.base = srv.URL
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}, scraper.ListOpts{})
+	// First and third runs have new scenes; the second has none.
+	if indexHits != 2 {
+		t.Errorf("actor index fetched %d times, want 2", indexHits)
 	}
 }
