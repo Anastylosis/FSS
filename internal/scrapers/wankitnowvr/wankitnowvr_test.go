@@ -122,9 +122,9 @@ func TestKnownRoundTripListing(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("page") {
 		case "1":
-			_, _ = fmt.Fprint(w, testHTML)
+			_, _ = fmt.Fprint(w, testHTML+strings.ReplaceAll(testHTML, "2543", "2542"))
 		case "2":
-			_, _ = fmt.Fprint(w, strings.ReplaceAll(testHTML, "2543", "2544"))
+			_, _ = fmt.Fprint(w, strings.ReplaceAll(testHTML, "2543", "2541"))
 		default:
 			_, _ = fmt.Fprint(w, "<html></html>")
 		}
