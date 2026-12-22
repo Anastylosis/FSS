@@ -131,7 +131,7 @@ func parseListingPage(body []byte) []listEntry {
 }
 
 func parseDate(s string) time.Time {
-	t, _ := parseutil.TryParseDate(parseutil.StripOrdinalSuffix(strings.TrimSpace(s)), "January 2, 2006", "Jan 2, 2006")
+	t, _ := parseutil.TryParseDate(parseutil.StripOrdinalSuffix(strings.TrimSpace(s)), "January 2, 2006", "Jan 2, 2006", "02 Jan 2006", "2 Jan 2006")
 	return t
 }
 
