@@ -13,8 +13,9 @@ import (
 //
 // Run 1 takes opts as given and must emit scenes. Run 2 knows all of them and
 // must emit none and report StoppedEarly. Run 3 knows only the first-emitted
-// one and must not re-emit it, must report StoppedEarly, and must emit
-// nothing run 1 did not. It returns run 1's scenes so the caller can go on to
+// one and must not re-emit it, must report StoppedEarly, must emit nothing
+// run 1 did not, and must still emit something: with a fixture of two or
+// more cards per page that is the rest of the stored scene's page. It returns run 1's scenes so the caller can go on to
 // assert on its server's request counts.
 func KnownRoundTrip(t testing.TB, run func(scraper.ListOpts) (<-chan scraper.SceneResult, error), opts scraper.ListOpts) []models.Scene {
 	t.Helper()
@@ -63,6 +64,9 @@ func KnownRoundTrip(t testing.TB, run func(scraper.ListOpts) (<-chan scraper.Sce
 	}
 	if !stopped {
 		t.Error("one known: no StoppedEarly")
+	}
+	if len(first) > 1 && len(rest) == 0 {
+		t.Error("one known: nothing emitted beside the stored scene; the walk stopped at it, or its page holds no other card")
 	}
 	return first
 }

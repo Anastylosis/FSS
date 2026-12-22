@@ -234,7 +234,7 @@ func TestKnownRoundTrip(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		switch r.URL.Path {
 		case "/":
-			_, _ = fmt.Fprint(w, mainPageHTML())
+			_, _ = fmt.Fprint(w, mainPageHTML()+archivePageHTML("EKDV-819", "June Scene 2", "2025/6/2"))
 		case "/archive/2025_05.html":
 			_, _ = fmt.Fprint(w, archivePageHTML("NITR-550", "May Scene", "2025/5/10"))
 		case "/archive/2025_04.html":
