@@ -29,7 +29,9 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 
 func init() { scraper.Register(New()) }
 
-func (s *Scraper) ID() string { return "venusav" }
+const siteID = "venusav"
+
+func (s *Scraper) ID() string { return siteID }
 
 func (s *Scraper) Patterns() []string {
 	return []string{
@@ -136,14 +138,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 
 			newItems := 0
+			hitKnown := false
 			for _, item := range items {
-				if opts.KnownIDs[item.code] {
-					scraper.Debugf(1, "venusav: hit known ID, stopping early")
-					select {
-					case out <- scraper.StoppedEarly():
-					case <-ctx.Done():
-					}
-					return
+				if opts.Known(siteID, item.code) {
+					hitKnown = true
+					continue
 				}
 				if seen[item.code] {
 					continue
@@ -155,6 +154,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				case <-ctx.Done():
 					return
 				}
+			}
+			if hitKnown {
+				scraper.Debugf(1, "%s: skipped stored scenes, stopping early", siteID)
+				select {
+				case out <- scraper.StoppedEarly():
+				case <-ctx.Done():
+				}
+				return
 			}
 			if newItems == 0 || !hasNextPage(body) {
 				return
@@ -302,7 +309,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listin
 func parseDetail(body []byte, studioURL string, item listingItem, detailURL string) models.Scene {
 	scene := models.Scene{
 		ID:        item.code,
-		SiteID:    "venusav",
+		SiteID:    siteID,
 		StudioURL: studioURL,
 		URL:       detailURL,
 		Studio:    "VENUS",

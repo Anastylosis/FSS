@@ -6,8 +6,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -179,7 +181,8 @@ func TestListScenesKnownIDsStopsEarly(t *testing.T) {
 	s.client = ts.Client()
 
 	scenes, others := collect(t, s, "https://sensualpain.com", scraper.ListOpts{KnownIDs: map[string]bool{"0667": true}})
-	if len(scenes) != 1 || scenes[0].ID != "0668" {
+	// The stored scene is skipped; the one listed after it is still emitted.
+	if len(scenes) != 2 || scenes[0].ID != "0668" || scenes[1].ID != "0664" {
 		t.Fatalf("scenes = %+v", scenes)
 	}
 	stopped := false
@@ -190,6 +193,50 @@ func TestListScenesKnownIDsStopsEarly(t *testing.T) {
 	}
 	if !stopped {
 		t.Error("expected StoppedEarly")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	tracks := fixture(t, "tracks.html")
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/tracks.php":
+			_, _ = w.Write(tracks)
+		case "/media.php":
+			mu.Lock()
+			details[r.URL.Query().Get("id")]++
+			mu.Unlock()
+			_, _ = w.Write(fixture(t, "media.html"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	s := New()
+	s.base = ts.URL
+	s.client = ts.Client()
+
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://sensualpain.com", o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(first))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	// Run 1 fetches 3 details, run 2 none, run 3 the two that are not known.
+	if total != 5 {
+		t.Errorf("detail requests = %d (%v), want 5", total, details)
+	}
+	if n := details[slugify(first[0].Title)]; n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1 (first run only)", n)
 	}
 }
 

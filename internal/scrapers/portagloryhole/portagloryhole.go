@@ -19,7 +19,10 @@ import (
 	"github.com/Anastylosis/FSS/scraper"
 )
 
-const perPage = 50
+const (
+	perPage = 50
+	siteID  = "portagloryhole"
+)
 
 type Scraper struct {
 	client *http.Client
@@ -93,20 +96,25 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 		}
 
+		hitKnown := false
 		for _, c := range cards {
-			if opts.KnownIDs[c.id] {
-				scraper.Debugf(1, "portagloryhole: hit known ID %s, stopping early", c.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, c.id) {
+				hitKnown = true
+				continue
 			}
 			select {
 			case out <- scraper.Scene(c.toScene(studioURL, now)):
 			case <-ctx.Done():
 				return
 			}
+		}
+		if hitKnown {
+			scraper.Debugf(1, "portagloryhole: known scene, stopping after this page")
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 
 		if totalPages > 0 && page >= totalPages {
@@ -168,7 +176,7 @@ type listingCard struct {
 func (c listingCard) toScene(studioURL string, now time.Time) models.Scene {
 	scene := models.Scene{
 		ID:        c.id,
-		SiteID:    "portagloryhole",
+		SiteID:    siteID,
 		StudioURL: studioURL,
 		Title:     c.title,
 		URL:       "https://www.portagloryhole.com/post/details/" + c.id,

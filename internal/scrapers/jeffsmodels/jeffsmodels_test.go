@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -162,5 +164,37 @@ func TestListScenes(t *testing.T) {
 	}
 	if !strings.HasPrefix(s93.desc, "Samia is a gorgeous") {
 		t.Errorf("scene 93 desc = %q", s93.desc)
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := 0
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/sitemap.xml") {
+			_, _ = fmt.Fprint(w, sitemapXML(ts.URL))
+			return
+		}
+		mu.Lock()
+		details++
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, detailHTML())
+	}))
+	defer ts.Close()
+
+	origSitemap, origBase := sitemapURL, siteBase
+	defer func() { sitemapURL, siteBase = origSitemap, origBase }()
+	sitemapURL = ts.URL + "/sitemap.xml"
+	siteBase = ts.URL
+
+	s := &Scraper{Client: ts.Client()}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "studioURL", o)
+	}, scraper.ListOpts{Workers: 1})
+
+	// Run 1 fetches every detail once, run 2 none, run 3 all but the known one.
+	if want := 2*len(first) - 1; details != want {
+		t.Errorf("detail requests = %d, want %d", details, want)
 	}
 }

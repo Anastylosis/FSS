@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -388,6 +389,8 @@ func TestListScenesKnownIDs(t *testing.T) {
 			_, _ = fmt.Fprint(w, listingPageHTML(items, 0, false))
 		case "/products/VENX-371/":
 			_, _ = fmt.Fprint(w, detailPageHTML("VENX-371", "Title One", "", "Performer A", "", "2026年5月19日"))
+		case "/products/VENX-373/":
+			_, _ = fmt.Fprint(w, detailPageHTML("VENX-373", "Title Three", "", "Performer C", "", "2026年5月19日"))
 		default:
 			http.NotFound(w, r)
 		}
@@ -406,11 +409,13 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stopped {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(scenes) != 1 {
-		t.Errorf("got %d scenes, want 1", len(scenes))
+	// The page is finished: the card after the stored one is still emitted.
+	if len(scenes) != 2 {
+		t.Fatalf("got %d scenes, want 2", len(scenes))
 	}
-	if len(scenes) > 0 && scenes[0].ID != "VENX-371" {
-		t.Errorf("scene ID = %q, want %q", scenes[0].ID, "VENX-371")
+	got := map[string]bool{scenes[0].ID: true, scenes[1].ID: true}
+	if !got["VENX-371"] || !got["VENX-373"] {
+		t.Errorf("scenes = %v, want VENX-371 and VENX-373", got)
 	}
 }
 
@@ -483,5 +488,44 @@ func TestListScenesMainPage(t *testing.T) {
 	}
 	if scenes[0].ID != "VENX-371" {
 		t.Errorf("scene ID = %q, want %q", scenes[0].ID, "VENX-371")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/all/":
+			_, _ = fmt.Fprint(w, listingPageHTML([]testItem{
+				{"VENX-376", "One", "A", "2026年5月19日"}, {"VENX-375", "Two", "B", "2026年5月18日"},
+			}, 2, true))
+		case r.URL.Path == "/all/page/2/":
+			_, _ = fmt.Fprint(w, listingPageHTML([]testItem{
+				{"VENX-374", "Three", "C", "2026年5月17日"}, {"VENX-373", "Four", "D", "2026年5月16日"},
+			}, 2, false))
+		case strings.HasPrefix(r.URL.Path, "/products/"):
+			code := strings.Trim(strings.TrimPrefix(r.URL.Path, "/products/"), "/")
+			mu.Lock()
+			details[code]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailPageHTML(code, "Title "+code, "", "A", "", "2026年5月19日"))
+		default:
+			_, _ = fmt.Fprint(w, listingPageHTML(nil, 0, false))
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/all/", o)
+	}, scraper.ListOpts{Workers: 1})
+	if len(first) != 4 {
+		t.Fatalf("first run emitted %d scenes, want 4", len(first))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[first[0].ID]; n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1", n)
 	}
 }

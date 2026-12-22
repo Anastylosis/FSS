@@ -31,7 +31,9 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 
 func init() { scraper.Register(New()) }
 
-func (s *Scraper) ID() string { return "rocketinc" }
+const siteID = "rocketinc"
+
+func (s *Scraper) ID() string { return siteID }
 
 func (s *Scraper) Patterns() []string {
 	return []string{
@@ -88,6 +90,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}()
 	}
 
+	hitKnown := false
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -124,13 +127,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 
 			for _, slug := range slugs {
-				if opts.KnownIDs[slug] {
-					scraper.Debugf(1, "rocketinc: hit known ID, stopping early")
-					select {
-					case out <- scraper.StoppedEarly():
-					case <-ctx.Done():
-					}
-					return
+				if opts.Known(siteID, slug) {
+					hitKnown = true
+					continue
 				}
 				select {
 				case work <- slug:
@@ -139,13 +138,20 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				}
 			}
 
-			if !hasNextPage(body) {
+			if hitKnown || !hasNextPage(body) {
 				return
 			}
 		}
 	}()
 
 	wg.Wait()
+	if hitKnown && ctx.Err() == nil {
+		scraper.Debugf(1, "rocketinc: known scene, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 // ---- URL helpers ----
@@ -256,7 +262,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL, slug, detailURL st
 func parseDetail(body []byte, studioURL, slug, detailURL string) models.Scene {
 	scene := models.Scene{
 		ID:        slug,
-		SiteID:    "rocketinc",
+		SiteID:    siteID,
 		StudioURL: studioURL,
 		URL:       detailURL,
 		Studio:    "Rocket",

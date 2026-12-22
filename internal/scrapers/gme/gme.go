@@ -140,7 +140,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	var fresh []item
 	for _, it := range items {
-		if !opts.KnownIDs[it.code] {
+		if !opts.Known(siteID, it.code) {
 			fresh = append(fresh, it)
 		}
 	}

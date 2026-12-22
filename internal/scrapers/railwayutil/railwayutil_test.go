@@ -179,6 +179,27 @@ func TestKnownIDs(t *testing.T) {
 	}
 }
 
+func TestKnownRoundTrip(t *testing.T) {
+	srv := newTestServer([]APIVideo{
+		{ID: "aaa", Name: "Abby Adams 1", Site: "TST", Duration: "10:13"},
+		{ID: "bbb", Name: "Abby Adams 2", Site: "TST", Duration: "08:30"},
+		{ID: "ccc", Name: "Allie Nicole 1", Site: "TST", Duration: "05:00"},
+	})
+	defer srv.Close()
+
+	orig := APIBase
+	t.Cleanup(func() { APIBase = orig })
+	APIBase = srv.URL
+
+	s := New(testCfg)
+	scenes := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://testsite.com/#/models", o)
+	}, scraper.ListOpts{})
+	if len(scenes) != 3 {
+		t.Fatalf("scenes = %d, want 3", len(scenes))
+	}
+}
+
 // --- golden fixture ----------------------------------------------------------
 //
 // The other tests build APIVideo values in Go and encode them with

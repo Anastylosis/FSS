@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -331,3 +332,31 @@ func TestGraphQLErrorIsReported(t *testing.T) {
 		t.Errorf("errors = %d, want 1", errs)
 	}
 }
+
+func TestKnownRoundTrip(t *testing.T) {
+	pages := [][]gqlVideo{
+		{{ID: "a", Name: "One", Hrc: "one"}, {ID: "b", Name: "Two", Hrc: "two"}},
+		{{ID: "c", Name: "Three", Hrc: "three"}},
+	}
+	srv, seen := gqlServer(t, 3, pages)
+	defer srv.Close()
+
+	s := New()
+	s.api = srv.URL
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://vrspy.com/", o)
+	}, scraper.ListOpts{Workers: 1})
+
+	// Details: run 1 fetches all three, run 2 none, run 3 all but the known one.
+	n := 0
+	for _, c := range *seen {
+		if c == "detail:"+hrcOf(first[0].URL) {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1 (first run only)", n)
+	}
+}
+
+func hrcOf(u string) string { return u[strings.LastIndex(u, "/")+1:] }

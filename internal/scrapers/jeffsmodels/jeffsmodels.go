@@ -100,11 +100,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	// fetches new scenes; the cmd layer merges these with existing state.
 	work := items[:0]
 	for _, it := range items {
-		if !opts.KnownIDs[it.id] {
+		if !opts.Known(siteID, it.id) {
 			work = append(work, it)
 		}
 	}
-	if len(opts.KnownIDs) > 0 {
+	if len(work) < len(items) {
 		scraper.Debugf(1, "jeffsmodels: %d new scenes after known-ID filter", len(work))
 	}
 

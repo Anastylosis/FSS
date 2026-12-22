@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -190,5 +192,43 @@ func TestListScenes(t *testing.T) {
 	}
 	if scenes != 2 {
 		t.Errorf("got %d scenes, want 2", scenes)
+	}
+}
+
+// KnownScenes alone (a multi-site studio) must filter the sitemap before any
+// detail request and report StoppedEarly.
+func TestListScenes_knownScenesRoundTrip(t *testing.T) {
+	var base string
+	var details atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/sitemap.xml" {
+			_, _ = fmt.Fprintf(w, sitemapXML, base, base, base)
+			return
+		}
+		details.Add(1)
+		_, _ = fmt.Fprint(w, detailHTML)
+	}))
+	defer ts.Close()
+	base = ts.URL
+
+	s := New()
+	s.base = ts.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	known := map[scraper.SceneKey]bool{}
+	for _, sc := range first {
+		known[scraper.SceneKey{SiteID: sc.SiteID, ID: sc.ID}] = true
+	}
+	details.Store(0)
+	ch, err := run(scraper.ListOpts{KnownScenes: known})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.CollectScenes(t, ch)
+	if n := details.Load(); n != 0 {
+		t.Errorf("%d detail requests for stored scenes, want 0", n)
 	}
 }

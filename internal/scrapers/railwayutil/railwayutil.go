@@ -96,7 +96,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	now := time.Now().UTC()
 	skipped := false
 	for _, v := range filtered {
-		if opts.KnownIDs[v.ID] {
+		if opts.Known(s.cfg.ID, v.ID) {
 			skipped = true
 			continue
 		}

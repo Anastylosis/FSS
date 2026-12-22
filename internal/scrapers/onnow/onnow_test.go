@@ -272,3 +272,25 @@ func TestSiteTableIntegrity(t *testing.T) {
 	testutil.CheckSiteTable(t, rows)
 	testutil.CheckSiteTableDomains(t, rows)
 }
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	srv := newIrmaosServer(t)
+	s := irmaosScraper(srv)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), srv.URL+"/videos", o)
+	}, scraper.ListOpts{Workers: 1})
+
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	counts := map[string]int{}
+	for _, d := range srv.details {
+		counts[d]++
+	}
+	// Only run 1 may fetch the first scene's detail, and run 2 none at all.
+	if n := counts[first[0].ID]; n != 1 {
+		t.Errorf("detail of %s requested %d times, want 1", first[0].ID, n)
+	}
+	if len(srv.details) > 2*len(first)-1 {
+		t.Errorf("%d detail requests for %d scenes", len(srv.details), len(first))
+	}
+}

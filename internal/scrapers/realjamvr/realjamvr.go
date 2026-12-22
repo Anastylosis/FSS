@@ -118,7 +118,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	// Drop already-known IDs on incremental runs.
 	work := items[:0]
 	for _, it := range items {
-		if !opts.KnownIDs[it.id] {
+		if !opts.Known(siteID, it.id) {
 			work = append(work, it)
 		}
 	}

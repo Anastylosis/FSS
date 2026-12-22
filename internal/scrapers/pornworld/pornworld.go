@@ -79,6 +79,8 @@ type listEntry struct {
 	performers []string
 }
 
+const siteID = "pornworld"
+
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
@@ -153,9 +155,9 @@ func (s *Scraper) runPaginated(ctx context.Context, opts scraper.ListOpts, work 
 
 		hitKnown := false
 		for _, e := range entries {
-			if opts.KnownIDs[e.id] {
+			if opts.Known(siteID, e.id) {
 				hitKnown = true
-				break
+				continue
 			}
 			select {
 			case work <- e:
@@ -164,7 +166,7 @@ func (s *Scraper) runPaginated(ctx context.Context, opts scraper.ListOpts, work 
 			}
 		}
 		if hitKnown {
-			scraper.Debugf(1, "pornworld: hit known ID, stopping early")
+			scraper.Debugf(1, "pornworld: known scene, stopping after this page")
 			select {
 			case out <- scraper.StoppedEarly():
 			case <-ctx.Done():
@@ -259,7 +261,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, studioURL st
 	now := time.Now().UTC()
 	scene := models.Scene{
 		ID:         entry.id,
-		SiteID:     "pornworld",
+		SiteID:     siteID,
 		StudioURL:  studioURL,
 		Title:      entry.title,
 		URL:        detailURL,

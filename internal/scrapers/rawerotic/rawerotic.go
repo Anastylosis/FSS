@@ -139,21 +139,26 @@ func (s *Scraper) collectListing(ctx context.Context, opts scraper.ListOpts, out
 		}
 
 		fresh := 0
+		hitKnown := false
 		for _, item := range parsed {
 			if seen[item.id] {
 				continue
 			}
 			seen[item.id] = true
-			if opts.KnownIDs[item.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, item.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return items, true
+			if opts.Known(s.cfg.SiteID, item.id) {
+				scraper.Debugf(1, "%s: known ID %s, stopping after this page", s.cfg.SiteID, item.id)
+				hitKnown = true
+				continue
 			}
 			fresh++
 			items = append(items, item)
+		}
+		if hitKnown {
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return items, true
 		}
 		if fresh == 0 {
 			return items, true

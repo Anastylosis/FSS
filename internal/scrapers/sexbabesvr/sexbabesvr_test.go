@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -202,4 +206,90 @@ func TestParseDate(t *testing.T) {
 	if got := parseDate(""); !got.IsZero() {
 		t.Errorf("parseDate(\"\") = %v, want zero", got)
 	}
+}
+
+// requestCounter wraps h and counts requests per path.
+type requestCounter struct {
+	mu   sync.Mutex
+	hits map[string]int
+}
+
+func (c *requestCounter) wrap(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		if c.hits == nil {
+			c.hits = map[string]int{}
+		}
+		c.hits[r.URL.Path]++
+		c.mu.Unlock()
+		h(w, r)
+	}
+}
+
+// checkNoDetail runs the round trip and checks that a known scene's page is
+// never requested: run 2 knows every scene, run 3 only the first emitted.
+func checkNoDetail(t *testing.T, c *requestCounter, run func(scraper.ListOpts) (<-chan scraper.SceneResult, error)) {
+	t.Helper()
+	var before []map[string]int
+	snap := func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		cp := map[string]int{}
+		for k, v := range c.hits {
+			cp[k] = v
+		}
+		before = append(before, cp)
+	}
+	scenes := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		snap()
+		return run(o)
+	}, scraper.ListOpts{Workers: 2})
+	snap()
+	path := func(sc models.Scene) string {
+		u, err := url.Parse(sc.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.Path
+	}
+	for _, sc := range scenes {
+		if n := before[2][path(sc)] - before[1][path(sc)]; n != 0 {
+			t.Errorf("all known: %s requested %d times", path(sc), n)
+		}
+	}
+	p := path(scenes[0])
+	if n := before[3][p] - before[2][p]; n != 0 {
+		t.Errorf("one known: %s requested %d times", p, n)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var base string
+	var c requestCounter
+	ts := httptest.NewServer(c.wrap(func(w http.ResponseWriter, r *http.Request) {
+		sm1, sm2 := sitemapForBase(base)
+		switch {
+		case strings.Contains(r.URL.RawQuery, "from_links_videos=1"):
+			_, _ = fmt.Fprint(w, sm1)
+		case strings.Contains(r.URL.RawQuery, "from_links_videos=2"):
+			_, _ = fmt.Fprint(w, sm2)
+		default:
+			_, _ = fmt.Fprint(w, detailHTML)
+		}
+	}))
+	defer ts.Close()
+	base = ts.URL
+
+	oldSM := sitemapURLs
+	sitemapURLs = []string{
+		ts.URL + "/sitemap/?type=videos&from_links_videos=1",
+		ts.URL + "/sitemap/?type=videos&from_links_videos=2",
+	}
+	defer func() { sitemapURLs = oldSM }()
+
+	s := New()
+	s.Client = ts.Client()
+	checkNoDetail(t, &c, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL, o)
+	})
 }

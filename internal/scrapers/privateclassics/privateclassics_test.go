@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -196,5 +197,27 @@ func TestListScenes_pornstarPage(t *testing.T) {
 	}
 	if scenes != 2 {
 		t.Errorf("got %d scenes, want 2", scenes)
+	}
+}
+
+// KnownScenes alone (a multi-site studio) must stop both walks, and a stored
+// card on a pornstar page is skipped without ending the page early.
+func TestListScenes_knownScenesRoundTrip(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/en/scenes/", "/en/pornstar/1-gina-gerson":
+			_, _ = fmt.Fprint(w, listingHTML)
+		default:
+			_, _ = fmt.Fprint(w, emptyHTML)
+		}
+	}))
+	defer ts.Close()
+
+	for _, studioURL := range []string{ts.URL + "/", ts.URL + "/en/pornstar/1-gina-gerson"} {
+		s := &Scraper{client: ts.Client(), base: ts.URL}
+		testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), studioURL, o)
+		}, scraper.ListOpts{})
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -410,11 +411,12 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stopped {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(scenes) != 1 {
-		t.Errorf("got %d scenes, want 1", len(scenes))
+	// The page is finished: the card after the stored one is still emitted.
+	if len(scenes) != 2 {
+		t.Fatalf("got %d scenes, want 2", len(scenes))
 	}
-	if len(scenes) > 0 && scenes[0].ID != "ALDN-576" {
-		t.Errorf("scene ID = %q, want %q", scenes[0].ID, "ALDN-576")
+	if scenes[0].ID != "ALDN-576" && scenes[1].ID != "ALDN-576" {
+		t.Errorf("scenes = %q, %q, want ALDN-576 among them", scenes[0].ID, scenes[1].ID)
 	}
 }
 
@@ -492,5 +494,49 @@ func TestListScenesMainPage(t *testing.T) {
 	}
 	if scenes[0].ID != "ALDN-576" {
 		t.Errorf("scene ID = %q, want %q", scenes[0].ID, "ALDN-576")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search.php":
+			switch r.URL.Query().Get("p") {
+			case "", "1":
+				_, _ = fmt.Fprint(w, listingPageHTML([]testItem{
+					{"ALDN-576", "One", "2026-04-14"}, {"ALDN-575", "Two", "2026-04-13"},
+				}, 4, true))
+			case "2":
+				_, _ = fmt.Fprint(w, listingPageHTML([]testItem{
+					{"ALDN-574", "Three", "2026-04-12"}, {"ALDN-573", "Four", "2026-04-11"},
+				}, 4, false))
+			default:
+				_, _ = fmt.Fprint(w, listingPageHTML(nil, 0, false))
+			}
+		case "/dvd_detail.php":
+			code := r.URL.Query().Get("code")
+			mu.Lock()
+			details[code]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailPageHTML(code, "Title "+code, "", "", "", 60, "2026年1月1日"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/search.php?search_flag=top", o)
+	}, scraper.ListOpts{Workers: 1})
+	if len(first) != 4 {
+		t.Fatalf("first run emitted %d scenes, want 4", len(first))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[first[0].ID]; n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1", n)
 	}
 }

@@ -284,3 +284,23 @@ func TestRunKnownIDsSkipsAndContinues(t *testing.T) {
 		t.Fatalf("got %v, want the two cards either side of the stored one", got)
 	}
 }
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/HOME.html") {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprint(w, fixtureHOME)
+	}))
+	defer ts.Close()
+
+	s := New(SiteConfig{ID: "test", BaseURL: ts.URL, SiteName: "Test", MatchRe: regexp.MustCompile(`.`)})
+	s.client = ts.Client()
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/", o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("got %d scenes, want 3", len(first))
+	}
+}

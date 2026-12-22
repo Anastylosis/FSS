@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -184,5 +185,57 @@ func TestConfirmAgeMissingToken(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "_token") {
 		t.Errorf("error = %v, want it to name the missing _token", err)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	page2 := strings.NewReplacer("475", "375", "474", "374").Replace(listingFixture)
+	var mu sync.Mutex
+	details := map[string]int{}
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/age-confirmation":
+			_, _ = fmt.Fprint(w, `<input name="_token" value="tok" />`)
+		case "/age-confirm":
+		case "/virtualreality/list":
+			body := `<div class="empty"></div>`
+			switch r.URL.Query().Get("page") {
+			case "1":
+				body = listingFixture
+			case "2":
+				body = page2
+			}
+			_, _ = fmt.Fprint(w, strings.ReplaceAll(body, "https://stasyqvr.com", ts.URL))
+		default:
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailFixture)
+		}
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.base = ts.URL
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}, scraper.ListOpts{Workers: 1})
+	if len(first) != 4 {
+		t.Fatalf("first run emitted %d scenes, want 4", len(first))
+	}
+	// Run 1 fetches all four; run 3 (one known, on page 1) fetches the other
+	// card of that page only, so the stored card is fetched exactly once.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details["/virtualreality/scene/id/"+first[0].ID]; n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1", n)
+	}
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	if total != 4+1 {
+		t.Errorf("detail requests = %d (%v), want 5", total, details)
 	}
 }

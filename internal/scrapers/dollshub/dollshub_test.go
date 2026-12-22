@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -117,5 +119,51 @@ func TestListScenes(t *testing.T) {
 	}
 	if n != 4 || strings.Join(pages, ",") != "1,2,3" {
 		t.Errorf("scenes = %d, pages = %v", n, pages)
+	}
+}
+
+// KnownScenes alone (a multi-site studio) must stop the walk, and a stored
+// scene must not cost a detail request.
+func TestListScenes_knownScenesRoundTrip(t *testing.T) {
+	var details atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/scenes":
+			switch r.URL.Query().Get("page") {
+			case "1":
+				_, _ = w.Write([]byte(fixture(t, "listing1.html")))
+			case "2":
+				_, _ = w.Write([]byte(fixture(t, "listing2.html")))
+			default:
+				http.NotFound(w, r)
+			}
+		case "/scence-single":
+			details.Add(1)
+			_, _ = w.Write([]byte(fixture(t, "detail.html")))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	s := New(cfg)
+	s.base = srv.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://maturegapers.com/scenes", o)
+	}
+
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	known := map[scraper.SceneKey]bool{}
+	for _, sc := range first {
+		known[scraper.SceneKey{SiteID: sc.SiteID, ID: sc.ID}] = true
+	}
+	details.Store(0)
+	ch, err := run(scraper.ListOpts{KnownScenes: known})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.CollectScenes(t, ch)
+	if n := details.Load(); n != 0 {
+		t.Errorf("%d detail requests for stored scenes, want 0", n)
 	}
 }

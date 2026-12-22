@@ -388,6 +388,7 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 
 	for page := 0; ; page++ {
+		hitKnown := false
 		if ctx.Err() != nil {
 			return
 		}
@@ -421,22 +422,25 @@ func (s *Scraper) Run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 		now := time.Now().UTC()
 		for _, rel := range releases {
-			id := strconv.Itoa(rel.ID)
-			if opts.KnownIDs[id] {
-				scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
-			}
-
 			scene := ToScene(s.cfg, studioURL, rel, now)
+			if opts.Known(scene.SiteID, scene.ID) {
+				hitKnown = true
+				continue
+			}
 			select {
 			case out <- scraper.Scene(scene):
 			case <-ctx.Done():
 				return
 			}
+		}
+
+		if hitKnown {
+			scraper.Debugf(1, "%s: hit known ID, stopping early", s.cfg.SiteID)
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 
 		if (page+1)*HitsPerPage >= total {

@@ -548,3 +548,35 @@ func TestContextCancellationStopsTheWalk(t *testing.T) {
 	for range ch { //nolint:revive // drain so the goroutines can finish their sends
 	}
 }
+
+func TestKnownRoundTrip(t *testing.T) {
+	for _, c := range []struct {
+		id   string
+		site func(*testing.T) *stubSite
+	}{
+		{"englishlads", englishLadsSite},
+		{"fityoungmen", fitYoungMenSite},
+	} {
+		t.Run(c.id, func(t *testing.T) {
+			site := c.site(t)
+			defer site.Close()
+			s := newScraper(siteCfg(t, c.id), site.Server)
+			first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+				return s.ListScenes(context.Background(), "https://www."+siteCfg(t, c.id).Domain+"/", o)
+			}, scraper.ListOpts{Workers: 1})
+
+			// Run 1 fetches every shoot, run 2 none, run 3 all but the stored one.
+			site.mu.Lock()
+			defer site.mu.Unlock()
+			detail := 0
+			for p, n := range site.hits {
+				if strings.Contains(p, "-"+first[0].ID+"-") {
+					detail += n
+				}
+			}
+			if detail != 1 {
+				t.Errorf("stored shoot %s requested %d times (%v), want 1 (first run only)", first[0].ID, detail, site.hits)
+			}
+		})
+	}
+}

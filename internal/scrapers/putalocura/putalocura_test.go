@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -212,5 +214,53 @@ func TestListScenes(t *testing.T) {
 	}
 	if scenes != 2 {
 		t.Errorf("got %d scenes, want 2", scenes)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var base string
+	var mu sync.Mutex
+	details := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/sitemap.xml":
+			_, _ = fmt.Fprintf(w, indexXML, base, base)
+		case "/sitemap-scenes-es.xml":
+			_, _ = fmt.Fprintf(w, scenesXML, base, base)
+		default:
+			mu.Lock()
+			details++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailHTML)
+		}
+	}))
+	defer ts.Close()
+	base = ts.URL
+
+	old := siteBase
+	siteBase = ts.URL
+	defer func() { siteBase = old }()
+
+	s := New()
+	var detail []int
+	snap := func() {
+		mu.Lock()
+		detail = append(detail, details)
+		mu.Unlock()
+	}
+	scenes := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		snap()
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}, scraper.ListOpts{})
+	snap()
+	if len(scenes) != 2 {
+		t.Fatalf("scenes = %d", len(scenes))
+	}
+	// detail[i+1]-detail[i] is run i+1's detail requests.
+	if n := detail[2] - detail[1]; n != 0 {
+		t.Errorf("all known: %d detail requests", n)
+	}
+	if n := detail[3] - detail[2]; n != 1 {
+		t.Errorf("one known: %d detail requests, want 1", n)
 	}
 }

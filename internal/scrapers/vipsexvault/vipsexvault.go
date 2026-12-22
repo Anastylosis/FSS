@@ -73,6 +73,17 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 func (s *Scraper) collectListing(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) (items []listItem, ok bool) {
 	seen := make(map[string]bool)
+	stopped := false
+	// finish ends the walk after the current page, reporting a known hit once.
+	finish := func() ([]listItem, bool) {
+		if stopped {
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+		}
+		return items, true
+	}
 
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
@@ -98,7 +109,7 @@ func (s *Scraper) collectListing(ctx context.Context, studioURL string, opts scr
 		parsed := parseListing(body)
 		// Past the last page the listing renders no cards, which is the end.
 		if len(parsed) == 0 {
-			return items, true
+			return finish()
 		}
 
 		fresh := 0
@@ -107,19 +118,16 @@ func (s *Scraper) collectListing(ctx context.Context, studioURL string, opts scr
 				continue
 			}
 			seen[item.id] = true
-			if opts.KnownIDs[item.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, item.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return items, true
+			if opts.Known(siteID, item.id) {
+				scraper.Debugf(1, "%s: known ID %s, stopping after this page", siteID, item.id)
+				stopped = true
+				continue
 			}
 			fresh++
 			items = append(items, item)
 		}
-		if fresh == 0 {
-			return items, true
+		if stopped || fresh == 0 {
+			return finish()
 		}
 	}
 }

@@ -140,20 +140,25 @@ func (s *Scraper) enqueuePages(ctx context.Context, _ string, opts scraper.ListO
 			return
 		}
 
+		hitKnown := false
 		for _, ls := range scenes {
-			if opts.KnownIDs != nil && opts.KnownIDs[ls.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, ls.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, ls.id) {
+				hitKnown = true
+				continue
 			}
 			select {
 			case work <- ls:
 			case <-ctx.Done():
 				return
 			}
+		}
+		if hitKnown {
+			scraper.Debugf(1, "%s: page %d held a stored scene, stopping early", siteID, page)
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 
 		if found < pageSize {
@@ -184,13 +189,11 @@ func (s *Scraper) runActor(ctx context.Context, studioURL string, opts scraper.L
 		}
 	}
 
+	hitKnown := false
 	for _, ls := range scenes {
-		if opts.KnownIDs != nil && opts.KnownIDs[ls.id] {
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(siteID, ls.id) {
+			hitKnown = true
+			continue
 		}
 
 		scene := models.Scene{
@@ -212,6 +215,13 @@ func (s *Scraper) runActor(ctx context.Context, studioURL string, opts scraper.L
 		case out <- scraper.Scene(scene):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if hitKnown {
+		scraper.Debugf(1, "%s: stored scene on actor page, stopping early", siteID)
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

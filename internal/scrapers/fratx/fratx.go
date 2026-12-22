@@ -130,16 +130,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	pending := entries
+	// Known scenes are skipped; the rest of the sweep is still fetched.
+	var pending []listEntry
 	stopped := false
-	for i, e := range entries {
-		if opts.KnownIDs[e.id] {
-			// Scene ids rise with publication, and the sweep is sorted on them,
-			// so a stored id means everything after it is stored too.
-			scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, e.id)
-			pending, stopped = entries[:i], true
-			break
+	for _, e := range entries {
+		if opts.Known(siteID, e.id) {
+			scraper.Debugf(1, "%s: skipping known ID %s", siteID, e.id)
+			stopped = true
+			continue
 		}
+		pending = append(pending, e)
 	}
 	if stopped && !send(ctx, out, scraper.StoppedEarly()) {
 		return

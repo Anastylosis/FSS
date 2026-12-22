@@ -831,8 +831,27 @@ func TestRunKnownIDs(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly")
 	}
-	if len(results) != 1 || results[0].ID != "1" {
-		t.Errorf("got %d scenes, want 1 (ID=1 before known ID=2)", len(results))
+	if len(results) != 2 || results[0].ID != "1" || results[1].ID != "3" {
+		t.Errorf("got %d scenes, want IDs 1 and 3 (page finished, known ID=2 skipped)", len(results))
+	}
+}
+
+func TestRunKnownScenesRoundTrip(t *testing.T) {
+	var releases []Release
+	for i := 1; i <= HitsPerPage+5; i++ {
+		releases = append(releases, makeRelease(i))
+	}
+	ts := newTestServer(releases)
+	defer ts.close()
+	s := newScraper(ts)
+
+	scenes := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		out := make(chan scraper.SceneResult)
+		go s.Run(context.Background(), ts.ts.URL, o, out)
+		return out, nil
+	}, scraper.ListOpts{})
+	if len(scenes) != HitsPerPage+5 {
+		t.Errorf("first run emitted %d scenes, want %d", len(scenes), HitsPerPage+5)
 	}
 }
 

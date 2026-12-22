@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -608,6 +609,71 @@ func TestListingPaceCancelEmitsNothing(t *testing.T) {
 	for r := range out {
 		if r.Kind == scraper.KindScene && len(r.Scene.Performers) == 0 {
 			t.Errorf("emitted performer-less scene %q on cancel", r.Scene.Title)
+		}
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	mk := func(from, n int) []issue {
+		out := make([]issue, n)
+		for i := range out {
+			id := from + i
+			out[i] = issue{ID: id, Title: fmt.Sprintf("T%d", id), SimpleTitle: fmt.Sprintf("s%d", id),
+				Datetime: fmt.Sprintf("2026-06-09T02:%02d:00.000Z", 59-i%60), VideoPresent: 1}
+		}
+		return out
+	}
+	page1, page2 := mk(1, pageSize), mk(1000, 3)
+	var mu sync.Mutex
+	modelCalls := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/api/issues":
+			if r.URL.Query().Get("before") != "" {
+				_ = json.NewEncoder(w).Encode(page2)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(page1)
+		case strings.HasSuffix(r.URL.Path, "/models"):
+			mu.Lock()
+			modelCalls[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, `[{"issue_id":1,"models":[{"model_id":1,"model_nickname":"X"}]}]`)
+		case r.URL.Path == "/api/models/erika/updates":
+			_ = json.NewEncoder(w).Encode([]modelUpdatesResp{{ModelNickname: "Erika", Issues: page1[:3]}})
+		default:
+			_, _ = fmt.Fprint(w, "[]")
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{Client: ts.Client(), apiBase: ts.URL + "/api"}
+	for _, mode := range []struct {
+		name, url string
+		want      int
+	}{
+		{"listing", ts.URL + "/", pageSize + 3},
+		{"model", "https://www.watch4beauty.com/model/erika", 3},
+	} {
+		mu.Lock()
+		clear(modelCalls)
+		mu.Unlock()
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			return s.ListScenes(context.Background(), mode.url, o)
+		}, scraper.ListOpts{Workers: 2})
+		if len(first) != mode.want {
+			t.Fatalf("%s: first run %d scenes, want %d", mode.name, len(first), mode.want)
+		}
+		if mode.name != "listing" {
+			continue
+		}
+		// Run 1 asks once per scene, run 3 once per scene but the stored one.
+		mu.Lock()
+		got := modelCalls["/api/issues/s"+first[0].ID+"/models"]
+		mu.Unlock()
+		if got != 1 {
+			t.Errorf("stored scene's models requested %d times, want 1 (first run only)", got)
 		}
 	}
 }

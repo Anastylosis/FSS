@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -296,8 +297,9 @@ func TestRunKnownIDs(t *testing.T) {
 		}
 	}
 
-	if sceneCount != 1 {
-		t.Errorf("scene count = %d, want 1", sceneCount)
+	// The page is finished: the card after the stored one is still emitted.
+	if sceneCount != 2 {
+		t.Errorf("scene count = %d, want 2", sceneCount)
 	}
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly")
@@ -549,5 +551,38 @@ func TestInitSessionRetriesAfterFailure(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&hits); got != 1 {
 		t.Errorf("hits = %d after a cached call, want 1", got)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	pages := map[string]listingResp{
+		"0": {TotalCount: 3, TotalPages: 2, Contents: []contentItem{{ID: 100, SceneName: "A"}, {ID: 101, SceneName: "B"}}},
+		"1": {TotalCount: 3, TotalPages: 2, CurrentPage: 1, Contents: []contentItem{{ID: 102, SceneName: "C"}}},
+	}
+	var page2Hits atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/studio/info/1":
+			_ = json.NewEncoder(w).Encode(studioInfoResp{Name: "S"})
+		case "/studio/1/":
+			skip := r.URL.Query().Get("skip")
+			if skip == "1" {
+				page2Hits.Add(1)
+			}
+			_ = json.NewEncoder(w).Encode(pages[skip])
+		}
+	}))
+	defer ts.Close()
+
+	s := newTestScraper(ts)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://pornbox.com/application/studio/1", o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run %d scenes, want 3", len(first))
+	}
+	// Only the first run walks page 2; both known runs stop after page 1.
+	if n := page2Hits.Load(); n != 1 {
+		t.Errorf("second page requested %d times, want 1", n)
 	}
 }

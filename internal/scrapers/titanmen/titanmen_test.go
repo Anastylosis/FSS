@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -396,5 +399,61 @@ func TestDVDPageKnownIDSkipsRatherThanTruncates(t *testing.T) {
 	}
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly to report the skipped scene")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	page2 := strings.NewReplacer("3321", "2321", "3143", "2143", "1 of 3", "2 of 3").Replace(listingHTML)
+	page3 := strings.NewReplacer("3321", "1321", "3143", "1143", "1 of 3", "3 of 3").Replace(listingHTML)
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch {
+		case r.URL.Path == "/category.php":
+			switch r.URL.Query().Get("page") {
+			case "2":
+				_, _ = fmt.Fprint(w, page2)
+			case "3":
+				_, _ = fmt.Fprint(w, page3)
+			default:
+				_, _ = fmt.Fprint(w, listingHTML)
+			}
+		case r.URL.Path == "/dvds.php" && r.URL.Query().Get("sceneid") == "":
+			_, _ = fmt.Fprint(w, listingHTML)
+		case r.URL.Path == "/dvds.php":
+			mu.Lock()
+			details[r.URL.Query().Get("sceneid")]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailHTML)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), baseOverride: ts.URL}
+	for _, mode := range []struct {
+		name, path string
+		want       int
+	}{
+		{"paginated", "/category.php?id=5&s=d", 6},
+		{"dvd", "/dvds.php?id=244", 2},
+	} {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			o.Workers = 1
+			return s.ListScenes(context.Background(), ts.URL+mode.path, o)
+		}, scraper.ListOpts{})
+		if len(first) != mode.want {
+			t.Errorf("%s: first run emitted %d scenes, want %d", mode.name, len(first), mode.want)
+			continue
+		}
+		mu.Lock()
+		// Run 1 fetches it once; the known runs must not fetch it again.
+		if n := details[first[0].ID]; n != 1 {
+			t.Errorf("%s: known scene's detail requested %d times, want 1", mode.name, n)
+		}
+		mu.Unlock()
 	}
 }

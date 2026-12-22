@@ -164,20 +164,25 @@ func (s *Scraper) enqueuePages(ctx context.Context, _ string, opts scraper.ListO
 			}
 		}
 
+		hitKnown := false
 		for _, ls := range scenes {
-			if opts.KnownIDs != nil && opts.KnownIDs[ls.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, ls.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, ls.id) {
+				hitKnown = true
+				continue
 			}
 			select {
 			case work <- ls:
 			case <-ctx.Done():
 				return
 			}
+		}
+		if hitKnown {
+			scraper.Debugf(1, "%s: page %d held a stored scene, stopping early", siteID, page)
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 
 		if len(scenes) < pageSize {
@@ -226,7 +231,7 @@ func (s *Scraper) runPornstar(ctx context.Context, studioURL string, opts scrape
 		// saves something.
 		hitKnown := false
 		for _, ls := range scenes {
-			if opts.KnownIDs != nil && opts.KnownIDs[ls.id] {
+			if opts.Known(siteID, ls.id) {
 				hitKnown = true
 				continue
 			}
