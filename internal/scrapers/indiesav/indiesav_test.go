@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -338,10 +341,53 @@ func TestRunKnownIDs(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(results) != 1 {
-		t.Fatalf("got %d scenes, want 1", len(results))
+	if len(results) != 2 {
+		t.Fatalf("got %d scenes, want 2 (the page is finished)", len(results))
 	}
-	if results[0].ID != "YMDD-100" {
-		t.Errorf("expected YMDD-100, got %s", results[0].ID)
+	got := map[string]bool{results[0].ID: true, results[1].ID: true}
+	if !got["YMDD-100"] || !got["YMDD-300"] {
+		t.Errorf("expected YMDD-100 and YMDD-300, got %s, %s", results[0].ID, results[1].ID)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := 0
+	pages := [][]string{{"YMDD-100", "YMDD-200"}, {"YMDD-300", "YMDD-400"}}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		base := "http://" + r.Host
+		if strings.HasPrefix(r.URL.Path, "/title/") {
+			mu.Lock()
+			details++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailTpl)
+			return
+		}
+		pg := 1
+		if m := pageNumRe.FindStringSubmatch(r.URL.Path); m != nil {
+			pg, _ = strconv.Atoi(m[1])
+		}
+		if pg > len(pages) {
+			_, _ = fmt.Fprint(w, "<div>empty</div>")
+			return
+		}
+		var items string
+		for _, sku := range pages[pg-1] {
+			items += fmt.Sprintf(listingItemTpl, sku, sku, base, sku, base, sku, sku)
+		}
+		_, _ = fmt.Fprintf(w, `<ul>%s</ul><nav><a href="/lables/test/page/2/">2</a></nav>`, items)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/lables/test/", o)
+	}, scraper.ListOpts{Workers: 1})
+
+	// Run 1 fetches every detail, run 2 none, run 3 the first page minus the stored scene.
+	mu.Lock()
+	defer mu.Unlock()
+	if want := len(first) + 1; details != want {
+		t.Errorf("detail requests = %d, want %d", details, want)
 	}
 }

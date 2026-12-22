@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -402,11 +403,12 @@ func TestListScenesKnownIDs(t *testing.T) {
 		}
 	}
 
-	if len(scenes) != 1 {
-		t.Fatalf("got %d scenes, want 1 (early stop at known ID)", len(scenes))
+	// The page is finished past the known card: 333 is not stored.
+	if len(scenes) != 2 {
+		t.Fatalf("got %d scenes, want 2 (known 222 skipped, rest of page kept)", len(scenes))
 	}
-	if scenes[0].Scene.ID != "111" {
-		t.Errorf("scene ID = %q, want %q", scenes[0].Scene.ID, "111")
+	if scenes[0].Scene.ID != "111" || scenes[1].Scene.ID != "333" {
+		t.Errorf("scene IDs = %q, %q, want 111, 333", scenes[0].Scene.ID, scenes[1].Scene.ID)
 	}
 	if !sawStoppedEarly {
 		t.Error("expected StoppedEarly signal, got none")
@@ -515,5 +517,53 @@ func TestGoldenStoreVideos(t *testing.T) {
 	}
 	if p.IsFree || p.IsOnSale {
 		t.Errorf("IsFree/IsOnSale = %v/%v, want both false (data[].price.free/.onSale)", p.IsFree, p.IsOnSale)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.Path, "/store/videos/") {
+			resp := listResponse{StatusCode: 200}
+			switch r.URL.Query().Get("page") {
+			case "", "1":
+				resp.Data = []listItem{{ID: "111"}, {ID: "222"}}
+				resp.Pagination = pagination{TotalPages: 2, CurrentPage: 1, NextPage: 2}
+			default:
+				resp.Data = []listItem{{ID: "333"}, {ID: "444"}}
+				resp.Pagination = pagination{TotalPages: 2, CurrentPage: 2}
+			}
+			_ = json.NewEncoder(w).Encode(resp)
+			return
+		}
+		parts := strings.Split(strings.TrimSuffix(r.URL.Path, "/"), "/")
+		id := parts[len(parts)-1]
+		mu.Lock()
+		details[id]++
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(detailResponse{StatusCode: 200, Data: detailItem{ID: id, Title: "T " + id,
+			Model: mvModel{DisplayName: "Alice"}, Price: mvPrice{Regular: "9.99"}, LaunchDate: "2026-01-01T00:00:00Z"}})
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), apiBase: ts.URL, siteBase: defaultSiteBase}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), testStudioURL, o)
+	}, scraper.ListOpts{Workers: 1})
+	if len(first) != 4 {
+		t.Fatalf("first run emitted %d scenes, want 4", len(first))
+	}
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	// Run 1 fetches all four, run 2 none, run 3 the other card on page 1.
+	if total != 5 {
+		t.Errorf("detail requests = %d (%v), want 5", total, details)
+	}
+	if n := details[first[0].ID]; n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1", n)
 	}
 }

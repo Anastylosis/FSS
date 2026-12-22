@@ -236,7 +236,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}()
 	}
 
-	stopped := s.dispatchItems(ctx, opts, items, work, out)
+	stopped := s.dispatchItems(ctx, opts, items, work)
 
 	pages := (total + pageSize - 1) / pageSize
 	for page := 2; page <= pages && !stopped; page++ {
@@ -262,32 +262,37 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			break
 		}
 
-		stopped = s.dispatchItems(ctx, opts, items, work, out)
+		stopped = s.dispatchItems(ctx, opts, items, work)
 	}
 
 	close(work)
 	wg.Wait()
+
+	if stopped && ctx.Err() == nil {
+		scraper.Debugf(1, "%s: hit known scenes, stopping early", siteID)
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
-func (s *Scraper) dispatchItems(ctx context.Context, opts scraper.ListOpts, items []listingItem, work chan<- listingItem, out chan<- scraper.SceneResult) bool {
+// dispatchItems queues every card not already stored and reports whether it
+// met a stored one; the page is always finished.
+func (s *Scraper) dispatchItems(ctx context.Context, opts scraper.ListOpts, items []listingItem, work chan<- listingItem) bool {
+	sawKnown := false
 	for _, item := range items {
-		if opts.KnownIDs[item.code] {
-			scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, item.code)
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return true
+		if opts.Known(siteID, item.code) {
+			sawKnown = true
+			continue
 		}
 		select {
 		case work <- item:
 		case <-ctx.Done():
-		}
-		if ctx.Err() != nil {
-			return false
+			return sawKnown
 		}
 	}
-	return false
+	return sawKnown
 }
 
 func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listingItem) (models.Scene, error) {

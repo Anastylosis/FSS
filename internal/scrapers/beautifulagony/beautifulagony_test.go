@@ -223,3 +223,42 @@ func TestRunStopsWhenTheOriginIgnoresOffset(t *testing.T) {
 		t.Errorf("made %d requests, want the walk to stop on the first repeated page", requests)
 	}
 }
+
+func TestKnownRoundTrip(t *testing.T) {
+	type items = []struct {
+		id, date, thumb string
+		hd              bool
+	}
+	pages := map[string]string{
+		"0":  buildBAPage(items{{id: "4", date: "04 January 2024"}, {id: "3", date: "03 January 2024"}}),
+		"20": buildBAPage(items{{id: "2", date: "02 January 2024"}, {id: "1", date: "01 January 2024"}}),
+	}
+	var mu sync.Mutex
+	hits := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		off := r.URL.Query().Get("offset")
+		mu.Lock()
+		hits[off]++
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, pages[off])
+	}))
+	defer srv.Close()
+
+	old := siteBase
+	siteBase = srv.URL
+	t.Cleanup(func() { siteBase = old })
+
+	s := New()
+	s.client = srv.Client()
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}, scraper.ListOpts{})
+
+	// Run 1 reads both pages; the all-known run stops after page 1 and the
+	// one-known run (first card known) finishes page 1 and stops.
+	mu.Lock()
+	defer mu.Unlock()
+	if hits["20"] != 1 {
+		t.Errorf("page 2 requested %d times, want only by the first run", hits["20"])
+	}
+}

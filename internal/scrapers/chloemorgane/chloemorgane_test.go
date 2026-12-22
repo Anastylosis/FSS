@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -151,9 +152,22 @@ func TestListScenesStopsAtKnownID(t *testing.T) {
 	if !stopped {
 		t.Error("expected a StoppedEarly result")
 	}
-	if scenes != 1 {
-		t.Errorf("scenes = %d, want 1", scenes)
+	if scenes != 2 {
+		t.Errorf("scenes = %d, want the 2 unstored cards, including the one after the known card", scenes)
 	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(readFixture(t, "updates.html"))
+	}))
+	defer srv.Close()
+
+	s := New()
+	s.base = srv.URL
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://chloemorgane.com/", o)
+	}, scraper.ListOpts{})
 }
 
 // A page that parses to nothing must be reported as a parse failure, not read

@@ -212,11 +212,34 @@ func TestKnownIDStopsTheWalkEarly(t *testing.T) {
 	if !stopped {
 		t.Error("StoppedEarly was not reported")
 	}
-	if len(scenes) != 2 {
-		t.Fatalf("got %d scenes, want the 2 ahead of the known id", len(scenes))
+	if len(scenes) != 3 {
+		t.Fatalf("got %d scenes, want the 3 unstored ones on the known id's page", len(scenes))
 	}
 	if site.count("/tour/categories/movies_2_d.html") != 0 {
 		t.Error("the walk continued past the known id")
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	site := newSite(t, 2, 3)
+	defer site.Close()
+
+	s := newTestScraper(site.Server)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://www.hungyoungbrit.com/tour/", o)
+	}, scraper.ListOpts{Workers: 1})
+
+	// Run 1 fetches every detail page, run 2 none, run 3 the page minus the stored scene.
+	details := 0
+	site.mu.Lock()
+	for p, n := range site.hits {
+		if strings.HasPrefix(p, "/tour/updates/") {
+			details += n
+		}
+	}
+	site.mu.Unlock()
+	if want := len(first) + 2; details != want {
+		t.Errorf("detail requests = %d, want %d", details, want)
 	}
 }
 

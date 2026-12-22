@@ -100,9 +100,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		for _, c := range cards {
-			if opts.KnownIDs[c.id] {
+			if opts.Known("oopsfamily", c.id) {
 				stoppedEarly = true
-				break
+				continue
 			}
 			collected = append(collected, c)
 		}

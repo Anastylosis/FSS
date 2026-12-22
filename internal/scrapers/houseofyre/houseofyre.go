@@ -53,6 +53,8 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	return out, nil
 }
 
+const siteID = "houseofyre"
+
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
@@ -145,20 +147,26 @@ func (s *Scraper) enqueueListingPages(ctx context.Context, opts scraper.ListOpts
 			}
 		}
 
+		hitKnown := false
 		for _, ls := range scenes {
-			if opts.KnownIDs[ls.id] {
-				scraper.Debugf(1, "houseofyre: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, ls.id) {
+				hitKnown = true
+				continue
 			}
 			select {
 			case work <- ls:
 			case <-ctx.Done():
 				return
 			}
+		}
+		// Newest-first: the page holding a stored scene is the last one walked.
+		if hitKnown {
+			scraper.Debugf(1, "houseofyre: skipped stored scenes, stopping early")
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 
 		if !hasNextPage(body, page) {
@@ -184,19 +192,23 @@ func (s *Scraper) enqueueModelPage(ctx context.Context, modelURL string, opts sc
 		return
 	}
 
+	skipped := false
 	for _, ls := range scenes {
-		if opts.KnownIDs[ls.id] {
-			scraper.Debugf(1, "houseofyre: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(siteID, ls.id) {
+			skipped = true
+			continue
 		}
 		select {
 		case work <- ls:
 		case <-ctx.Done():
 			return
+		}
+	}
+	if skipped {
+		scraper.Debugf(1, "houseofyre: skipped stored scenes, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }
@@ -339,7 +351,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, ls listingScene, studioURL st
 	now := time.Now().UTC()
 	scene := models.Scene{
 		ID:         ls.id,
-		SiteID:     "houseofyre",
+		SiteID:     siteID,
 		StudioURL:  studioURL,
 		Title:      ls.title,
 		URL:        ls.url,

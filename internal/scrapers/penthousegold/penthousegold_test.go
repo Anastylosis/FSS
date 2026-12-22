@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -151,5 +153,55 @@ func TestScrapeKnownIDStopsEarly(t *testing.T) {
 		if sc.ID == "Sex-Opera" {
 			t.Errorf("known ID Sex-Opera should have been skipped")
 		}
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	detail, err := os.ReadFile("testdata/sex-opera.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/":
+			_, _ = fmt.Fprint(w, `<a href="/scenes/aaa_vids.html">a</a> <a href="/scenes/bbb_vids.html">b</a> <a href="/scenes/ccc_vids.html">c</a>`)
+		case strings.HasSuffix(r.URL.Path, "_vids.html"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(detail)
+		default:
+			_, _ = fmt.Fprint(w, "<html></html>")
+		}
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.base = ts.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), s.base+"/", o)
+	}
+	if got := testutil.KnownRoundTrip(t, run, scraper.ListOpts{}); len(got) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(got))
+	}
+
+	// A stored scene first in the list must not hide the ones after it.
+	ch, err := run(scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: "penthousegold", ID: "aaa"}: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, stopped := testutil.CollectScenesWithStop(t, ch)
+	if !stopped || len(scenes) != 2 {
+		t.Fatalf("stopped=%v scenes=%d, want true and 2", stopped, len(scenes))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if details["/scenes/aaa_vids.html"] != 0 {
+		t.Error("detail requested for a stored scene")
 	}
 }

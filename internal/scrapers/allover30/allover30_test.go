@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -199,3 +201,25 @@ func TestKnownIDsEarlyStop(t *testing.T) {
 }
 
 type SceneResult = scraper.SceneResult
+
+func TestKnownRoundTrip(t *testing.T) {
+	var hits atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = fmt.Fprint(w, fixtureHTML)
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.client = ts.Client()
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/model-pages/ryan-keely/1549", o)
+	}, scraper.ListOpts{})
+	if len(first) != 2 {
+		t.Errorf("first run emitted %d scenes, want 2", len(first))
+	}
+	// One model page per run, never a per-scene request.
+	if n := hits.Load(); n != 3 {
+		t.Errorf("server saw %d requests over 3 runs, want 3", n)
+	}
+}

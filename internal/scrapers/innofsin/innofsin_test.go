@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -420,5 +421,53 @@ func TestFetchAllPostsLatePageFailureIsFatal(t *testing.T) {
 				t.Errorf("HTTP %d on page 2 is the end of the listing, not an error: %v", tt.status, err)
 			}
 		})
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := 0
+	total := postsPerPage + 1
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/wp-json/wp/v2/posts" {
+			mu.Lock()
+			details++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailHTML)
+			return
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		start := (page - 1) * postsPerPage
+		if page < 1 || start >= total {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var sb strings.Builder
+		sb.WriteString("[")
+		for i := start; i < min(start+postsPerPage, total); i++ {
+			if i > start {
+				sb.WriteString(",")
+			}
+			fmt.Fprintf(&sb, `{"id":%d,"date":"2026-01-01T00:00:00","slug":"s%d","link":"%s/s%d/","title":{"rendered":"Scene %d"},"content":{"rendered":""}}`,
+				1000+i, i, ts.URL, i, i)
+		}
+		sb.WriteString("]")
+		w.Header().Set("X-WP-Total", strconv.Itoa(total))
+		w.Header().Set("X-WP-TotalPages", "2")
+		_, _ = fmt.Fprint(w, sb.String())
+	}))
+	defer ts.Close()
+
+	s := &siteScraper{cfg: sites[0], client: ts.Client()}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}, scraper.ListOpts{Workers: 1})
+
+	// Run 1 fetches every detail, run 2 none, run 3 all but the stored scene.
+	mu.Lock()
+	defer mu.Unlock()
+	if want := 2*len(first) - 1; details != want {
+		t.Errorf("detail requests = %d, want %d", details, want)
 	}
 }

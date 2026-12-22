@@ -193,20 +193,25 @@ func (s *Scraper) collectListing(ctx context.Context, studioURL string, kind url
 			}
 		}
 
+		stop := false
 		for _, item := range parsed {
 			if seen[item.id] {
 				continue
 			}
 			seen[item.id] = true
-			if opts.KnownIDs[item.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, item.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return items, sentTotal, true
+			if opts.Known(siteID, item.id) {
+				scraper.Debugf(1, "%s: hit known ID %s, stopping after this page", siteID, item.id)
+				stop = true
+				continue
 			}
 			items = append(items, item)
+		}
+		if stop {
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return items, sentTotal, true
 		}
 
 		if !hasNextPage(body, page) {

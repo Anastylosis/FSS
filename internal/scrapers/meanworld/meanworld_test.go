@@ -1,6 +1,18 @@
 package meanworld
 
-import "testing"
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/scraper"
+)
 
 const listingFixture = `
 <div class="latestUpdateB" data-setid="2981">
@@ -115,5 +127,56 @@ func TestMatchesURL(t *testing.T) {
 		if got := s.MatchesURL(u); got != want {
 			t.Errorf("MatchesURL(%q) = %v, want %v", u, got, want)
 		}
+	}
+}
+
+type rewriteHost struct{ to *url.URL }
+
+func (r rewriteHost) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.URL.Scheme, req.URL.Host = r.to.Scheme, r.to.Host
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	page2 := strings.NewReplacer("Taylor-Rae-Slave-Orders", "Older-One", "Another-Scene", "Older-Two").Replace(listingFixture)
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/scenes/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailFixture)
+		case strings.HasSuffix(r.URL.Path, "movies_1_d.html"):
+			_, _ = fmt.Fprint(w, listingFixture)
+		case strings.HasSuffix(r.URL.Path, "movies_2_d.html"):
+			_, _ = fmt.Fprint(w, page2)
+		default:
+			_, _ = fmt.Fprint(w, `<div></div>`)
+		}
+	}))
+	defer ts.Close()
+	u, _ := url.Parse(ts.URL)
+
+	s := New()
+	s.client = &http.Client{Transport: rewriteHost{to: u}}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://megasite.meanworld.com/categories/movies_1_d.html", o)
+	}, scraper.ListOpts{Workers: 1})
+	if len(first) != 4 {
+		t.Fatalf("first run emitted %d scenes, want 4", len(first))
+	}
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	// Run 1 fetches all four, run 2 none, run 3 the other card on page 1.
+	if total != 5 {
+		t.Errorf("detail requests = %d (%v), want 5", total, details)
+	}
+	if n := details["/scenes/"+first[0].ID+"_vids.html"]; n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1", n)
 	}
 }

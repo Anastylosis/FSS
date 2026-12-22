@@ -57,6 +57,8 @@ type listingItem struct {
 	code string
 }
 
+const siteID = "gloryquest"
+
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
@@ -122,15 +124,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return
 		}
 
+		skipped := false
 		seen := map[string]bool{}
 		for _, item := range items {
-			if opts.KnownIDs[item.code] {
-				scraper.Debugf(1, "gloryquest: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, item.code) {
+				skipped = true
+				continue
 			}
 			if seen[item.code] {
 				continue
@@ -140,6 +139,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			case work <- item:
 			case <-ctx.Done():
 				return
+			}
+		}
+		if skipped {
+			scraper.Debugf(1, "gloryquest: skipped stored scenes, stopping early")
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
 			}
 		}
 	}()
@@ -233,7 +239,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, item listin
 func parseDetail(body []byte, studioURL string, item listingItem, detailURL string) models.Scene {
 	scene := models.Scene{
 		ID:        item.code,
-		SiteID:    "gloryquest",
+		SiteID:    siteID,
 		StudioURL: studioURL,
 		URL:       detailURL,
 		Studio:    "Glory Quest",

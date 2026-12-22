@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -276,8 +277,66 @@ func TestRunKnownIDs(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(scenes) != 1 {
-		t.Fatalf("got %d scenes, want 1", len(scenes))
+	// The page is finished: the cards after the stored one are still emitted.
+	if len(scenes) != 2 {
+		t.Fatalf("got %d scenes, want 2", len(scenes))
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	mk := func(prefix string, base, n int) []listingItem {
+		out := make([]listingItem, n)
+		for i := range out {
+			out[i] = listingItem{productID: fmt.Sprintf("%d%03d", base, i), code: fmt.Sprintf("%s-%03d", prefix, i)}
+		}
+		return out
+	}
+	pages := [][]listingItem{mk("AAA", 1, pageSize), mk("BBB", 2, 3)}
+	ts := newTestServer(pages)
+	defer ts.Close()
+
+	var mu sync.Mutex
+	details := map[string]int{}
+	inner := ts.Config.Handler
+	ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/products/detail.php" {
+			mu.Lock()
+			details[r.URL.Query().Get("product_id")]++
+			mu.Unlock()
+		}
+		inner.ServeHTTP(w, r)
+	})
+
+	s := &Scraper{client: ts.Client(), siteBase: ts.URL}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Workers = 1
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != pageSize+3 {
+		t.Fatalf("first run: %d scenes, want %d", len(first), pageSize+3)
+	}
+
+	// Mid-page stored card on page 1 with a newer card after it: the page is
+	// finished, the stored card gets no detail request, page 2 is not walked.
+	ch, err := run(scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: siteID, ID: "AAA-001"}: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, stopped := testutil.CollectScenesWithStop(t, ch)
+	if !stopped || len(scenes) != pageSize-1 {
+		t.Fatalf("stopped=%v scenes=%d, want true and %d", stopped, len(scenes), pageSize-1)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if details["1001"] != 0 {
+		t.Error("detail requested for a stored scene")
+	}
+	if details["2000"] != 0 {
+		t.Error("page 2 was walked after a stored card")
 	}
 }
 

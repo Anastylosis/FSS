@@ -174,20 +174,25 @@ func (s *Scraper) enqueuePages(ctx context.Context, base, listingURL string, opt
 			return
 		}
 
+		stored := false
 		for _, ls := range scenes {
-			if opts.KnownIDs[ls.ID] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, ls.ID)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, ls.ID) {
+				stored = true
+				continue
 			}
 			select {
 			case work <- ls:
 			case <-ctx.Done():
 				return
 			}
+		}
+		if stored {
+			scraper.Debugf(1, "%s: page %d held known scenes, stopping early", siteID, page)
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 
 		if !hasNextPage(body, page) {

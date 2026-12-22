@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -416,4 +417,44 @@ func serveFixture(t *testing.T, name, base string) []byte {
 
 func fixedNow() time.Time {
 	return time.Date(2026, 8, 28, 0, 0, 0, 0, time.UTC)
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "movies_1_d.html"):
+			_, _ = w.Write(serveFixture(t, "listing_page1.html", srv.URL))
+		case strings.Contains(r.URL.Path, "movies_2_d.html"):
+			_, _ = w.Write(serveFixture(t, "listing_page2.html", srv.URL))
+		case strings.HasSuffix(r.URL.Path, "_vids.html"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(serveFixture(t, "detail.html", srv.URL))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	s := New()
+	s.base = srv.URL
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://bludreamsxxx.com/", o)
+	}, scraper.ListOpts{Workers: 1})
+
+	// Each scene's detail is requested by the first run only, except the
+	// cards of page 1 that the one-known run still fetches.
+	mu.Lock()
+	defer mu.Unlock()
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	if want := len(first) + 1; total != want {
+		t.Errorf("detail requests = %d, want %d (first run plus the one unstored page-1 card)", total, want)
+	}
 }

@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -306,5 +309,71 @@ func TestEmptyFirstListingIsParseError(t *testing.T) {
 	}
 	if errs != 1 || scenes != 0 {
 		t.Errorf("errors=%d scenes=%d, want 1 and 0", errs, scenes)
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	card := func(id int) string {
+		return fmt.Sprintf(`<article class="card"><a href="/videotrans/%d-scene-%d.php"><img src="https://img.pinkocdn.com/image/x%d.jpg"><h3 class="card__title">Scene %d</h3></a></article>`, id, id, id, id)
+	}
+	var mu sync.Mutex
+	details := map[string]int{}
+	pages := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/new-video.php" {
+			p := r.URL.Query().Get("page")
+			mu.Lock()
+			pages[p]++
+			mu.Unlock()
+			switch p {
+			case "1":
+				_, _ = fmt.Fprint(w, card(9001)+card(9002))
+			case "2":
+				_, _ = fmt.Fprint(w, card(9003)+card(9004))
+			default:
+				_, _ = fmt.Fprint(w, "<html></html>")
+			}
+			return
+		}
+		id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/videotrans/"), "-")
+		mu.Lock()
+		details[id]++
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, tgDetailFixture)
+	}))
+	defer srv.Close()
+
+	s := tgScraper()
+	s.cfg.Base = srv.URL
+	s.Client = srv.Client()
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Workers = 1
+		mu.Lock()
+		clear(details)
+		clear(pages)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), srv.URL, o)
+	}
+	if got := testutil.KnownRoundTrip(t, run, scraper.ListOpts{}); len(got) != 4 {
+		t.Fatalf("first run: %d scenes, want 4", len(got))
+	}
+
+	// A stored card first on page 1: its neighbour is still emitted, page 2 is
+	// not requested, and the stored card gets no detail request.
+	ch, err := run(scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: "pinkotgirls", ID: "9001"}: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, stopped := testutil.CollectScenesWithStop(t, ch)
+	if !stopped || len(scenes) != 1 || scenes[0].ID != "9002" {
+		t.Fatalf("stopped=%v scenes=%d, want true and [9002]", stopped, len(scenes))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if details["9001"] != 0 {
+		t.Error("detail requested for a stored scene")
+	}
+	if pages["2"] != 0 {
+		t.Error("page 2 walked after a stored card")
 	}
 }

@@ -172,18 +172,16 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 		}
 
 		added := 0
+		stored := false
 		for _, c := range cards {
 			if seen[c.id] {
 				continue
 			}
 			seen[c.id] = true
 			added++
-			if opts.KnownIDs[c.id] {
-				// The listing runs newest-first — set ids descend across
-				// pages — so a stored id means the rest is stored too.
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, c.id)
-				send(ctx, out, scraper.StoppedEarly())
-				return sent
+			if opts.Known(siteID, c.id) {
+				stored = true
+				continue
 			}
 			select {
 			case work <- c:
@@ -191,6 +189,13 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 			case <-ctx.Done():
 				return sent
 			}
+		}
+		// Newest-first (set ids descend), so a stored card ends the walk, but
+		// only once this page is finished.
+		if stored {
+			scraper.Debugf(1, "%s: page %d held known scenes, stopping early", siteID, page)
+			send(ctx, out, scraper.StoppedEarly())
+			return sent
 		}
 		if added == 0 {
 			return sent

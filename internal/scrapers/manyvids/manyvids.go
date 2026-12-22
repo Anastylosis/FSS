@@ -112,6 +112,7 @@ func (s *Scraper) run(ctx context.Context, studioURL, cid string, opts scraper.L
 		}()
 	}
 
+	stopped := false
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
 			break
@@ -142,11 +143,11 @@ func (s *Scraper) run(ctx context.Context, studioURL, cid string, opts scraper.L
 		cancelled := false
 		hitKnown := false
 		for _, e := range entries {
-			if opts.KnownIDs[e.id] {
-				// Content is sorted newest-first; a known ID means everything
-				// from this point is already stored.
+			if opts.Known("manyvids", e.id) {
+				// Newest-first: the walk ends after this page, but a re-dated
+				// card can sit past a known one, so the page is finished.
 				hitKnown = true
-				break
+				continue
 			}
 			select {
 			case work <- e:
@@ -158,19 +159,20 @@ func (s *Scraper) run(ctx context.Context, studioURL, cid string, opts scraper.L
 			}
 		}
 		if cancelled || hitKnown || page >= totalPages {
-			if hitKnown {
-				scraper.Debugf(1, "manyvids: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-			}
+			stopped = hitKnown
 			break
 		}
 	}
 
 	close(work)
 	wg.Wait()
+	if stopped && ctx.Err() == nil {
+		scraper.Debugf(1, "manyvids: known scene, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 // ---- API calls ----

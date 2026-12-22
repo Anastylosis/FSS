@@ -134,6 +134,7 @@ const maxListingPages = 500
 func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- listEntry) int {
 	seen := make(map[string]bool)
 	sent := 0
+	stop := false
 
 	for page := 1; page <= maxListingPages; page++ {
 		if ctx.Err() != nil {
@@ -170,12 +171,12 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 			}
 			seen[c.id] = true
 			added++
-			if opts.KnownIDs[c.id] {
+			if opts.Known(siteID, c.id) {
 				// The listing is date-sorted (`_d`), so a stored id means the
-				// rest of the walk is stored too.
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", siteID, c.id)
-				send(ctx, out, scraper.StoppedEarly())
-				return sent
+				// walk past this page is stored too.
+				scraper.Debugf(1, "%s: hit known ID %s, stopping after this page", siteID, c.id)
+				stop = true
+				continue
 			}
 			select {
 			case work <- c:
@@ -183,6 +184,10 @@ func (s *Scraper) discover(ctx context.Context, base string, opts scraper.ListOp
 			case <-ctx.Done():
 				return sent
 			}
+		}
+		if stop {
+			send(ctx, out, scraper.StoppedEarly())
+			return sent
 		}
 		if added == 0 {
 			return sent

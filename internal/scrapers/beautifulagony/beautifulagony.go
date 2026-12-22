@@ -98,25 +98,30 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		fresh := 0
+		stop := false
 		for _, scene := range scenes {
 			if seen[scene.ID] {
 				continue
 			}
 			seen[scene.ID] = true
 			fresh++
-			if opts.KnownIDs[scene.ID] {
-				scraper.Debugf(1, "beautifulagony: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(scene.SiteID, scene.ID) {
+				scraper.Debugf(1, "beautifulagony: hit known ID, stopping after this page")
+				stop = true
+				continue
 			}
 			select {
 			case out <- scraper.Scene(scene):
 			case <-ctx.Done():
 				return
 			}
+		}
+		if stop {
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 		if fresh == 0 {
 			scraper.Debugf(1, "beautifulagony: offset %d repeated a page already seen, stopping", offset)

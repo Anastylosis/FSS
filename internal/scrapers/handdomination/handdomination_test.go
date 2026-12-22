@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -273,11 +274,49 @@ func TestKnownIDsStopEarly(t *testing.T) {
 		t.Fatal(err)
 	}
 	scenes, _, stopped, _ := collect(ch)
-	if len(scenes) != 1 || scenes[0].ID != "229" {
-		t.Errorf("scenes = %v, want only 229", scenes)
+	// 227 follows the known card on the same page and is still scraped.
+	if len(scenes) != 2 || scenes[0].ID != "229" || scenes[1].ID != "227" {
+		t.Errorf("scenes = %v, want 229 and 227", scenes)
 	}
 	if stopped != 1 {
 		t.Errorf("got %d stoppedEarly, want 1", stopped)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/browse_video.php":
+			_, _ = fmt.Fprint(w, listingHTML())
+		case "/video.php":
+			mu.Lock()
+			details[r.URL.Query().Get("video_id")]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailPage)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := newTestScraper(ts)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/", o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(first))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	// Run 1 fetches three details, run 2 none, run 3 the two not known.
+	if total != 5 || details[first[0].ID] != 1 {
+		t.Errorf("detail requests = %v, want 5 in total and the known scene %s once", details, first[0].ID)
 	}
 }
 

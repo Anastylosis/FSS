@@ -156,9 +156,9 @@ func (s *Scraper) listingURL(studioURL string) string {
 }
 
 // walkListing pages the listing newest-first, collecting scene refs. It stops
-// on the first page with no cards, and honours the KnownIDs early stop: the
-// default order is date-descending, so the first known ID means everything
-// after it is already stored.
+// on the first page with no cards, and honours the known-scene early stop: the
+// default order is date-descending, so a page holding a stored scene is the
+// last one walked (the rest of that page is still collected).
 func (s *Scraper) walkListing(ctx context.Context, listing string, opts scraper.ListOpts, out chan<- scraper.SceneResult) ([]sceneRef, error) {
 	var refs []sceneRef
 	seen := map[string]bool{}
@@ -195,16 +195,21 @@ func (s *Scraper) walkListing(ctx context.Context, listing string, opts scraper.
 			return refs, nil
 		}
 
+		hitKnown := false
 		for _, r := range found {
-			if opts.KnownIDs[r.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.ID, r.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return refs, nil
+			if opts.Known(s.cfg.ID, r.id) {
+				scraper.Debugf(1, "%s: known ID %s", s.cfg.ID, r.id)
+				hitKnown = true
+				continue
 			}
 			refs = append(refs, r)
+		}
+		if hitKnown {
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return refs, nil
 		}
 	}
 	return refs, nil

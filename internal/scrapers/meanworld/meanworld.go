@@ -166,20 +166,25 @@ func (s *Scraper) enqueueListing(ctx context.Context, base string, opts scraper.
 				}
 			}
 		}
+		known := false
 		for _, ls := range scenes {
-			if opts.KnownIDs[ls.slug] {
-				scraper.Debugf(1, "meanworld: hit known ID %s, stopping early", ls.slug)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(siteID, ls.slug) {
+				known = true
+				continue
 			}
 			select {
 			case work <- ls:
 			case <-ctx.Done():
 				return
 			}
+		}
+		if known {
+			scraper.Debugf(1, "meanworld: known scene, stopping early")
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 	}
 }

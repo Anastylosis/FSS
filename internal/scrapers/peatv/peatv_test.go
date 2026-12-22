@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -244,6 +245,72 @@ func TestListScenesEndToEnd(t *testing.T) {
 		if sc.ID == "" || sc.Title == "" {
 			t.Errorf("scene has empty ID/Title: %+v", sc)
 		}
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	page2 := strings.NewReplacer("WA-582", "XA-001", "ZEX-337", "XA-002", `title="last page"`, `title="x"`).Replace(fixtureListing)
+	var mu sync.Mutex
+	details := map[string]int{}
+	pages := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/search.php"):
+			p := r.URL.Query().Get("p")
+			mu.Lock()
+			pages[p]++
+			mu.Unlock()
+			switch p {
+			case "", "1":
+				_, _ = fmt.Fprint(w, fixtureListing)
+			case "2":
+				_, _ = fmt.Fprint(w, page2)
+			default:
+				_, _ = fmt.Fprint(w, `<html><body>0 件中</body></html>`)
+			}
+		case strings.HasPrefix(r.URL.Path, "/monthly_detail.php"):
+			mu.Lock()
+			details[r.URL.Query().Get("code")]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, fixtureDetail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.client = ts.Client()
+	s.base = ts.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Workers = 1
+		mu.Lock()
+		clear(details)
+		clear(pages)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), ts.URL+"/search.php?b=1", o)
+	}
+	if got := testutil.KnownRoundTrip(t, run, scraper.ListOpts{}); len(got) != 4 {
+		t.Fatalf("first run: %d scenes, want 4", len(got))
+	}
+
+	// A stored card first on page 1: the page is finished (ZEX-337 is
+	// emitted), page 2 is not requested, and the stored card gets no detail.
+	ch, err := run(scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: "peatv", ID: "WA-582"}: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, stopped := testutil.CollectScenesWithStop(t, ch)
+	if !stopped || len(scenes) != 1 || scenes[0].ID != "ZEX-337" {
+		t.Fatalf("stopped=%v scenes=%d, want true and [ZEX-337]", stopped, len(scenes))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if details["WA-582"] != 0 {
+		t.Error("detail requested for a stored scene")
+	}
+	if pages["2"] != 0 {
+		t.Error("page 2 walked after a stored card")
 	}
 }
 

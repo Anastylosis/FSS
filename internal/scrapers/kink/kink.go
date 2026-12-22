@@ -127,6 +127,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 
 	sentTotal := false
+	hitKnown := false
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
 			break
@@ -159,11 +160,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		cancelled := false
-		hitKnown := false
 		for _, e := range entries {
-			if opts.KnownIDs[e.id] {
+			if opts.Known(siteID, e.id) {
 				hitKnown = true
-				break
+				continue
 			}
 			select {
 			case work <- e:
@@ -175,13 +175,6 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 		}
 		if cancelled || hitKnown {
-			if hitKnown {
-				scraper.Debugf(1, "kink: hit known ID, stopping early")
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-			}
 			break
 		}
 
@@ -192,6 +185,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	close(work)
 	wg.Wait()
+	if hitKnown && ctx.Err() == nil {
+		scraper.Debugf(1, "kink: known scene, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+	}
 }
 
 var seriesShootIDRe = lazyre.New(`imagedb/(\d+)/`)
@@ -229,21 +229,20 @@ func (s *Scraper) runSeries(ctx context.Context, lc listingConfig, siteID, studi
 		}
 	}
 
-	for i, id := range ids {
+	skipped := false
+	fetched := 0
+	for _, id := range ids {
 		if ctx.Err() != nil {
 			return
 		}
-		if opts.KnownIDs[id] {
-			scraper.Debugf(1, "kink: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
+		if opts.Known(siteID, id) {
+			skipped = true
+			continue
+		}
+		if fetched > 0 && !scraper.Pace(ctx, opts.Delay) {
 			return
 		}
-		if i > 0 && !scraper.Pace(ctx, opts.Delay) {
-			return
-		}
+		fetched++
 		entry := listEntry{
 			id:  id,
 			url: fmt.Sprintf("%s/shoot/%s", base, id),
@@ -261,6 +260,13 @@ func (s *Scraper) runSeries(ctx context.Context, lc listingConfig, siteID, studi
 		case out <- scraper.Scene(scene):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if skipped {
+		scraper.Debugf(1, "kink: known scene, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -168,5 +169,56 @@ func TestListScenesEndToEnd(t *testing.T) {
 			t.Errorf("scene %q repeats URL %q — each detail page must yield its own", sc.ID, sc.URL)
 		}
 		seenURL[sc.URL] = true
+	}
+}
+
+func TestKnownScenesRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/sitemap.xml":
+			_, _ = fmt.Fprint(w, `<urlset><url><loc>https://pissplay.com/videos/aaa</loc></url>
+<url><loc>https://pissplay.com/videos/bbb</loc></url>
+<url><loc>https://pissplay.com/videos/ccc</loc></url></urlset>`)
+		case strings.HasPrefix(r.URL.Path, "/videos/"):
+			slug := strings.TrimPrefix(r.URL.Path, "/videos/")
+			mu.Lock()
+			details[slug]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, strings.ReplaceAll(detailFixture, "non-stop-piss-drinking", slug))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.client = ts.Client()
+	s.base = ts.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Workers = 1
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}
+	if got := testutil.KnownRoundTrip(t, run, scraper.ListOpts{}); len(got) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(got))
+	}
+
+	// A stored slug first in the sitemap must not hide the ones after it.
+	ch, err := run(scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: siteID, ID: "aaa"}: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, stopped := testutil.CollectScenesWithStop(t, ch)
+	if !stopped || len(scenes) != 2 {
+		t.Fatalf("stopped=%v scenes=%d, want true and 2", stopped, len(scenes))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if details["aaa"] != 0 {
+		t.Error("detail requested for a stored scene")
 	}
 }

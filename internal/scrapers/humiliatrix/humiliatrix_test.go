@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -213,12 +214,22 @@ func TestKnownIDsStopEarly(t *testing.T) {
 		t.Fatal(err)
 	}
 	scenes, _, stopped, _ := collect(ch)
-	if len(scenes) != 1 || scenes[0].ID != "ashPPT" {
-		t.Errorf("scenes = %v, want only ashPPT", scenes)
+	if len(scenes) != 2 || scenes[0].ID != "ashPPT" || scenes[1].ID != "vikDOG" {
+		t.Errorf("scenes = %v, want ashPPT and vikDOG (page is finished)", scenes)
 	}
 	if stopped != 1 {
 		t.Errorf("got %d stoppedEarly, want 1", stopped)
 	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	ts := newTestServer()
+	defer ts.Close()
+
+	s := newTestScraper(ts)
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/", o)
+	}, scraper.ListOpts{})
 }
 
 // A page that loads but yields no update blocks is a parser failure, not an

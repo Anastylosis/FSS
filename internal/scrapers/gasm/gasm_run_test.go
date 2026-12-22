@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -272,7 +273,8 @@ func TestRunEmptyListingYieldsNoScenes(t *testing.T) {
 func TestRunStopsEarlyOnKnownID(t *testing.T) {
 	gs := newGasmServer(t)
 
-	// 100 is the first item on page 1, so the walk stops immediately.
+	// 100 is the first item on page 1: it is skipped, the rest of the page is
+	// still scraped, and the walk ends after it.
 	r := runScrape(t, gs, "https://mmvfilms.com/", scraper.ListOpts{
 		Workers:  1,
 		KnownIDs: map[string]bool{"100": true},
@@ -281,8 +283,8 @@ func TestRunStopsEarlyOnKnownID(t *testing.T) {
 	if !r.stopped {
 		t.Error("expected StoppedEarly to be emitted")
 	}
-	if len(r.scenes) != 0 {
-		t.Errorf("got %d scenes, want 0 — the first item was already known", len(r.scenes))
+	if len(r.scenes) != 1 || r.scenes[0].ID != "200" {
+		t.Errorf("want exactly scene 200 (100 is known), got %+v", r.scenes)
 	}
 	if gs.listingHits != 1 {
 		t.Errorf("fetched %d listing pages, want 1", gs.listingHits)
@@ -441,5 +443,33 @@ func TestRunResolvesSlugFromProfileURL(t *testing.T) {
 	}
 	if len(r.scenes) != 2 {
 		t.Errorf("got %d scenes, want 2", len(r.scenes))
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	gs := newGasmServer(t)
+	gs.listingPages = []string{listingHTML, listingPage2HTML, emptyListingHTML}
+	s := New()
+	s.client = gs.Client()
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		o.Workers = 1
+		return s.ListScenes(context.Background(), "https://mmvfilms.com/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(first))
+	}
+	known := first[0].ID
+	gs.mu.Lock()
+	gs.detailHits = nil
+	gs.mu.Unlock()
+	ch, _ := run(scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: "gasm", ID: known}: true}})
+	drain(t, ch)
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	for _, id := range gs.detailHits {
+		if id == known {
+			t.Errorf("detail requested for known scene %s", id)
+		}
 	}
 }

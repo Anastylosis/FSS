@@ -157,20 +157,25 @@ func (s *Scraper) enqueueListing(ctx context.Context, opts scraper.ListOpts, out
 			scraper.Debugf(1, "%s: page %d empty, stopping", s.cfg.SiteID, page)
 			return
 		}
+		sawKnown := false
 		for _, c := range cards {
-			if opts.KnownIDs[c.id] {
-				scraper.Debugf(1, "%s: hit known ID %s, stopping early", s.cfg.SiteID, c.id)
-				select {
-				case out <- scraper.StoppedEarly():
-				case <-ctx.Done():
-				}
-				return
+			if opts.Known(s.cfg.SiteID, c.id) {
+				sawKnown = true
+				continue
 			}
 			select {
 			case work <- c:
 			case <-ctx.Done():
 				return
 			}
+		}
+		if sawKnown {
+			scraper.Debugf(1, "%s: page %d held known scenes, stopping early", s.cfg.SiteID, page)
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+			return
 		}
 	}
 }

@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -161,8 +163,32 @@ func TestScrapeKnownIDStopsEarly(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	// onyxreign002, bristonmoreau009 emitted before hitting the known ID.
-	if len(scenes) != 2 {
-		t.Fatalf("got %d scenes before early stop, want 2", len(scenes))
+	// The page is finished: only the known scene is dropped.
+	if len(scenes) != 3 {
+		t.Fatalf("got %d scenes, want 3 (the 4 on the page minus the known one)", len(scenes))
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var hits atomic.Int32
+	inner := newTestServer(t, nil)
+	defer inner.Close()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.base = ts.URL
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://alsangels.com/", o)
+	}, scraper.ListOpts{})
+	if len(first) != 4 {
+		t.Errorf("first run emitted %d scenes, want 4", len(first))
+	}
+	// One catalogue request per run, never a per-scene request.
+	if n := hits.Load(); n != 3 {
+		t.Errorf("server saw %d requests over 3 runs, want 3", n)
 	}
 }

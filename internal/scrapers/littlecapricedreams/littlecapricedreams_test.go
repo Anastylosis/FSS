@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -140,10 +141,6 @@ func newWPServer(t *testing.T, projects []fakeProject) *wpServer {
 		ts.listingHits.Add(1)
 		cat, _ := strconv.Atoi(r.URL.Query().Get("project_category"))
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		if page > 1 {
-			_, _ = fmt.Fprint(w, `[]`)
-			return
-		}
 		var out []string
 		for _, p := range projects {
 			if !hasInt(p.cats, cat) {
@@ -157,7 +154,9 @@ func newWPServer(t *testing.T, projects []fakeProject) *wpServer {
 				"title":{"rendered":"%s"},"excerpt":{"rendered":"<p>About %s</p>"},"project_category":[%s]}`,
 				p.id, p.date, p.slug, p.title, p.slug, strings.Join(cats, ",")))
 		}
-		_, _ = fmt.Fprint(w, "["+strings.Join(out, ",")+"]")
+		lo := min((page-1)*pageSize, len(out))
+		hi := min(page*pageSize, len(out))
+		_, _ = fmt.Fprint(w, "["+strings.Join(out[lo:hi], ",")+"]")
 	})
 
 	mux.HandleFunc("/project/", func(w http.ResponseWriter, r *http.Request) {
@@ -563,5 +562,28 @@ func TestListingFetchFailureIsNotDoubleReported(t *testing.T) {
 	}
 	if !strings.Contains(errs[0].Error(), "listing page 1") {
 		t.Errorf("error = %q, want the transport failure", errs[0])
+	}
+}
+
+func TestKnownRoundTripSpansPages(t *testing.T) {
+	var projects []fakeProject
+	for i := 1; i <= pageSize+2; i++ {
+		projects = append(projects, fakeProject{id: i, slug: fmt.Sprintf("vid-%d", i), title: "V",
+			date: "2026-08-14T10:00:00", cats: []int{videosID}})
+	}
+	ts := newWPServer(t, projects)
+	s := newTestScraper(ts)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://www.littlecaprice-dreams.com/videos/", o)
+	}, scraper.ListOpts{Workers: 1})
+	if len(first) != len(projects) {
+		t.Fatalf("first run emitted %d scenes, want %d", len(first), len(projects))
+	}
+	// Run 1 fetches all, run 2 none, run 3 the rest of page 1 only.
+	if got, want := int(ts.detailHits.Load()), len(projects)+pageSize-1; got != want {
+		t.Errorf("detail fetches = %d, want %d", got, want)
+	}
+	if got := ts.listingHits.Load(); got != 4 {
+		t.Errorf("listing fetches = %d, want 4 (2 + 1 + 1)", got)
 	}
 }

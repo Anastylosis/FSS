@@ -229,6 +229,28 @@ func TestKnownIDsStopsEarly(t *testing.T) {
 	}
 }
 
+func TestKnownRoundTrip(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case "/":
+			_, _ = fmt.Fprint(w, mainPageHTML())
+		case "/archive/2025_05.html":
+			_, _ = fmt.Fprint(w, archivePageHTML("NITR-550", "May Scene", "2025/5/10"))
+		case "/archive/2025_04.html":
+			_, _ = fmt.Fprint(w, archivePageHTML("MADV-580", "April Scene", "2025/4/10"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://crystal-eizou.jp/", o)
+	}, scraper.ListOpts{})
+}
+
 // The site publishes no per-product page: the catalogue lives on the front page
 // and its monthly `archive/{YYYY_MM}.html` pages. Every scene used to be stored
 // under the same bare `/info/` URL, which tells two scenes apart not at all.

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -301,8 +303,64 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stoppedEarly {
 		t.Error("expected StoppedEarly signal")
 	}
-	if len(results) != 1 {
-		t.Fatalf("got %d scenes, want 1 (before known ID)", len(results))
+	if len(results) != 2 {
+		t.Fatalf("got %d scenes, want 2 (the page is finished)", len(results))
+	}
+}
+
+func TestListScenesKnownRoundTrip(t *testing.T) {
+	var base string
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/video/scene-") {
+			var id int
+			_, _ = fmt.Sscanf(r.URL.Path, "/video/scene-%d-", &id)
+			mu.Lock()
+			details[fmt.Sprintf("s%d", id)]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailFixture(id))
+			return
+		}
+		var html string
+		next := ""
+		switch r.URL.Query().Get("page") {
+		case "1":
+			html = cardFixture(base, 1) + cardFixture(base, 2)
+			next = `<a href="?page=2" class="pagination__next icon-right-arr">`
+		case "2":
+			html = cardFixture(base, 3) + cardFixture(base, 4)
+		}
+		_, _ = fmt.Fprint(w, html+next)
+	}))
+	defer ts.Close()
+	base = ts.URL
+
+	s := &Scraper{client: ts.Client(), base: base}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), base, o)
+	}
+	if got := testutil.KnownRoundTrip(t, run, scraper.ListOpts{}); len(got) != 4 {
+		t.Fatalf("first run: %d scenes, want 4", len(got))
+	}
+
+	// A stored card first on page 1: its neighbour is still emitted, page 2
+	// is not walked, and the stored card gets no detail request.
+	ch, err := run(scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: "oopsfamily", ID: "s1"}: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, stopped := testutil.CollectScenesWithStop(t, ch)
+	if !stopped || len(scenes) != 1 || scenes[0].ID != "s2" {
+		t.Fatalf("stopped=%v scenes=%v, want true and [s2]", stopped, scenes)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if details["s1"] != 0 || details["s3"] != 0 {
+		t.Errorf("detail requests = %v", details)
 	}
 }
 

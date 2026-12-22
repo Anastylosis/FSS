@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -512,5 +516,67 @@ func TestScrapeModelPageFollowsThePager(t *testing.T) {
 		if r.Kind == scraper.KindError {
 			t.Errorf("unexpected error: %v", r.Err)
 		}
+	}
+}
+
+type rewriteTransport struct{ target *url.URL }
+
+func (rt rewriteTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = rt.target.Scheme, rt.target.Host
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	card := func(id string) string {
+		return fmt.Sprintf(`<a name="post%[1]s"></a><div class="card">
+  <a href="./detail-%[1]s-s%[1]s"><h2><a href="./detail-%[1]s-s%[1]s">S%[1]s</a></h2></div>`, id)
+	}
+	for _, mode := range []string{"sitemap", "model"} {
+		t.Run(mode, func(t *testing.T) {
+			var mu sync.Mutex
+			details := map[string]int{}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/sitemap.php":
+					_, _ = fmt.Fprint(w, `<loc>https://www.czechvrnetwork.com/detail-1-s1</loc><loc>https://www.czechvrnetwork.com/detail-2-s2</loc><loc>https://www.czechvrnetwork.com/detail-3-s3</loc>`)
+				case strings.HasPrefix(r.URL.Path, "/detail-"):
+					mu.Lock()
+					details[r.URL.Path]++
+					mu.Unlock()
+					_, _ = fmt.Fprint(w, detailFixtureHTML)
+				case r.URL.RawQuery == "":
+					_, _ = fmt.Fprint(w, "<html>"+card("1")+card("2")+`<a class="next" href="./model-alice?&amp;next=3"></a></html>`)
+				default:
+					_, _ = fmt.Fprint(w, "<html>"+card("3")+"</html>")
+				}
+			}))
+			defer srv.Close()
+			u, _ := url.Parse(srv.URL)
+			s := newSiteScraper(sites[0])
+			s.client = &http.Client{Transport: rewriteTransport{u}}
+			studio := "https://czechvrnetwork.com"
+			if mode == "model" {
+				studio = "https://czechvrnetwork.com/model-alice"
+			}
+			run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+				return s.ListScenes(context.Background(), studio, o)
+			}
+			first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+			if len(first) != 3 {
+				t.Fatalf("first run: %d scenes, want 3", len(first))
+			}
+			mu.Lock()
+			clear(details)
+			mu.Unlock()
+			ch, _ := run(scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: "czechvrnetwork", ID: first[0].ID}: true}})
+			for range ch {
+			}
+			for path := range details {
+				if strings.HasPrefix(path, "/detail-"+first[0].ID+"-") {
+					t.Errorf("detail requested for known scene: %s", path)
+				}
+			}
+		})
 	}
 }

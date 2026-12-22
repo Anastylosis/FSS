@@ -218,8 +218,22 @@ func TestKnownIDStopsTheWalkEarly(t *testing.T) {
 	if !stopped {
 		t.Error("StoppedEarly was not reported")
 	}
-	if len(scenes) != 2 {
-		t.Fatalf("got %d scenes, want the 2 ahead of the known id", len(scenes))
+	if len(scenes) != 3 {
+		t.Fatalf("got %d scenes, want the 3 unstored ones on the page", len(scenes))
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	site := newSite(t, 3, 4)
+	defer site.Close()
+
+	s := newTestScraper(site.Server)
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://bbwhighway.com/tour/", o)
+	}, scraper.ListOpts{Workers: 1})
+
+	if got := site.count("/tour/trailers/scene-" + first[0].ID + ".html"); got != 1 {
+		t.Errorf("stored scene's detail requested %d times across the three runs, want 1", got)
 	}
 }
 

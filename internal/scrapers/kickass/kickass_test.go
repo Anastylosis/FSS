@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -392,4 +394,45 @@ func readFixture(t *testing.T, name string) []byte {
 		t.Fatalf("reading fixture %s: %v", name, err)
 	}
 	return b
+}
+
+func TestTourKnownRoundTrip(t *testing.T) {
+	page1 := readFixture(t, "tour_listing.html")
+	page2 := []byte(strings.NewReplacer("1947", "2947", "3012", "4012", "1013", "5013").Replace(string(page1)))
+	var mu sync.Mutex
+	details := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/tour/updates" && r.URL.Query().Get("page") == "1":
+			_, _ = w.Write(page1)
+		case r.URL.Path == "/tour/updates":
+			_, _ = w.Write(page2)
+		default:
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(readFixture(t, "tour_detail.html"))
+		}
+	}))
+	defer srv.Close()
+
+	s := newFor("cumeatingcuckolds")
+	s.base = srv.URL
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://www.cumeatingcuckolds.com/", o)
+	}, scraper.ListOpts{Workers: 1})
+	if len(first) != 4 {
+		t.Fatalf("first run emitted %d scenes, want 4 over two pages", len(first))
+	}
+	total := 0
+	for _, n := range details {
+		total += n
+	}
+	// Run 1 fetches all four, run 2 none, run 3 only the rest of page 1.
+	if total != len(first)+1 {
+		t.Errorf("detail requests = %d (%v), want %d", total, details, len(first)+1)
+	}
+	if n := details["/tour/updates/"+first[0].ID]; n != 1 {
+		t.Errorf("known scene's detail requested %d times, want 1 (first run only)", n)
+	}
 }

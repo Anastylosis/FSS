@@ -127,14 +127,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
-	// The listing is date-descending, so the first known id ends the run.
-	fresh := entries
+	// Stored cards are skipped before their detail request; the single
+	// listing page is still finished.
+	fresh := make([]entry, 0, len(entries))
 	stopped := false
-	for i, e := range entries {
-		if opts.KnownIDs[e.id] {
-			fresh, stopped = entries[:i], true
-			break
+	for _, e := range entries {
+		if opts.Known(siteID, e.id) {
+			stopped = true
+			continue
 		}
+		fresh = append(fresh, e)
 	}
 
 	scenes := s.enrich(ctx, studioURL, fresh, opts, out)
@@ -144,7 +146,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 	}
 	if stopped {
-		scraper.Debugf(1, "%s: hit known ID, stopping early", siteID)
+		scraper.Debugf(1, "%s: skipped stored scenes, stopping early", siteID)
 		send(ctx, out, scraper.StoppedEarly())
 	}
 }

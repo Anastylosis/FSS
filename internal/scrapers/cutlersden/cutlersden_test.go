@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -348,4 +350,42 @@ func serveFixture(t *testing.T, name, base string) []byte {
 		t.Fatalf("fixture %s still points at the live site", name)
 	}
 	return []byte(rewritten)
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var srv *httptest.Server
+	details := map[string]int{}
+	var mu sync.Mutex
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "movies_1_d.html"):
+			_, _ = w.Write(serveFixture(t, "listing_page1.html", srv.URL))
+		case strings.Contains(r.URL.Path, "movies_2_d.html"):
+			_, _ = w.Write(serveFixture(t, "listing_last.html", srv.URL))
+		default:
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = w.Write(serveFixture(t, "detail.html", srv.URL))
+		}
+	}))
+	defer srv.Close()
+	s := New()
+	s.base = srv.URL
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://cutlersden.com/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+
+	mu.Lock()
+	clear(details)
+	mu.Unlock()
+	ch, _ := run(scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: siteID, ID: first[0].ID}: true}})
+	for range ch {
+	}
+	for path := range details {
+		if strings.Contains(path, first[0].ID) {
+			t.Errorf("detail requested for known scene: %s", path)
+		}
+	}
 }

@@ -89,6 +89,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 
 	now := time.Now().UTC()
+	skipped := false
 	for _, block := range movies {
 		if ctx.Err() != nil {
 			return
@@ -99,18 +100,22 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			continue
 		}
 
-		if opts.KnownIDs[scene.ID] {
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(scene.SiteID, scene.ID) {
+			skipped = true
+			continue
 		}
 
 		select {
 		case out <- scraper.Scene(scene):
 		case <-ctx.Done():
 			return
+		}
+	}
+
+	if skipped {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }

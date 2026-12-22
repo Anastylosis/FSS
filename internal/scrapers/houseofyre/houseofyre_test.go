@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -252,6 +254,106 @@ func TestKnownIDsStopsEarly(t *testing.T) {
 	}
 	if len(ids) != 1 || ids[0] != "100" {
 		t.Errorf("got IDs %v, want [100]", ids)
+	}
+}
+
+func TestKnownFirstCardKeepsRestOfPage(t *testing.T) {
+	var tsURL string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/scenes/") {
+			_, _ = fmt.Fprint(w, detailHTML)
+			return
+		}
+		_, _ = fmt.Fprint(w, strings.ReplaceAll(listingHTML, "https://www.example.com", tsURL))
+	}))
+	defer ts.Close()
+	tsURL = ts.URL
+
+	s := &Scraper{client: ts.Client(), siteBase: ts.URL}
+	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{
+		Workers:     1,
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "houseofyre", ID: "100"}: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	stopped := false
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			ids = append(ids, r.Scene.ID)
+		case scraper.KindStoppedEarly:
+			stopped = true
+		}
+	}
+	if len(ids) != 1 || ids[0] != "200" || !stopped {
+		t.Errorf("ids = %v, stopped = %v, want [200] and a stop", ids, stopped)
+	}
+}
+
+// secondPage is listingHTML's sequel: other ids and scene URLs, and no link on
+// to a third page.
+func secondPage() string {
+	p := strings.NewReplacer(
+		`data-setid="100"`, `data-setid="300"`, `data-setid="200"`, `data-setid="400"`,
+		"Scene-One", "Scene-Three", "Scene-Two", "Scene-Four",
+		`<a class="border_btn radius" href="https://www.example.com/categories/movies_3.html">3</a>`, "",
+	).Replace(listingHTML)
+	return p
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	var tsURL string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body string
+		switch {
+		case strings.Contains(r.URL.Path, "/scenes/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, detailHTML)
+			return
+		case r.URL.Path == "/categories/movies_2.html":
+			body = secondPage()
+		case r.URL.Path == "/categories/movies.html", strings.HasPrefix(r.URL.Path, "/models/"):
+			body = listingHTML
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprint(w, strings.ReplaceAll(body, "https://www.example.com", tsURL))
+	}))
+	defer ts.Close()
+	tsURL = ts.URL
+
+	s := &Scraper{client: ts.Client(), siteBase: ts.URL}
+	for _, mode := range []struct {
+		name, url string
+		want      int
+	}{
+		{"listing", ts.URL + "/", 4},
+		{"model", ts.URL + "/models/PerformerA.html", 2},
+	} {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+			o.Workers = 2
+			return s.ListScenes(context.Background(), mode.url, o)
+		}, scraper.ListOpts{})
+		if len(first) != mode.want {
+			t.Errorf("%s: first run %d scenes, want %d", mode.name, len(first), mode.want)
+			continue
+		}
+		mu.Lock()
+		known := strings.TrimPrefix(first[0].URL, ts.URL)
+		if n := details[known]; n != 1 {
+			t.Errorf("%s: known scene's detail requested %d times, want 1 (first run only)", mode.name, n)
+		}
+		mu.Unlock()
 	}
 }
 

@@ -17,6 +17,8 @@ import (
 	"github.com/Anastylosis/FSS/scraper"
 )
 
+const siteID = "apovstory"
+
 const defaultSiteBase = "https://apovstory.com"
 
 type Scraper struct {
@@ -139,14 +141,22 @@ func (s *Scraper) produceModel(ctx context.Context, studioURL string, opts scrap
 			return
 		}
 	}
+	skipped := false
 	for _, e := range entries {
-		if opts.KnownIDs[e.id] {
+		if opts.Known(siteID, e.id) {
+			skipped = true
 			continue
 		}
 		select {
 		case work <- e:
 		case <-ctx.Done():
 			return
+		}
+	}
+	if skipped {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }
@@ -189,9 +199,9 @@ func (s *Scraper) produceListing(ctx context.Context, _ string, opts scraper.Lis
 		cancelled := false
 		hitKnown := false
 		for _, e := range entries {
-			if opts.KnownIDs[e.id] {
+			if opts.Known(siteID, e.id) {
 				hitKnown = true
-				break
+				continue
 			}
 			select {
 			case work <- e:
@@ -204,7 +214,7 @@ func (s *Scraper) produceListing(ctx context.Context, _ string, opts scraper.Lis
 		}
 		if cancelled || hitKnown {
 			if hitKnown {
-				scraper.Debugf(1, "apovstory: hit known ID, stopping early")
+				scraper.Debugf(1, "apovstory: known ID on page %d, stopping after it", page)
 				select {
 				case out <- scraper.StoppedEarly():
 				case <-ctx.Done():
@@ -311,7 +321,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, entry listE
 
 	scene := models.Scene{
 		ID:         entry.id,
-		SiteID:     "apovstory",
+		SiteID:     siteID,
 		StudioURL:  studioURL,
 		Title:      entry.title,
 		URL:        entry.url,

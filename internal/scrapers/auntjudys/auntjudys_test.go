@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -222,8 +223,32 @@ func TestListScenesKnownIDs(t *testing.T) {
 	if !stopped {
 		t.Error("expected StoppedEarly")
 	}
-	if len(scenes) != 0 {
-		t.Errorf("got %v, want no scenes (first is known)", scenes)
+	if len(scenes) != 1 || scenes[0] == "18675" {
+		t.Errorf("got %v, want only the card after the known one", scenes)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	var hits atomic.Int32
+	inner := newTestServer(t, listingHTML)
+	defer inner.Close()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.client = ts.Client()
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+listingPath, o)
+	}, scraper.ListOpts{})
+	if len(first) != 2 {
+		t.Errorf("first run emitted %d scenes, want 2", len(first))
+	}
+	// The tour is one page; scenes have no detail request.
+	if n := hits.Load(); n != 3 {
+		t.Errorf("server saw %d requests over 3 runs, want 3", n)
 	}
 }
 

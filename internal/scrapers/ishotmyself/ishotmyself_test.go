@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -226,4 +228,44 @@ func TestSceneValidation(t *testing.T) {
 		t.Fatal("expected 1 scene")
 	}
 	testutil.ValidateScene(t, scenes[0])
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	type item = struct{ artistID, folio, performer, date string }
+	page0 := buildISMPage([]item{{"F100", "vid_1", "Alice", "01 Jan 21"}, {"F101", "vid_2", "Bob", "15 Dec 20"}})
+	page1 := buildISMPage([]item{{"F102", "vid_3", "Carol", "01 Dec 20"}})
+	empty := buildISMPage(nil)
+
+	var mu sync.Mutex
+	var offsets []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		off := r.URL.Query().Get("offset")
+		mu.Lock()
+		offsets = append(offsets, off)
+		mu.Unlock()
+		switch off {
+		case "0":
+			_, _ = fmt.Fprint(w, page0)
+		case strconv.Itoa(pageSize):
+			_, _ = fmt.Fprint(w, page1)
+		default:
+			_, _ = fmt.Fprint(w, empty)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL, o)
+	}, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run emitted %d scenes, want 3", len(first))
+	}
+
+	// Run 1 walks offsets 0, pageSize and the empty one; runs 2 and 3 stop after page 0.
+	mu.Lock()
+	defer mu.Unlock()
+	if len(offsets) != 5 {
+		t.Errorf("listing requests = %v, want 3 + 1 + 1", offsets)
+	}
 }

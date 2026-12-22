@@ -46,6 +46,8 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 
 // ---- runner ----
 
+const siteID = "grandparentsx"
+
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
@@ -69,20 +71,24 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
+	skipped := false
 	for _, item := range items {
-		if opts.KnownIDs[item.id] {
-			scraper.Debugf(1, "grandparentsx: hit known ID, stopping early")
-			select {
-			case out <- scraper.StoppedEarly():
-			case <-ctx.Done():
-			}
-			return
+		if opts.Known(siteID, item.id) {
+			skipped = true
+			continue
 		}
 		scene := item.toScene(studioURL)
 		select {
 		case out <- scraper.Scene(scene):
 		case <-ctx.Done():
 			return
+		}
+	}
+	if skipped {
+		scraper.Debugf(1, "grandparentsx: skipped stored scenes, stopping early")
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
 		}
 	}
 }
@@ -155,7 +161,7 @@ func parseScenes(body []byte) []sceneItem {
 func (item sceneItem) toScene(studioURL string) models.Scene {
 	scene := models.Scene{
 		ID:        item.id,
-		SiteID:    "grandparentsx",
+		SiteID:    siteID,
 		StudioURL: studioURL,
 		URL:       item.sceneURL,
 		Title:     item.title,

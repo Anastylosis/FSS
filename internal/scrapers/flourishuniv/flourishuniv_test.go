@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -318,5 +321,65 @@ func TestScraperInterface(t *testing.T) {
 	var _ scraper.StudioScraper = s
 	if s.ID() != "flourishuniv" {
 		t.Errorf("ID() = %q", s.ID())
+	}
+}
+
+type rewriteTransport struct{ target *url.URL }
+
+func (rt rewriteTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = rt.target.Scheme, rt.target.Host
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	card := func(slug string) string {
+		return `<div class="episode-card">
+		<div class="ep-thumb"><img src="/t.jpg" alt=""/><div class="ep-num">E</div></div>
+		<div class="ep-body"><h3>Ep ` + slug + `</h3>
+			<div class="ep-desc"><p>Desc.</p></div>
+			<div class="ep-actions"><a href="https://tour.theflourishxxx.com/trailers/` + slug + `.html" class="btn btn-primary">Watch Now</a></div>
+		</div></div>`
+	}
+	var mu sync.Mutex
+	details := map[string]int{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/trailers/") {
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			return
+		}
+		_, _ = fmt.Fprint(w, card("One")+card("Two")+card("Three"))
+	}))
+	defer ts.Close()
+	u, _ := url.Parse(ts.URL)
+
+	s := New()
+	s.base = ts.URL
+	s.client = &http.Client{Transport: rewriteTransport{u}}
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), ts.URL+"/episodes/", o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 3 {
+		t.Fatalf("first run: %d scenes, want 3", len(first))
+	}
+	mu.Lock()
+	clear(details)
+	mu.Unlock()
+	known := first[1].ID
+	ch, _ := run(scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: siteID, ID: known}: true}})
+	n := 0
+	for r := range ch {
+		if r.Kind == scraper.KindScene {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("scenes = %d, want the two after/around the known one", n)
+	}
+	if details["/trailers/"+known+".html"] != 0 {
+		t.Errorf("detail requested for known scene %s", known)
 	}
 }
