@@ -208,16 +208,15 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if ctx.Err() != nil {
 			return
 		}
-		if r.err != nil {
-			select {
-			case out <- scraper.Error(r.err):
-			case <-ctx.Done():
-				return
-			}
-			continue
+		res := scraper.Scene(r.scene)
+		switch {
+		case r.err != nil && r.scene.Title != "":
+			res = scraper.SceneWithoutDetail(r.scene, r.err)
+		case r.err != nil:
+			res = scraper.Error(r.err)
 		}
 		select {
-		case out <- scraper.Scene(r.scene):
+		case out <- res:
 		case <-ctx.Done():
 			return
 		}
@@ -293,7 +292,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, item listItem, studioURL stri
 
 	body, err := s.fetch(ctx, item.url)
 	if err != nil {
-		return scene, nil
+		return scene, fmt.Errorf("detail %s: %w", item.url, err)
 	}
 
 	for _, m := range detailTagRe.FindAllSubmatch(body, -1) {

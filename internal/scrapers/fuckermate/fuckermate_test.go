@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -256,5 +258,47 @@ func TestFailedDetailMarksSceneAndReportsOnce(t *testing.T) {
 	}
 	if scenes != 2 || errs != 1 || len(marked) != 1 || marked[0] != "chini-and-viktor-rom" {
 		t.Errorf("scenes=%d errs=%d marked=%v", scenes, errs, marked)
+	}
+}
+
+func TestKnownScenesRoundTripSkipsDetail(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/video", func(w http.ResponseWriter, r *http.Request) {
+		if p := r.URL.Query().Get("page"); p == "1" || p == "" {
+			_, _ = fmt.Fprint(w, listingPage1)
+			return
+		}
+		_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+	})
+	mux.HandleFunc("/video/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		details[r.URL.Path]++
+		mu.Unlock()
+		_, _ = fmt.Fprint(w, detailOrgy)
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	s := New()
+	s.base = ts.URL
+
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		out := make(chan scraper.SceneResult)
+		go s.run(context.Background(), o, out)
+		return out, nil
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 2 {
+		t.Fatalf("first run emitted %d scenes, want 2", len(first))
+	}
+	// The last run knew first[0]: only the other card costs a detail request.
+	mu.Lock()
+	defer mu.Unlock()
+	if details["/video/"+first[0].ID] != 0 || len(details) != 1 {
+		t.Errorf("detail requests = %v, want only the unknown card", details)
 	}
 }

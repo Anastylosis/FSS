@@ -21,6 +21,7 @@ package producersfun
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -189,12 +190,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				scene, ok := s.toScene(ctx, studioURL, slug, cat.performers, now)
-				if !ok {
-					continue
+				scene, err := s.toScene(ctx, studioURL, slug, cat.performers, now)
+				res := scraper.Scene(scene)
+				if err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					res = scraper.Error(err)
 				}
 				select {
-				case out <- scraper.Scene(scene):
+				case out <- res:
 				case <-ctx.Done():
 					return
 				}
@@ -244,22 +249,22 @@ var (
 	tagStripRe = lazyre.New(`<[^>]+>`)
 )
 
-func (s *Scraper) toScene(ctx context.Context, studioURL, slug string, performers []string, now time.Time) (models.Scene, bool) {
+func (s *Scraper) toScene(ctx context.Context, studioURL, slug string, performers []string, now time.Time) (models.Scene, error) {
 	sceneURL := siteBase + "/video/" + slug
 
 	body, err := s.fetchPage(ctx, sceneURL)
 	if err != nil {
-		return models.Scene{}, false
+		return models.Scene{}, fmt.Errorf("fetching %s: %w", sceneURL, err)
 	}
 	detail := string(body)
 
 	m := h1Re.FindStringSubmatch(detail)
 	if m == nil {
-		return models.Scene{}, false
+		return models.Scene{}, scraper.ParseError(sceneURL, errors.New("no heading on page"))
 	}
 	title := cleanText(m[1])
 	if title == "" {
-		return models.Scene{}, false
+		return models.Scene{}, scraper.ParseError(sceneURL, errors.New("no title on page"))
 	}
 
 	scene := models.Scene{
@@ -306,7 +311,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL, slug string, performer
 		scene.Performers = []string{p}
 	}
 
-	return scene, true
+	return scene, nil
 }
 
 func cleanText(s string) string {

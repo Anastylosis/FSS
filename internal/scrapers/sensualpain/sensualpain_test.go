@@ -290,3 +290,44 @@ func TestFailedDetailIsOneMarkedScene(t *testing.T) {
 		t.Errorf("scenes=%d marked=%d errs=%d, want 3, 2, 2 (one error per failed detail, none loose)", scenes, marked, errs)
 	}
 }
+
+func TestUnreadableListingDateIsOneParseError(t *testing.T) {
+	ld := func(id, name, date string) string {
+		return `<script type="application/ld+json">{"@type":"MusicRecording","name":"` + name + `","url":"https://sensualpain.com/tracks.php#` + id + `","datePublished":"` + date + `"}</script>`
+	}
+	tracks := ld("1", "Good One", "2026-09-13") + ld("2", "Bad One", "sometime soon") + ld("3", "No Date", "")
+	media := fixture(t, "media.html")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tracks.php" {
+			_, _ = w.Write([]byte(tracks))
+			return
+		}
+		_, _ = w.Write(media)
+	}))
+	defer ts.Close()
+	s := New()
+	s.base = ts.URL
+	s.client = ts.Client()
+
+	scenes, others := collect(t, s, "https://sensualpain.com", scraper.ListOpts{})
+	if len(scenes) != 3 {
+		t.Fatalf("got %d scenes, want 3", len(scenes))
+	}
+	var errs []error
+	for _, r := range others {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("errors = %v, want one parse failure", errs)
+	}
+	for _, sc := range scenes {
+		if sc.DetailMissing {
+			t.Errorf("scene %s marked DetailMissing", sc.ID)
+		}
+		if sc.ID == "1" && sc.Date.IsZero() {
+			t.Error("good date lost")
+		}
+	}
+}

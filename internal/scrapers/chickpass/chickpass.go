@@ -21,6 +21,7 @@ import (
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
+	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -301,10 +302,19 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			skipped = true
 			continue
 		}
+		scene := s.toScene(entry, studioURL, servers, now)
 		select {
-		case out <- scraper.Scene(s.toScene(entry, studioURL, servers, now)):
+		case out <- scraper.Scene(scene):
 		case <-ctx.Done():
 			return
+		}
+		if _, ok := parseAdded(entry.AddedNice); !ok {
+			err := scraper.ParseError(scene.URL, fmt.Errorf("unreadable date %q", strings.TrimSpace(entry.AddedNice)))
+			select {
+			case out <- scraper.Error(err):
+			case <-ctx.Done():
+				return
+			}
 		}
 	}
 	if skipped {
@@ -331,12 +341,22 @@ func (s *Scraper) toScene(e setEntry, studioURL string, servers map[string]strin
 		ScrapedAt:   now,
 		Views:       int(e.MemberViews),
 	}
-	if d, err := time.Parse("2006-01-02", strings.TrimSpace(e.AddedNice)); err == nil {
-		scene.Date = d.UTC()
+	if d, ok := parseAdded(e.AddedNice); ok {
+		scene.Date = d
 	}
 	scene.Thumbnail = pickThumbnail(e.Preview, servers)
 	scene.Performers, scene.Tags = extractDataTypes(e.DataTypes)
 	return scene
+}
+
+// parseAdded reports ok for an empty value: a missing date is not an error.
+func parseAdded(raw string) (time.Time, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, true
+	}
+	d, err := parseutil.TryParseDate(raw, "2006-01-02", "2006-01-02 15:04:05", time.RFC3339)
+	return d.UTC(), err == nil
 }
 
 func extractDataTypes(dts []dataType) (performers, tags []string) {

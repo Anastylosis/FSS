@@ -76,6 +76,11 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 			if ctx.Err() != nil {
 				return scraper.PageResult{}, ctx.Err()
 			}
+			if opts.Known(siteID, c.slug) {
+				// Paginate drops a stored scene; skip its detail request.
+				scenes = append(scenes, models.Scene{ID: c.slug, SiteID: siteID})
+				continue
+			}
 			sc := models.Scene{
 				ID:        c.slug,
 				SiteID:    siteID,

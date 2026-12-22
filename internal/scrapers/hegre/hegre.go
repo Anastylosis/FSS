@@ -26,6 +26,7 @@ package hegre
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"net/http"
 	"sort"
@@ -96,16 +97,22 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	// Single-film URL: scrape just that film.
 	if m := filmRe.FindStringSubmatch(studioURL); m != nil {
-		if scene, ok := s.fetchFilm(ctx, studioURL, m[1], now); ok {
-			s.send(ctx, out, scraper.Scene(scene))
+		scene, err := s.fetchFilmErr(ctx, studioURL, m[1], now)
+		if err != nil {
+			s.fail(ctx, out, err)
+			return
 		}
+		s.send(ctx, out, scraper.Scene(scene))
 		return
 	}
 
 	// Single-model URL: scrape only that model's films.
 	if m := modelRe.FindStringSubmatch(studioURL); m != nil {
 		slug := m[1]
-		films := s.fetchModelFilms(ctx, slug)
+		films, err := s.fetchModelFilmsErr(ctx, slug)
+		if err != nil {
+			s.fail(ctx, out, err)
+		}
 		scraper.Debugf(1, "hegre: model %s has %d films", slug, len(films))
 		slugCh := make(chan string, len(films)+1)
 		go func() {
@@ -124,21 +131,29 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	// Base/site URL: enumerate the full catalogue via the models index,
 	// streaming discovered film slugs straight into the detail pool.
-	modelSlugs := s.fetchModelSlugs(ctx)
+	modelSlugs, err := s.fetchModelSlugsErr(ctx)
+	if err != nil {
+		s.fail(ctx, out, err)
+	}
 	scraper.Debugf(1, "hegre: %d models fetched", len(modelSlugs))
 	if len(modelSlugs) == 0 {
 		return
 	}
 	slugCh := make(chan string, 128)
-	go s.produceFilmSlugs(ctx, modelSlugs, slugCh, opts.Delay)
+	go s.produceFilmSlugs(ctx, modelSlugs, slugCh, opts.Delay, out)
 	s.emitFromChan(ctx, studioURL, slugCh, now, opts, out)
 }
 
 // fetchModelSlugs reads the /models index and returns every unique model slug.
 func (s *Scraper) fetchModelSlugs(ctx context.Context) []string {
+	slugs, _ := s.fetchModelSlugsErr(ctx)
+	return slugs
+}
+
+func (s *Scraper) fetchModelSlugsErr(ctx context.Context) ([]string, error) {
 	body, err := s.get(ctx, siteBase+"/models")
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("models index: %w", err)
 	}
 	seen := map[string]bool{}
 	var slugs []string
@@ -150,13 +165,13 @@ func (s *Scraper) fetchModelSlugs(ctx context.Context) []string {
 		}
 	}
 	sort.Strings(slugs)
-	return slugs
+	return slugs, nil
 }
 
 // produceFilmSlugs fetches every model page concurrently and streams the film
 // slugs it finds into slugCh, closing the channel when enumeration completes.
 // De-duplication is handled downstream in emitFromChan.
-func (s *Scraper) produceFilmSlugs(ctx context.Context, modelSlugs []string, slugCh chan<- string, delay time.Duration) {
+func (s *Scraper) produceFilmSlugs(ctx context.Context, modelSlugs []string, slugCh chan<- string, delay time.Duration, out chan<- scraper.SceneResult) {
 	defer close(slugCh)
 	scraper.Debugf(1, "hegre: enumerating films from %d models with %d workers", len(modelSlugs), defaultWorker)
 
@@ -178,7 +193,11 @@ func (s *Scraper) produceFilmSlugs(ctx context.Context, modelSlugs []string, slu
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			for _, f := range s.fetchModelFilms(ctx, ms) {
+			films, err := s.fetchModelFilmsErr(ctx, ms)
+			if err != nil {
+				s.fail(ctx, out, err)
+			}
+			for _, f := range films {
 				select {
 				case slugCh <- f:
 				case <-ctx.Done():
@@ -192,9 +211,14 @@ func (s *Scraper) produceFilmSlugs(ctx context.Context, modelSlugs []string, slu
 
 // fetchModelFilms returns the unique film slugs linked on a model page.
 func (s *Scraper) fetchModelFilms(ctx context.Context, slug string) []string {
+	films, _ := s.fetchModelFilmsErr(ctx, slug)
+	return films
+}
+
+func (s *Scraper) fetchModelFilmsErr(ctx context.Context, slug string) ([]string, error) {
 	body, err := s.get(ctx, siteBase+"/models/"+slug)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("model %s: %w", slug, err)
 	}
 	seen := map[string]bool{}
 	var films []string
@@ -205,7 +229,7 @@ func (s *Scraper) fetchModelFilms(ctx context.Context, slug string) []string {
 			films = append(films, f)
 		}
 	}
-	return films
+	return films, nil
 }
 
 // emitFromChan drains film slugs with a worker pool, de-duplicating across the
@@ -252,8 +276,11 @@ func (s *Scraper) emitFromChan(ctx context.Context, studioURL string, slugCh <-c
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				scene, ok := s.fetchFilm(ctx, studioURL, slug, now)
-				if !ok {
+				scene, err := s.fetchFilmErr(ctx, studioURL, slug, now)
+				if err != nil {
+					if !s.fail(ctx, out, err) {
+						return
+					}
 					continue
 				}
 				if !s.send(ctx, out, scraper.Scene(scene)) {
@@ -270,9 +297,16 @@ func (s *Scraper) emitFromChan(ctx context.Context, studioURL string, slugCh <-c
 
 // fetchFilm fetches and parses one film detail page.
 func (s *Scraper) fetchFilm(ctx context.Context, studioURL, slug string, now time.Time) (models.Scene, bool) {
+	scene, err := s.fetchFilmErr(ctx, studioURL, slug, now)
+	return scene, err == nil
+}
+
+// fetchFilmErr fails with no scene: the slug is all the listing knew, so a
+// film whose page failed has no title to keep and is reported alone.
+func (s *Scraper) fetchFilmErr(ctx context.Context, studioURL, slug string, now time.Time) (models.Scene, error) {
 	body, err := s.get(ctx, siteBase+"/films/"+slug)
 	if err != nil {
-		return models.Scene{}, false
+		return models.Scene{}, fmt.Errorf("film %s: %w", slug, err)
 	}
 	og := parseutil.OpenGraph(body)
 
@@ -301,7 +335,15 @@ func (s *Scraper) fetchFilm(ctx context.Context, studioURL, slug string, now tim
 	if m := runtimeRe.FindSubmatch(body); m != nil {
 		scene.Duration = parseutil.ParseDurationColon(string(m[1]))
 	}
-	return scene, true
+	return scene, nil
+}
+
+// fail reports err unless the run was cancelled. Returns false on cancellation.
+func (s *Scraper) fail(ctx context.Context, out chan<- scraper.SceneResult, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	return s.send(ctx, out, scraper.Error(err))
 }
 
 // send delivers a result, respecting ctx cancellation. Returns false if the

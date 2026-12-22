@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -271,5 +272,70 @@ func TestFailedDetailReportsOnce(t *testing.T) {
 				t.Errorf("scenes=%d errs=%d, want %d and 1", scenes, errs, tc.wantScenes)
 			}
 		})
+	}
+}
+
+func TestUnreadableReleaseDateIsOneParseError(t *testing.T) {
+	listing := fixture(t, "listing.html")
+	detail := fixture(t, "detail.html")
+	bad := strings.Replace(detail, "Sep 30, 2025", "Smarch 30, 2025", 1)
+	if bad == detail {
+		t.Fatal("fixture date not found")
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/watch-newest-"):
+			if r.URL.Query().Get("page") == "1" {
+				_, _ = w.Write([]byte(listing))
+				return
+			}
+			_, _ = w.Write([]byte("<html></html>"))
+		case strings.HasPrefix(r.URL.Path, "/1757791/"):
+			_, _ = w.Write([]byte(bad))
+		case strings.HasSuffix(r.URL.Path, "-streaming-scene-video.html"):
+			_, _ = w.Write([]byte(detail))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	u, _ := url.Parse(ts.URL)
+	siteHosts[u.Host] = siteHosts["blackmassivecocks.com"]
+	defer delete(siteHosts, u.Host)
+
+	s := &Scraper{client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/", scraper.ListOpts{Workers: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errs []error
+	scenes := map[string]models.Scene{}
+	for r := range ch {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		}
+		if r.Kind == scraper.KindScene {
+			scenes[r.Scene.ID] = r.Scene
+		}
+	}
+	if len(scenes) != 2 || len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("scenes=%d errs=%v, want 2 scenes and one parse failure", len(scenes), errs)
+	}
+	if sc := scenes["1757791"]; sc.DetailMissing || !sc.Date.IsZero() || sc.Studio == "" {
+		t.Errorf("bad-date scene = %+v", sc)
+	}
+}
+
+func TestParseDetailDateForms(t *testing.T) {
+	for raw, want := range map[string]string{
+		"Sep 30, 2025":      "2025-09-30",
+		"Sept. 5, 2025":     "2025-09-05",
+		"September 5, 2025": "2025-09-05",
+		"Sep 05 2025":       "2025-09-05",
+	} {
+		d := parseDetail(`Released:</span>` + raw + `</div>`)
+		if d.badDate != "" || d.date.Format("2006-01-02") != want {
+			t.Errorf("%q: date=%v bad=%q", raw, d.date, d.badDate)
+		}
 	}
 }

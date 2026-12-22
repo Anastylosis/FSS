@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -372,5 +373,62 @@ func TestKnownScenesSkipDetailRequests(t *testing.T) {
 	defer mu.Unlock()
 	if hits[stored] != 1 {
 		t.Errorf("detail of the stored scene requested %d times, want 1 (first run only)", hits[stored])
+	}
+}
+
+// A scene whose own detail page fails, or parses to nothing, has no listing
+// title to keep: it is reported on its own and the rest still arrive.
+func TestDetailFailureIsReportedAlone(t *testing.T) {
+	for _, mode := range []string{"http", "empty"} {
+		t.Run(mode, func(t *testing.T) {
+			detail := readFixture(t, "detail.html")
+			sitemap := readFixture(t, "sitemap.xml")
+			var failed atomic.Bool
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/sitemap.xml" {
+					_, _ = w.Write([]byte(strings.ReplaceAll(string(sitemap), "https://www.french-twinks.com", srv.URL)))
+					return
+				}
+				if mode == "http" && failed.CompareAndSwap(false, true) {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if mode == "empty" && failed.CompareAndSwap(false, true) {
+					_, _ = w.Write([]byte("<html></html>"))
+					return
+				}
+				_, _ = w.Write(detail)
+			}))
+			defer srv.Close()
+			orig := siteBase
+			siteBase = srv.URL
+			defer func() { siteBase = orig }()
+			s := New()
+			s.Client = srv.Client()
+
+			ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			scenes, errs := 0, 0
+			for res := range ch {
+				switch res.Kind {
+				case scraper.KindScene:
+					scenes++
+					if res.Scene.DetailMissing {
+						t.Errorf("scene %s marked DetailMissing, want an error alone", res.Scene.ID)
+					}
+				case scraper.KindError:
+					errs++
+					if mode == "empty" && scraper.Classify(res.Err) != scraper.FailureParse {
+						t.Errorf("error %v is not a parse failure", res.Err)
+					}
+				}
+			}
+			if errs != 1 || scenes != 1 {
+				t.Errorf("got %d scenes and %d errors, want 1 and 1", scenes, errs)
+			}
+		})
 	}
 }

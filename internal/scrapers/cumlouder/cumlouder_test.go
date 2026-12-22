@@ -385,3 +385,59 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("one known: %d detail requests, want 2", got)
 	}
 }
+
+func TestFailedDetail(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/site/test"):
+			var b strings.Builder
+			b.WriteString("<html>")
+			for _, n := range []string{"ok", "bad", "untitled"} {
+				title := "Scene " + n
+				if n == "untitled" {
+					title = ""
+				}
+				h2 := ""
+				if title != "" {
+					h2 = "<h2><span class=\"ico-h2 sprite\"></span> " + title + "</h2>"
+				}
+				fmt.Fprintf(&b, `<a class="muestra-escena" href="%s/porn-video/%s/">%s</a>`, ts.URL, n, h2)
+			}
+			_, _ = fmt.Fprint(w, b.String(), "</html>")
+		case r.URL.Path == "/porn-video/ok/":
+			_, _ = fmt.Fprint(w, "<html></html>")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/site/test/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes := map[string]scraper.SceneResult{}
+	var errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes[r.Scene.ID] = r
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if len(scenes) != 2 || scenes["untitled"].Scene.ID != "" {
+		t.Fatalf("scenes = %v, want ok and bad only", scenes)
+	}
+	if scenes["ok"].Scene.DetailMissing || scenes["ok"].Err != nil {
+		t.Errorf("ok scene was marked: %+v", scenes["ok"])
+	}
+	if b := scenes["bad"]; !b.Scene.DetailMissing || b.Err == nil {
+		t.Errorf("bad scene not marked with an error: %+v", b)
+	}
+	if errs != 1 {
+		t.Errorf("separate errors = %d, want 1 (the untitled card)", errs)
+	}
+}

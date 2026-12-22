@@ -100,6 +100,7 @@ type listItem struct {
 	thumbnail  string
 	performers []string
 	date       time.Time
+	badDate    string
 	duration   int
 }
 
@@ -196,8 +197,12 @@ func parseCard(card []byte) (listItem, bool) {
 	}
 
 	if m := cardDateRe.FindSubmatch(card); m != nil {
-		if t, err := parseutil.TryParseDate(cleanText(string(m[1])), dateLayout); err == nil {
-			it.date = t.UTC()
+		if raw := cleanText(string(m[1])); raw != "" {
+			if t, err := parseutil.TryParseDate(raw, dateLayout, "Jan 2, 2006"); err == nil {
+				it.date = t.UTC()
+			} else {
+				it.badDate = raw
+			}
 		}
 	}
 
@@ -258,6 +263,9 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 				return
 			}
 			results[idx] = enriched{item: item, detail: parseDetailPage(body)}
+			if item.badDate != "" {
+				failed[idx] = scraper.NonFatal(scraper.ParseError(s.base+item.path, fmt.Errorf("unreadable date %q", item.badDate)))
+			}
 		}(i, it)
 	}
 	wg.Wait()

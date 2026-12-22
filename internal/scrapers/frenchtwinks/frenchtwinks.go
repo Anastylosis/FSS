@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -204,8 +205,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
+				scene, err := s.toScene(ctx, studioURL, it, now)
+				res := scraper.Scene(scene)
+				if err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					res = scraper.Error(err)
+				}
 				select {
-				case out <- scraper.Scene(s.toScene(ctx, studioURL, it, now)):
+				case out <- res:
 				case <-ctx.Done():
 					return
 				}
@@ -256,7 +265,7 @@ type videoObject struct {
 	Thumbnail   string `json:"thumbnailUrl"`
 }
 
-func (s *Scraper) toScene(ctx context.Context, studioURL string, it sitemapItem, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, it sitemapItem, now time.Time) (models.Scene, error) {
 	scene := models.Scene{
 		ID:        it.id,
 		SiteID:    siteID,
@@ -271,10 +280,13 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it sitemapItem,
 
 	body, err := s.fetchPage(ctx, it.url)
 	if err != nil {
-		return scene
+		return models.Scene{}, fmt.Errorf("fetching %s: %w", it.url, err)
 	}
 	applyDetail(&scene, string(body))
-	return scene
+	if scene.Title == "" {
+		return models.Scene{}, scraper.ParseError(it.url, errors.New("no VideoObject title on page"))
+	}
+	return scene, nil
 }
 
 func applyDetail(scene *models.Scene, detail string) {

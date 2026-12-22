@@ -5,6 +5,8 @@ package westcoastproductions
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"html"
 	"net/http"
 	"net/url"
@@ -144,7 +146,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		kept := scenes[:0]
 		for _, sc := range scenes {
 			// Paginate would store an untitled scene as a marked stub; send the error alone.
-			if err, bad := failed[sc.ID]; bad && sc.Title == "" {
+			var ud *unreadableDate
+			if err, bad := failed[sc.ID]; bad && sc.Title == "" && !errors.As(err, &ud) {
 				select {
 				case out <- scraper.Error(err):
 				case <-ctx.Done():
@@ -287,23 +290,44 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 
 type detail struct {
 	date     time.Time
+	badDate  string
 	studio   string
 	series   string
 	director string
 }
 
 var (
-	releasedRe = lazyre.New(`Released:</span>\s*([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})`)
+	releasedRe = lazyre.New(`Released:</span>\s*([^<]*)`)
 	studioRe   = lazyre.New(`(?s)<div class="studio"><span[^>]*>Studio:</span>\s*<span>(.*?)</span>`)
 	seriesRe   = lazyre.New(`(?s)<div class="series"><span[^>]*>Series:</span>\s*<a [^>]*>(.*?)</a>`)
 	directorRe = lazyre.New(`(?s)<div class="director"><span[^>]*>Director:</span>(.*?)</div>`)
 )
 
+// normalizeMonth turns "Sept. 5, 2025" and "Sep.  5, 2025" into forms the layouts read.
+func normalizeMonth(raw string) string {
+	raw = strings.Join(strings.Fields(strings.ReplaceAll(raw, ".", "")), " ")
+	if strings.HasPrefix(raw, "Sept ") {
+		raw = "Sep " + strings.TrimPrefix(raw, "Sept ")
+	}
+	return raw
+}
+
+// unreadableDate marks a complete scene whose release date could not be read,
+// as opposed to a scene whose detail page failed.
+type unreadableDate struct{ raw string }
+
+func (e *unreadableDate) Error() string { return fmt.Sprintf("unreadable date %q", e.raw) }
+
 func parseDetail(body string) detail {
 	var d detail
 	if m := releasedRe.FindStringSubmatch(body); m != nil {
-		if t, err := parseutil.TryParseDate(m[1], "Jan 02, 2006", "Jan 2, 2006", "January 2, 2006"); err == nil {
-			d.date = t
+		if raw := strings.TrimSpace(m[1]); raw != "" {
+			if t, err := parseutil.TryParseDate(normalizeMonth(raw), "Jan 2, 2006", "Jan 2 2006", "January 2, 2006", "January 2 2006"); err == nil {
+				d.date = t
+			} else if strings.ContainsAny(raw, "0123456789") {
+				// Text without a digit ("TBA") is the site's "no date".
+				d.badDate = raw
+			}
 		}
 	}
 	if m := studioRe.FindStringSubmatch(body); m != nil {
@@ -342,6 +366,9 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 	scene.Director = d.director
 	if d.studio != "" {
 		scene.Studio = d.studio
+	}
+	if d.badDate != "" {
+		return scene, scraper.NonFatal(scraper.ParseError(it.url, &unreadableDate{d.badDate}))
 	}
 	return scene, nil
 }

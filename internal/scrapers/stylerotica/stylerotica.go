@@ -30,7 +30,7 @@ var (
 	linkRe     = lazyre.New(`/updates/([^"]+)\.html"`)
 	titleRe    = lazyre.New(`(?s)<h4>\s*<a[^>]*>\s*(.*?)\s*</a>`)
 	modelRe    = lazyre.New(`/models/[^"]+\.html"[^>]*>\s*([^<]{1,60}?)\s*</a>`)
-	dateRe     = lazyre.New(`<span class="availdate">\s*(\d{2}/\d{2}/\d{4})\s*</span>`)
+	dateRe     = lazyre.New(`<span class="availdate">\s*([^<]*?)\s*</span>`)
 	thumbRe    = lazyre.New(`src0_1x="([^"]+)"`)
 	dateLayout = "01/02/2006"
 )
@@ -68,7 +68,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, out chan<- scraper.
 		send(ctx, out, scraper.Error(err))
 		return
 	}
-	scenes := parseScenes(body, studioURL, time.Now().UTC())
+	scenes, badDates := parseCards(body, studioURL, time.Now().UTC())
 	if len(scenes) == 0 {
 		send(ctx, out, scraper.Error(scraper.ParseError(s.base+"/", fmt.Errorf("no update cards on the homepage"))))
 		return
@@ -81,12 +81,25 @@ func (s *Scraper) run(ctx context.Context, studioURL string, out chan<- scraper.
 		if !send(ctx, out, scraper.Scene(scene)) {
 			return
 		}
+		if raw, bad := badDates[scene.ID]; bad {
+			err := scraper.ParseError(scene.URL, fmt.Errorf("unreadable date %q", raw))
+			if !send(ctx, out, scraper.Error(err)) {
+				return
+			}
+		}
 	}
 }
 
 // parseScenes reads the homepage update cards, which the carousel repeats.
 func parseScenes(body, studioURL string, now time.Time) []models.Scene {
+	scenes, _ := parseCards(body, studioURL, now)
+	return scenes
+}
+
+// parseCards also returns, by scene ID, the date text no layout could read.
+func parseCards(body, studioURL string, now time.Time) ([]models.Scene, map[string]string) {
 	var scenes []models.Scene
+	badDates := map[string]string{}
 	seen := map[string]bool{}
 	for _, m := range cardRe.FindAllStringSubmatch(body, -1) {
 		card := m[1]
@@ -115,9 +128,12 @@ func parseScenes(body, studioURL string, now time.Time) []models.Scene {
 				scene.Performers = append(scene.Performers, cleanText(model[1]))
 			}
 		}
-		if d := dateRe.FindStringSubmatch(card); d != nil {
-			if parsed, err := parseutil.TryParseDate(d[1], dateLayout); err == nil {
+		if d := dateRe.FindStringSubmatch(card); d != nil && strings.TrimSpace(d[1]) != "" {
+			if parsed, err := parseutil.TryParseDate(strings.TrimSpace(d[1]), dateLayout); err == nil {
 				scene.Date = parsed.UTC()
+			} else if strings.ContainsAny(d[1], "0123456789") {
+				// Text without a digit is a placeholder, not a date.
+				badDates[scene.ID] = d[1]
 			}
 		}
 		if th := thumbRe.FindStringSubmatch(card); th != nil {
@@ -125,7 +141,7 @@ func parseScenes(body, studioURL string, now time.Time) []models.Scene {
 		}
 		scenes = append(scenes, scene)
 	}
-	return scenes
+	return scenes, badDates
 }
 
 func absURL(u string) string {

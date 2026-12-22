@@ -294,3 +294,47 @@ func TestListScenes_knownScenesRoundTrip(t *testing.T) {
 		return s.ListScenes(context.Background(), cfg.SiteBase, o)
 	}, scraper.ListOpts{})
 }
+
+func TestUnreadableAddedDateIsOneParseError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.RawQuery, "slug=/"):
+			_, _ = fmt.Fprint(w, `{"success":true,"blocks":[{"cms_block_id":"42","settings":{"type":"set_list"}}]}`)
+		case strings.Contains(r.URL.Path, "/content/sets"):
+			_, _ = fmt.Fprint(w, `{"success":true,"total_count":"3","sets":[`+
+				`{"cms_set_id":"1","name":"Good","slug":"good","added_nice":"2026-01-05"},`+
+				`{"cms_set_id":"2","name":"Bad","slug":"bad","added_nice":"Jan 6th"},`+
+				`{"cms_set_id":"3","name":"None","slug":"none","added_nice":""}]}`)
+		default:
+			_, _ = fmt.Fprint(w, `{"success":true,"servers":[]}`)
+		}
+	}))
+	defer ts.Close()
+	cfg := SiteConfig{ID: "chickpass", SiteBase: "https://www.chickpass.com", SiteName: "ChickPass", CMSAreaID: "1"}
+	s := New(cfg)
+	s.client = ts.Client()
+	s.apiBase = ts.URL
+
+	ch, err := s.ListScenes(context.Background(), cfg.SiteBase, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes []models.Scene
+	var errs []error
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes = append(scenes, r.Scene)
+		case scraper.KindError:
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(scenes) != 3 || len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("scenes=%d errs=%v, want 3 scenes and one parse failure", len(scenes), errs)
+	}
+	for _, sc := range scenes {
+		if sc.DetailMissing || (sc.ID == "1") == sc.Date.IsZero() {
+			t.Errorf("scene %s: missing=%v date=%v", sc.ID, sc.DetailMissing, sc.Date)
+		}
+	}
+}

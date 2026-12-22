@@ -65,6 +65,7 @@ type item struct {
 	id       string
 	title    string
 	date     time.Time
+	badDate  string
 	duration int
 }
 
@@ -110,7 +111,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	for i, it := range fresh {
 		scenes[i] = s.baseScene(it, studioURL, now)
 	}
-	if !s.stream(ctx, scenes, opts, out) {
+	badDates := map[string]string{}
+	for _, it := range fresh {
+		if it.badDate != "" {
+			badDates[it.id] = it.badDate
+		}
+	}
+	if !s.stream(ctx, scenes, badDates, opts, out) {
 		return
 	}
 	if len(fresh) < len(items) {
@@ -139,8 +146,12 @@ func parseListing(body []byte) []item {
 			continue
 		}
 		it := item{id: frag[1], title: html.UnescapeString(r.Name), duration: parseutil.ParseDurationColon(r.Duration)}
-		if t, err := time.Parse("2006-01-02", r.DatePublished); err == nil {
-			it.date = t.UTC()
+		if raw := strings.TrimSpace(r.DatePublished); raw != "" {
+			if t, err := parseutil.TryParseDate(raw, "2006-01-02", "2006-01-02T15:04:05", time.RFC3339); err == nil {
+				it.date = t.UTC()
+			} else {
+				it.badDate = raw
+			}
 		}
 		items = append(items, it)
 	}
@@ -167,7 +178,7 @@ func (s *Scraper) baseScene(it item, studioURL string, now time.Time) models.Sce
 
 // stream fetches details on a worker pool and emits scenes in listing order
 // as each becomes ready, so a cancelled run stops fetching.
-func (s *Scraper) stream(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts, out chan<- scraper.SceneResult) bool {
+func (s *Scraper) stream(ctx context.Context, scenes []models.Scene, badDates map[string]string, opts scraper.ListOpts, out chan<- scraper.SceneResult) bool {
 	if len(scenes) == 0 {
 		return true
 	}
@@ -223,6 +234,12 @@ func (s *Scraper) stream(ctx context.Context, scenes []models.Scene, opts scrape
 		}
 		if !send(ctx, out, res) {
 			return false
+		}
+		if raw, bad := badDates[scenes[i].ID]; bad && failed[i] == nil {
+			err := scraper.ParseError(scenes[i].URL, fmt.Errorf("unreadable date %q", raw))
+			if !send(ctx, out, scraper.Error(err)) {
+				return false
+			}
 		}
 	}
 	return true

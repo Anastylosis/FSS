@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -105,9 +106,9 @@ func newDetailScraper(t *testing.T, body []byte) (*Scraper, *httptest.Server) {
 func TestToScene(t *testing.T) {
 	s, srv := newDetailScraper(t, readFixture(t, "detail.html"))
 
-	sc, ok := s.toScene(context.Background(), "https://www.kristenbjorn.com", sceneRef{id: "2675", url: srv.URL + "/video-2675/x"}, time.Now())
-	if !ok {
-		t.Fatal("toScene returned not-ok")
+	sc, err := s.toScene(context.Background(), "https://www.kristenbjorn.com", sceneRef{id: "2675", url: srv.URL + "/video-2675/x"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
 	}
 	if sc.ID != "2675" {
 		t.Errorf("ID = %q", sc.ID)
@@ -191,8 +192,8 @@ func TestTitleCase(t *testing.T) {
 
 func TestToSceneDropsPageWithoutVideoObject(t *testing.T) {
 	s, srv := newDetailScraper(t, []byte(`<html><head><script type="application/ld+json">{"@type":"Product"}</script></head></html>`))
-	if _, ok := s.toScene(context.Background(), "x", sceneRef{id: "1", url: srv.URL + "/video-1/x"}, time.Now()); ok {
-		t.Error("a page with no VideoObject should be dropped")
+	if _, err := s.toScene(context.Background(), "x", sceneRef{id: "1", url: srv.URL + "/video-1/x"}, time.Now()); scraper.Classify(err) != scraper.FailureParse {
+		t.Errorf("a page with no VideoObject gave %v, want a parse failure", err)
 	}
 }
 
@@ -330,5 +331,62 @@ func TestKnownRoundTrip(t *testing.T) {
 	defer mu.Unlock()
 	if n := details[strings.TrimPrefix(first[0].URL, srv.URL)]; n != 1 {
 		t.Errorf("known scene's detail requested %d times, want 1 (first run only)", n)
+	}
+}
+
+// A scene whose own detail page fails, or parses to nothing, has no listing
+// title to keep: it is reported on its own and the rest still arrive.
+func TestDetailFailureIsReportedAlone(t *testing.T) {
+	for _, mode := range []string{"http", "empty"} {
+		t.Run(mode, func(t *testing.T) {
+			detail := readFixture(t, "detail.html")
+			sitemap := readFixture(t, "sitemap.xml")
+			var failed atomic.Bool
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/sitemap.xml" {
+					_, _ = w.Write([]byte(strings.ReplaceAll(string(sitemap), "https://www.kristenbjorn.com", srv.URL)))
+					return
+				}
+				if mode == "http" && failed.CompareAndSwap(false, true) {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if mode == "empty" && failed.CompareAndSwap(false, true) {
+					_, _ = w.Write([]byte("<html></html>"))
+					return
+				}
+				_, _ = w.Write(detail)
+			}))
+			defer srv.Close()
+			orig := siteBase
+			siteBase = srv.URL
+			defer func() { siteBase = orig }()
+			s := New()
+			s.Client = srv.Client()
+
+			ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			scenes, errs := 0, 0
+			for res := range ch {
+				switch res.Kind {
+				case scraper.KindScene:
+					scenes++
+					if res.Scene.DetailMissing {
+						t.Errorf("scene %s marked DetailMissing, want an error alone", res.Scene.ID)
+					}
+				case scraper.KindError:
+					errs++
+					if mode == "empty" && scraper.Classify(res.Err) != scraper.FailureParse {
+						t.Errorf("error %v is not a parse failure", res.Err)
+					}
+				}
+			}
+			if errs != 1 || scenes != 2 {
+				t.Errorf("got %d scenes and %d errors, want 2 and 1", scenes, errs)
+			}
+		})
 	}
 }

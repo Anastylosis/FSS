@@ -130,20 +130,45 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				detail, err := s.get(ctx, c.url)
 				if err != nil {
 					errs[i] = err
+					if ctx.Err() == nil {
+						// Only this card's page failed: keep the page, and the card's own data.
+						scenes[i], badDates[i] = toSceneRaw(c, "", studioURL, now)
+					}
 					return
 				}
 				scenes[i], badDates[i] = toSceneRaw(c, string(detail), studioURL, now)
 			}()
 		}
 		wg.Wait()
-		for _, err := range errs {
-			if err != nil {
-				return scraper.PageResult{}, err
-			}
+		if err := ctx.Err(); err != nil {
+			return scraper.PageResult{}, err
 		}
-		res := scraper.PageResult{Scenes: scenes, Done: page >= last}
+		res := scraper.PageResult{Done: page >= last}
+		kept := scenes[:0]
+		for i, derr := range errs {
+			if derr == nil {
+				kept = append(kept, scenes[i])
+				continue
+			}
+			derr = fmt.Errorf("detail %s: %w", cards[i].url, derr)
+			if cards[i].title == "" {
+				select {
+				case out <- scraper.Error(derr):
+				case <-ctx.Done():
+					return scraper.PageResult{}, ctx.Err()
+				}
+				continue
+			}
+			if res.DetailErrors == nil {
+				res.DetailErrors = map[string]error{}
+			}
+			res.DetailErrors[cards[i].id] = derr
+			badDates[i] = ""
+			kept = append(kept, scenes[i])
+		}
+		res.Scenes = kept
 		for i, raw := range badDates {
-			if raw != "" {
+			if raw != "" && errs[i] == nil {
 				if res.DetailErrors == nil {
 					res.DetailErrors = map[string]error{}
 				}

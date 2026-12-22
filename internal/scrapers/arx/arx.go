@@ -21,6 +21,7 @@ package arx
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -197,12 +198,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				scene, ok := s.toScene(ctx, studioURL, ref, now)
-				if !ok {
-					continue
+				scene, err := s.toScene(ctx, studioURL, ref, now)
+				res := scraper.Scene(scene)
+				if err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					res = scraper.Error(err)
 				}
 				select {
-				case out <- scraper.Scene(scene):
+				case out <- res:
 				case <-ctx.Done():
 					return
 				}
@@ -257,10 +262,10 @@ var (
 	catLinkRe   = regexp.MustCompile(`<a href="/categories/([a-z0-9-]+)"><div`)
 )
 
-func (s *Scraper) toScene(ctx context.Context, studioURL string, ref sceneRef, now time.Time) (models.Scene, bool) {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, ref sceneRef, now time.Time) (models.Scene, error) {
 	body, err := s.fetchPage(ctx, ref.url)
 	if err != nil {
-		return models.Scene{}, false
+		return models.Scene{}, fmt.Errorf("fetching %s: %w", ref.url, err)
 	}
 	detail := string(body)
 
@@ -269,7 +274,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, ref sceneRef, n
 		title = cleanText(m[1])
 	}
 	if title == "" {
-		return models.Scene{}, false
+		return models.Scene{}, scraper.ParseError(ref.url, errors.New("no title on page"))
 	}
 
 	scene := models.Scene{
@@ -302,7 +307,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, ref sceneRef, n
 	scene.Performers = labelledSlugs(detail, modelsLabelRe, modelLinkRe)
 	scene.Categories = labelledSlugs(detail, catsLabelRe, catLinkRe)
 
-	return scene, true
+	return scene, nil
 }
 
 // labelledSlugs reads the links inside a labelled block, stopping at the next

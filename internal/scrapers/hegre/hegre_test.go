@@ -320,3 +320,71 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("known film's detail requested %d times, want 1 (first run only)", n)
 	}
 }
+
+func TestFailedRequestsAreReportedOnce(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/models":
+			_, _ = fmt.Fprint(w, `<a href="/models/anna">A</a><a href="/models/mike">M</a>`)
+		case "/models/anna":
+			_, _ = fmt.Fprint(w, `<a href="/films/good">g</a><a href="/films/broken">b</a>`)
+		case "/films/good":
+			_, _ = fmt.Fprint(w, filmDetailHTML)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	old := siteBase
+	siteBase = ts.URL
+	defer func() { siteBase = old }()
+
+	cases := []struct {
+		name, url        string
+		wantScenes, errs int
+	}{
+		{"catalogue: dead model page and dead film", ts.URL, 1, 2},
+		{"dead model page", ts.URL + "/models/mike", 0, 1},
+		{"dead film", ts.URL + "/films/broken", 0, 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := New()
+			s.client = ts.Client()
+			ch, err := s.ListScenes(context.Background(), c.url, scraper.ListOpts{Workers: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			scenes, errs := 0, 0
+			for r := range ch {
+				switch r.Kind {
+				case scraper.KindScene:
+					scenes++
+				case scraper.KindError:
+					errs++
+				}
+			}
+			if scenes != c.wantScenes || errs != c.errs {
+				t.Errorf("scenes = %d, errors = %d, want %d and %d", scenes, errs, c.wantScenes, c.errs)
+			}
+		})
+	}
+
+	t.Run("dead index", func(t *testing.T) {
+		dead := httptest.NewServer(http.NotFoundHandler())
+		defer dead.Close()
+		siteBase = dead.URL
+		s := New()
+		s.client = dead.Client()
+		ch, _ := s.ListScenes(context.Background(), dead.URL, scraper.ListOpts{})
+		errs := 0
+		for r := range ch {
+			if r.Kind == scraper.KindError {
+				errs++
+			}
+		}
+		if errs != 1 {
+			t.Errorf("errors = %d, want 1", errs)
+		}
+	})
+}

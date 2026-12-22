@@ -105,8 +105,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if !send(ctx, out, scraper.Progress(1)) {
 			return
 		}
-		if sc := s.buildScene(ctx, studioURL, base, p, out); sc.ID != "" {
-			send(ctx, out, scraper.Scene(sc))
+		if sc, bad := s.buildScene(ctx, studioURL, base, p, out); sc.ID != "" {
+			if send(ctx, out, scraper.Scene(sc)) {
+				sendBadDate(ctx, out, sc.URL, bad)
+			}
 		}
 		return
 	}
@@ -188,11 +190,11 @@ func (s *Scraper) fetchAll(ctx context.Context, studioURL, base string, paths []
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				sc := s.buildScene(ctx, studioURL, base, p, out)
+				sc, bad := s.buildScene(ctx, studioURL, base, p, out)
 				if sc.ID == "" {
 					continue
 				}
-				if !send(ctx, out, scraper.Scene(sc)) {
+				if !send(ctx, out, scraper.Scene(sc)) || !sendBadDate(ctx, out, sc.URL, bad) {
 					return
 				}
 			}
@@ -208,21 +210,30 @@ func (s *Scraper) fetchAll(ctx context.Context, studioURL, base string, paths []
 	}
 }
 
+// sendBadDate reports date text the page printed and no layout could read.
+func sendBadDate(ctx context.Context, out chan<- scraper.SceneResult, sceneURL, raw string) bool {
+	if raw == "" {
+		return true
+	}
+	return send(ctx, out, scraper.Error(scraper.ParseError(sceneURL, fmt.Errorf("unreadable date %q", raw))))
+}
+
 // buildScene fetches one movie page. A zero-value ID means it could not be read
-// and the failure has already been reported.
-func (s *Scraper) buildScene(ctx context.Context, studioURL, base, path string, out chan<- scraper.SceneResult) models.Scene {
+// and the failure has already been reported. The second result is date text no
+// layout could read.
+func (s *Scraper) buildScene(ctx context.Context, studioURL, base, path string, out chan<- scraper.SceneResult) (models.Scene, string) {
 	sceneURL := base + path
 
 	body, err := s.fetch(ctx, sceneURL)
 	if err != nil {
 		send(ctx, out, scraper.Error(fmt.Errorf("movie %s: %w", path, err)))
-		return models.Scene{}
+		return models.Scene{}, ""
 	}
 
 	d := parseMovie(string(body))
 	if d.title == "" {
 		send(ctx, out, scraper.Error(scraper.ParseError(sceneURL, fmt.Errorf("no movie block on the page"))))
-		return models.Scene{}
+		return models.Scene{}, ""
 	}
 
 	scene := models.Scene{
@@ -247,7 +258,7 @@ func (s *Scraper) buildScene(ctx context.Context, studioURL, base, path string, 
 	if d.price > 0 {
 		scene.AddPrice(models.PriceSnapshot{Date: scene.ScrapedAt, Regular: d.price})
 	}
-	return scene
+	return scene, d.badDate
 }
 
 func (s *Scraper) fetch(ctx context.Context, u string) ([]byte, error) {
@@ -272,6 +283,7 @@ type movieData struct {
 	description string
 	performers  []string
 	date        time.Time
+	badDate     string
 	duration    int
 	resolution  string
 	thumb       string
@@ -331,8 +343,13 @@ func parseMovie(body string) movieData {
 
 	data = cleanText(data)
 	if v := firstSubmatch(dateRe, data); v != "" {
-		if t, err := time.Parse("2 January 2006", strings.Join(strings.Fields(v), " ")); err == nil {
+		raw := strings.Join(strings.Fields(v), " ")
+		if t, err := time.Parse("2 January 2006", raw); err == nil {
 			d.date = t.UTC()
+		} else if t, err := time.Parse("2 Jan 2006", raw); err == nil {
+			d.date = t.UTC()
+		} else {
+			d.badDate = raw
 		}
 	}
 	if v := firstSubmatch(minutesRe, data); v != "" {

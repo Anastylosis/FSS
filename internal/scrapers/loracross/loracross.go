@@ -19,6 +19,7 @@ import (
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
+	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -139,15 +140,22 @@ func (s *Scraper) paginate(ctx context.Context, studioURL string, opts scraper.L
 		images := s.fetchMedia(ctx, mediaIDs)
 
 		scenes := make([]models.Scene, 0, len(products))
+		var dateErrs map[string]error
 		for _, p := range products {
 			sc := toScene(p, studioURL, now, performers, genres)
 			sc.Thumbnail = images[p.Media]
 			if sp, ok := prices[p.ID]; ok {
 				addPrice(&sc, sp, now)
 			}
+			if _, ok := parseDate(p.Date); !ok {
+				if dateErrs == nil {
+					dateErrs = map[string]error{}
+				}
+				dateErrs[sc.ID] = scraper.NonFatal(scraper.ParseError(sc.URL, fmt.Errorf("unreadable date %q", p.Date)))
+			}
 			scenes = append(scenes, sc)
 		}
-		res := scraper.PageResult{Scenes: scenes, Done: len(products) < perPage || (pages > 0 && page >= pages)}
+		res := scraper.PageResult{Scenes: scenes, DetailErrors: dateErrs, Done: len(products) < perPage || (pages > 0 && page >= pages)}
 		if page == 1 {
 			res.Total = total
 		}
@@ -244,8 +252,8 @@ func toScene(p product, studioURL string, now time.Time, performers, genres map[
 		Studio:      studioName,
 		ScrapedAt:   now,
 	}
-	if t, err := time.Parse("2006-01-02T15:04:05", p.Date); err == nil {
-		sc.Date = t.UTC()
+	if t, ok := parseDate(p.Date); ok {
+		sc.Date = t
 	}
 	for _, id := range p.Model {
 		if n := performers[id]; n != "" {
@@ -258,6 +266,17 @@ func toScene(p product, studioURL string, now time.Time, performers, genres map[
 		}
 	}
 	return sc
+}
+
+// parseDate reports ok for an empty date and for WordPress's zero date on an
+// unpublished item, neither of which is an unreadable date.
+func parseDate(raw string) (time.Time, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.HasPrefix(raw, "0000-00-00") {
+		return time.Time{}, true
+	}
+	t, err := parseutil.TryParseDate(raw, "2006-01-02T15:04:05", time.RFC3339)
+	return t.UTC(), err == nil
 }
 
 func addPrice(sc *models.Scene, sp storeProduct, now time.Time) {
