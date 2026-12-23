@@ -792,3 +792,28 @@ func TestKnownRoundTripGirl(t *testing.T) {
 		return out, nil
 	}, scraper.ListOpts{})
 }
+
+func TestPerformerURLRequestsADifferentFirstPage(t *testing.T) {
+	for _, tc := range []struct{ path, want string }{
+		{"/", "/new"},
+		{"/girl/scarlett-spark_10518", "/girl/scarlett-spark_10518"},
+	} {
+		var mu sync.Mutex
+		var first string
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			if first == "" {
+				first = r.URL.Path
+			}
+			mu.Unlock()
+		}))
+		s := &Scraper{Client: ts.Client(), base: ts.URL}
+		ch, _ := s.ListScenes(context.Background(), ts.URL+tc.path, scraper.ListOpts{})
+		for range ch {
+		}
+		ts.Close()
+		if first != tc.want {
+			t.Errorf("%s: first request %q, want %q", tc.path, first, tc.want)
+		}
+	}
+}

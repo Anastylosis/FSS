@@ -34,10 +34,7 @@ var _ scraper.StudioScraper = (*Scraper)(nil)
 func (s *Scraper) ID() string { return "teencoreclub" }
 
 func (s *Scraper) Patterns() []string {
-	return []string{
-		"teencoreclub.com",
-		"teencoreclub.com/video/{slug}",
-	}
+	return []string{"teencoreclub.com"}
 }
 
 var matchRe = lazyre.New(`^https?://(?:www\.)?teencoreclub\.com(?:/|$)`)

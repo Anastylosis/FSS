@@ -63,7 +63,6 @@ func (s *siteScraper) Patterns() []string {
 	return []string{
 		s.config.Domain,
 		s.config.Domain + "/model-{slug}",
-		s.config.Domain + "/tag-{slug}",
 		s.config.Domain + "/vr-porn-videos",
 	}
 }

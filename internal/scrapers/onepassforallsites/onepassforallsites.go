@@ -91,7 +91,6 @@ func (s *Scraper) ID() string { return siteID }
 func (s *Scraper) Patterns() []string {
 	return []string{
 		"1passforallsites.com",
-		"1passforallsites.com/episode/{id}/{slug}",
 		"oldgoesyoung.com",
 		"trickyoldteacher.com",
 		"spoiledvirgins.com",

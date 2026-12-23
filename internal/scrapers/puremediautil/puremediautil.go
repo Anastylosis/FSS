@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -71,25 +72,51 @@ var (
 	looseDateRe = lazyre.New(`[A-Za-z]{3,}\.?\s+\d{1,2},\s*\d{4}`)
 )
 
+var modelPageRe = lazyre.New(`^/tour/models/([^/]+)\.html$`)
+
+// modelPageName returns the slug of a single model page URL; the index
+// (models.html) is the whole-site walk, not a model.
+func modelPageName(rawURL string) (string, bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", false
+	}
+	m := modelPageRe.FindStringSubmatch(u.EscapedPath())
+	if m == nil || m[1] == "models" {
+		return "", false
+	}
+	return m[1], true
+}
+
 var dateLayouts = []string{"Jan 2, 2006", "Jan. 2, 2006", "January 2, 2006"}
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	now := time.Now().UTC()
 
-	if !scraper.Pace(ctx, opts.Delay) {
-		return
+	var modelURLs []string
+	modelMode := false
+	if name, ok := modelPageName(studioURL); ok {
+		scraper.Debugf(1, "%s: scraping model page %s", s.cfg.ID, name)
+		modelURLs = []string{s.cfg.SiteBase + "/tour/models/" + name + ".html"}
+		modelMode = true
+	} else {
+		// A model page is paced by collectScenes, so only the index needs a slot here.
+		if !scraper.Pace(ctx, opts.Delay) {
+			return
+		}
+		var err error
+		modelURLs, err = s.fetchModelList(ctx)
+		if err != nil {
+			send(ctx, out, scraper.Error(err))
+			return
+		}
+		if len(modelURLs) == 0 {
+			// The walk is always the whole site, so an empty model index is a changed page.
+			send(ctx, out, scraper.Error(scraper.ParseError(s.cfg.SiteBase+"/tour/models/models.html", errors.New("no model links found"))))
+			return
+		}
+		scraper.Debugf(1, "%s: found %d model pages", s.cfg.ID, len(modelURLs))
 	}
-	modelURLs, err := s.fetchModelList(ctx)
-	if err != nil {
-		send(ctx, out, scraper.Error(err))
-		return
-	}
-	if len(modelURLs) == 0 {
-		// The walk is always the whole site, so an empty model index is a changed page.
-		send(ctx, out, scraper.Error(scraper.ParseError(s.cfg.SiteBase+"/tour/models/models.html", errors.New("no model links found"))))
-		return
-	}
-	scraper.Debugf(1, "%s: found %d model pages", s.cfg.ID, len(modelURLs))
 
 	workers := scraper.WorkerCount(opts, detailWorkers)
 	stubs, pageErrs := s.collectScenes(ctx, workers, modelURLs, opts.Delay)
@@ -103,7 +130,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	scraper.Debugf(1, "%s: collected %d unique scenes", s.cfg.ID, len(stubs))
 	if len(stubs) == 0 {
-		if len(pageErrs) == 0 {
+		if len(pageErrs) == 0 && !modelMode {
 			send(ctx, out, scraper.Error(scraper.ParseError(s.cfg.SiteBase, errors.New("no trailer links on any model page"))))
 		}
 		return

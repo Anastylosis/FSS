@@ -51,7 +51,6 @@ func (s *Scraper) Patterns() []string {
 	return []string{
 		s.cfg.Domain + "/categories/movies",
 		s.cfg.Domain + "/models/{slug}.html",
-		s.cfg.Domain + "/trailers/",
 		"teenmegaworld.net/categories/" + s.cfg.Slug,
 	}
 }

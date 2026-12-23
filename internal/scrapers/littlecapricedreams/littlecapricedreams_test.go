@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -585,5 +586,37 @@ func TestKnownRoundTripSpansPages(t *testing.T) {
 	}
 	if got := ts.listingHits.Load(); got != 4 {
 		t.Errorf("listing fetches = %d, want 4 (2 + 1 + 1)", got)
+	}
+}
+
+// Each advertised form must start from its own listing: the videos term, a
+// collection's term, or the model page that narrows the videos walk.
+func TestFilteredURLRequestsADifferentFirstPage(t *testing.T) {
+	for _, tc := range []struct{ url, want string }{
+		{"https://www.littlecaprice-dreams.com/", "project_category=20"},
+		{"https://www.littlecaprice-dreams.com/videos/", "project_category=20"},
+		{"https://www.littlecaprice-dreams.com/collection/buttmuse/", "project_category=207"},
+		{"https://www.littlecaprice-dreams.com/buttmuse/", "project_category=207"},
+		{"https://porn-lifestyle.com/", "project_category=208"},
+		{"https://www.littlecaprice-dreams.com/model/clemence-audiard/", "/model/clemence-audiard/"},
+	} {
+		ts := newWPServer(t, sampleProjects())
+		var mu sync.Mutex
+		var first string
+		inner := ts.Config.Handler
+		ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			if first == "" && !strings.HasSuffix(r.URL.Path, "/project_category") {
+				first = r.URL.Path + "?" + r.URL.RawQuery
+			}
+			inner.ServeHTTP(w, r)
+		})
+		s := newTestScraper(ts)
+		ch, _ := s.ListScenes(context.Background(), tc.url, scraper.ListOpts{Workers: 1})
+		collect(t, ch)
+		if !strings.Contains(first, tc.want) {
+			t.Errorf("%s: first request %q, want it to contain %q", tc.url, first, tc.want)
+		}
 	}
 }

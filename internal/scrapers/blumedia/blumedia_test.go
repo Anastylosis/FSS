@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/models"
@@ -346,5 +347,52 @@ func TestRunKnownIDsEarlyStop(t *testing.T) {
 	}
 	if !stopped {
 		t.Error("expected StoppedEarly result")
+	}
+}
+
+func TestPlayURLRequestsADifferentFirstPage(t *testing.T) {
+	listing, detail := loadFixture(t, "bsb_listing.html"), loadFixture(t, "bsb_detail.html")
+	for _, tc := range []struct {
+		studio, wantPath string
+		wantScenes       int
+	}{
+		{"https://www.brokestraightboys.com/", "/episodes.php", 3},
+		{"https://www.brokestraightboys.com/play/Mzk2OA==/fit-bubble-butt", "/play/Mzk2OA==/fit-bubble-butt", 1},
+	} {
+		var mu sync.Mutex
+		var first string
+		ts := testServer(t, listing, detail)
+		inner := ts.Config.Handler
+		ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			if first == "" {
+				first = r.URL.Path
+			}
+			mu.Unlock()
+			inner.ServeHTTP(w, r)
+		})
+		s := newFor("brokestraightboys")
+		s.base = ts.URL
+		s.Client = ts.Client()
+		ch, err := s.ListScenes(context.Background(), tc.studio, scraper.ListOpts{Workers: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var scenes []models.Scene
+		for r := range ch {
+			if r.Kind == scraper.KindScene {
+				scenes = append(scenes, r.Scene)
+			}
+		}
+		ts.Close()
+		if first != tc.wantPath {
+			t.Errorf("%s: first request %q, want %q", tc.studio, first, tc.wantPath)
+		}
+		if len(scenes) != tc.wantScenes {
+			t.Fatalf("%s: %d scenes, want %d", tc.studio, len(scenes), tc.wantScenes)
+		}
+		if tc.wantScenes == 1 && scenes[0].ID != "3968" {
+			t.Errorf("scene ID %q, want 3968", scenes[0].ID)
+		}
 	}
 }

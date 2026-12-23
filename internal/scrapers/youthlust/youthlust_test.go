@@ -16,6 +16,7 @@ func TestMatchesURL(t *testing.T) {
 		"https://youthlust.club/":                       true,
 		"https://youthlust.club/products/sharon-bts":    true,
 		"https://www.youthlust.club/collections/models": true,
+		"https://www.youthlust.club/":                   true,
 		"https://example.com/":                          false,
 		"https://youthlustfan.com/":                     false,
 	}
@@ -105,5 +106,13 @@ func TestRunParsesVideosOnly(t *testing.T) {
 	}
 	if len(sc.Tags) != 2 {
 		t.Errorf("tags = %v", sc.Tags)
+	}
+}
+
+func TestPatternsAreOnlyTheWholeCatalogue(t *testing.T) {
+	for _, p := range New().Patterns() {
+		if p != "youthlust.club" {
+			t.Errorf("unexpected pattern %q: run ignores its URL", p)
+		}
 	}
 }

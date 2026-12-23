@@ -131,7 +131,7 @@ func (s *Scraper) Patterns() []string {
 			"helixstudios.net/videos/studios/{id}/{slug} (channel: Helix Europe, Latin America, Latin Studs)",
 		}
 	default:
-		return []string{s.cfg.Domains[0], "helixstudios.com" + s.cfg.ListPath}
+		return []string{s.cfg.Domains[0]}
 	}
 }
 

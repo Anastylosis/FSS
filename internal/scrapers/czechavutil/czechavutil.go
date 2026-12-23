@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -158,7 +159,32 @@ func appendUnique(slice []string, val string) []string {
 var searchPerformerRe = lazyre.New(`/pages/search/\?q=([^&#]+)&adult-performer`)
 var searchVideoSlugRe = lazyre.New(`href="/video/([^/"]+)/"`)
 
+var videoPageRe = lazyre.New(`^/video/([^/]+)/?$`)
+
+// videoSlug returns the slug of a single scene page URL.
+func videoSlug(rawURL string) (string, bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", false
+	}
+	m := videoPageRe.FindStringSubmatch(u.Path)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	if slug, ok := videoSlug(studioURL); ok {
+		scraper.Debugf(1, "%s: detected single scene page", s.cfg.SiteID)
+		s.crawl(ctx, opts, out, func(context.Context) (scraper.CrawlPage[sceneEntry], error) {
+			return scraper.CrawlPage[sceneEntry]{Cards: []sceneEntry{{slug: slug}}, Total: 1, Done: true}, nil
+		}, func(ctx context.Context, e sceneEntry) (models.Scene, error) {
+			return s.fetchSceneBySlug(ctx, e.slug, studioURL)
+		})
+		return
+	}
+
 	if searchPerformerRe.MatchString(studioURL) {
 		scraper.Debugf(1, "%s: detected performer search page", s.cfg.SiteID)
 		s.crawl(ctx, opts, out, func(ctx context.Context) (scraper.CrawlPage[sceneEntry], error) {

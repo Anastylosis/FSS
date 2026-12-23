@@ -148,6 +148,8 @@ func TestMatchesURL(t *testing.T) {
 		{"https://wowgirls.com", true},
 		{"https://www.wowgirls.com", true},
 		{"https://wowgirls.com/tour/whats-new", true},
+		{"https://wowgirls.com/tour/trailer/trailers/some-scene", true},
+		{"https://wowgirls.com/tour/", true},
 		{"https://wowporn.com", true},
 		{"https://www.wowporn.com/something", true},
 		{"https://other.com", false},
@@ -163,8 +165,8 @@ func TestPatterns(t *testing.T) {
 	cfg := SiteConfig{SiteID: "wowgirls", Domain: "wowgirls.com", StudioName: "WowGirls"}
 	s := New(cfg)
 	patterns := s.Patterns()
-	if len(patterns) != 3 {
-		t.Fatalf("got %d patterns, want 3", len(patterns))
+	if len(patterns) != 2 {
+		t.Fatalf("got %d patterns, want 2: %v", len(patterns), patterns)
 	}
 }
 
@@ -532,5 +534,60 @@ func TestUnreadableDateIsReportedOnce(t *testing.T) {
 	}
 	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
 		t.Errorf("errors = %v, want exactly one parse failure (an absent date is not one)", errs)
+	}
+}
+
+func TestFilteredURLRequestsADifferentFirstPage(t *testing.T) {
+	cases := []struct {
+		name, path, wantFirst string
+		wantScenes            int
+	}{
+		{"main listing", "/", "/sitemap.xml", 2},
+		{"trailer page", "/tour/trailer/trailers/scene-two", "/tour/trailer/trailers/scene-two", 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var mu sync.Mutex
+			first := ""
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				if first == "" {
+					first = r.URL.Path
+				}
+				mu.Unlock()
+				switch r.URL.Path {
+				case "/sitemap.xml":
+					_, _ = fmt.Fprintf(w, `<urlset><url><loc>http://%s/tour/trailer/trailers/scene-one</loc></url><url><loc>http://%s/tour/trailer/trailers/scene-two</loc></url></urlset>`, r.Host, r.Host)
+				case "/tour/whats-new":
+					_, _ = fmt.Fprint(w, "<html></html>")
+				default:
+					if strings.HasPrefix(r.URL.Path, "/tour/trailer/") {
+						_, _ = fmt.Fprint(w, detailPage(testJSONLDWithPerformers("T", "2025-01-01", "PT30M0S", []string{"P"})))
+						return
+					}
+					http.NotFound(w, r)
+				}
+			}))
+			defer ts.Close()
+			s := New(SiteConfig{SiteID: "test", Domain: strings.TrimPrefix(ts.URL, "http://"), StudioName: "Test"})
+			ch, err := s.ListScenes(context.Background(), ts.URL+c.path, scraper.ListOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := testutil.CollectScenes(t, ch)
+			mu.Lock()
+			defer mu.Unlock()
+			if first != c.wantFirst {
+				t.Errorf("first request = %q, want %q", first, c.wantFirst)
+			}
+			if len(got) != c.wantScenes {
+				t.Errorf("scenes = %d, want %d", len(got), c.wantScenes)
+			}
+			for _, sc := range got {
+				if sc.StudioURL != ts.URL+c.path {
+					t.Errorf("StudioURL = %q", sc.StudioURL)
+				}
+			}
+		})
 	}
 }

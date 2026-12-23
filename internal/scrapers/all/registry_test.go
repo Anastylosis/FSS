@@ -227,24 +227,10 @@ func selfURLs(p string) (urls []string, ok bool) {
 // selfMatchExceptions are advertised patterns their own scraper's MatchesURL
 // legitimately rejects, keyed "id pattern". Gamma rows that carry their own
 // match regex are not listed: see TestRegistryAcceptsItsOwnPatterns.
-var selfMatchExceptions = map[string]string{
-	"8teenboy helixstudios.com/8teenboy-porn-videos.html":   "listing path on the main Helix host; the row only matches its own brand domain, so ForURL routes this to helixstudios",
-	"spankthis helixstudios.com/spankthis-porn-videos.html": "listing path on the main Helix host; the row only matches its own brand domain, so ForURL routes this to helixstudios",
-	"cumfortune cumfortune.com/Promos/AAA_GIRLS/{model}":    "the regex requires a .htm/.html suffix the display pattern omits",
-	"topwebmodels tour.topwebmodels.com":                    "four rows share one tour host; each regex needs its own sites/<slug> path",
-	"twmclassics tour.topwebmodels.com":                     "four rows share one tour host; each regex needs its own sites/<slug> path",
-	"twminterviews tour.topwebmodels.com":                   "four rows share one tour host; each regex needs its own sites/<slug> path",
-	"twmpornvault tour.topwebmodels.com":                    "four rows share one tour host; each regex needs its own sites/<slug> path",
-}
+var selfMatchExceptions = map[string]string{}
 
 // selfMatchHostExceptions covers every pattern on a host, keyed "id host".
-var selfMatchHostExceptions = map[string]string{
-	"lustygrandmas 21sextreme.com":       "Gamma row with its own channel regex; no row claims the parent host, so its performer/series/studio URLs have no scraper",
-	"oldyounglesbianlove 21sextreme.com": "Gamma row with its own channel regex; no row claims the parent host, so its performer/series/studio URLs have no scraper",
-	"21naturals 21naturals.com":          "row regex matches only the home page, so the performer/series/studio patterns it advertises are claimed by nobody",
-	"21eroticanal 21naturals.com":        "parent-host patterns beyond the home page are claimed by nobody (the 21naturals row regex matches only the home page)",
-	"21footart 21naturals.com":           "parent-host patterns beyond the home page are claimed by nobody (the 21naturals row regex matches only the home page)",
-}
+var selfMatchHostExceptions = map[string]string{}
 
 // A scraper must accept the URLs it advertises: a pattern listed in
 // `fss list-scrapers` that MatchesURL rejects sends the user to "no scraper
@@ -339,10 +325,14 @@ func claimedByAnother(self scraper.StudioScraper, urls []string) bool {
 // import order. Every self-matching advertised URL must have exactly one owner
 // unless the overlap is listed here, keyed "id other-id".
 var ambiguousOwners = map[string]string{
-	"masqulin thebronetwork":      "sub-studio rows are registered ahead of the network catch-all within bronetwork; that order is documented and load-bearing",
-	"menofmontreal thebronetwork": "sub-studio rows are registered ahead of the network catch-all within bronetwork; that order is documented and load-bearing",
+	// Left on purpose (2026-12-08): sindrive wins every sinx.com and
+	// madsexparty.com URL today and stores those scenes under its own site
+	// ID. Handing them to tainster would store every scene a second time
+	// under "tainster"; that is the maintainer's call.
 	"sindrive tainster":           "import order decides today",
 	"tainster sindrive":           "import order decides today",
+	"masqulin thebronetwork":      "sub-studio rows are registered ahead of the network catch-all within bronetwork; that order is documented and load-bearing",
+	"menofmontreal thebronetwork": "sub-studio rows are registered ahead of the network catch-all within bronetwork; that order is documented and load-bearing",
 }
 
 func TestRegistryAdvertisedURLsHaveOneOwner(t *testing.T) {

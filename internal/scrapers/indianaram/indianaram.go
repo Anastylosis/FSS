@@ -70,7 +70,7 @@ func init() {
 func (s *Scraper) ID() string { return s.cfg.id }
 
 func (s *Scraper) Patterns() []string {
-	p := []string{s.cfg.host, s.cfg.host + "/{page}"}
+	p := []string{s.cfg.host}
 	if s.cfg.models {
 		p = append(p, s.cfg.host+"/"+s.cfg.prefix+"_directory/model_pages/{model}")
 	}

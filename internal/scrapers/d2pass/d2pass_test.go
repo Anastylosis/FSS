@@ -84,8 +84,8 @@ func TestIDAndPatterns(t *testing.T) {
 		if s.ID() != c.SiteID {
 			t.Errorf("ID() = %q, want %q", s.ID(), c.SiteID)
 		}
-		if len(s.Patterns()) == 0 {
-			t.Errorf("%s: no patterns", c.SiteID)
+		if p := s.Patterns(); len(p) != 1 || p[0] != c.Domain {
+			t.Errorf("%s: patterns = %v, want only the bare domain", c.SiteID, p)
 		}
 	}
 }

@@ -60,6 +60,9 @@ func TestMatchesURL(t *testing.T) {
 		match bool
 	}{
 		{"https://treasureislandmedia.com/scenes?channel=All&page=1", true},
+		{"https://treasureislandmedia.com/", true},
+		{"https://treasureislandmedia.com/scenes?channel=All", true},
+		{"https://treasureislandmedia.com/scenes?channel=All&page=2", true},
 		{"https://timfuck.treasureislandmedia.com/scenes/jeff-carvalho-avatar", true},
 		{"http://www.treasureislandmedia.com/scenes/foo", true},
 		{"https://example.com/x", false},

@@ -27,7 +27,6 @@ var sites = []SiteConfig{
 		PaginationPath: "/index.php/main/show_sets2",
 		Patterns: []string{
 			"18videoz.com/",
-			"18videoz.com/index.php/main/show_sets2/{N}",
 		},
 		MatchRe: regexp.MustCompile(`^https?://(?:www\.)?18videoz\.com(?:/|$)`),
 	},
@@ -38,7 +37,6 @@ var sites = []SiteConfig{
 		PaginationPath: "/index.php/main/show_sets2",
 		Patterns: []string{
 			"casualteensex.com/",
-			"casualteensex.com/index.php/main/show_sets2/{N}",
 		},
 		MatchRe: regexp.MustCompile(`^https?://(?:www\.)?casualteensex\.com(?:/|$)`),
 	},
@@ -49,7 +47,6 @@ var sites = []SiteConfig{
 		PaginationPath: "/index.php/main/show_sets2",
 		Patterns: []string{
 			"sellyourgf.com/",
-			"sellyourgf.com/index.php/main/show_sets2/{N}",
 		},
 		MatchRe: regexp.MustCompile(`^https?://(?:www\.)?sellyourgf\.com(?:/|$)`),
 	},
@@ -60,7 +57,6 @@ var sites = []SiteConfig{
 		PaginationPath: "/index.php/main/show_sets2",
 		Patterns: []string{
 			"youngsexparties.com/",
-			"youngsexparties.com/index.php/main/show_sets2/{N}",
 		},
 		MatchRe: regexp.MustCompile(`^https?://(?:www\.)?youngsexparties\.com(?:/|$)`),
 	},
@@ -83,7 +79,6 @@ var sites = []SiteConfig{
 		PaginationPath: "/index.php/main/show_sets",
 		Patterns: []string{
 			"teenylovers.com/",
-			"teenylovers.com/index.php/main/show_sets/{N}",
 		},
 		MatchRe: regexp.MustCompile(`^https?://(?:www\.)?teenylovers\.com(?:/|$)`),
 	},
@@ -96,7 +91,6 @@ var sites = []SiteConfig{
 		PaginationPath: "/index.php/main/show_sets",
 		Patterns: []string{
 			"younglibertines.com/",
-			"younglibertines.com/index.php/main/show_sets/{N}",
 		},
 		MatchRe: regexp.MustCompile(`^https?://(?:www\.)?younglibertines\.com(?:/|$)`),
 	},
@@ -112,7 +106,6 @@ var sites = []SiteConfig{
 		PaginationPath: "/index{N}.htm",
 		Patterns: []string{
 			"bangmyteenass.com/",
-			"bangmyteenass.com/index{N}.htm",
 		},
 		MatchRe: regexp.MustCompile(`^https?://(?:www\.)?bangmyteenass\.com(?:/|$)`),
 	},
@@ -123,7 +116,6 @@ var sites = []SiteConfig{
 		PaginationPath: "/index{N}.htm",
 		Patterns: []string{
 			"firstanaldate.com/",
-			"firstanaldate.com/index{N}.htm",
 		},
 		MatchRe: regexp.MustCompile(`^https?://(?:www\.)?firstanaldate\.com(?:/|$)`),
 	},
@@ -134,7 +126,6 @@ var sites = []SiteConfig{
 		PaginationPath: "/index{N}.htm",
 		Patterns: []string{
 			"olddicksyoungchix.com/",
-			"olddicksyoungchix.com/index{N}.htm",
 		},
 		MatchRe: regexp.MustCompile(`^https?://(?:www\.)?olddicksyoungchix\.com(?:/|$)`),
 	},
