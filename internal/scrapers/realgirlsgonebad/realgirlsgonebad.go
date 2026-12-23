@@ -89,8 +89,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(urls) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, urls, now, opts.Delay)
-		return scraper.PageResult{Scenes: scenes}, nil
+		scenes, derrs := s.enrich(ctx, out, scraper.WorkerCount(opts, detailWorkers), studioURL, urls, now, opts.Delay)
+		return scraper.PageResult{Scenes: scenes, DetailErrors: derrs}, nil
 	})
 }
 
@@ -127,8 +127,9 @@ func normalizeURL(u string) string {
 	return baseURL + "/tour/" + u
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, urls []string, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, workers int, studioURL string, urls []string, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
 	scenes := make([]models.Scene, len(urls))
+	errs := make([]error, len(urls))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 	for i, u := range urls {
@@ -144,25 +145,37 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, url
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			scenes[i] = s.toScene(ctx, studioURL, u, now)
+			scenes[i], errs[i] = s.toScene(ctx, studioURL, u, now)
 		}(i, u)
 	}
 	wg.Wait()
-	out := scenes[:0]
-	for _, sc := range scenes {
+
+	kept := scenes[:0]
+	detailErrs := map[string]error{}
+	for i, sc := range scenes {
+		if err := errs[i]; err != nil && ctx.Err() == nil {
+			if sc.Title == "" {
+				select {
+				case out <- scraper.Error(err):
+				case <-ctx.Done():
+				}
+				continue
+			}
+			detailErrs[sc.ID] = err
+		}
 		if sc.ID != "" {
-			out = append(out, sc)
+			kept = append(kept, sc)
 		}
 	}
-	return out
+	return kept, detailErrs
 }
 
-func (s *Scraper) toScene(ctx context.Context, studioURL, u string, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL, u string, now time.Time) (models.Scene, error) {
 	body, err := s.fetchPage(ctx, u)
 	if err != nil {
-		return models.Scene{}
+		return models.Scene{}, fmt.Errorf("detail page %s: %w", u, err)
 	}
-	return parseDetail(body, studioURL, u, now)
+	return parseDetail(body, studioURL, u, now), nil
 }
 
 func parseDetail(body []byte, studioURL, u string, now time.Time) models.Scene {

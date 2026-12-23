@@ -63,7 +63,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		base = "https://" + st.id + ".com"
 	}
 	scraper.Debugf(1, "baberotica: walking the %s vms_videos sitemap", st.id)
-	sitemaps := s.sitemaps(ctx, base)
+	sitemaps, ierr := s.sitemaps(ctx, base)
+	if ierr != nil && ctx.Err() == nil {
+		select {
+		case out <- scraper.Error(fmt.Errorf("sitemap index, walking the default sitemap only: %w", ierr)):
+		case <-ctx.Done():
+			return
+		}
+	}
 	wputil.RunWorkerPoolByID(ctx, s.client, headers(), sitemaps, studioURL, opts, st.id, wputil.SlugFromURL,
 		func(studioURL, pageURL string, body []byte, now time.Time) (models.Scene, bool, error) {
 			scene, err := parseScene(body, st, studioURL, pageURL, now)
@@ -78,11 +85,11 @@ func siteFor(studioURL string) site {
 	return sites["baberotica"]
 }
 
-func (s *Scraper) sitemaps(ctx context.Context, base string) []string {
+func (s *Scraper) sitemaps(ctx context.Context, base string) ([]string, error) {
 	fallback := []string{base + "/wp-sitemap-posts-vms_videos-1.xml"}
 	all, err := wputil.FetchSitemapIndex(ctx, s.client, base+"/wp-sitemap.xml", headers())
 	if err != nil {
-		return fallback
+		return fallback, err
 	}
 	var out []string
 	for _, u := range all {
@@ -91,9 +98,9 @@ func (s *Scraper) sitemaps(ctx context.Context, base string) []string {
 		}
 	}
 	if len(out) == 0 {
-		return fallback
+		return fallback, nil
 	}
-	return out
+	return out, nil
 }
 
 func headers() map[string]string { return httpx.BrowserHeaders(httpx.UserAgentFirefox) }

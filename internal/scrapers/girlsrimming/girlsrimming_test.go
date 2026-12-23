@@ -190,13 +190,25 @@ func TestDetailFailureIsNotFatal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scenes := testutil.CollectScenes(t, ch)
-	if len(scenes) != 3 {
-		t.Fatalf("got %d scenes, want 3", len(scenes))
+	var scenes []models.Scene
+	errs := 0
+	for r := range ch {
+		if r.Err != nil {
+			errs++
+		}
+		if r.Kind == scraper.KindScene {
+			scenes = append(scenes, r.Scene)
+		}
+	}
+	if len(scenes) != 3 || errs != 3 {
+		t.Fatalf("got %d scenes and %d errors, want 3 and 3", len(scenes), errs)
 	}
 	for _, sc := range scenes {
 		if sc.Title == "" || sc.Date.IsZero() {
 			t.Errorf("scene %s lost its card data", sc.ID)
+		}
+		if !sc.DetailMissing {
+			t.Errorf("scene %s not marked DetailMissing", sc.ID)
 		}
 	}
 }

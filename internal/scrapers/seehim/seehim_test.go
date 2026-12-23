@@ -340,14 +340,52 @@ func TestDetailFailureIsNotFatal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scenes := testutil.CollectScenes(t, ch)
+	var scenes []models.Scene
+	errs := 0
+	for r := range ch {
+		if r.Err != nil {
+			errs++
+		}
+		if r.Kind == scraper.KindScene {
+			scenes = append(scenes, r.Scene)
+		}
+	}
 	if len(scenes) != 3 {
 		t.Fatalf("got %d scenes, want 3", len(scenes))
+	}
+	// Each failed detail page is reported once and its scene is marked.
+	if errs != 3 {
+		t.Errorf("errors = %d, want 3", errs)
 	}
 	for _, sc := range scenes {
 		if sc.Title == "" || sc.Date.IsZero() {
 			t.Errorf("scene %s lost its card data", sc.ID)
 		}
+		if !sc.DetailMissing {
+			t.Errorf("scene %s not marked DetailMissing", sc.ID)
+		}
+	}
+}
+
+// A scene with no card title cannot be kept: its failed page is one error and
+// no scene.
+func TestDetailFailureWithoutTitleIsErrorOnly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	s := newScraper(siteByID(t, "seehimfuck"))
+	s.Client = srv.Client()
+	s.base = srv.URL
+
+	items := []listItem{{id: "1", url: srv.URL + "/trailers/a.html", title: "A"}, {id: "2", url: srv.URL + "/trailers/b.html"}}
+	scenes, detailErrs, failed := s.enrich(context.Background(), 1, "studioURL", items, time.Now(), 0)
+	if len(scenes) != 1 || scenes[0].ID != "1" || len(detailErrs) != 1 || detailErrs["1"] == nil {
+		t.Errorf("scenes = %+v, detailErrs = %v", scenes, detailErrs)
+	}
+	if len(failed) != 1 {
+		t.Errorf("failed = %v, want one error", failed)
 	}
 }
 

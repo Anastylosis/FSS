@@ -71,6 +71,7 @@ func (s *Scraper) postSitemaps(ctx context.Context) []string {
 	}
 
 	locs, err := wputil.FetchSitemapIndex(ctx, s.client, s.siteBase+"/sitemap_index.xml", s.headers)
+	// Optional: the known sitemap files are used instead
 	if err != nil {
 		scraper.Debugf(1, "taratainton: sitemap index unavailable (%v), using %d known sitemaps", err, len(fallback))
 		return fallback

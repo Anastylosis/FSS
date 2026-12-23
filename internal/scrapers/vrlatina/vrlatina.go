@@ -110,7 +110,8 @@ func (s *Scraper) runListing(ctx context.Context, studioURL string, opts scraper
 		if len(cards) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		return scraper.PageResult{Scenes: s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, cards, now, opts.Delay)}, nil
+		scenes, detailErrs := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, cards, now, opts.Delay)
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs}, nil
 	})
 }
 
@@ -142,9 +143,14 @@ func (s *Scraper) runSinglePage(ctx context.Context, workers int, studioURL stri
 		return
 	}
 
-	for _, scene := range s.enrich(ctx, workers, studioURL, cards, now, delay) {
+	scenes, detailErrs := s.enrich(ctx, workers, studioURL, cards, now, delay)
+	for _, scene := range scenes {
+		res := scraper.Scene(scene)
+		if err := detailErrs[scene.ID]; err != nil {
+			res = scraper.SceneWithoutDetail(scene, err)
+		}
 		select {
-		case out <- scraper.Scene(scene):
+		case out <- res:
 		case <-ctx.Done():
 			return
 		}
@@ -233,8 +239,9 @@ func parseCard(inner string) (card, bool) {
 
 // ---- detail enrichment ----
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, cards []card, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, cards []card, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
 	scenes := make([]models.Scene, len(cards))
+	errs := make([]error, len(cards))
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(cards), workers)
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -251,18 +258,26 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, car
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			scenes[i] = s.toScene(ctx, studioURL, c, now)
+			scenes[i], errs[i] = s.toScene(ctx, studioURL, c, now)
 		}(i, c)
 	}
 	wg.Wait()
 
 	kept := scenes[:0]
-	for _, sc := range scenes {
-		if sc.ID != "" {
-			kept = append(kept, sc)
+	var detailErrs map[string]error
+	for i, sc := range scenes {
+		if sc.ID == "" {
+			continue
+		}
+		kept = append(kept, sc)
+		if errs[i] != nil {
+			if detailErrs == nil {
+				detailErrs = map[string]error{}
+			}
+			detailErrs[sc.ID] = errs[i]
 		}
 	}
-	return kept
+	return kept, detailErrs
 }
 
 // Detail-page fields are matched document-wide rather than by first isolating
@@ -277,7 +292,7 @@ var (
 	modelRe       = lazyre.New(`<a title="([^"]+)" href="[^"]*/(?:pornstars|models)/[a-z0-9-]+-\d+\.html"`)
 )
 
-func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now time.Time) (models.Scene, error) {
 	scene := models.Scene{
 		ID:         c.id,
 		SiteID:     siteID,
@@ -294,7 +309,10 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now tim
 
 	body, err := s.get(ctx, c.url)
 	if err != nil {
-		return scene
+		if ctx.Err() != nil {
+			return scene, nil
+		}
+		return scene, err
 	}
 	detail := string(body)
 
@@ -342,7 +360,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, c card, now tim
 		}
 	}
 
-	return scene
+	return scene, nil
 }
 
 // ---- HTTP ----

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -262,5 +263,51 @@ func TestKnownRoundTrip(t *testing.T) {
 	}
 	if n := detail[3] - detail[2]; n != 1 {
 		t.Errorf("one known: %d detail requests, want 1", n)
+	}
+}
+
+func TestDetailFailureIsReportedAndSceneDropped(t *testing.T) {
+	var base string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/sitemap.xml":
+			_, _ = fmt.Fprintf(w, indexXML, base, base)
+		case "/sitemap-scenes-es.xml":
+			_, _ = fmt.Fprintf(w, scenesXML, base, base)
+		case "/casting/primera-vez-laura":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			_, _ = fmt.Fprint(w, detailHTML)
+		}
+	}))
+	defer ts.Close()
+	base = ts.URL
+
+	old := siteBase
+	siteBase = ts.URL
+	defer func() { siteBase = old }()
+
+	ch, err := New().ListScenes(context.Background(), ts.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes := map[string]models.Scene{}
+	var errs []error
+	for r := range ch {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		}
+		if r.Kind == scraper.KindScene {
+			scenes[r.Scene.ID] = r.Scene
+		}
+	}
+	if len(errs) != 1 {
+		t.Fatalf("got %d errors, want 1: %v", len(errs), errs)
+	}
+	if _, ok := scenes["primera-vez-laura"]; ok {
+		t.Error("titleless scene whose page failed was still emitted")
+	}
+	if sc, ok := scenes["la-vecina-caliente"]; !ok || sc.DetailMissing {
+		t.Errorf("healthy scene = %+v, ok=%v", sc, ok)
 	}
 }

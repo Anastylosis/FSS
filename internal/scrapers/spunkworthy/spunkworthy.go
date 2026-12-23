@@ -94,8 +94,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
-		return scraper.PageResult{Scenes: scenes}, nil
+		scenes, derrs := s.enrich(ctx, out, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		return scraper.PageResult{Scenes: scenes, DetailErrors: derrs}, nil
 	})
 }
 
@@ -137,8 +137,9 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem,
 	return items, nil
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
 	scenes := make([]models.Scene, len(items))
+	errs := make([]error, len(items))
 	scraper.Debugf(1, "spunkworthy: fetching %d details with %d workers", len(items), workers)
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -155,20 +156,38 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			scenes[i] = s.toScene(ctx, studioURL, it, now)
+			scenes[i], errs[i] = s.fetchScene(ctx, studioURL, it, now)
 		}(i, it)
 	}
 	wg.Wait()
-	out := scenes[:0]
-	for _, sc := range scenes {
+
+	kept := scenes[:0]
+	detailErrs := map[string]error{}
+	for i, sc := range scenes {
+		if err := errs[i]; err != nil && ctx.Err() == nil {
+			if sc.Title == "" {
+				select {
+				case out <- scraper.Error(err):
+				case <-ctx.Done():
+				}
+				continue
+			}
+			detailErrs[sc.ID] = err
+		}
 		if sc.ID != "" {
-			out = append(out, sc)
+			kept = append(kept, sc)
 		}
 	}
-	return out
+	return kept, detailErrs
 }
 
+// toScene is fetchScene without the report: for callers that only want the scene.
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {
+	sc, _ := s.fetchScene(ctx, studioURL, it, now)
+	return sc
+}
+
+func (s *Scraper) fetchScene(ctx context.Context, studioURL string, it listItem, now time.Time) (models.Scene, error) {
 	scene := models.Scene{
 		ID:        it.id,
 		SiteID:    siteID,
@@ -186,7 +205,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 
 	body, err := s.get(ctx, scene.URL)
 	if err != nil {
-		return scene
+		return scene, fmt.Errorf("detail page %s: %w", scene.URL, err)
 	}
 	detail := string(body)
 
@@ -220,7 +239,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 		scene.Description = strings.Join(paras, "\n\n")
 	}
 
-	return scene
+	return scene, nil
 }
 
 func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {

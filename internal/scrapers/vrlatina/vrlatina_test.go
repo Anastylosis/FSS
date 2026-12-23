@@ -388,3 +388,49 @@ func collect(t *testing.T, s *Scraper, studioURL string) ([]models.Scene, int) {
 	}
 	return scenes, total
 }
+
+// A scene whose own page fails keeps its card data, marked DetailMissing, with
+// one error; the other scenes arrive complete.
+func TestDetailFailureIsReported(t *testing.T) {
+	listing := readFixture(t, "listing.html")
+	detail := readFixture(t, "detail.html")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/most-recent/":
+			_, _ = w.Write(listing)
+		case strings.HasSuffix(r.URL.Path, "-561.html"):
+			w.WriteHeader(http.StatusNotFound)
+		case strings.HasPrefix(r.URL.Path, "/video/"):
+			_, _ = w.Write(detail)
+		default:
+			_, _ = fmt.Fprint(w, `<html></html>`)
+		}
+	}))
+	defer srv.Close()
+	orig := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = orig }()
+
+	s := New()
+	s.Client = srv.Client()
+	ch, err := s.ListScenes(context.Background(), srv.URL+"/most-recent/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := map[string]bool{}
+	errs := 0
+	for r := range ch {
+		if r.Err != nil {
+			errs++
+		}
+		if r.Kind == scraper.KindScene {
+			missing[r.Scene.ID] = r.Scene.DetailMissing
+		}
+	}
+	if len(missing) != 3 || missing["562"] || !missing["561"] || missing["560"] {
+		t.Errorf("DetailMissing by scene = %v, want only 561 marked", missing)
+	}
+	if errs != 1 {
+		t.Errorf("errors = %d, want 1", errs)
+	}
+}

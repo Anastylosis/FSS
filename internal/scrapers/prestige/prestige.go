@@ -244,6 +244,7 @@ func (s *Scraper) resolveLabelID(ctx context.Context, label string) string {
 		return label
 	}
 	var labels []makerEntry
+	// Optional: the label name falls back to being passed verbatim
 	if err := s.fetchJSON(ctx, s.base+"/api/label", &labels); err != nil {
 		scraper.Debugf(1, "prestige: label lookup failed (%v), using %q verbatim", err, label)
 		return label

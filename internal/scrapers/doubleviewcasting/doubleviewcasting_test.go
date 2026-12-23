@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -176,5 +177,50 @@ func TestListScenes(t *testing.T) {
 	}
 	if got["353"] != "Carol Vega is slammed hard" || got["325"] != "Foxy Di fulfills anal wish" {
 		t.Errorf("scenes = %v", got)
+	}
+}
+
+func TestDetailFailureIsReportedAndMarked(t *testing.T) {
+	orig := siteBase
+	defer func() { siteBase = orig }()
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/scenes/page/1":
+			_, _ = fmt.Fprint(w, listingHTML())
+		case r.URL.Path == "/scene/id/353":
+			w.WriteHeader(http.StatusNotFound)
+		case strings.HasPrefix(r.URL.Path, "/scene/id/"):
+			_, _ = fmt.Fprint(w, detailHTML())
+		default:
+			_, _ = fmt.Fprint(w, "<html><body></body></html>")
+		}
+	}))
+	defer ts.Close()
+	siteBase = ts.URL
+
+	s := &Scraper{Client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), "studioURL", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes := map[string]models.Scene{}
+	var errs []error
+	for r := range ch {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		}
+		if r.Kind == scraper.KindScene {
+			scenes[r.Scene.ID] = r.Scene
+		}
+	}
+	if len(scenes) != 2 || len(errs) != 1 {
+		t.Fatalf("got %d scenes and %d errors, want 2 and 1: %v", len(scenes), len(errs), errs)
+	}
+	if !scenes["353"].DetailMissing || scenes["353"].Title == "" {
+		t.Errorf("failed scene = %+v, want the card marked DetailMissing", scenes["353"])
+	}
+	if scenes["325"].DetailMissing {
+		t.Error("healthy scene marked DetailMissing")
 	}
 }

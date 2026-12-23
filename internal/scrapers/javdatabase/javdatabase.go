@@ -319,7 +319,7 @@ func setDate(scene *models.Scene, dateStr string) error {
 	}
 	t, err := time.Parse("2006-01-02", dateStr)
 	if err != nil {
-		return scraper.ParseError(scene.URL, fmt.Errorf("date %q: %w", dateStr, err))
+		return scraper.NonFatal(scraper.ParseError(scene.URL, fmt.Errorf("date %q: %w", dateStr, err)))
 	}
 	scene.Date = t.UTC()
 	return nil

@@ -359,6 +359,9 @@ func TestListScenesListingFallback(t *testing.T) {
 	mux.HandleFunc("/sitemap.xml", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprint(w, `<urlset><url><loc>https://xconfessions.com</loc></url></urlset>`)
 	})
+	mux.HandleFunc("/{$}", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<html></html>`)
+	})
 	mux.HandleFunc("/film", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("page") {
 		case "1":
@@ -389,6 +392,9 @@ func TestListingFallbackEndsOnPast404(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/sitemap.xml", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprint(w, `<urlset><url><loc>https://xconfessions.com</loc></url></urlset>`)
+	})
+	mux.HandleFunc("/{$}", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<html></html>`)
 	})
 	mux.HandleFunc("/film", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("page") == "1" {
@@ -577,6 +583,9 @@ func TestKnownRoundTrip(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/sitemap.xml", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprint(w, `<urlset><url><loc>https://xconfessions.com</loc></url></urlset>`)
+	})
+	mux.HandleFunc("/{$}", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<html></html>`)
 	})
 	mux.HandleFunc("/film", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("page") {

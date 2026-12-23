@@ -125,7 +125,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		go func() {
 			defer wg.Done()
 			for u := range jobs {
-				scene, ok := s.toScene(ctx, studioURL, u, now)
+				scene, ok, err := s.fetchScene(ctx, studioURL, u, now)
+				if err != nil && ctx.Err() == nil {
+					select {
+					case out <- scraper.Error(fmt.Errorf("%s: %w", sceneID(u), err)):
+					case <-ctx.Done():
+						return
+					}
+				}
 				if !ok {
 					continue
 				}
@@ -212,9 +219,16 @@ func sceneCategory(u string) string {
 }
 
 func (s *Scraper) toScene(ctx context.Context, studioURL, sceneURL string, now time.Time) (models.Scene, bool) {
+	scene, ok, _ := s.fetchScene(ctx, studioURL, sceneURL, now)
+	return scene, ok
+}
+
+// fetchScene also returns the error of a failed detail request; a page with
+// no title is dropped without one.
+func (s *Scraper) fetchScene(ctx context.Context, studioURL, sceneURL string, now time.Time) (models.Scene, bool, error) {
 	body, err := s.get(ctx, sceneURL)
 	if err != nil {
-		return models.Scene{}, false
+		return models.Scene{}, false, err
 	}
 	page := string(body)
 
@@ -238,7 +252,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL, sceneURL string, now t
 	}
 	if scene.Title == "" {
 		scraper.Debugf(1, "putalocura: no title on %s", sceneURL)
-		return models.Scene{}, false
+		return models.Scene{}, false, nil
 	}
 
 	if m := releasedRe.FindStringSubmatch(page); m != nil {
@@ -258,7 +272,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL, sceneURL string, now t
 	}
 
 	scraper.Debugf(3, "putalocura: parsed %s (%s)", scene.ID, scene.Title)
-	return scene, true
+	return scene, true, nil
 }
 
 func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {

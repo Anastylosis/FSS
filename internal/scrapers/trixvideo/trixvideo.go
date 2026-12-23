@@ -434,7 +434,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL, base string, e lis
 		if t, ok := parseDate(raw, s.cfg.dateLayout()); ok {
 			res.scene.Date = t
 		} else {
-			res.dateErr = scraper.ParseError(sceneURL, fmt.Errorf("date %q does not match layout %q", raw, s.cfg.dateLayout()))
+			res.dateErr = scraper.NonFatal(scraper.ParseError(sceneURL, fmt.Errorf("date %q does not match layout %q", raw, s.cfg.dateLayout())))
 		}
 	}
 	return res, nil

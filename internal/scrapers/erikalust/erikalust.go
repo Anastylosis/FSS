@@ -290,8 +290,13 @@ func (s *Scraper) scenePath(rawURL string) (string, bool) {
 
 func rebase(rawURL, base string) string {
 	u, err := url.Parse(rawURL)
-	if err != nil || u.Path == "" {
+	if err != nil {
 		return rawURL
+	}
+	// A bare host is the homepage; it is rebased too, so a base override
+	// (tests) never reaches the real site.
+	if u.Path == "" {
+		return base + "/"
 	}
 	return base + u.Path
 }

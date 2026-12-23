@@ -323,9 +323,21 @@ func TestDetailFailureKeepsTheCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scenes := testutil.CollectScenes(t, ch)
-	if len(scenes) != 2 {
-		t.Fatalf("got %d scenes, want 2", len(scenes))
+	var scenes []models.Scene
+	errs := 0
+	for r := range ch {
+		if r.Err != nil {
+			errs++
+		}
+		if r.Kind == scraper.KindScene {
+			scenes = append(scenes, r.Scene)
+		}
+	}
+	if len(scenes) != 2 || errs != 2 {
+		t.Fatalf("got %d scenes and %d errors, want 2 and 2", len(scenes), errs)
+	}
+	if !scenes[0].DetailMissing || !scenes[1].DetailMissing {
+		t.Errorf("scenes not marked DetailMissing")
 	}
 	// The card carries title, cast and date on this site, so they survive.
 	if scenes[0].Title == "" || len(scenes[0].Performers) == 0 || scenes[0].Date.IsZero() {

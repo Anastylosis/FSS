@@ -140,7 +140,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			enrichFromDetail(body, &item)
 			sc := s.toScene(item, studioURL, now)
 			if item.date != "" && sc.Date.IsZero() {
-				perr := scraper.ParseError(sc.URL, fmt.Errorf("date %q is not a known layout", item.date))
+				perr := scraper.NonFatal(scraper.ParseError(sc.URL, fmt.Errorf("date %q is not a known layout", item.date)))
 				select {
 				case out <- scraper.Error(perr):
 				case <-ctx.Done():

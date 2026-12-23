@@ -86,8 +86,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if err != nil {
 			return scraper.PageResult{}, err
 		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, items, now, opts.Delay)
-		return scraper.PageResult{Scenes: scenes}, nil
+		scenes, detailErrs := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, items, now, opts.Delay)
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs}, nil
 	})
 }
 
@@ -126,8 +126,9 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem,
 	return items, nil
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
 	scenes := make([]models.Scene, len(items))
+	errs := make([]error, len(items))
 	scraper.Debugf(1, "doubleviewcasting: fetching %d details with %d workers", len(items), workers)
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -144,20 +145,34 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			scenes[i] = s.toScene(ctx, studioURL, it, now)
+			scenes[i], errs[i] = s.buildScene(ctx, studioURL, it, now)
 		}(i, it)
 	}
 	wg.Wait()
 	out := scenes[:0]
-	for _, sc := range scenes {
-		if sc.ID != "" {
-			out = append(out, sc)
+	var detailErrs map[string]error
+	for i, sc := range scenes {
+		if sc.ID == "" {
+			continue
+		}
+		out = append(out, sc)
+		if errs[i] != nil {
+			if detailErrs == nil {
+				detailErrs = map[string]error{}
+			}
+			detailErrs[sc.ID] = errs[i]
 		}
 	}
-	return out
+	return out, detailErrs
 }
 
 func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {
+	scene, _ := s.buildScene(ctx, studioURL, it, now)
+	return scene
+}
+
+// buildScene also returns why the detail page could not be read.
+func (s *Scraper) buildScene(ctx context.Context, studioURL string, it listItem, now time.Time) (models.Scene, error) {
 	scene := models.Scene{
 		ID:        it.id,
 		SiteID:    siteID,
@@ -176,7 +191,10 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 
 	body, err := s.get(ctx, it.url)
 	if err != nil {
-		return scene
+		if ctx.Err() != nil {
+			return scene, nil
+		}
+		return scene, err
 	}
 	detail := string(body)
 
@@ -202,7 +220,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 			}
 		}
 	}
-	return scene
+	return scene, nil
 }
 
 func absURL(u string) string {
