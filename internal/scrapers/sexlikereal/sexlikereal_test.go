@@ -827,3 +827,30 @@ func TestKnownScenesRoundTripEveryMode(t *testing.T) {
 		}
 	}
 }
+
+func TestFilteredURLRequestsADifferentFirstPage(t *testing.T) {
+	for _, tc := range []struct{ url, want string }{
+		{"https://www.sexlikereal.com/", "page=1&perPage=36&sort=recent"},
+		{"https://www.sexlikereal.com/scenes", "page=1&perPage=36&sort=recent"},
+		{"https://www.sexlikereal.com/studios/slr-originals-224", "page=1&perPage=36&sort=recent&studios=224"},
+		{"https://www.sexlikereal.com/pornstars/molly-little-7099", "models=7099&page=1&perPage=36&sort=recent"},
+	} {
+		var mu sync.Mutex
+		var first string
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			if first == "" {
+				first = r.URL.RawQuery
+			}
+			mu.Unlock()
+			_, _ = fmt.Fprint(w, fixtureEmpty)
+		}))
+		s := &Scraper{client: ts.Client(), apiBaseURL: ts.URL}
+		ch, _ := s.ListScenes(context.Background(), tc.url, scraper.ListOpts{})
+		collect(ch)
+		ts.Close()
+		if first != tc.want {
+			t.Errorf("%s: first request %q, want %q", tc.url, first, tc.want)
+		}
+	}
+}

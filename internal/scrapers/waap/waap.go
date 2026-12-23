@@ -6,6 +6,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -200,8 +201,37 @@ func resolveBase(listURL string) string {
 	return siteBase
 }
 
+// itemCode returns the itemcode of a /work/item.php URL, or "".
+func itemCode(studioURL string) string {
+	u, err := url.Parse(studioURL)
+	if err != nil || !strings.HasSuffix(u.Path, "/item.php") {
+		return ""
+	}
+	return u.Query().Get("itemcode")
+}
+
+// runItem emits the one product the URL names. A known scene is not skipped:
+// the page is the single fetch either way and the run would otherwise be empty.
+func (s *Scraper) runItem(ctx context.Context, studioURL, code string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	scene, err := s.fetchDetail(ctx, resolveBase(studioURL), code, studioURL, opts.Delay)
+	res := scraper.Scene(scene)
+	if err != nil {
+		res = scraper.Error(err)
+	}
+	select {
+	case out <- res:
+	case <-ctx.Done():
+	}
+}
+
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
+
+	if code := itemCode(studioURL); code != "" {
+		scraper.Debugf(1, "waap: scraping item %s", code)
+		s.runItem(ctx, studioURL, code, opts, out)
+		return
+	}
 
 	listURL := resolveListingURL(studioURL)
 	base := resolveBase(listURL)

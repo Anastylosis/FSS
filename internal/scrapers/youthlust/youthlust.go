@@ -41,7 +41,7 @@ func init() { scraper.Register(New()) }
 func (s *Scraper) ID() string { return siteID }
 
 func (s *Scraper) Patterns() []string {
-	return []string{"youthlust.club", "youthlust.club/products/{handle}"}
+	return []string{"youthlust.club"}
 }
 
 func (s *Scraper) MatchesURL(u string) bool {

@@ -326,6 +326,21 @@ func TestMatchesURL(t *testing.T) {
 	}
 }
 
+func TestFilteredURLRequestsADifferentFirstPage(t *testing.T) {
+	const model = "/sthj_directory/model_pages/sthj_directory_aaron.htm"
+	for _, tc := range []struct{ studio, want string }{
+		{"https://slowteasinghandjobs.com", "/sthj_updates.htm"},
+		{"https://slowteasinghandjobs.com" + model, model},
+	} {
+		srv := newFixtureServer(t, map[string]string{})
+		s := newTestScraper(srv.Server)
+		collect(t, s, tc.studio, scraper.ListOpts{})
+		if len(srv.hits) == 0 || srv.hits[0] != tc.want {
+			t.Errorf("%s: first request %v, want %q", tc.studio, srv.hits, tc.want)
+		}
+	}
+}
+
 func TestKnownRoundTripModelPage(t *testing.T) {
 	const path = "/sthj_directory/model_pages/sthj_directory_aaron.htm"
 	srv := newFixtureServer(t, map[string]string{path: "model_aaron.htm"})

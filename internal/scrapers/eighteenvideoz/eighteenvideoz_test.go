@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -366,6 +367,30 @@ func TestMatchesURL(t *testing.T) {
 	}
 	if s.MatchesURL("https://teenylovers.com/") {
 		t.Error("should not match teenylovers.com (different scraper)")
+	}
+	for _, c := range sites {
+		if !New(c).MatchesURL("https://" + c.Patterns[0]) {
+			t.Errorf("%s: own root pattern not matched", c.ID)
+		}
+	}
+}
+
+// The only advertised form is the site root, and the walk starts at page 1.
+func TestRootURLRequestsTheFirstListingPage(t *testing.T) {
+	for _, path := range []string{"", "/"} {
+		var first atomic.Value
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			first.CompareAndSwap(nil, r.URL.Path)
+			_, _ = fmt.Fprint(w, emptyHTML)
+		}))
+		s := New(SiteConfig{ID: "18videoz", SiteBase: ts.URL, PaginationPath: "/index.php/main/show_sets2", MatchRe: regexp.MustCompile(`.*`)})
+		ch, _ := s.ListScenes(context.Background(), ts.URL+path, scraper.ListOpts{})
+		for range ch {
+		}
+		ts.Close()
+		if got, _ := first.Load().(string); got != "/index.php/main/show_sets2/1" {
+			t.Errorf("%q: first request %q", path, got)
+		}
 	}
 }
 

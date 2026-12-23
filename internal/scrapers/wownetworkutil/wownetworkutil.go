@@ -55,12 +55,16 @@ func (s *Scraper) ID() string { return s.cfg.SiteID }
 func (s *Scraper) Patterns() []string {
 	return []string{
 		s.cfg.Domain,
-		s.cfg.Domain + "/tour/whats-new",
 		s.cfg.Domain + "/tour/trailer/{section}/{slug}",
 	}
 }
 
 func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
+
+func isTrailerURL(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	return err == nil && u.RawQuery == "" && trailerPathRe.MatchString(u.Path)
+}
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
@@ -92,6 +96,12 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	delay := opts.Delay
 	scraper.WarnDelayBelow(s.cfg.SiteID, opts.Delay, RecommendedDelay)
+
+	if isTrailerURL(studioURL) {
+		scraper.Debugf(1, "%s: scraping single trailer page", s.cfg.SiteID)
+		s.runTrailer(ctx, studioURL, opts, out)
+		return
+	}
 
 	// The sitemap lives at the site root. A studioURL with a path (e.g.
 	// /tour/whats-new, /tour/trailer/{slug}) must not have "/sitemap.xml"
@@ -185,6 +195,34 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		case out <- scraper.StoppedEarly():
 		case <-ctx.Done():
 		}
+	}
+}
+
+// runTrailer emits the one scene a trailer page describes, without the sitemap.
+func (s *Scraper) runTrailer(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	send := func(r scraper.SceneResult) {
+		select {
+		case out <- r:
+		case <-ctx.Done():
+		}
+	}
+	slug := extractSlug(studioURL)
+	if opts.Known(s.cfg.SiteID, slug) {
+		send(scraper.StoppedEarly())
+		return
+	}
+	scene, badDate, err := s.fetchDetail(ctx, studioURL, studioURL, nil)
+	if err != nil {
+		send(scraper.Error(fmt.Errorf("%s: %w", slug, err)))
+		return
+	}
+	// The listing only back-fills performers the trailer itself does not name.
+	if len(scene.Performers) == 0 && scraper.Pace(ctx, opts.Delay) {
+		scene.Performers = s.fetchListingPerformers(ctx, siteRoot(studioURL)+"/tour/whats-new")[slug]
+	}
+	send(scraper.Scene(scene))
+	if badDate != "" {
+		send(scraper.Error(scraper.NonFatal(scraper.ParseError(studioURL, fmt.Errorf("unreadable date %q", badDate)))))
 	}
 }
 

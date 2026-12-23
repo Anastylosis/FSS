@@ -95,17 +95,44 @@ func (s *Scraper) ID() string { return s.cfg.SiteID }
 func (s *Scraper) Patterns() []string {
 	return []string{
 		s.cfg.Domain,
-		s.cfg.Domain + "/episodes.php?page={n}",
 		s.cfg.Domain + "/play/{id}/{slug}",
 	}
 }
 
 func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
-func (s *Scraper) ListScenes(ctx context.Context, _ string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+var playURLRe = lazyre.New(`/play/([A-Za-z0-9=._-]+)/([^/?#]+)`)
+
+func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	scraper.Go(ctx, out, func() { s.run(ctx, opts, out) })
+	scraper.Go(ctx, out, func() {
+		if m := playURLRe.FindStringSubmatch(studioURL); m != nil {
+			scraper.Debugf(1, "%s: scraping scene page", s.cfg.SiteID)
+			s.runScene(ctx, m[1], m[2], opts, out)
+			return
+		}
+		s.run(ctx, opts, out)
+	})
 	return out, nil
+}
+
+// runScene emits the one scene a /play/ URL names. A stored scene is not
+// skipped: the detail page is the single fetch either way.
+func (s *Scraper) runScene(ctx context.Context, token, slug string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	opts.KnownIDs, opts.KnownScenes = nil, nil
+	item := listItem{id: decodeID(token), token: token, slug: slug, title: slugTitle(slug)}
+	scenes, derrs := s.fetchDetails(ctx, []listItem{item}, opts, time.Now().UTC())
+	for _, sc := range scenes {
+		res := scraper.Scene(sc)
+		if err := derrs[sc.ID]; err != nil {
+			res = scraper.SceneWithoutDetail(sc, err)
+		}
+		select {
+		case out <- res:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 var (

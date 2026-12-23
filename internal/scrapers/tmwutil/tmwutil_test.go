@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -731,5 +732,65 @@ func TestListScenesEndsOnTotalWithoutRepeatingPage(t *testing.T) {
 	// print its warning; the warn writer is unexported, so count requests.
 	if n := listingHits.Load(); n != pages {
 		t.Errorf("listing requests = %d, want %d", n, pages)
+	}
+}
+
+func TestFilteredURLRequestsADifferentFirstPage(t *testing.T) {
+	cases := []struct {
+		name, path, wantFirst string
+	}{
+		{"main listing", "/categories/movies.html", "/categories/movies_1_d.html"},
+		{"model page", "/models/Jane-Doe.html", "/models/Jane-Doe.html"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var mu sync.Mutex
+			first := ""
+			var ts *httptest.Server
+			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				if first == "" {
+					first = r.URL.Path
+				}
+				mu.Unlock()
+				switch {
+				case strings.HasPrefix(r.URL.Path, "/trailers/"):
+					_, _ = fmt.Fprint(w, fixtureDetail)
+				case r.URL.Path == "/categories/movies_1_d.html" || r.URL.Path == "/models/Jane-Doe.html":
+					_, _ = fmt.Fprint(w, listingHTML(ts.URL))
+				default:
+					_, _ = fmt.Fprint(w, `<html><body></body></html>`)
+				}
+			}))
+			defer ts.Close()
+			s := newTestScraper(ts)
+			ch, err := s.ListScenes(context.Background(), ts.URL+c.path, scraper.ListOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			scenes := 0
+			for r := range ch {
+				if r.Kind == scraper.KindScene {
+					scenes++
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if first != c.wantFirst {
+				t.Errorf("first request = %q, want %q", first, c.wantFirst)
+			}
+			if scenes != 2 {
+				t.Errorf("scenes = %d, want 2", scenes)
+			}
+		})
+	}
+}
+
+func TestPatternsDoNotAdvertiseScenePages(t *testing.T) {
+	s := New(SiteConfig{SiteID: "tmw-x", Slug: "x", Domain: "x.com", StudioName: "X"})
+	for _, p := range s.Patterns() {
+		if strings.Contains(p, "/trailers/") {
+			t.Errorf("pattern %q advertises a scene page", p)
+		}
 	}
 }

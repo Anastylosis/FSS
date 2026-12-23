@@ -52,8 +52,7 @@ func init() {
 func (s *Scraper) ID() string { return s.d2.Config().SiteID }
 
 func (s *Scraper) Patterns() []string {
-	d := s.d2.Config().Domain
-	return []string{d, d + "/movies/{MovieID}/"}
+	return []string{s.d2.Config().Domain}
 }
 
 func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }

@@ -51,9 +51,8 @@ func (s *Scraper) ID() string { return siteID }
 
 func (s *Scraper) Patterns() []string {
 	return []string{
-		"treasureislandmedia.com/scenes?channel=All&page={n}",
-		"treasureislandmedia.com/scenes/{slug}",
-		"{subdomain}.treasureislandmedia.com/scenes/{slug}",
+		"treasureislandmedia.com",
+		"treasureislandmedia.com/scenes?channel=All&page=1",
 	}
 }
 

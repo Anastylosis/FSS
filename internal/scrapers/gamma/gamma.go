@@ -163,13 +163,13 @@ var sites = []siteConfig{
 	{"diabolic", "diabolic.com", "Diabolic", "diabolic", "", "", "", ""},
 
 	// 21 Sextreme (Network) — Gamma/Algolia, hub at 21sextreme.com (filtered by availableOnSite)
-	{"lustygrandmas", "21sextreme.com", "Lusty Grandmas", "lustygrandmas", "", `^https?://(?:www\.)?lustygrandmas\.21sextreme\.com|^https?://(?:www\.)?21sextreme\.com/en/videos/sites/lustygrandmas`, "", ""},
-	{"oldyounglesbianlove", "21sextreme.com", "Old Young Lesbian Love", "oldyounglesbianlove", "", `^https?://(?:www\.)?oldyounglesbianlove\.21sextreme\.com|^https?://(?:www\.)?21sextreme\.com/en/videos/sites/oldyounglesbianlove`, "", ""},
+	{"lustygrandmas", "21sextreme.com", "Lusty Grandmas", "lustygrandmas", "", `^https?://(?:www\.)?lustygrandmas\.21sextreme\.com(?:/|$)|^https?://(?:www\.)?21sextreme\.com/en/videos/sites/lustygrandmas`, "", ""},
+	{"oldyounglesbianlove", "21sextreme.com", "Old Young Lesbian Love", "oldyounglesbianlove", "", `^https?://(?:www\.)?oldyounglesbianlove\.21sextreme\.com(?:/|$)|^https?://(?:www\.)?21sextreme\.com/en/videos/sites/oldyounglesbianlove`, "", ""},
 
 	// 21 Naturals (Network) — Gamma/Algolia, hub at 21naturals.com (filtered by availableOnSite)
 	{"21naturals", "21naturals.com", "21 Naturals", "21naturals", "", `^https?://(?:www\.)?21naturals\.com/?(?:$|\?|#|en/?$)`, "", ""},
-	{"21eroticanal", "21naturals.com", "21 Erotic Anal", "21eroticanal", "", `^https?://(?:www\.)?21eroticanal\.21naturals\.com|^https?://(?:www\.)?21naturals\.com/en/videos/sites/21eroticanal`, "", ""},
-	{"21footart", "21naturals.com", "21 Foot Art", "21footart", "", `^https?://(?:www\.)?21footart\.21naturals\.com|^https?://(?:www\.)?21naturals\.com/en/videos/sites/21footart`, "", ""},
+	{"21eroticanal", "21naturals.com", "21 Erotic Anal", "21eroticanal", "", `^https?://(?:www\.)?21eroticanal\.21naturals\.com(?:/|$)|^https?://(?:www\.)?21naturals\.com/en/videos/sites/21eroticanal`, "", ""},
+	{"21footart", "21naturals.com", "21 Foot Art", "21footart", "", `^https?://(?:www\.)?21footart\.21naturals\.com(?:/|$)|^https?://(?:www\.)?21naturals\.com/en/videos/sites/21footart`, "", ""},
 
 	// Fantasy Massage (Network) — Fame Dollars sites on the Gamma/Algolia platform
 	{"nurumassage", "nurumassage.com", "Nuru Massage", "", "", "", "", ""},
@@ -358,6 +358,9 @@ func (s *siteScraper) ID() string { return s.config.SiteID }
 // deliberately absent and warns.
 func (s *siteScraper) Patterns() []string {
 	d := s.config.Domain
+	if scopedPatternRows[s.config.SiteID] {
+		return s.scopedPatterns()
+	}
 	return []string{
 		d,
 		d + "/en/pornstar/view/{slug}/{id}",
@@ -370,6 +373,32 @@ func (s *siteScraper) Patterns() []string {
 		d + "/en/videos",
 		d + "/en/videos/sites/{slug}",
 	}
+}
+
+// scopedPatternRows are the rows whose parent host has no row of its own, so
+// the generic list below would advertise URLs nobody accepts.
+var scopedPatternRows = map[string]bool{
+	"lustygrandmas": true, "oldyounglesbianlove": true,
+	"21naturals": true, "21eroticanal": true, "21footart": true,
+}
+
+// scopedPatterns advertises only the forms a row with its own match regex
+// accepts: its sub-site listing, its own subdomain, or the bare host when the
+// regex takes the home page. The parent host's performer, series and studio
+// URLs belong to no row.
+func (s *siteScraper) scopedPatterns() []string {
+	d := s.config.Domain
+	var out []string
+	if u := d + "/en/videos/sites/" + s.config.SiteID; s.matchRe.MatchString("https://" + u) {
+		out = append(out, u)
+	}
+	if u := s.config.SiteID + "." + d; s.matchRe.MatchString("https://" + u + "/") {
+		out = append(out, u)
+	}
+	if s.matchRe.MatchString("https://" + d + "/") {
+		out = append(out, d)
+	}
+	return out
 }
 
 // RecognizesURL vouches for the rows that exist *because* of a URL form. A row

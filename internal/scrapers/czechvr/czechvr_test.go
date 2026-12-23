@@ -626,3 +626,31 @@ func TestUnreadableDateIsReportedOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestFilteredURLRequestsADifferentFirstPage(t *testing.T) {
+	for _, tc := range []struct{ studio, wantPath string }{
+		{"https://czechvrnetwork.com", "/sitemap.php"},
+		{"https://czechvrnetwork.com/vr-porn-videos", "/sitemap.php"},
+		{"https://czechvrnetwork.com/model-alice", "/model-alice"},
+	} {
+		var mu sync.Mutex
+		var first string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			if first == "" {
+				first = r.URL.Path
+			}
+			mu.Unlock()
+		}))
+		u, _ := url.Parse(srv.URL)
+		s := newSiteScraper(sites[0])
+		s.client = &http.Client{Transport: rewriteTransport{u}}
+		ch, _ := s.ListScenes(context.Background(), tc.studio, scraper.ListOpts{})
+		for range ch {
+		}
+		srv.Close()
+		if first != tc.wantPath {
+			t.Errorf("%s: first request %q, want %q", tc.studio, first, tc.wantPath)
+		}
+	}
+}

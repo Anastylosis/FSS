@@ -115,21 +115,15 @@ func New(cfg SiteConfig) *Scraper {
 func (s *Scraper) ID() string { return s.cfg.SiteID }
 
 func (s *Scraper) Patterns() []string {
-	switch s.cfg.Template {
-	case templateColette:
-		return []string{
-			s.cfg.Domain,
-			s.cfg.Domain + "/updates/",
-			s.cfg.Domain + "/videos/{slug}/",
-		}
-	default:
-		return []string{
-			s.cfg.Domain,
-			s.cfg.Domain + "/videos/",
-			s.cfg.Domain + "/videos/all/{n}",
-			s.cfg.Domain + "/videos/{slug}",
-		}
+	return []string{s.cfg.Domain, s.cfg.Domain + s.listingPath()}
+}
+
+// listingPath is the first listing page, the only non-root form run fetches.
+func (s *Scraper) listingPath() string {
+	if strings.Contains(s.cfg.ListPath, "%d") {
+		return fmt.Sprintf(s.cfg.ListPath, 1)
 	}
+	return s.cfg.ListPath
 }
 
 func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }

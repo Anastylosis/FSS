@@ -44,7 +44,7 @@ func (s *Scraper) Patterns() []string {
 	return []string{
 		"cumfortune.com",
 		"cumfortune.com/Scenes_Start.htm",
-		"cumfortune.com/Promos/AAA_GIRLS/{model}",
+		"cumfortune.com/Promos/AAA_GIRLS/{model}.htm",
 	}
 }
 

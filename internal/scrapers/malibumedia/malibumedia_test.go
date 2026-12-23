@@ -320,3 +320,16 @@ func TestRunKnownIDsEarlyStopColette(t *testing.T) {
 		}
 	}
 }
+
+func TestPatternsAreRootAndListing(t *testing.T) {
+	want := map[string][]string{
+		"x-art":         {"x-art.com", "x-art.com/videos/all/1"},
+		"colettevideos": {"colettevideos.com", "colettevideos.com/updates/"},
+	}
+	for id, w := range want {
+		got := newFor(id).Patterns()
+		if strings.Join(got, " ") != strings.Join(w, " ") {
+			t.Errorf("%s patterns = %v, want %v", id, got, w)
+		}
+	}
+}

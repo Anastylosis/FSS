@@ -403,3 +403,28 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
 	}
 }
+
+// Both advertised forms are the whole catalogue: the walk starts at the
+// sitemap whichever URL the operator gave.
+func TestAdvertisedURLsRequestTheSitemapFirst(t *testing.T) {
+	for _, path := range []string{"", "/latest-videos/"} {
+		var mu sync.Mutex
+		var first string
+		srv := newTestServer(t)
+		inner := srv.Config.Handler
+		srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			if first == "" {
+				first = r.URL.Path
+			}
+			mu.Unlock()
+			inner.ServeHTTP(w, r)
+		})
+		s := newTestScraper(t, srv)
+		ch, _ := s.ListScenes(context.Background(), srv.URL+path, scraper.ListOpts{})
+		collect(t, ch)
+		if first != "/sitemap.xml" {
+			t.Errorf("%q: first request %q, want /sitemap.xml", path, first)
+		}
+	}
+}

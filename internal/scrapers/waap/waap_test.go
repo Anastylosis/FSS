@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -436,5 +437,51 @@ func TestKnownRoundTripSkipsDetail(t *testing.T) {
 	// ends after page 1, which held the known scene.
 	if len(first) != 3 || details != 4 {
 		t.Errorf("scenes = %d, detail requests = %d, want 3 and 4", len(first), details)
+	}
+}
+
+type rewriteTransport struct{ target *url.URL }
+
+func (rt rewriteTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = rt.target.Scheme, rt.target.Host
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestFilteredURLRequestsADifferentFirstPage(t *testing.T) {
+	for _, tc := range []struct {
+		studio, wantPath, wantID string
+		wantScenes               int
+	}{
+		{"https://www.waap.co.jp/", "/work/search.php", "", 2},
+		{"https://www.waap.co.jp/work/search.php?serch=8&onrls=new&tlname=cobra&pg=1", "/work/search.php", "", 2},
+		{"https://www.waap.co.jp/work/item.php?itemcode=ECB167", "/work/item.php", "ECB167", 1},
+	} {
+		var mu sync.Mutex
+		var first string
+		ts := newTestServer([]string{"ABC001", "DEF002"})
+		inner := ts.Config.Handler
+		ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			if first == "" {
+				first = r.URL.Path
+			}
+			mu.Unlock()
+			inner.ServeHTTP(w, r)
+		})
+		u, _ := url.Parse(ts.URL)
+		s := &Scraper{client: &http.Client{Transport: rewriteTransport{u}}}
+		ch, err := s.ListScenes(context.Background(), tc.studio, scraper.ListOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := testutil.CollectScenes(t, ch)
+		ts.Close()
+		if first != tc.wantPath {
+			t.Errorf("%s: first request %q, want %q", tc.studio, first, tc.wantPath)
+		}
+		if len(got) != tc.wantScenes || (tc.wantID != "" && got[0].ID != tc.wantID) {
+			t.Errorf("%s: got %d scenes, want %d (id %q)", tc.studio, len(got), tc.wantScenes, tc.wantID)
+		}
 	}
 }

@@ -162,3 +162,34 @@ func TestPortalEmptyLaterPageIsAnError(t *testing.T) {
 		t.Errorf("scenes = %d, errors = %d; want 2 scenes and one error for the empty page 2", scenes, errs)
 	}
 }
+
+func TestFilteredURLRequestsADifferentFirstPage(t *testing.T) {
+	cfg := func(filter string) SiteConfig {
+		return SiteConfig{ID: "jockpack", Variant: VariantGrid, ListPath: "/videos", SiteFilter: filter, MatchRe: regexp.MustCompile(`.*`)}
+	}
+	for _, tc := range []struct {
+		name, studio, want string
+		cfg                SiteConfig
+	}{
+		{"main", "/", "/videos", cfg("")},
+		{"site filter", "/videos?site=hungfuckers", "/videos?site=hungfuckers", cfg("")},
+		{"fixed brand", "/videos?site=studloads", "/videos?site=studloads", cfg("studloads")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var first atomic.Value
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				first.CompareAndSwap(nil, r.URL.RequestURI())
+				_, _ = fmt.Fprint(w, "<html></html>")
+			}))
+			defer ts.Close()
+			c := tc.cfg
+			c.SiteBase = ts.URL
+			ch, _ := New(c).ListScenes(context.Background(), ts.URL+tc.studio, scraper.ListOpts{})
+			for range ch {
+			}
+			if got, _ := first.Load().(string); got != tc.want {
+				t.Errorf("first request %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

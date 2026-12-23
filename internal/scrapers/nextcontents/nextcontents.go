@@ -131,6 +131,10 @@ func (s *Scraper) ID() string { return s.cfg.SiteID }
 
 func (s *Scraper) Patterns() []string {
 	host := strings.TrimPrefix(strings.TrimPrefix(s.cfg.Base, "https://"), "http://")
+	if strings.HasPrefix(s.cfg.ListPath, "sites/") {
+		// The bare hub host belongs to no row (see newScraper).
+		return []string{host + "/" + s.cfg.ListPath}
+	}
 	return []string{host, host + "/" + s.cfg.ListPath}
 }
 

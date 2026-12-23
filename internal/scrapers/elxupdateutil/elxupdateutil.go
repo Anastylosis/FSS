@@ -106,9 +106,10 @@ func New(cfg SiteConfig) *Scraper {
 func (s *Scraper) ID() string { return s.cfg.SiteID }
 
 func (s *Scraper) Patterns() []string {
-	p := []string{
-		s.cfg.Domain,
-		s.cfg.Domain + s.cfg.TourPrefix + "/categories/{category}.html",
+	p := []string{s.cfg.Domain}
+	// listingURL ignores the category on an UpdatesPaging tour.
+	if !s.cfg.UpdatesPaging {
+		p = append(p, s.cfg.Domain+s.cfg.TourPrefix+"/categories/{category}.html")
 	}
 	return append(p, s.cfg.Aliases...)
 }

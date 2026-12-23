@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"time"
 
@@ -146,7 +147,75 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 
+	if slug, ok := videoPageSlug(studioURL); ok {
+		scraper.Debugf(1, "%s: detected scene page", s.cfg.SiteID)
+		s.scrapeVideoPage(ctx, slug, studioURL, opts, out)
+		return
+	}
+
 	s.scrapeListingPages(ctx, studioURL, opts, out)
+}
+
+var videoPageRe = lazyre.New(`^/videos/([^/]+)/?$`)
+
+// videoPageSlug returns the slug of a single scene page URL; /videos alone is the listing.
+func videoPageSlug(rawURL string) (string, bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", false
+	}
+	m := videoPageRe.FindStringSubmatch(u.Path)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// scrapeVideoPage emits the one scene a /videos/{slug} page describes; the
+// page's own video object carries every field the listing node does.
+func (s *Scraper) scrapeVideoPage(ctx context.Context, slug, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	pageURL := fmt.Sprintf("%s/videos/%s", s.base, slug)
+	fail := func(err error) {
+		select {
+		case out <- scraper.Error(err):
+		case <-ctx.Done():
+		}
+	}
+	body, err := s.fetchPage(ctx, pageURL)
+	if err != nil {
+		fail(err)
+		return
+	}
+	nd, err := extractNextData(body)
+	if err != nil {
+		fail(scraper.ParseError(pageURL, err))
+		return
+	}
+	v := nd.Props.PageProps.Video
+	if v == nil || v.VideoID == "" {
+		fail(scraper.ParseError(pageURL, fmt.Errorf("no video in __NEXT_DATA__")))
+		return
+	}
+	if opts.Known(s.cfg.SiteID, v.VideoID) {
+		select {
+		case out <- scraper.StoppedEarly():
+		case <-ctx.Done():
+		}
+		return
+	}
+	scene := s.nodeToScene(node{
+		VideoID: v.VideoID, Title: v.Title, Slug: v.Slug, Site: v.Site, ReleaseDate: v.ReleaseDate,
+		ModelsSlugged: v.ModelsSlugged, Images: v.Images,
+	}, studioURL, time.Now().UTC())
+	scene.Description = v.Description
+	scene.Duration = parseutil.ParseDurationColon(v.RunLength)
+	if len(v.Directors) > 0 {
+		scene.Director = v.Directors[0].Name
+	}
+	select {
+	case out <- scraper.Scene(scene):
+	case <-ctx.Done():
+	}
 }
 
 func (s *Scraper) scrapePerformerPage(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
