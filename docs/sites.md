@@ -1123,7 +1123,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | lustygrandmas.21sextreme.com | `lustygrandmas` |
 | madlifes.com | `fakings` |
 | madonna-av.com | `madonna` |
-| madsexparty.com | `sindrive` |
+| madsexparty.com | `tainster` |
 | maggiegreenlive.com | `maggiegreen` |
 | magmafilm.com | `gasm` |
 | majorhotwife.com | `majorhotwife` |
@@ -1694,7 +1694,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | simplyanal.com | `simplyanal` |
 | sindrive.com | `sindrive` |
 | sinnistar.com | `sinnistar` |
-| sinx.com | `sindrive`, `tainster` |
+| sinx.com | `tainster` |
 | sirenafox.com | `sirenafox` |
 | siripornstar.com | `siripornstar` |
 | sislovesme.com | `sislovesme` |

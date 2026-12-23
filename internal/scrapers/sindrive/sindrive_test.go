@@ -201,9 +201,11 @@ func TestMatchesURL(t *testing.T) {
 	}{
 		{"https://www.sindrive.com/", true},
 		{"https://sindrive.com/videos/all", true},
-		{"https://www.sinx.com/Backstage-Bangers", true},
-		{"https://www.sinx.com/channel/Allwam/all", true},
-		{"http://madsexparty.com/", true},
+		{"https://www.sinx.com/Backstage-Bangers", false},
+		{"https://www.sinx.com/channel/Allwam/all", false},
+		{"http://madsexparty.com/", false},
+		{"https://www.madsexparty.com/videos/all", false},
+		{"https://www.sinx.com/", false},
 		{"https://example.com/", false},
 		{"https://www.pissfilm.com/", false},
 	}
