@@ -340,7 +340,7 @@ func (s *Scraper) fetchAndParseDetail(ctx context.Context, opts scraper.ListOpts
 
 	res := detailResult{scene: sc}
 	if d.date.IsZero() && d.dateRaw != "" {
-		res.dateErr = scraper.ParseError(detailURL, fmt.Errorf("date %q is not YYYY/M/D", d.dateRaw))
+		res.dateErr = scraper.NonFatal(scraper.ParseError(detailURL, fmt.Errorf("date %q is not YYYY/M/D", d.dateRaw)))
 	}
 	return res, nil
 }

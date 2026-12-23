@@ -396,7 +396,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 	// The detail page loaded, so the scene is complete: the date is reported
 	// beside it, not as a missing detail.
 	if m := releasedRe.FindStringSubmatch(string(body)); m != nil && scene.Date.IsZero() {
-		dateErr = scraper.ParseError(it.url, fmt.Errorf("unreadable release date %q", m[1]))
+		dateErr = scraper.NonFatal(scraper.ParseError(it.url, fmt.Errorf("unreadable release date %q", m[1])))
 	}
 	return scene, nil, dateErr
 }

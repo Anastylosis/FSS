@@ -112,7 +112,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, _ scraper.ListOpts,
 			return
 		}
 		if badDate != "" {
-			if !s.send(ctx, out, scraper.Error(scraper.ParseError(sc.URL, fmt.Errorf("unreadable date %q", badDate)))) {
+			if !s.send(ctx, out, scraper.Error(scraper.NonFatal(scraper.ParseError(sc.URL, fmt.Errorf("unreadable date %q", badDate))))) {
 				return
 			}
 		}

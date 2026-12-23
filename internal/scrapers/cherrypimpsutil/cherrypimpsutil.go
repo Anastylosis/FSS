@@ -207,7 +207,7 @@ func sendDateErrors(ctx context.Context, out chan<- scraper.SceneResult, items [
 		if item.dateErr == nil {
 			continue
 		}
-		err := scraper.ParseError(item.url, fmt.Errorf("scene %s: date: %w", item.id, item.dateErr))
+		err := scraper.NonFatal(scraper.ParseError(item.url, fmt.Errorf("scene %s: date: %w", item.id, item.dateErr)))
 		select {
 		case out <- scraper.Error(err):
 		case <-ctx.Done():

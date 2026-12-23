@@ -142,7 +142,7 @@ func reportBadDate(ctx context.Context, out chan<- scraper.SceneResult, u string
 		return
 	}
 	select {
-	case out <- scraper.Error(scraper.ParseError(u, fmt.Errorf("unreadable date %q", item.badDate))):
+	case out <- scraper.Error(scraper.NonFatal(scraper.ParseError(u, fmt.Errorf("unreadable date %q", item.badDate)))):
 	case <-ctx.Done():
 	}
 }

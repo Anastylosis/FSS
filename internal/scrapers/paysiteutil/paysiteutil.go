@@ -437,7 +437,7 @@ func (s *Scraper) dateError(item contentItem, sceneURL string) error {
 		return nil
 	}
 	if _, err := time.Parse(publishDateLayout, item.PublishDate); err != nil {
-		return scraper.ParseError(sceneURL, fmt.Errorf("unreadable date %q", item.PublishDate))
+		return scraper.NonFatal(scraper.ParseError(sceneURL, fmt.Errorf("unreadable date %q", item.PublishDate)))
 	}
 	return nil
 }

@@ -215,7 +215,7 @@ func sendBadDate(ctx context.Context, out chan<- scraper.SceneResult, sceneURL, 
 	if raw == "" {
 		return true
 	}
-	return send(ctx, out, scraper.Error(scraper.ParseError(sceneURL, fmt.Errorf("unreadable date %q", raw))))
+	return send(ctx, out, scraper.Error(scraper.NonFatal(scraper.ParseError(sceneURL, fmt.Errorf("unreadable date %q", raw)))))
 }
 
 // buildScene fetches one movie page. A zero-value ID means it could not be read
