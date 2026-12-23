@@ -96,7 +96,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		scenes, failed := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		for _, err := range failed {
+			select {
+			case out <- scraper.Error(err):
+			case <-ctx.Done():
+				return scraper.PageResult{}, ctx.Err()
+			}
+		}
 		return scraper.PageResult{Scenes: scenes}, nil
 	})
 }
@@ -136,8 +143,9 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem,
 	return items, nil
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) ([]models.Scene, []error) {
 	scenes := make([]models.Scene, len(items))
+	errs := make([]error, len(items))
 	scraper.Debugf(1, "hollyrandall: fetching %d details with %d workers", len(items), workers)
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -154,7 +162,7 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			scenes[i] = s.toScene(ctx, studioURL, it, now)
+			scenes[i], errs[i] = s.toScene(ctx, studioURL, it, now)
 		}(i, it)
 	}
 	wg.Wait()
@@ -164,7 +172,13 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 			out = append(out, sc)
 		}
 	}
-	return out
+	var failed []error
+	for _, err := range errs {
+		if err != nil {
+			failed = append(failed, err)
+		}
+	}
+	return out, failed
 }
 
 // ---- detail parsing ----
@@ -177,7 +191,7 @@ var (
 	modelLinkRe = lazyre.New(`/models/([A-Za-z0-9_.-]+)\.html"[^>]*>\s*([^<]+?)\s*</a>`)
 )
 
-func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) (models.Scene, error) {
 	scene := models.Scene{
 		SiteID:    siteID,
 		StudioURL: studioURL,
@@ -189,7 +203,10 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 
 	body, err := s.get(ctx, it.url)
 	if err != nil {
-		return scene
+		if ctx.Err() != nil {
+			err = nil
+		}
+		return models.Scene{}, err // no ID without the page: dropped by enrich
 	}
 	detail := string(body)
 
@@ -222,7 +239,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 		scene.Performers = append(scene.Performers, name)
 	}
 
-	return scene
+	return scene, nil
 }
 
 // cleanTitle strips the "Holly Randall - " prefix and " - Movies" suffix from

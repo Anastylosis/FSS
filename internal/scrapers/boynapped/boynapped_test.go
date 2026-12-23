@@ -260,13 +260,21 @@ func TestDetailFailureIsNotFatal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scenes := testutil.CollectScenes(t, ch)
+	scenes, errs := drainResults(ch)
+	if len(errs) != 3 {
+		t.Errorf("got %d errors, want one per failed detail (%v)", len(errs), errs)
+	}
 	if len(scenes) != 3 {
 		t.Fatalf("got %d scenes, want 3", len(scenes))
 	}
 	for _, sc := range scenes {
 		if sc.Title == "" || sc.Date.IsZero() || sc.Duration == 0 {
 			t.Errorf("scene %s lost its card data", sc.ID)
+		}
+	}
+	for _, sc := range scenes {
+		if !sc.DetailMissing {
+			t.Errorf("scene %s not marked DetailMissing", sc.ID)
 		}
 	}
 }
@@ -303,4 +311,20 @@ func TestContextCancellation(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("channel did not close after context cancellation")
 	}
+}
+
+// drainResults collects scenes and every reported error, including the one a
+// scene marked without its detail carries.
+func drainResults(ch <-chan scraper.SceneResult) ([]models.Scene, []error) {
+	var scenes []models.Scene
+	var errs []error
+	for r := range ch {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		}
+		if r.Kind == scraper.KindScene {
+			scenes = append(scenes, r.Scene)
+		}
+	}
+	return scenes, errs
 }

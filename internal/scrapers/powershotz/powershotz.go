@@ -259,6 +259,7 @@ func (s *Scraper) performers(ctx context.Context, clips []product, opts scraper.
 		return lookup{}
 	}
 	sets, err := s.fetchStream(ctx, "photos", true)
+	// Optional: model-list shortcut; the per-clip lookup runs and marks failures.
 	if err != nil {
 		// Without the model list a per-clip lookup still tells each clip's
 		// cast, and marks only the clips whose own lookup fails.

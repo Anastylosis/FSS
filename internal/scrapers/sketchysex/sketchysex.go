@@ -102,7 +102,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		return scraper.PageResult{Scenes: s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)}, nil
+		scenes, detailErrs := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs}, nil
 	})
 }
 
@@ -158,8 +159,9 @@ func parseListing(body []byte) []listItem {
 
 // ---- detail enrichment ----
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
 	scenes := make([]models.Scene, len(items))
+	errs := make([]error, len(items))
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(items), workers)
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -176,18 +178,26 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			scenes[i] = s.toScene(ctx, studioURL, it, now)
+			scenes[i], errs[i] = s.toScene(ctx, studioURL, it, now)
 		}(i, it)
 	}
 	wg.Wait()
 
 	kept := scenes[:0]
-	for _, sc := range scenes {
-		if sc.ID != "" {
-			kept = append(kept, sc)
+	var detailErrs map[string]error
+	for i, sc := range scenes {
+		if sc.ID == "" {
+			continue
+		}
+		kept = append(kept, sc)
+		if errs[i] != nil {
+			if detailErrs == nil {
+				detailErrs = map[string]error{}
+			}
+			detailErrs[sc.ID] = errs[i]
 		}
 	}
-	return kept
+	return kept, detailErrs
 }
 
 var (
@@ -200,7 +210,7 @@ var (
 	tagStripRe       = lazyre.New(`<[^>]+>`)
 )
 
-func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) (models.Scene, error) {
 	sceneURL := fmt.Sprintf("%s/trailer.php?id=%s", siteBase, it.id)
 
 	scene := models.Scene{
@@ -217,10 +227,13 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 
 	body, err := s.fetchPage(ctx, sceneURL)
 	if err != nil {
-		return scene
+		if ctx.Err() != nil {
+			return scene, nil
+		}
+		return scene, err
 	}
 	applyDetail(&scene, string(body))
-	return scene
+	return scene, nil
 }
 
 func applyDetail(scene *models.Scene, detail string) {

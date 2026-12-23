@@ -96,7 +96,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		scenes, failed := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		for _, err := range failed {
+			select {
+			case out <- scraper.Error(err):
+			case <-ctx.Done():
+				return scraper.PageResult{}, ctx.Err()
+			}
+		}
 		return scraper.PageResult{Scenes: scenes}, nil
 	})
 }
@@ -124,8 +131,9 @@ func (s *Scraper) fetchListing(ctx context.Context, page int) ([]string, error) 
 	return ids, nil
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ids []string, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ids []string, now time.Time, delay time.Duration) ([]models.Scene, []error) {
 	scenes := make([]models.Scene, len(ids))
+	errs := make([]error, len(ids))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 	for i, id := range ids {
@@ -141,7 +149,7 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ids
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			scenes[i] = s.toScene(ctx, studioURL, id, now)
+			scenes[i], errs[i] = s.fetchScene(ctx, studioURL, id, now)
 		}(i, id)
 	}
 	wg.Wait()
@@ -151,10 +159,22 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ids
 			out = append(out, sc)
 		}
 	}
-	return out
+	var failed []error
+	for _, err := range errs {
+		if err != nil {
+			failed = append(failed, err)
+		}
+	}
+	return out, failed
 }
 
+// toScene is fetchScene without the detail error.
 func (s *Scraper) toScene(ctx context.Context, studioURL, id string, now time.Time) models.Scene {
+	sc, _ := s.fetchScene(ctx, studioURL, id, now)
+	return sc
+}
+
+func (s *Scraper) fetchScene(ctx context.Context, studioURL, id string, now time.Time) (models.Scene, error) {
 	pageURL := fmt.Sprintf("%s/z_cover_%s.html", siteBase, id)
 	scene := models.Scene{
 		ID:        id,
@@ -167,7 +187,10 @@ func (s *Scraper) toScene(ctx context.Context, studioURL, id string, now time.Ti
 
 	body, err := s.get(ctx, pageURL)
 	if err != nil {
-		return models.Scene{} // dropped by enrich
+		if ctx.Err() != nil {
+			err = nil
+		}
+		return models.Scene{}, err // dropped by enrich; the caller reports err
 	}
 	page := string(body)
 
@@ -200,7 +223,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL, id string, now time.Ti
 		credit = strings.TrimSpace(strings.TrimPrefix(credit, "by"))
 		scene.Director = credit
 	}
-	return scene
+	return scene, nil
 }
 
 func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {

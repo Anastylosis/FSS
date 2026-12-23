@@ -218,7 +218,19 @@ func TestDetailFailureIsNotFatal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scenes := testutil.CollectScenes(t, ch)
+	var scenes []models.Scene
+	var errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes = append(scenes, r.Scene)
+			if r.Err != nil {
+				errs++
+			}
+		case scraper.KindError:
+			t.Errorf("separate error %v: the scene result already carries it", r.Err)
+		}
+	}
 	if len(scenes) != 3 {
 		t.Fatalf("got %d scenes, want 3", len(scenes))
 	}
@@ -226,6 +238,12 @@ func TestDetailFailureIsNotFatal(t *testing.T) {
 		if sc.Title == "" || len(sc.Performers) == 0 {
 			t.Errorf("scene %s lost its card data", sc.ID)
 		}
+		if !sc.DetailMissing {
+			t.Errorf("scene %s built from the card alone is not marked DetailMissing", sc.ID)
+		}
+	}
+	if errs != 3 {
+		t.Errorf("got %d errors, want one per failed detail page (3)", errs)
 	}
 }
 

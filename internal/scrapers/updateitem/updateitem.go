@@ -132,7 +132,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		return scraper.PageResult{Scenes: s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)}, nil
+		scenes, derrs := s.enrich(ctx, out, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		return scraper.PageResult{Scenes: scenes, DetailErrors: derrs}, nil
 	})
 }
 
@@ -241,8 +242,9 @@ func (s *Scraper) normalizeURL(u string) string {
 
 // ---- detail enrichment ----
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
 	scenes := make([]models.Scene, len(items))
+	errs := make([]error, len(items))
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -259,18 +261,29 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			scenes[i] = s.toScene(ctx, studioURL, it, now)
+			scenes[i], errs[i] = s.toScene(ctx, studioURL, it, now)
 		}(i, it)
 	}
 	wg.Wait()
 
 	kept := scenes[:0]
-	for _, sc := range scenes {
+	detailErrs := map[string]error{}
+	for i, sc := range scenes {
+		if err := errs[i]; err != nil && ctx.Err() == nil {
+			if sc.Title == "" {
+				select {
+				case out <- scraper.Error(err):
+				case <-ctx.Done():
+				}
+				continue
+			}
+			detailErrs[sc.ID] = err
+		}
 		if sc.ID != "" {
 			kept = append(kept, sc)
 		}
 	}
-	return kept
+	return kept, detailErrs
 }
 
 var (
@@ -284,7 +297,7 @@ var (
 	tagStripRe  = lazyre.New(`<[^>]+>`)
 )
 
-func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) models.Scene {
+func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, now time.Time) (models.Scene, error) {
 	scene := models.Scene{
 		ID:         it.id,
 		SiteID:     s.cfg.SiteID,
@@ -304,10 +317,10 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it listItem, no
 	body, err := s.fetchPage(ctx, it.url)
 	if err != nil {
 		// The card alone is still a usable scene.
-		return scene
+		return scene, fmt.Errorf("detail page %s: %w", it.url, err)
 	}
 	applyDetail(&scene, string(body))
-	return scene
+	return scene, nil
 }
 
 func applyDetail(scene *models.Scene, detail string) {

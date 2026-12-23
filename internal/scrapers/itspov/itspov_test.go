@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -382,5 +383,51 @@ func TestListingErrorIsReported(t *testing.T) {
 	}
 	if !sawErr {
 		t.Error("a listing failure produced no error result")
+	}
+}
+
+func TestDetailFailureIsReportedAndSceneDropped(t *testing.T) {
+	listing := string(readFixture(t, "listing.html"))
+	detail := readFixture(t, "detail.html")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/videos/881934/"):
+			w.WriteHeader(http.StatusNotFound)
+		case strings.HasPrefix(r.URL.Path, "/videos/"):
+			_, _ = w.Write(detail)
+		default:
+			_, _ = w.Write([]byte(strings.Replace(listing, ">326 videos<", ">2 videos<", 1)))
+		}
+	}))
+	defer srv.Close()
+
+	orig := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = orig }()
+
+	s := New()
+	s.Client = srv.Client()
+	ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes := map[string]models.Scene{}
+	var errs []error
+	for r := range ch {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		}
+		if r.Kind == scraper.KindScene {
+			scenes[r.Scene.ID] = r.Scene
+		}
+	}
+	if len(errs) != 1 {
+		t.Fatalf("got %d errors, want 1: %v", len(errs), errs)
+	}
+	if _, ok := scenes["881934"]; ok {
+		t.Error("titleless scene whose page failed was still emitted")
+	}
+	if sc, ok := scenes["881966"]; !ok || sc.DetailMissing {
+		t.Errorf("healthy scene = %+v, ok=%v", sc, ok)
 	}
 }

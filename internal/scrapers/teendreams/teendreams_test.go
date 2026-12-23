@@ -266,7 +266,10 @@ func TestDetailFailureKeepsTheCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scenes := testutil.CollectScenes(t, ch)
+	scenes, errs := drainResults(ch)
+	if len(errs) != 2 {
+		t.Errorf("got %d errors, want one per failed detail (%v)", len(errs), errs)
+	}
 	if len(scenes) != 2 {
 		t.Fatalf("got %d scenes, want 2", len(scenes))
 	}
@@ -275,6 +278,11 @@ func TestDetailFailureKeepsTheCard(t *testing.T) {
 	}
 	if !scenes[0].Date.IsZero() {
 		t.Errorf("Date = %v, want zero", scenes[0].Date)
+	}
+	for _, sc := range scenes {
+		if !sc.DetailMissing {
+			t.Errorf("scene %s not marked DetailMissing", sc.ID)
+		}
 	}
 }
 
@@ -331,4 +339,20 @@ func TestListingErrorIsReported(t *testing.T) {
 	if !sawErr {
 		t.Error("a listing failure produced no error result")
 	}
+}
+
+// drainResults collects scenes and every reported error, including the one a
+// scene marked without its detail carries.
+func drainResults(ch <-chan scraper.SceneResult) ([]models.Scene, []error) {
+	var scenes []models.Scene
+	var errs []error
+	for r := range ch {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		}
+		if r.Kind == scraper.KindScene {
+			scenes = append(scenes, r.Scene)
+		}
+	}
+	return scenes, errs
 }

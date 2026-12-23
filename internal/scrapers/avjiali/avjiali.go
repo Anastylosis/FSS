@@ -73,6 +73,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // paginated once it passes 2000 entries.
 func (s *Scraper) sitemaps(ctx context.Context) []string {
 	all, err := wputil.FetchSitemapIndex(ctx, s.client, s.base+"/wp-sitemap.xml", headers())
+	// Optional: the index only lists extra sitemap pages; the first one is the fallback.
 	if err != nil {
 		return []string{s.base + "/wp-sitemap-posts-vms_videos-1.xml"}
 	}

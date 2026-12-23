@@ -292,6 +292,7 @@ func (s *Scraper) fetchListingPerformers(ctx context.Context, listingURL string)
 		URL:     listingURL,
 		Headers: httpx.BrowserHeaders(httpx.UserAgentChrome),
 	})
+	// Optional: listing performers only back-fill scenes whose JSON-LD names none.
 	if err != nil {
 		return result
 	}

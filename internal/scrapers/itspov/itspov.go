@@ -167,7 +167,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		// total is the only reliable stop signal.
 		done := total > 0 && page*perPage >= total
 		return scraper.PageResult{
-			Scenes: s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, studio, fresh, now, opts.Delay),
+			Scenes: s.enrich(ctx, out, scraper.WorkerCount(opts, detailWorkers), studioURL, studio, fresh, now, opts.Delay),
 			Total:  total,
 			Done:   done,
 		}, nil
@@ -227,8 +227,9 @@ func parseListing(body []byte) []listItem {
 
 // ---- detail enrichment ----
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL, studio string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, workers int, studioURL, studio string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
 	scenes := make([]models.Scene, len(items))
+	errs := make([]error, len(items))
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(items), workers)
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
@@ -245,10 +246,22 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL, studio str
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			scenes[i] = s.toScene(ctx, studioURL, studio, it, now)
+			scenes[i], errs[i] = s.buildScene(ctx, studioURL, studio, it, now)
 		}(i, it)
 	}
 	wg.Wait()
+
+	// The listing carries no title, so a scene whose page failed cannot be kept.
+	for _, err := range errs {
+		if err == nil || ctx.Err() != nil {
+			continue
+		}
+		select {
+		case out <- scraper.Error(err):
+		case <-ctx.Done():
+			return nil
+		}
+	}
 
 	kept := scenes[:0]
 	for _, sc := range scenes {
@@ -275,11 +288,17 @@ var (
 )
 
 func (s *Scraper) toScene(ctx context.Context, studioURL, studio string, it listItem, now time.Time) models.Scene {
+	scene, _ := s.buildScene(ctx, studioURL, studio, it, now)
+	return scene
+}
+
+// buildScene also returns why the detail page could not be read.
+func (s *Scraper) buildScene(ctx context.Context, studioURL, studio string, it listItem, now time.Time) (models.Scene, error) {
 	sceneURL := fmt.Sprintf("%s/videos/%s/%s", siteBase, it.id, it.slug)
 
 	body, err := s.fetchPage(ctx, sceneURL)
 	if err != nil {
-		return models.Scene{}
+		return models.Scene{}, err
 	}
 	detail := string(body)
 
@@ -288,7 +307,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL, studio string, it list
 		title = cleanText(m[1])
 	}
 	if title == "" {
-		return models.Scene{}
+		return models.Scene{}, nil
 	}
 
 	scene := models.Scene{
@@ -325,7 +344,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL, studio string, it list
 		}
 	}
 
-	return scene
+	return scene, nil
 }
 
 // parseDuration reads the CMS's own runtime format, "24m55" or "1h04m12", and

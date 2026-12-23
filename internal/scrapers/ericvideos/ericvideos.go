@@ -149,6 +149,7 @@ func (s *Scraper) enter(ctx context.Context) {
 		URL:     s.base + gatePath,
 		Headers: httpx.BrowserHeaders(httpx.UserAgentFirefox),
 	})
+	// Optional: a shut gate makes the listing fetch fail or find no cards, which is reported.
 	if err != nil {
 		scraper.Debugf(1, "ericvideos: age gate: %v", err)
 		return

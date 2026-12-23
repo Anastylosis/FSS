@@ -193,6 +193,7 @@ func (s *Scraper) fetchPrices(ctx context.Context, ids []string) map[int]storePr
 	}
 	u := fmt.Sprintf("%s/wp-json/wc/store/products?per_page=100&include=%s", siteBase, strings.Join(ids, ","))
 	var items []storeProduct
+	// Optional: prices only enrich the scene.
 	if _, _, err := s.getJSON(ctx, u, &items); err != nil {
 		scraper.Debugf(1, "%s: prices unavailable: %v", siteID, err)
 		return out
@@ -213,6 +214,7 @@ func (s *Scraper) fetchMedia(ctx context.Context, ids []string) map[int]string {
 		ID        int    `json:"id"`
 		SourceURL string `json:"source_url"`
 	}
+	// Optional: media only supplies the thumbnail.
 	if _, _, err := s.getJSON(ctx, u, &items); err != nil {
 		scraper.Debugf(1, "%s: media unavailable: %v", siteID, err)
 		return out

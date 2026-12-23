@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -185,5 +186,54 @@ func TestListScenes(t *testing.T) {
 	}
 	if got["1265"] != "Chaotically" || got["1135"] != "Apple" {
 		t.Errorf("scenes = %v", got)
+	}
+}
+
+func TestDetailFailureIsReportedAndSceneDropped(t *testing.T) {
+	orig := siteBase
+	defer func() { siteBase = orig }()
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/videos.html"):
+			if r.URL.Query().Get("page") == "1" {
+				_, _ = fmt.Fprint(w, listingHTML())
+				return
+			}
+			_, _ = fmt.Fprint(w, `<html><body>no videos here</body></html>`)
+		case strings.Contains(r.URL.Path, "video-1265"):
+			w.WriteHeader(http.StatusNotFound)
+		case strings.Contains(r.URL.Path, "video-1135"):
+			_, _ = fmt.Fprint(w, detailHTML("Apple", "anya", "105", "Anya", "/pub/content/1135/a.jpg"))
+		default:
+			_, _ = fmt.Fprint(w, `<html><body>nothing</body></html>`)
+		}
+	}))
+	defer ts.Close()
+	siteBase = ts.URL
+
+	s := &Scraper{Client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), "studioURL", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes := map[string]models.Scene{}
+	var errs []error
+	for r := range ch {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		}
+		if r.Kind == scraper.KindScene {
+			scenes[r.Scene.ID] = r.Scene
+		}
+	}
+	if len(errs) != 1 {
+		t.Fatalf("got %d errors, want 1: %v", len(errs), errs)
+	}
+	if _, ok := scenes["1265"]; ok {
+		t.Error("titleless scene whose page failed was still emitted")
+	}
+	if sc, ok := scenes["1135"]; !ok || sc.Title != "Apple" || sc.DetailMissing {
+		t.Errorf("healthy scene = %+v, ok=%v", sc, ok)
 	}
 }

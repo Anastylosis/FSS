@@ -292,7 +292,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, opts scrap
 					return
 				}
 				if date := setDate(ref, d); date != "" && !validDate(date) {
-					if !send(ctx, out, scraper.Error(scraper.ParseError(detailURL, fmt.Errorf("set %s: date %q is not YYYY-MM-DD", ref.id, date)))) {
+					if !send(ctx, out, scraper.Error(scraper.NonFatal(scraper.ParseError(detailURL, fmt.Errorf("set %s: date %q is not YYYY-MM-DD", ref.id, date))))) {
 						return
 					}
 				}

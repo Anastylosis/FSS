@@ -98,7 +98,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		scenes, derrs := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		for _, derr := range derrs {
+			select {
+			case out <- scraper.Error(derr):
+			case <-ctx.Done():
+				return scraper.PageResult{}, ctx.Err()
+			}
+		}
 		return scraper.PageResult{Scenes: scenes}, nil
 	})
 }
@@ -117,9 +124,10 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]string, e
 	return codes, nil
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, codes []string, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, codes []string, now time.Time, delay time.Duration) ([]models.Scene, []error) {
 	scraper.Debugf(1, "tokyohot: fetching %d details with %d workers", len(codes), workers)
 	scenes := make([]models.Scene, len(codes))
+	errs := make([]error, len(codes))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 	for i, code := range codes {
@@ -135,24 +143,36 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, cod
 			if !scraper.Pace(ctx, delay) {
 				return
 			}
-			scenes[i] = s.toScene(ctx, studioURL, code, now)
+			scenes[i], errs[i] = s.detailScene(ctx, studioURL, code, now)
 		}(i, code)
 	}
 	wg.Wait()
-	// Drop any scenes left zero-valued by a cancelled context or fetch error.
-	out := scenes[:0]
-	for _, sc := range scenes {
-		if sc.ID != "" {
-			out = append(out, sc)
+	// A scene whose detail failed has no title to keep, so it is reported instead.
+	kept := scenes[:0]
+	var derrs []error
+	for i, sc := range scenes {
+		switch {
+		case errs[i] != nil:
+			if ctx.Err() == nil {
+				derrs = append(derrs, errs[i])
+			}
+		case sc.ID != "":
+			kept = append(kept, sc)
 		}
 	}
-	return out
+	return kept, derrs
 }
 
 func (s *Scraper) toScene(ctx context.Context, studioURL, code string, now time.Time) models.Scene {
-	body, err := s.get(ctx, fmt.Sprintf("%s/product/%s/", siteBase, code))
+	scene, _ := s.detailScene(ctx, studioURL, code, now)
+	return scene
+}
+
+func (s *Scraper) detailScene(ctx context.Context, studioURL, code string, now time.Time) (models.Scene, error) {
+	pageURL := fmt.Sprintf("%s/product/%s/", siteBase, code)
+	body, err := s.get(ctx, pageURL)
 	if err != nil {
-		return models.Scene{}
+		return models.Scene{}, fmt.Errorf("detail page %s: %w", pageURL, err)
 	}
 	detail := string(body)
 
@@ -214,7 +234,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL, code string, now time.
 		}
 	}
 
-	return scene
+	return scene, nil
 }
 
 // parseTitle pulls the scene title from <title> (or og:title as fallback) and
