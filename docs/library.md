@@ -361,7 +361,9 @@ traversal incomplete, but the scene is kept. A consumer that ignores `Err` on a
 set `PageResult.DetailErrors` (scene ID to error) instead, and `Paginate` sends those
 scenes with `SceneWithoutDetail`. An entry wrapped in `scraper.NonFatal` means the
 opposite: the scene is complete despite the error (a date that would not parse), so
-`Paginate` sends it unmarked, then the error as its own `Error` result, as `Crawl` does.
+`Paginate` sends it unmarked, then the error, still wrapped, as its own `Error` result, as
+`Crawl` does. `scraper.IsNonFatal(err)` tells a consumer of the channel that such an error
+cost no data; `fss scrape` reports it without treating the run as incomplete.
 
 What counts as non-fatal, in both helpers: an error whose single-error unwrap chain
 (`Unwrap() error`, as `fmt.Errorf` with one `%w` builds) reaches a `NonFatal` wrapper. A

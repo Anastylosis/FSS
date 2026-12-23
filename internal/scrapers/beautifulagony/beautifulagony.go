@@ -117,7 +117,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 			if raw, bad := badDates[scene.ID]; bad {
 				select {
-				case out <- scraper.Error(scraper.ParseError(scene.URL, fmt.Errorf("unreadable date %q", raw))):
+				case out <- scraper.Error(scraper.NonFatal(scraper.ParseError(scene.URL, fmt.Errorf("unreadable date %q", raw)))):
 				case <-ctx.Done():
 					return
 				}

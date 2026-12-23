@@ -82,7 +82,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, out chan<- scraper.
 			return
 		}
 		if raw, bad := badDates[scene.ID]; bad {
-			err := scraper.ParseError(scene.URL, fmt.Errorf("unreadable date %q", raw))
+			err := scraper.NonFatal(scraper.ParseError(scene.URL, fmt.Errorf("unreadable date %q", raw)))
 			if !send(ctx, out, scraper.Error(err)) {
 				return
 			}

@@ -356,7 +356,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			if dateErrs == nil {
 				dateErrs = make(map[string]error)
 			}
-			dateErrs[r.item.id] = scraper.ParseError(s.trailerURL(r.item.slug), fmt.Errorf("unreadable date %q", r.detail.badDate))
+			dateErrs[r.item.id] = scraper.NonFatal(scraper.ParseError(s.trailerURL(r.item.slug), fmt.Errorf("unreadable date %q", r.detail.badDate)))
 		}
 	}
 	return scenes, errs, dateErrs

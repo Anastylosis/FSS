@@ -830,7 +830,9 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 		errCount++
 		kind := scraper.Classify(err)
 		byKind[kind]++
-		if kind.MissingData() {
+		// A problem beside a complete scene (an unreadable date) is reported
+		// and counted, but nothing is missing, so the run stays complete.
+		if kind.MissingData() && !scraper.IsNonFatal(err) {
 			missing++
 		}
 		scrapeWarn(ctx, errOf(ctx), levelWarn, "fetch_error", fmt.Sprintf("%swarning: %v\n", warnPre, httpx.RedactError(err)))

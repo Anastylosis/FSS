@@ -236,7 +236,7 @@ func (s *Scraper) stream(ctx context.Context, scenes []models.Scene, badDates ma
 			return false
 		}
 		if raw, bad := badDates[scenes[i].ID]; bad && failed[i] == nil {
-			err := scraper.ParseError(scenes[i].URL, fmt.Errorf("unreadable date %q", raw))
+			err := scraper.NonFatal(scraper.ParseError(scenes[i].URL, fmt.Errorf("unreadable date %q", raw)))
 			if !send(ctx, out, scraper.Error(err)) {
 				return false
 			}

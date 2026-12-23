@@ -254,7 +254,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 		if c.badDate != "" {
 			select {
-			case out <- scraper.Error(scraper.ParseError(c.url, fmt.Errorf("unreadable date %q", c.badDate))):
+			case out <- scraper.Error(scraper.NonFatal(scraper.ParseError(c.url, fmt.Errorf("unreadable date %q", c.badDate)))):
 			case <-ctx.Done():
 				return
 			}

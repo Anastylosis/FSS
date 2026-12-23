@@ -303,7 +303,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return
 		}
 		if _, ok := parseAdded(entry.AddedNice); !ok {
-			err := scraper.ParseError(scene.URL, fmt.Errorf("unreadable date %q", strings.TrimSpace(entry.AddedNice)))
+			err := scraper.NonFatal(scraper.ParseError(scene.URL, fmt.Errorf("unreadable date %q", strings.TrimSpace(entry.AddedNice))))
 			select {
 			case out <- scraper.Error(err):
 			case <-ctx.Done():

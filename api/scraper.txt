@@ -53,6 +53,7 @@ func ForID(string) (StudioScraper, error)
 func ForURL(string) (StudioScraper, error)
 func Go(context.Context, chan<- SceneResult, func())
 func HostMatches(string, ...string) bool
+func IsNonFatal(error) bool
 func LanguagesFor(StudioScraper) []string
 func NewPacer(time.Duration) *Pacer
 func NonFatal(error) error

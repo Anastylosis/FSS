@@ -425,7 +425,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 			detailErrs[sc.ID] = r.err
 		} else if dateErr != nil {
 			select {
-			case out <- scraper.Error(scraper.ParseError(sc.URL, dateErr)):
+			case out <- scraper.Error(scraper.NonFatal(scraper.ParseError(sc.URL, dateErr))):
 			case <-ctx.Done():
 			}
 		}

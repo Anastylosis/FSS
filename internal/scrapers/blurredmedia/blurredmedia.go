@@ -159,7 +159,7 @@ func (s *Scraper) run(ctx context.Context, _ string, opts scraper.ListOpts, out 
 			sc := s.toScene(detail.Video, detail.Tags, now)
 			if raw := strings.TrimSpace(detail.Video.DateRelease); sc.Date.IsZero() && raw != "" {
 				select {
-				case out <- scraper.Error(scraper.ParseError(sc.URL, fmt.Errorf("unparsable release date %q", raw))):
+				case out <- scraper.Error(scraper.NonFatal(scraper.ParseError(sc.URL, fmt.Errorf("unparsable release date %q", raw)))):
 				case <-ctx.Done():
 				}
 			}

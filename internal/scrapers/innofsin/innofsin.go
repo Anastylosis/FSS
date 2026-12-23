@@ -292,7 +292,7 @@ func (s *siteScraper) fetchDetailsAndEmit(ctx context.Context, _ string, posts [
 				}
 				if post.Date != "" && scene.Date.IsZero() {
 					select {
-					case out <- scraper.Error(scraper.ParseError(post.Link, fmt.Errorf("unreadable date %q", post.Date))):
+					case out <- scraper.Error(scraper.NonFatal(scraper.ParseError(post.Link, fmt.Errorf("unreadable date %q", post.Date)))):
 					case <-ctx.Done():
 						return
 					}
