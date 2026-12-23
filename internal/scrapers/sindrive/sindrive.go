@@ -1,24 +1,16 @@
-// Package sindrive scrapes SinDrive and its sister sites running on the
-// Thumbmaxx (asset1.thumbmaxx.com) clip-shop CMS. The same catalogue is
-// served by three domains:
+// Package sindrive scrapes sindrive.com, which runs on the Thumbmaxx
+// (asset1.thumbmaxx.com) clip-shop CMS. Scene detail pages are paywalled
+// (every detail link redirects through `/login?return=…`) so all metadata
+// has to come from the listing cards.
 //
-//   - sindrive.com   — SinDrive flagship branding
-//   - sinx.com       — SINX umbrella shop, hosts the per-series "channels"
-//     (Backstage-Bangers, Bikini-Beach-Balls, etc.)
-//   - madsexparty.com — Mad Sex Party branding, identical catalogue
-//
-// All three return byte-identical responses for `/videos/all` and share the
-// same `/{Channel-Name}/movie/{id}/{slug}` detail-URL scheme. Scene detail
-// pages are paywalled (every detail link redirects through `/login?return=…`)
-// so all metadata has to come from the listing cards.
+// The same catalogue is also served by sinx.com and madsexparty.com, but
+// those hosts belong to the tainster scraper, which fetches each scene's
+// detail page for full metadata.
 //
 // Supported entry URLs:
 //
 //	https://www.sindrive.com/                  → /videos/all
 //	https://www.sindrive.com/videos/all        → main "Latest Deals" listing
-//	https://www.sinx.com/Backstage-Bangers     → channel listing
-//	https://www.sinx.com/channel/X/all         → legacy form, rewritten to /X
-//	https://www.madsexparty.com/videos/all     → same catalogue, alt branding
 //
 // Card markup (one item):
 //
@@ -85,19 +77,11 @@ func (s *Scraper) Patterns() []string {
 	return []string{
 		"sindrive.com/",
 		"sindrive.com/videos/all",
-		"sinx.com/",
-		"sinx.com/videos/all",
-		"sinx.com/{Channel-Name}",
-		"sinx.com/channel/{Channel-Name}/all",
-		"sinx.com/girls/{id}-{slug}",
-		"sinx.com/tag/{id}-{slug}",
-		"madsexparty.com/",
-		"madsexparty.com/videos/all",
 	}
 }
 
 var matchRe = lazyre.New(
-	`^https?://(?:www\.)?(?:sindrive\.com|sinx\.com|madsexparty\.com)(?:/|$)`,
+	`^https?://(?:www\.)?sindrive\.com(?:/|$)`,
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }

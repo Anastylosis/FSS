@@ -160,7 +160,7 @@ func TestMCPListsTools(t *testing.T) {
 		t.Errorf("detect_platform annotations = %+v, want not read-only, non-destructive, open-world", dp)
 	}
 	for name := range got {
-		if _, ok := openWorld[name]; !ok && name != "scrape" && name != "detect_platform" {
+		if _, ok := openWorld[name]; !ok && name != "scrape" && name != "detect_platform" && name != identifyPreviewTool {
 			t.Errorf("unexpected tool %s", name)
 		}
 	}
@@ -176,7 +176,8 @@ func TestMCPDisabledToolsAreNotRegistered(t *testing.T) {
 	for _, tool := range res.Tools {
 		names[tool.Name] = true
 	}
-	if names["scrape"] || names["detect_platform"] || !names["check_url"] || len(names) != len(mcpToolNames)-2 {
+	// identify_preview is conditional and not configured here.
+	if names["scrape"] || names["detect_platform"] || !names["check_url"] || len(names) != len(mcpToolNames)-3 {
 		t.Errorf("tools = %v", names)
 	}
 	if err := checkMCPToolNames(c); err != nil {
@@ -197,7 +198,7 @@ func TestMCPToolNamesMatchRegisteredTools(t *testing.T) {
 	for _, tool := range res.Tools {
 		got = append(got, tool.Name)
 	}
-	want := slices.Clone(mcpToolNames)
+	want := slices.DeleteFunc(slices.Clone(mcpToolNames), func(n string) bool { return n == identifyPreviewTool })
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

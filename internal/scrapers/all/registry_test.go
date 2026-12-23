@@ -325,12 +325,6 @@ func claimedByAnother(self scraper.StudioScraper, urls []string) bool {
 // import order. Every self-matching advertised URL must have exactly one owner
 // unless the overlap is listed here, keyed "id other-id".
 var ambiguousOwners = map[string]string{
-	// Left on purpose (2026-12-08): sindrive wins every sinx.com and
-	// madsexparty.com URL today and stores those scenes under its own site
-	// ID. Handing them to tainster would store every scene a second time
-	// under "tainster"; that is the maintainer's call.
-	"sindrive tainster":           "import order decides today",
-	"tainster sindrive":           "import order decides today",
 	"masqulin thebronetwork":      "sub-studio rows are registered ahead of the network catch-all within bronetwork; that order is documented and load-bearing",
 	"menofmontreal thebronetwork": "sub-studio rows are registered ahead of the network catch-all within bronetwork; that order is documented and load-bearing",
 }

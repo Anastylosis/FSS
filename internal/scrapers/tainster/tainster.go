@@ -43,11 +43,14 @@ func (s *Scraper) ID() string { return siteID }
 
 func (s *Scraper) Patterns() []string {
 	return []string{
+		"sinx.com/",
 		"sinx.com/videos/all",
 		"sinx.com/{channel}",
 		"sinx.com/channel/{series}/all",
 		"sinx.com/girls/{id}-{slug}",
 		"sinx.com/tag/{id}-{slug}",
+		"madsexparty.com/",
+		"madsexparty.com/videos/all",
 		"tainster.com",
 		"partyhardcore.com",
 		"fullyclothedsex.com",
@@ -243,6 +246,22 @@ func (s *Scraper) resolveVideoPaths(ctx context.Context, studioURL string, opts 
 			return []string{p}, false
 		}
 		return []string{"/videos/all"}, false
+	}
+
+	if host == "madsexparty.com" {
+		// Only the two advertised forms; anything else would silently scrape
+		// the Mad-Sex-Party channel under the operator's filtered URL.
+		switch p := strings.TrimRight(u.Path, "/"); p {
+		case "/videos/all":
+			return []string{p}, false
+		case "":
+		default:
+			select {
+			case out <- scraper.Error(fmt.Errorf("tainster: %q is not a supported madsexparty.com URL (use / or /videos/all)", u.Path)):
+			case <-ctx.Done():
+			}
+			return nil, true
+		}
 	}
 
 	if info, ok := subsiteDomains[host]; ok {
