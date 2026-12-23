@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/adrg/xdg"
@@ -74,6 +76,25 @@ type MCPConfig struct {
 	// DisabledTools lists tools the server does not register, by tool name.
 	// Empty means every tool is offered.
 	DisabledTools []string `yaml:"disabled_tools"`
+	// IdentifyDirs maps a short library name to an absolute directory that
+	// identify_preview may scan. Empty means the tool is not registered.
+	IdentifyDirs map[string]string `yaml:"identify_dirs"`
+}
+
+var identifyLibraryName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// CheckIdentifyDirs rejects a bad library name or a non-absolute directory,
+// so the scanned directory never depends on where the client launched us.
+func (m MCPConfig) CheckIdentifyDirs() error {
+	for _, name := range slices.Sorted(maps.Keys(m.IdentifyDirs)) {
+		if !identifyLibraryName.MatchString(name) {
+			return fmt.Errorf("mcp.identify_dirs: library name %q must match %s", name, identifyLibraryName)
+		}
+		if d := m.IdentifyDirs[name]; !filepath.IsAbs(d) {
+			return fmt.Errorf("mcp.identify_dirs.%s: %q must be an absolute path", name, d)
+		}
+	}
+	return nil
 }
 
 type StashboxConfig struct {

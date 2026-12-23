@@ -113,6 +113,10 @@ stash:
 
 # MCP server (`fss mcp`). Every tool is offered unless listed here.
 # Valid names: check_url, detect_platform, list_scrapers, list_studios,
-# find_scenes, compare_creator, doctor, version, stash_import_preview, scrape.
+# find_scenes, compare_creator, doctor, version, stash_import_preview, scrape,
+# identify_preview.
 mcp:
   # disabled_tools: [scrape, detect_platform]
+  # Video libraries the identify_preview tool may scan (a dry run, nothing is
+  # written): name -> ABSOLUTE directory. No entry = the tool is not offered.
+  # identify_dirs: {movies: /srv/media/movies}

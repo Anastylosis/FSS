@@ -67,6 +67,9 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	if err := checkMCPToolNames(cfg); err != nil {
 		return err
 	}
+	if err := checkMCPIdentifyDirs(cfg); err != nil {
+		return err
+	}
 	sceneDB, err := mcpSceneDB(cmd, cfg)
 	if err != nil {
 		return err
@@ -95,6 +98,9 @@ func newMCPServerDB(c *config.Config, sceneDB string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "fss", Title: "FullStudioScraper", Version: version}, nil)
 	registerReadTools(s, c, sceneDB)
 	registerScrapeTool(s, c)
+	if len(c.MCP.IdentifyDirs) > 0 {
+		registerIdentifyTool(s, c, sceneDB)
+	}
 	s.RemoveTools(c.MCP.DisabledTools...)
 	return s
 }

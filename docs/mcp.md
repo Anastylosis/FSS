@@ -86,6 +86,7 @@ and by version. Check the client's own documentation.
 | `doctor` | Runs the self-checks, each `ok`, `warn` or `fail`. Repairs nothing | yes | yes |
 | `version` | Reports the installed version and whether a newer release exists. Never installs | yes | yes |
 | `stash_import_preview` | Dry run of a Stash import. Reads from Stash and writes nothing | yes | yes |
+| `identify_preview` | Dry run of `fss identify` over a library named in `mcp.identify_dirs`. Writes nothing. Offered only when a library is configured | yes | no |
 | `scrape` | Scrapes URLs or creators and saves new and changed scenes | no | yes |
 
 `scrape` takes `urls`, `creators`, `workers` (0 to 16; higher values are
@@ -96,10 +97,26 @@ and `limit`. `compare_creator` lists a default number of titles per section
 unless `top` says otherwise, up to a cap; both are in its input schema. The input schema of each tool is listed to the client when
 it connects.
 
+`identify_preview` takes `library` (a name from `mcp.identify_dirs`; it may be
+left out when exactly one is configured), `top` (how many files to list, 1 to
+500, default 50; the stats and `found` still count every video, and `omitted`
+says how many files the cap hid) and the scene filters of `find_scenes`
+(`from_studio`, `from_performer`, `from_creator`, `include_deleted`). Scenes
+come from the same source as the other scene tools.
+
 ### What the client cannot choose
 
 No tool accepts a directory, a database path, a Stash URL or a Stash API key.
 The operator's configuration decides all of them:
+
+- `identify_preview` takes the name of a library, never a path. The names and
+  directories come from `mcp.identify_dirs` (see below); without an entry the
+  tool is not registered. It runs `fss identify` as a dry run only: no `.nfo`
+  file, report or poster is written, and nothing is downloaded. Its result
+  lists the names and relative paths of video files under the configured
+  directory and the scene each one matched, so the client learns what is in
+  that directory. A directory that is missing (an unmounted share, say)
+  returns an `invalid_args` error naming the library and the path.
 
 - `find_scenes`, `compare_creator` and `stash_import_preview` read the JSON
   files in `out_dir`, as the CLI does without `--db`, or the database when the
@@ -118,7 +135,8 @@ The operator's configuration decides all of them:
 
 ### Choosing which tools are offered
 
-Every tool is registered by default. To leave some out, list them under `mcp:` in
+Every tool is registered by default, except `identify_preview`, which needs a
+library (below). To leave some out, list them under `mcp:` in
 the config:
 
 ```yaml
@@ -128,6 +146,26 @@ mcp:
 
 A name that is not a tool makes `fss mcp` refuse to start, so a typo cannot leave
 a tool on that you meant to switch off.
+
+### Offering `identify_preview`
+
+`identify_preview` exists only when you name at least one video library under
+`mcp:`. Each name maps to an absolute directory:
+
+```yaml
+mcp:
+  identify_dirs:
+    movies: /srv/media/movies
+    clips: /srv/media/clips
+```
+
+A name is 1 to 32 characters of lower-case letters, digits, `_` and `-`, starting
+with a letter or digit. A relative path or a bad name makes `fss mcp` refuse to
+start with a `config` error naming the key, so the scanned directory never
+depends on where the client launched the server. A directory that does not exist
+yet is not a start-up error. Symbolic links to directories inside a library are
+not followed, so a scan stays under the configured directory. List the tool in
+`disabled_tools` to switch it off while keeping the libraries configured.
 
 ### Text from third-party sites
 
@@ -149,7 +187,7 @@ not read-only will ask first.
 
 ### What it will not do
 
-- No `--apply`, `--full`, `--refresh`, `--force`, `--prune` or `--update`. No tool
+- No `--apply`, `--poster`, `--full`, `--refresh`, `--force`, `--prune` or `--update`. No tool
   deletes data, overwrites a stored studio or writes to Stash.
 - `scrape` is incremental only. It adds new scenes and updates existing ones.
   Use the CLI for a full or refresh scrape.
@@ -173,6 +211,7 @@ Each tool returns the `result` object that the matching command prints with
 | `doctor` | [doctor](json-output.md#doctor) |
 | `version` | [version](json-output.md#version) |
 | `stash_import_preview` | [stash import](json-output.md#stash-import) |
+| `identify_preview` | [identify](json-output.md#identify) plus `library` (the name used) and `omitted` (files left out by `top`) |
 | `scrape` | `summary` and `targets`, the same fields as the [scrape](json-output.md#scrape) summary and target lines |
 
 ### Errors

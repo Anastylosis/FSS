@@ -4,6 +4,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -24,6 +25,21 @@ func TestMCPDocScrapeWorkerCap(t *testing.T) {
 		}
 		if n, _ := strconv.Atoi(m[1]); n != maxScrapeWorkers {
 			t.Errorf("docs/mcp.md says the scrape worker cap is %d (%q); maxScrapeWorkers is %d. Update both numbers in docs/mcp.md", n, re, maxScrapeWorkers)
+		}
+	}
+}
+
+// TestMCPDocListsEveryTool fails when a tool the server can register is
+// missing from the tool table or the results table of docs/mcp.md.
+func TestMCPDocListsEveryTool(t *testing.T) {
+	b, err := os.ReadFile("../docs/mcp.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(b)
+	for _, n := range mcpToolNames {
+		if got := strings.Count(doc, "| `"+n+"` |"); got != 2 {
+			t.Errorf("docs/mcp.md has %d table rows for tool %s, want 2 (tools and results)", got, n)
 		}
 	}
 }

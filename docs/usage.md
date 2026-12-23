@@ -753,6 +753,10 @@ stash:
 mcp:              # `fss mcp` settings (see mcp.md)
   # disabled_tools: [scrape, detect_platform]   # list — tools the server does not register;
                                                 #        default: all are offered
+  # identify_dirs:                              # map  — video libraries the identify_preview tool
+  #   movies: /srv/media/movies                 #        may scan: name -> ABSOLUTE directory; names are
+  #   clips: /srv/media/clips                   #        lower-case [a-z0-9_-], up to 32 characters.
+                                                #        No entry = the tool is not offered
 ```
 
 CLI flags take precedence over config values. Config values take precedence over built-in defaults.

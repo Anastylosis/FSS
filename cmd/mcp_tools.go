@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,7 +33,11 @@ func readOnlyAnnotations(title string, openWorld bool) *mcp.ToolAnnotations {
 var mcpToolNames = []string{
 	"check_url", "detect_platform", "list_scrapers", "list_studios", "find_scenes",
 	"compare_creator", "doctor", "version", "stash_import_preview", "scrape",
+	identifyPreviewTool,
 }
+
+// identifyPreviewTool is registered only when mcp.identify_dirs has an entry.
+const identifyPreviewTool = "identify_preview"
 
 // checkMCPToolNames rejects a disabled_tools entry that names no tool, so a
 // typo cannot leave a tool the operator meant to switch off enabled.
@@ -41,6 +46,14 @@ func checkMCPToolNames(c *config.Config) error {
 		if !slices.Contains(mcpToolNames, n) {
 			return withCode(codeInvalidArgs, fmt.Errorf("mcp.disabled_tools: unknown tool %q (valid: %s)", n, strings.Join(mcpToolNames, ", ")))
 		}
+	}
+	return nil
+}
+
+// checkMCPIdentifyDirs rejects a malformed mcp.identify_dirs at start-up.
+func checkMCPIdentifyDirs(c *config.Config) error {
+	if err := c.MCP.CheckIdentifyDirs(); err != nil {
+		return withCode(codeConfig, err)
 	}
 	return nil
 }
@@ -288,5 +301,83 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 			return nil, importResultJSON{}, mcpToolError(err)
 		}
 		return nil, *res, nil
+	}))
+}
+
+const (
+	identifyPreviewDefaultTop = 50
+	identifyPreviewMaxTop     = 500
+)
+
+type identifyPreviewInput struct {
+	sceneSourceInput
+	Library string `json:"library,omitempty" jsonschema:"name of a configured video library; may be left out when exactly one is configured"`
+	Top     int    `json:"top,omitempty" jsonschema:"how many files to list, 1 to 500 (default 50); stats always count every video found"`
+}
+
+// identifyPreviewResult is the identify result plus what the cap hid.
+type identifyPreviewResult struct {
+	identifyResultJSON
+	Library string `json:"library"`
+	Omitted int    `json:"omitted,omitempty"`
+}
+
+func identifyLibraryNames(c *config.Config) string {
+	return strings.Join(slices.Sorted(maps.Keys(c.MCP.IdentifyDirs)), ", ")
+}
+
+// identifyLibrary picks the configured directory the call names. The client
+// only ever supplies a name; the path comes from the operator's config.
+func identifyLibrary(c *config.Config, name string) (string, string, error) {
+	dirs := c.MCP.IdentifyDirs
+	if name == "" {
+		if len(dirs) != 1 {
+			return "", "", withCode(codeInvalidArgs, fmt.Errorf("library is required: choose one of %s", identifyLibraryNames(c)))
+		}
+		name = slices.Collect(maps.Keys(dirs))[0]
+	}
+	dir, ok := dirs[name]
+	if !ok {
+		return "", "", withCode(codeInvalidArgs, fmt.Errorf("unknown library %q: choose one of %s", name, identifyLibraryNames(c)))
+	}
+	if !filepath.IsAbs(dir) {
+		return "", "", withCode(codeConfig, fmt.Errorf("mcp.identify_dirs.%s: %q must be an absolute path", name, dir))
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return "", "", withCode(codeInvalidArgs, fmt.Errorf("library %q: %s does not exist or is not a directory (mcp.identify_dirs.%s); is it mounted?", name, dir, name))
+	}
+	return name, dir, nil
+}
+
+// registerIdentifyTool adds identify_preview. It is a dry run that writes
+// nothing: no .nfo, no report, no poster.
+func registerIdentifyTool(s *mcp.Server, c *config.Config, sceneDB string) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        identifyPreviewTool,
+		Description: "Dry-run matching the video files in one of the operator's configured libraries against scraped scenes, and show which scene each file would be matched to. Use it to see what fss identify would do; it writes nothing, no .nfo files included. The result lists file names under the library.",
+		Annotations: readOnlyAnnotations("Preview video identification", false),
+	}, guard(identifyPreviewTool, func(ctx context.Context, _ *mcp.CallToolRequest, in identifyPreviewInput) (*mcp.CallToolResult, identifyPreviewResult, error) {
+		name, dir, err := identifyLibrary(c, in.Library)
+		if err != nil {
+			return nil, identifyPreviewResult{}, mcpToolError(err)
+		}
+		src, err := in.opts(c, sceneDB)
+		if err != nil {
+			return nil, identifyPreviewResult{}, mcpToolError(err)
+		}
+		res, err := identifyCore(ctx, c, identifyOpts{src: src, dir: dir, noReport: true})
+		if err != nil {
+			return nil, identifyPreviewResult{}, mcpToolError(err)
+		}
+		top := in.Top
+		if top <= 0 {
+			top = identifyPreviewDefaultTop
+		}
+		top = min(top, identifyPreviewMaxTop)
+		out := identifyPreviewResult{identifyResultJSON: *res, Library: name}
+		if n := len(out.Files); n > top {
+			out.Files, out.Omitted = out.Files[:top], n-top
+		}
+		return nil, out, nil
 	}))
 }
