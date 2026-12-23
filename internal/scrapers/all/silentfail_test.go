@@ -216,7 +216,7 @@ func droppedErrBranches(t *testing.T, root string) []string {
 				}
 				// The call that produced the error: the if's own init, or the
 				// statement just before it.
-				var src ast.Stmt = ifs.Init
+				src := ifs.Init
 				if src == nil && i > 0 {
 					src = block.List[i-1]
 				}
