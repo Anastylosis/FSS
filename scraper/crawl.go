@@ -2,6 +2,7 @@ package scraper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"sync"
@@ -91,6 +92,9 @@ type CrawlConfig[C any] struct {
 	// page number. A repeat of an older page (A,B,A) always warns.
 	ClampsPastEnd bool
 }
+
+// errNoScene joins a non-fatal Detail error that came without a scene.
+var errNoScene = errors.New("no scene was built")
 
 // Crawl walks a page-numbered listing and enriches each card in a pool of
 // detail workers. It streams: each page's cards go to the pool before the
@@ -324,8 +328,12 @@ func crawlDetail[C any](ctx context.Context, opts ListOpts, out chan<- SceneResu
 	switch {
 	case err == nil:
 		return send(Scene(sc))
+	case isNonFatal(err) && sc.ID == "":
+		// Nothing was built, so this is not a problem beside a complete
+		// scene: joined with an ordinary error it counts as a loss.
+		return send(Error(errors.Join(err, errNoScene)))
 	case isNonFatal(err):
-		if sc.ID != "" && !send(Scene(sc)) {
+		if !send(Scene(sc)) {
 			return false
 		}
 		return send(Error(nonFatalReport(err)))
