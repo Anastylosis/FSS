@@ -2,7 +2,6 @@ package wputil
 
 import (
 	"context"
-	"encoding/xml"
 	"fmt"
 	"html"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/lazyre"
+	"github.com/Anastylosis/FSS/internal/scrapers/sitemapwalk"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -35,71 +35,36 @@ type Meta struct {
 
 // ---- sitemap ----
 
-type urlset struct {
-	URLs []SitemapURL `xml:"url"`
-}
+type SitemapURL = sitemapwalk.Entry
 
-type SitemapURL struct {
-	Loc string `xml:"loc"`
-	// LastMod is the sitemap's <lastmod>, when present. It is a modification
-	// time, not a publish date, so treat it as approximate — but on sites that
-	// expose no date at all in their page markup it is the only date source.
-	LastMod string `xml:"lastmod"`
-}
-
+// FetchSitemap returns the <url> entries of one sitemap.
 func FetchSitemap(ctx context.Context, client *http.Client, sitemapURL string, headers map[string]string) ([]SitemapURL, error) {
-	resp, err := httpx.Do(ctx, client, httpx.Request{
-		URL:     sitemapURL,
-		Headers: headers,
+	var out []SitemapURL
+	err := sitemapwalk.Fetch(ctx, client, sitemapURL, headers, func(e sitemapwalk.Entry, k sitemapwalk.Kind) error {
+		if k == sitemapwalk.URL {
+			out = append(out, e)
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("fetching sitemap %s: %w", sitemapURL, err)
+		return nil, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := httpx.ReadBody(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("reading sitemap: %w", err)
-	}
-
-	var us urlset
-	if err := xml.Unmarshal(body, &us); err != nil {
-		return nil, fmt.Errorf("parsing sitemap XML: %w", err)
-	}
-	return us.URLs, nil
-}
-
-type sitemapindex struct {
-	Sitemaps []SitemapURL `xml:"sitemap"`
+	return out, nil
 }
 
 // FetchSitemapIndex returns the <loc> of every sitemap listed in a sitemap
 // index, so a site that adds a sitemap file is picked up without a code change.
 // Callers filter the result to the sitemaps they want.
 func FetchSitemapIndex(ctx context.Context, client *http.Client, indexURL string, headers map[string]string) ([]string, error) {
-	resp, err := httpx.Do(ctx, client, httpx.Request{
-		URL:     indexURL,
-		Headers: headers,
+	var locs []string
+	err := sitemapwalk.Fetch(ctx, client, indexURL, headers, func(e sitemapwalk.Entry, k sitemapwalk.Kind) error {
+		if k == sitemapwalk.Child {
+			locs = append(locs, e.Loc)
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("fetching sitemap index %s: %w", indexURL, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := httpx.ReadBody(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("reading sitemap index: %w", err)
-	}
-
-	var idx sitemapindex
-	if err := xml.Unmarshal(body, &idx); err != nil {
-		return nil, fmt.Errorf("parsing sitemap index XML: %w", err)
-	}
-	locs := make([]string, 0, len(idx.Sitemaps))
-	for _, sm := range idx.Sitemaps {
-		if loc := strings.TrimSpace(sm.Loc); loc != "" {
-			locs = append(locs, loc)
-		}
+		return nil, err
 	}
 	return locs, nil
 }
@@ -280,13 +245,7 @@ type PageParser func(studioURL, pageURL string, body []byte, now time.Time) (mod
 // paceSitemap takes one pacer slot for sitemap i. The first request is not
 // delayed even without a pacer on ctx, where Pace would sleep the delay.
 func paceSitemap(ctx context.Context, i int, delay time.Duration) bool {
-	if i > 0 {
-		return scraper.Pace(ctx, delay)
-	}
-	if p := scraper.PacerFrom(ctx); p != nil {
-		return p.Wait(ctx)
-	}
-	return ctx.Err() == nil
+	return sitemapwalk.PaceRequest(ctx, i, delay)
 }
 
 // RunWorkerPool fetches sitemaps, then dispatches pages to workers that call

@@ -187,3 +187,52 @@ func ExampleGo() {
 	}
 	// Output: true unknown
 }
+
+// market is listing with a creator directory: its root URL lists two creators.
+type market struct{ listing }
+
+func (m *market) MatchesRootURL(u string) bool {
+	return strings.TrimSuffix(u, "/") == "https://example.test"
+}
+func (m *market) SuggestedDelay() time.Duration { return 2 * time.Second }
+func (m *market) ListCreators(ctx context.Context, _ scraper.DirectoryOpts) (<-chan scraper.CreatorResult, error) {
+	out := make(chan scraper.CreatorResult)
+	go func() {
+		defer close(out)
+		for _, slug := range []string{"alice", "bob"} {
+			select {
+			case out <- scraper.CreatorResult{URL: "https://example.test/" + slug}:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out, nil
+}
+
+// A CreatorDirectory, as scraper.DirectoryForURL returns for a marketplace's
+// root URL, streams creator URLs that its own MatchesURL accepts. Each is then
+// an ordinary studio for ListScenes. An Err result means the list is
+// incomplete.
+func ExampleCreatorDirectory() {
+	var d scraper.CreatorDirectory = &market{}
+	root := "https://example.test/"
+	fmt.Println(d.MatchesRootURL(root), d.SuggestedDelay())
+
+	ch, err := d.ListCreators(context.Background(), scraper.DirectoryOpts{})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for r := range ch {
+		if r.Err != nil {
+			fmt.Println("incomplete:", r.Err)
+			continue
+		}
+		fmt.Println(r.URL, d.MatchesURL(r.URL))
+	}
+	// Output:
+	// true 2s
+	// https://example.test/alice true
+	// https://example.test/bob true
+}

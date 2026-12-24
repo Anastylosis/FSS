@@ -15,6 +15,7 @@ field VideoObject.UploadDate string `json:"uploadDate"`
 func DecodeXML([]byte, any) error
 func ExtractVideoObject([]byte) *VideoObject
 func ExtractVideoObjects([]byte) []VideoObject
+func NewXMLDecoder(io.Reader) *xml.Decoder
 func OpenGraph([]byte) map[string]string
 func ParseDurationColon(string) int
 func ParseDurationISO(string) int

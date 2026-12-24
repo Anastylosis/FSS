@@ -17,10 +17,17 @@ import (
 // A document that parses strictly parses here identically; the leniency only
 // affects input xml.Unmarshal would have refused.
 func DecodeXML(body []byte, v any) error {
-	d := xml.NewDecoder(bytes.NewReader(body))
+	return NewXMLDecoder(bytes.NewReader(body)).Decode(v)
+}
+
+// NewXMLDecoder returns the lenient decoder DecodeXML uses, reading from r.
+// Use it to stream a document too large to hold in memory, token by token
+// with DecodeElement per entry.
+func NewXMLDecoder(r io.Reader) *xml.Decoder {
+	d := xml.NewDecoder(r)
 	d.Strict = false
 	d.CharsetReader = charsetReader
-	return d.Decode(v)
+	return d
 }
 
 // charsetReader converts a declared non-UTF-8 encoding (ISO-8859-1,

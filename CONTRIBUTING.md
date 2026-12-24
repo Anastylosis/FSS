@@ -320,6 +320,28 @@ one catalogue per studio URL, so switching languages rewrites titles and descrip
 `preserveEnrichment` does not intervene because those fields are not empty. Keep all of this
 apart from `--lang` / `language:`, which is help text only.
 
+### 4g. Marketplaces: listing every creator
+
+A marketplace scraper (many creators, one page each) may implement the opt-in
+`scraper.CreatorDirectory` so the site's root URL lists every creator; see
+`docs/library.md` § Whole-marketplace discovery for the contract. `yourvids` is the worked
+example (`internal/scrapers/yourvids/directory.go`).
+
+- **Claim the root only in `MatchesRootURL`.** Never widen `MatchesURL` to the home page:
+  `ForURL`, `check` and `detect` must answer for it as before.
+- **Emit the URL the scraper stores under**: rebuild it from a host-anchored match of the
+  sitemap `<loc>` in the form `PreferredStudioURL` returns, skip entries that are not
+  creators, and send each URL once.
+- **Read sitemaps with `internal/scrapers/sitemapwalk`.** It streams each file, paces every
+  request, and returns a failed child file as an error after the walk instead of stopping.
+  Follow only the child files that list creators, and prefer the sitemap index over a
+  hard-coded file name when the site splits large lists into numbered files.
+- **Zero creators is an error**, never an empty list.
+- **Add a replay fixture at `<id>/testdata/directory/`**, trimmed from real responses.
+  `TestDirectoryEmitsURLsItsScraperAccepts` (in `internal/scrapers/all`) fails for a
+  directory without one, and checks every URL it yields against the scraper's own
+  `MatchesURL`.
+
 ### 5. Build the Scene
 
 Populate `models.Scene` with as many fields as the site provides. Required fields:

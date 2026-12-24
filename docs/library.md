@@ -18,11 +18,11 @@ path declared in `go.mod`, so the old path resolves only for tags up to `v1.28.1
 | Package | Import path | Purpose |
 |---------|------------|---------|
 | `scrapers/all` | `github.com/Anastylosis/FSS/scrapers/all` | Blank-import to register all scrapers |
-| `scraper` | `github.com/Anastylosis/FSS/scraper` | Registry API, `StudioScraper` interface, `SceneResult` channel protocol |
+| `scraper` | `github.com/Anastylosis/FSS/scraper` | Registry API, `StudioScraper` interface, `SceneResult` channel protocol, opt-in `CreatorDirectory` for whole-marketplace discovery |
 | `models` | `github.com/Anastylosis/FSS/models` | `Scene`, `PriceSnapshot` — the core data model |
 | `match` | `github.com/Anastylosis/FSS/match` | Filename→title matching, cross-site merging, JSON loading |
 | `output` | `github.com/Anastylosis/FSS/output` | `WriteJSON`, `WriteCSV`, `Slugify` — write FSS output files |
-| `parseutil` | `github.com/Anastylosis/FSS/parseutil` | `ParseDurationColon`, `ParseDurationISO`, `StripOrdinalSuffix`, `OpenGraph`, `TryParseDate`, `ExtractVideoObject`, `ExtractVideoObjects`, `DecodeXML` — shared parsing helpers. `thumbnailUrl` in a VideoObject may be a string or an array; both decode, keeping the first entry. `keywords` and `genre` likewise accept a comma-separated string, a list, or a list of `{name}` objects — a list used to fail the decode and drop the whole VideoObject. `Keywords` stays a joined string; `Genres` is the parsed list. `ExtractVideoObject(s)` also finds VideoObjects inside `@graph`, top-level arrays, ItemLists of direct VideoObjects, a VideoObject under `mainEntity` or `video`, and a list-valued `@type` or a schema.org URL `@type`, reads `director` as a string, object or list (first name), accepts numeric/array scalar fields and raw newlines in strings, and matches the `<script>` tag case- and quote-insensitively. `ParseDurationColon` returns 0 for any non-numeric part or a minute/second part of 60 or more, and rounds a fractional last part (`12:34.5`); `ParseDurationISO` rounds fractional components (`PT1.5M`) and skips a date part (`P1DT2H` gives the time part only). `DecodeXML` converts ISO-8859-1/windows-1252 (any htmlindex label) to UTF-8. `OpenGraph` reads attributes in any order, unquoted values, `name="og:…"`, and ignores `data-content` |
+| `parseutil` | `github.com/Anastylosis/FSS/parseutil` | `ParseDurationColon`, `ParseDurationISO`, `StripOrdinalSuffix`, `OpenGraph`, `TryParseDate`, `ExtractVideoObject`, `ExtractVideoObjects`, `DecodeXML`, `NewXMLDecoder` — shared parsing helpers. `thumbnailUrl` in a VideoObject may be a string or an array; both decode, keeping the first entry. `keywords` and `genre` likewise accept a comma-separated string, a list, or a list of `{name}` objects — a list used to fail the decode and drop the whole VideoObject. `Keywords` stays a joined string; `Genres` is the parsed list. `ExtractVideoObject(s)` also finds VideoObjects inside `@graph`, top-level arrays, ItemLists of direct VideoObjects, a VideoObject under `mainEntity` or `video`, and a list-valued `@type` or a schema.org URL `@type`, reads `director` as a string, object or list (first name), accepts numeric/array scalar fields and raw newlines in strings, and matches the `<script>` tag case- and quote-insensitively. `ParseDurationColon` returns 0 for any non-numeric part or a minute/second part of 60 or more, and rounds a fractional last part (`12:34.5`); `ParseDurationISO` rounds fractional components (`PT1.5M`) and skips a date part (`P1DT2H` gives the time part only). `DecodeXML` converts ISO-8859-1/windows-1252 (any htmlindex label) to UTF-8. `OpenGraph` reads attributes in any order, unquoted values, `name="og:…"`, and ignores `data-content` |
 | `nfo` | `github.com/Anastylosis/FSS/nfo` | Kodi-style NFO XML generation |
 | `identify` | `github.com/Anastylosis/FSS/identify` | Video directory scan + match + NFO write |
 
@@ -169,6 +169,63 @@ become unreadable. The check is structural, like `FailureKind`, so the scrapers 
 do not implement it are unaffected. `fss scrape` applies it where it de-duplicates
 its targets, so both spellings collapse to one target; `check` and `detect` store
 nothing and do not.
+
+### Whole-marketplace discovery
+
+A few scrapers cover a marketplace, a site where many creators each sell from
+their own page (YourVids today). Such a scraper can implement the opt-in
+`scraper.CreatorDirectory` to list every creator on the site from the site's
+root URL. `scraper.DirectoryForURL` finds it, without a request:
+
+```go
+d, err := scraper.DirectoryForURL("https://yourvids.com/")
+if err != nil {
+    // no registered scraper lists creators from this URL
+}
+ctx = scraper.WithPacer(ctx, scraper.NewPacer(d.SuggestedDelay()))
+ch, err := d.ListCreators(ctx, scraper.DirectoryOpts{})
+var creators []string
+for r := range ch {
+    if r.Err != nil {
+        // the list is incomplete; the stream goes on
+        continue
+    }
+    creators = append(creators, r.URL)
+}
+// each one is an ordinary studio URL: d.ListScenes(ctx, creators[i], opts)
+```
+
+What a caller gets:
+
+- `MatchesRootURL` accepts the home page only, in its usual spellings. The
+  scraper's `MatchesURL` never accepts a root URL, so `ForURL` answers for one
+  exactly as it does without the interface (`internal/scrapers/all` pins this
+  for every implementation).
+- `ListCreators` streams one `CreatorResult` per creator, each URL in the form
+  the scraper's own `MatchesURL` accepts and stores under, each sent at most
+  once per call. Nothing is collected first, so even the largest marketplace
+  is never held as results; the implementation keeps only the set of URLs it
+  has already sent.
+- An `Err` result means the list is incomplete (say, one sitemap file failed).
+  It does not end the stream. A site that lists no creators at all is reported
+  as an error, never as an empty list.
+- Drain the channel promptly and do the scraping afterwards (or spool the
+  URLs to disk): the list is read from the network as it is received, so a
+  reader that stalls can hit the client's timeout and cut the list short.
+- Every request takes one slot of the `Pacer` on the context, the run's first
+  one free; without a `Pacer`, `DirectoryOpts.Delay` spaces requests after the
+  first. Cancel the context to stop early; the channel is closed either way.
+- `CreatorResult.Empty` is set only when the site itself says a creator has
+  nothing to sell. No scraper sets it yet.
+
+What it does not do:
+
+- It never scrapes. Each creator is then an ordinary studio for `ListScenes`.
+- `SuggestedDelay` is advice. The scraper does not enforce it; the caller
+  decides the pacing.
+- There is no count ahead of time and no limit option: to know how many
+  creators there are, read the stream to its end, and to take the first N,
+  cancel the context after N.
 
 ## Controlling Scrape Behaviour
 
@@ -793,7 +850,9 @@ err := parseutil.DecodeXML(body, &urlset)
 `DecodeXML` is `xml.Unmarshal` with strict mode off, and returns its error. Sitemaps in the wild carry
 unescaped `&` in titles, which strict `encoding/xml` rejects outright — one bare
 ampersand costs the whole document rather than the entry containing it. Input
-that parses strictly parses identically here.
+that parses strictly parses identically here. `NewXMLDecoder(r)` returns the
+same lenient decoder over a reader, for a document too large to hold in memory:
+read it token by token and `DecodeElement` one entry at a time.
 
 The duration parsers return 0 for empty or unparseable input.
 `StripOrdinalSuffix` only touches digit-then-suffix runs, so plain
