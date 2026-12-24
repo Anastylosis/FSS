@@ -153,8 +153,8 @@ var studioRowQueries = []string{
 const deleteStudioRow = `DELETE FROM studios WHERE url = ?`
 
 // Forget deletes everything stored for key in one transaction: the rows of
-// studioRowQueries, the run history and the run acknowledgement, if the table
-// exists.
+// studioRowQueries, the run history, and the run acknowledgement and in-flight
+// mark where their tables exist.
 func (s *SQLite) Forget(key StudioKey) error {
 	return s.forget(key, nil)
 }
@@ -184,6 +184,9 @@ func (s *SQLite) forget(key StudioKey, rec *ForgottenRecord) error {
 		if _, err := tx.Exec(`DELETE FROM run_acks WHERE studio_url = ?`, key.url); err != nil {
 			return fmt.Errorf("forgetting %s: %w", key.url, err)
 		}
+	}
+	if err := clearInFlight(tx, key); err != nil {
+		return fmt.Errorf("forgetting %s: %w", key.url, err)
 	}
 	if rec != nil {
 		if err := recordForgotten(tx, key, *rec); err != nil {
@@ -505,8 +508,8 @@ func (f *Flat) Footprint(runs []RunRecord, key StudioKey) (Footprint, error) {
 	return fp, nil
 }
 
-// Forget removes every file holding the studio, then its run-log lines and
-// acknowledgement. Variants go first and the canonical file last, so an
+// Forget removes every file holding the studio, then its run-log lines,
+// acknowledgement and in-flight mark. Variants go first and the canonical file last, so an
 // interruption never leaves only an older variant for Load to promote; the run
 // history goes last, so a studio that still has a file is also one that still
 // has its runs. The .lock sidecar stays: another process may hold it, and on
@@ -536,7 +539,10 @@ func (f *Flat) Forget(key StudioKey) error {
 	if err := f.dropRuns(func(r RunRecord) bool { return r.StudioURL == key.url }); err != nil {
 		return fmt.Errorf("removing run history: %w", err)
 	}
-	return f.dropRunAck(key)
+	if err := f.dropRunAck(key); err != nil {
+		return err
+	}
+	return f.ClearInFlight(key)
 }
 
 // dropRuns rewrites the run log without the runs drop matches, under the same

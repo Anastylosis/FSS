@@ -126,7 +126,7 @@ func TestListStudiosLimitMessageMatchesBehaviour(t *testing.T) {
 }
 
 func loadStudioPageForTest(o listStudiosOpts) (int, error) {
-	_, n, err := loadStudioPage(nil, o, &listStudiosResult{})
+	_, n, _, err := loadStudioPage(nil, o, &listStudiosResult{})
 	return n, err
 }
 

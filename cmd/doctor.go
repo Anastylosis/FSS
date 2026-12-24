@@ -326,29 +326,15 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 		return dir, statusOK
 	})
 
-	// Shown only once there is a history, so a store that never ran a scrape
-	// since this landed reads exactly as before.
+	// Shown only once there is a history or a mark, so a store that never ran
+	// a scrape since this landed reads exactly as before.
 	runs, acks, histSrc, histErr := runHistoryFor(c)
-	if histErr != nil || len(runs) > 0 {
+	marksDetail, marked := interruptedScrapes(c)
+	if histErr != nil || len(runs) > 0 || marked {
 		section("Scrape history")
-		_, _ = fmt.Fprintf(w, "  read from %s\n", histSrc)
-		if histErr != nil {
-			check("run history", func() (string, bool) { return histErr.Error(), false })
-		} else {
-			order, _ := byStudio(runs)
-			covered := acknowledged(runs, acks)
-			history := func(name string, flags []string, okText string) {
-				var acked []string
-				check(name, func() (string, bool) {
-					d, ok, a := historyDetail(flags, len(order), okText, covered)
-					acked = a
-					return d, ok
-				})
-				checks[len(checks)-1].Acknowledged = acked
-			}
-			history("fill rates", fillRateDrops(runs), "no field dropped")
-			history("scene counts", shrinkingCounts(runs), "none shrinking")
-			history("run outcomes", failingStreaks(runs), "none failing repeatedly")
+		historyChecks(w, histSrc, runs, acks, histErr, check, func(a []string) { checks[len(checks)-1].Acknowledged = a })
+		if marked {
+			checkS("interrupted scrapes", func() (string, string) { return marksDetail, statusWarn })
 		}
 	}
 
@@ -368,6 +354,35 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 	checkS("HTTP egress", func() (string, string) { return egressCheck(ctx) })
 
 	return doctorResult{AllOK: allOK, Checks: checks}
+}
+
+// historyChecks names what it read and adds the run-history checks; setAcked
+// attaches the acknowledged flags to the check just added.
+func historyChecks(w io.Writer, src string, runs []store.RunRecord, acks []store.RunAck, histErr error, check func(string, func() (string, bool)), setAcked func([]string)) {
+	if histErr != nil || len(runs) > 0 {
+		_, _ = fmt.Fprintf(w, "  read from %s\n", src)
+	}
+	if histErr != nil {
+		check("run history", func() (string, bool) { return histErr.Error(), false })
+		return
+	}
+	if len(runs) == 0 {
+		return
+	}
+	order, _ := byStudio(runs)
+	covered := acknowledged(runs, acks)
+	history := func(name string, flags []string, okText string) {
+		var acked []string
+		check(name, func() (string, bool) {
+			d, ok, a := historyDetail(flags, len(order), okText, covered)
+			acked = a
+			return d, ok
+		})
+		setAcked(acked)
+	}
+	history("fill rates", fillRateDrops(runs), "no field dropped")
+	history("scene counts", shrinkingCounts(runs), "none shrinking")
+	history("run outcomes", failingStreaks(runs), "none failing repeatedly")
 }
 
 // openConfiguredDB opens the database named in the config, or returns nil when

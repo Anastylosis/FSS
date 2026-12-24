@@ -84,6 +84,7 @@ type targetOutcome struct {
 	refusal          string
 	guards           []string
 	status           string // set by the first statusOf, so record and target line agree
+	repair           bool   // the studio carried an in-flight mark, so the whole listing was walked
 }
 
 // statusOf computes the target's status once; the run record and the target
@@ -137,6 +138,9 @@ type scrapeTargetResult struct {
 	GuardWarnings  []string           `json:"guardWarnings,omitempty"`
 
 	DetailMissingScenes int `json:"detailMissingScenes,omitempty"`
+	// Repair: the studio's last scrape was cut off, so this incremental run
+	// walked the whole listing. Absent otherwise.
+	Repair bool `json:"repair,omitempty"`
 }
 
 type scrapeSummaryResult struct {
@@ -179,7 +183,7 @@ func buildTargetResult(r scrapeRun, tgt scrapeTarget, oc *targetOutcome, status 
 		URL: tgt.url, SiteID: oc.siteID, Creator: tgt.creator, Mode: r.mode(),
 		Language: oc.language, Status: status, ScenesSaved: oc.saved,
 		Written: oc.written, ElapsedSeconds: elapsed, RefusalReason: oc.refusal,
-		GuardWarnings: oc.guards,
+		GuardWarnings: oc.guards, Repair: oc.repair,
 	}
 	if res.Written == nil {
 		res.Written = []string{}

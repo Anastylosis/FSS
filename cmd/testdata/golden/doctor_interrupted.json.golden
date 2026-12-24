@@ -1,0 +1,9 @@
+[
+  {
+    "section": "Scrape history",
+    "name": "interrupted scrapes",
+    "ok": true,
+    "status": "warn",
+    "detail": "2 studio(s) whose last scrape was cut off and may hold only their newest scenes; the next scrape of each walks its whole listing\n    https://a.example.com/s (since 2026-12-01 10:30): fss scrape https://a.example.com/s\n    https://b.example.com/s (since 2026-12-01 10:30): fss scrape https://b.example.com/s"
+  }
+]

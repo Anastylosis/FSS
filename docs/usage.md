@@ -129,7 +129,7 @@ Prints all registered scrapers and the URL patterns each one handles.
 
 ### `fss list-studios`
 
-Lists all studios in the SQLite database with their site and last-scraped timestamp. Needs a database: pass `--db`, or set `db:` in the config file and omit the flag. `--format json` prints the list as JSON ([json-output.md](json-output.md#list-studios)).
+Lists all studios in the SQLite database with their site and last-scraped timestamp; `(interrupted)` after the timestamp marks a studio whose last scrape was cut off, which its next scrape walks in full. Needs a database: pass `--db`, or set `db:` in the config file and omit the flag. `--format json` prints the list as JSON ([json-output.md](json-output.md#list-studios)).
 
 Without the flags below it prints every studio, oldest first. Giving any of them switches to paged mode, done in the SQLite query, which is what a database of tens of thousands of studios needs. The flags mirror [`fss scenes`](#fss-scenes), so sorting is descending unless `--asc` is given.
 
@@ -465,6 +465,13 @@ values forward, so a parser that stopped returning tags in March looks healthy
 on every re-collected scene; only the *fresh* scenes show it, and only the
 history can compare them. A store with no recorded runs shows no section, so
 doctor's output is unchanged until the first scrape after upgrading.
+
+**Interrupted scrapes.** When a studio's last scrape was cut off (see
+[Interrupted scrapes](#interrupted-scrapes)), the `Scrape history` section also
+shows an `interrupted scrapes` check. It is a warning, never a failure, and
+lists each marked studio with the time its scrape was cut off and the command
+that repairs it (`fss scrape <url>`, which walks the whole listing once). It is
+absent when no studio is marked.
 
 **Acknowledging a flag.** A flag is a fact about past runs, so it keeps failing
 doctor until enough healthy runs bury it, even when the cause was deliberate: a
@@ -934,7 +941,11 @@ The limit: an incremental run only re-reaches such a scene while it sits at or a
 
 ### Interrupted scrapes
 
-There is no resume. When a scrape is interrupted, the scenes collected so far are saved, but no page cursor is, and the next run starts again at page 1. On a date-sorted site the saved scenes are the *newest* ones, so a following incremental run meets a known ID on page 1, stops early and reports success without ever reaching the older remainder. Completing an aborted catalogue scrape needs another `--full` or `--refresh`, at full cost. For a large catalogue, let the first run finish in one go, and do not leave it to a cron timer (see [creators.md](creators.md#--stale-cron-without-a-crontab-per-creator)).
+There is no resume. When a scrape is interrupted, the scenes collected so far are saved, but no page cursor is, and the next run starts again at page 1. On a date-sorted site the saved scenes are the *newest* ones, so a plain incremental run would meet a known ID on page 1, stop early and never reach the older remainder.
+
+So every scrape marks its studio "in flight" before it starts and clears the mark only when it ends with a complete traversal saved. A run that is killed, or is interrupted or loses a listing page to an error after storing new scenes, leaves the mark. The next incremental run of a marked studio walks its whole listing instead of stopping at the stored scenes, and says so on stderr (`note: the last scrape of <url> was cut off; walking its whole listing this time (stored scenes are kept)`). That walk costs as much as a `--full` run, but it keeps the incremental merge: a stored scene the walk does not see is kept, never dropped or soft-deleted. A run that saves nothing (it failed before any scene, or a guard refused it), or stores no new scene, leaves the mark as it found it. `fss list-studios` shows marked studios (`(interrupted)`), and `fss doctor` lists them with the command to repair each. Which outcomes keep the mark, and where it is stored, is in [storage.md](storage.md#in-flight-marks).
+
+For a large catalogue it is still cheaper to let the first run finish in one go: the repair starts again at page 1. `--stale` does not look at the mark, so a studio with an older complete scrape is only due again once that stamp ages out (see [creators.md](creators.md#--stale-cron-without-a-crontab-per-creator)).
 
 ### `--full`
 

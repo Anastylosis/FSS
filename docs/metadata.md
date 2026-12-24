@@ -358,6 +358,15 @@ scrape history: …` and exits as it would have.
 `write` of one line, and the trim rewrites through a temp file and a rename. A
 line torn by a crash is skipped when read and dropped at the next trim.
 
+**An interrupted run is also marked on the studio.** The run record says how a
+run ended, but a killed process writes none, and an incremental run reads no
+history before it starts. So beside the record each scrape keeps an in-flight
+mark on its studio, set before collecting and cleared when a complete traversal
+is saved; the next incremental run of a marked studio walks its whole listing
+(the run record's `mode` stays `incremental`). Like the record, a mark that
+cannot be written or cleared prints a warning and never fails the scrape. See
+[storage.md](storage.md#in-flight-marks).
+
 ## Scraping multiple studios
 
 Studios never overwrite each other:

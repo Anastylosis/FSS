@@ -149,6 +149,20 @@ type Store interface {
 	// ListStudios returns all known studios. Empty for the flat store.
 	ListStudios() ([]models.Studio, error)
 
+	// Studio returns key's studio row by primary key, or nil when there is
+	// none. Always nil for the flat store.
+	Studio(key StudioKey) (*models.Studio, error)
+
+	// MarkInFlight records that key's scrape has started and reports whether
+	// it was already marked; ClearInFlight that it finished a complete
+	// traversal. A marked studio may hold only its newest scenes. SQLite keeps
+	// marks in a table made on first use, the flat store in InFlightName;
+	// reads and ClearInFlight create neither.
+	MarkInFlight(key StudioKey, at time.Time) (bool, error)
+	ClearInFlight(key StudioKey) error
+	InFlight(key StudioKey) (bool, error)
+	InFlightStudios() ([]InFlightMark, error)
+
 	// RecordRun appends one scrape to the run history, keeping the newest
 	// RunsKeptPerStudio per studio; run.StudioURL is replaced by the key.
 	// SQLite writes scrape_runs, the flat store fss-runs.jsonl in its dir.
@@ -166,7 +180,8 @@ type Store interface {
 	// Forget deletes everything stored for the studio: scenes and their
 	// relations, price history, the studio row and its run history (SQLite,
 	// one transaction), or every studio file naming it and its run-log lines
-	// (flat), and the studio's run acknowledgement in both. The caller holds
+	// (flat), and the studio's run acknowledgement and in-flight mark in
+	// both. The caller holds
 	// the studio lock. See fss forget.
 	Forget(key StudioKey) error
 

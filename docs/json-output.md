@@ -52,7 +52,7 @@ Branch on `code`. The `message` is for people and its wording can change.
 | `transport` | A page never arrived (network failure or any HTTP error status, 404 included). See `httpStatus` | Retry later, raise `--delay` |
 | `parse` | A page arrived but could not be read; the site probably changed | Report it, retrying will not help |
 | `refused` | fss declined to save. `reason` is `zero_scenes`, `coverage_collapse`, `all_new` or `field_churn`; for `forget`, `not_confirmed`, `insufficient_space` or `other_store` | Inspect, then `--force` if the site really changed (`forget`: see [forget](#forget)) |
-| `interrupted` | SIGINT/SIGTERM, or stdin under `scrape --cancel-on-stdin-eof`. On a target that was running, whatever it had collected was saved. On a `skipped` scrape target that never started, nothing was saved | Re-run; see the no-resume caveat in usage.md |
+| `interrupted` | SIGINT/SIGTERM, or stdin under `scrape --cancel-on-stdin-eof`. On a target that was running, whatever it had collected was saved. On a `skipped` scrape target that never started, nothing was saved | Re-run: an incremental run of a studio that was cut off walks its whole listing (usage.md § Interrupted scrapes) |
 | `stash_unreachable` | Stash did not answer | Check `stash_url` / API key |
 | `error` | Anything else | Read `message` |
 
@@ -127,6 +127,15 @@ match is `count: 0` with `scrapers: []`.
 
 Needs `--db`. `lastScrapedAt` is `null` for a studio that has never finished a scrape.
 `name` is left out for a studio that has no name (text mode prints `(no name)`).
+`interrupted` is `true` for a studio whose last scrape was cut off, so it may
+hold only its newest scenes and its next scrape walks the whole listing (text
+mode appends `(interrupted)` to the `last scraped` column); like
+`mixedCurrency` in `compare`, it is left out when false, so the plain shape is
+unchanged:
+
+```json
+{"count":1,"studios":[{"url":"https://…","siteId":"clips4sale","lastScrapedAt":null,"interrupted":true}]}
+```
 
 With any of `--filter`, `--sort`, `--asc`, `--limit` or `--offset` the result gains the paging fields `fss scenes` uses, and only then, so a plain call keeps the shape above:
 
@@ -274,7 +283,10 @@ exit code is 0.
 Once scrapes have been recorded, a `Scrape history` section adds the checks
 `fill rates`, `scene counts` and `run outcomes`; a store with no history has
 none of them. A failing one lists the studios it flags in `detail`, one per
-line. See [usage.md](usage.md#fss-doctor). `--prune` still deletes, and the
+line. When any studio carries an in-flight mark (its last scrape was cut off),
+the section also holds an `interrupted scrapes` check, always `warn`, whose
+`detail` lists each marked studio with the `fss scrape` command that repairs
+it; it is absent when nothing is marked. See [usage.md](usage.md#fss-doctor). `--prune` still deletes, and the
 `vocabulary` check's `detail` says what was removed.
 
 A studio that `fss forget` removed whose JSON files in `out_dir` are the ones
@@ -652,6 +664,7 @@ Target result fields:
 | `elapsedSeconds` | Wall time for this target |
 | `refusalReason` | Present when `status` is `refused` |
 | `guardWarnings` | The save guards this run tripped, in the order `coverage_collapse`, `all_new`, `field_churn`; absent when none did. Present on an incremental run too, which only reports them |
+| `repair` | `true` when the studio carried an in-flight mark (its last scrape was cut off), so this incremental run walked the whole listing with no early stop; stored scenes it did not see were kept. Absent otherwise, and never set on `--full` or `--refresh` |
 | `detailMissingScenes` | Live scenes stored for this studio after the save that were saved without their own detail page (`detailMissing` in the studio file). Absent when there are none. Each detail page that failed in this run is also counted in `failures`, and makes `complete` false and the status `partial` unless its error was `absent`. (A problem beside a scene that IS complete does not mark the scene and does not make `complete` false) |
 
 `status` values:
@@ -714,6 +727,8 @@ Targets dropped by `--stale` are not reported as lines.
 | `incomplete_traversal` | warn | Fetch errors cost scenes, so `--full`/`--refresh` will not drop or soft-delete |
 | `zero_scenes`, `coverage_collapse`, `all_new`, `field_churn` | warn | A save guard fired; same names as `refusalReason` |
 | `multi_site` | notice | Stored scenes span several sites; stored scenes are matched by site and ID, not by ID alone |
+| `interrupted_repair` | notice | The studio's last scrape was cut off, so this incremental run walks its whole listing (the target line's `repair`) |
+| `in_flight_mark` | warn | The studio's in-flight mark could not be read, written or cleared; the scrape carries on |
 | `detail_retry` | notice | An incremental run is fetching again scenes stored without their detail page (within 30 days of `firstSeenAt`) |
 | `url_fallthrough` | warn | The URL has a path the scraper does not recognise; it scraped the whole catalogue |
 | `pacing` | notice | `--delay` spaces the whole run, not each worker (once per process) |
