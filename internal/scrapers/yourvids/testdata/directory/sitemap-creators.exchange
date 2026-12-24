@@ -1,0 +1,7 @@
+# fss exchange v1
+method: GET
+url: https://yourvids.com/sitemap-creators.xml
+status: 200
+response-header: Content-Type: application/xml
+body-file: sitemap-creators.xml
+

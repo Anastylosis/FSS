@@ -7,6 +7,7 @@ const KindError ResultKind = iota (iota=1)
 const KindScene ResultKind = iota (iota=0)
 const KindStoppedEarly ResultKind = iota (iota=3)
 const KindTotal ResultKind = iota (iota=2)
+embed CreatorDirectory StudioScraper
 field CrawlConfig.CardID func(T1) string
 field CrawlConfig.ClampsPastEnd bool
 field CrawlConfig.Detail func(context.Context, T1) (models.Scene, error)
@@ -22,6 +23,10 @@ field CrawlPage.Done bool
 field CrawlPage.ExpectScenes bool
 field CrawlPage.Raw int
 field CrawlPage.Total int
+field CreatorResult.Empty bool
+field CreatorResult.Err error
+field CreatorResult.URL string
+field DirectoryOpts.Delay time.Duration
 field ListOpts.Cookie string
 field ListOpts.Delay time.Duration
 field ListOpts.KnownIDs map[string]bool
@@ -48,6 +53,7 @@ func All() []StudioScraper
 func Classify(error) FailureKind
 func Crawl[T1 any](context.Context, ListOpts, chan<- SceneResult, CrawlConfig[T1])
 func Debugf(int, string, ...any)
+func DirectoryForURL(string) (CreatorDirectory, error)
 func Error(error) SceneResult
 func ForID(string) (StudioScraper, error)
 func ForURL(string) (StudioScraper, error)
@@ -81,6 +87,9 @@ func WarnDelayBelow(string, time.Duration, time.Duration)
 func WarnURLFallthrough(string, string)
 func WithPacer(context.Context, *Pacer) context.Context
 func WorkerCount(ListOpts, int) int
+imethod CreatorDirectory.ListCreators(context.Context, DirectoryOpts) (<-chan CreatorResult, error)
+imethod CreatorDirectory.MatchesRootURL(string) bool
+imethod CreatorDirectory.SuggestedDelay() time.Duration
 imethod MultiLingual.Languages() []string
 imethod StudioScraper.ID() string
 imethod StudioScraper.ListScenes(context.Context, string, ListOpts) (<-chan SceneResult, error)
@@ -98,6 +107,9 @@ method ListOpts.Known(string, string) bool
 method ResultKind.String() string
 type CrawlConfig[T1 any] struct
 type CrawlPage[T1 any] struct
+type CreatorDirectory interface
+type CreatorResult struct
+type DirectoryOpts struct
 type FailureKind int
 type ListOpts struct
 type MultiLingual interface

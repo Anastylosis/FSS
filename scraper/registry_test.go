@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakeScraper struct {
@@ -208,5 +209,36 @@ func TestPreferredStudioURL(t *testing.T) {
 				t.Errorf("PreferredStudioURL(%q) = %q, want %q", c.url, got, c.want)
 			}
 		})
+	}
+}
+
+type fakeDirectory struct {
+	fakeScraper
+	root string
+}
+
+func (f *fakeDirectory) MatchesRootURL(u string) bool  { return u == f.root }
+func (f *fakeDirectory) SuggestedDelay() time.Duration { return time.Second }
+func (f *fakeDirectory) ListCreators(context.Context, DirectoryOpts) (<-chan CreatorResult, error) {
+	return nil, nil
+}
+
+func TestDirectoryForURL(t *testing.T) {
+	never := func(string) bool { return false }
+	plain := &fakeScraper{id: "plain", matchFn: func(string) bool { return true }}
+	a := &fakeDirectory{fakeScraper: fakeScraper{id: "a", matchFn: never}, root: "https://a.test/"}
+	a2 := &fakeDirectory{fakeScraper: fakeScraper{id: "a2", matchFn: never}, root: "https://a.test/"}
+	withCleanRegistry(t, plain, a, a2)
+
+	got, err := DirectoryForURL("https://a.test/")
+	if err != nil || got.ID() != "a" {
+		t.Fatalf("DirectoryForURL = %v, %v; want a (first registered wins)", got, err)
+	}
+	if _, err := DirectoryForURL("https://b.test/"); err == nil {
+		t.Error("want an error for a URL no directory claims, even when a plain scraper matches it")
+	}
+	// The directory does not change what ForURL answers.
+	if s, _ := ForURL("https://a.test/"); s.ID() != "plain" {
+		t.Errorf("ForURL = %s, want plain", s.ID())
 	}
 }
