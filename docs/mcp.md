@@ -191,6 +191,13 @@ not read-only will ask first.
   deletes data, overwrites a stored studio or writes to Stash.
 - `scrape` is incremental only. It adds new scenes and updates existing ones.
   Use the CLI for a full or refresh scrape.
+- `scrape` refuses a marketplace's main page (such as `https://yourvids.com`),
+  which on the CLI scrapes every creator on the site after a warning and a
+  yes. The tool has no way to say yes: it fails with `unsupported_url`, reason
+  `marketplace_root`, before any request, and the message points at
+  `fss scrape <url>` in a terminal. Creator pages on the same site are scraped
+  as usual. `check_url` and `detect_platform` treat the main page as they
+  always have: no scraper handles it.
 - It runs one scrape at a time per server. A second `scrape` call waits for the
   first. Cancelling the waiting call is fine; it returns an `interrupted` error
   and starts nothing.

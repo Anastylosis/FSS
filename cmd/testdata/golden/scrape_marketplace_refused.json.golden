@@ -1,0 +1,1 @@
+{"formatVersion":1,"command":"scrape","type":"summary","ok":false,"result":{"targets":0,"saved":0,"failed":0,"refused":0,"skipped":0,"interrupted":false},"error":{"code":"refused","message":"http://<HOST> is a whole marketplace, and scraping every creator on it needs a yes: --format json never asks, so pass --yes (nothing was fetched)","reason":"not_confirmed"}}

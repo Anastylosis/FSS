@@ -52,6 +52,8 @@ For choosing a store, inspecting a database, and moving between the two, see [st
 | `--targets-from` | string | _(none)_ | Also scrape the studio URLs listed in this file, one per line. Blank lines and lines starting with `#` are ignored (a `#` inside a URL is kept). Combines with URLs on the command line and with `--creator`; the list is normalised and de-duplicated exactly like command-line URLs. A file that cannot be read is an `invalid_args` error. For lists too long for a command line (Windows stops at about 32,000 characters) |
 | `--format` | string | `text` | `json` prints one JSON line per target plus a summary on stdout and all prose on stderr; unrelated to `-o/--output`, which picks the export files. See [json-output.md](json-output.md#scrape) |
 | `--progress` | bool | false | Only with `--format json`: the same stream also carries `start`, `total`, `progress` (about once a second) and `warning` lines, for a caller drawing live progress. Without `--format json` it is an `invalid_args` error. If the reader of stdout goes away (a closed pipe), the run stops as on SIGINT (partial save, run recorded, exit 3); any other write error stops it too and is reported as an error. See [json-output.md](json-output.md#live-progress---progress) |
+| `--yes` | bool | false | Answers yes to the question a marketplace's main page asks before every creator on it is scraped (see [Whole-marketplace scrapes](#whole-marketplace-scrapes)). Required when stdin is not a terminal, with `--format json` and with `--cancel-on-stdin-eof`. It answers nothing else: it is not `--force`, and `--force` is not it |
+| `--limit` | int | _(none)_ | With a marketplace's main page only: scrape at most this many (1 or more) of the creators due, in listing order. With any other target it is an `invalid_args` error |
 
 `--full` and `--refresh` are mutually exclusive.
 
@@ -77,6 +79,39 @@ A site with no language dimension ignores the request — that is what makes `--
 Nothing records which language a stored scene is in — there is one catalogue per studio URL, not one per language. Re-scraping a store in another language therefore rewrites the titles and descriptions it already holds, and an incremental run only rewrites the scenes it re-collects; use `--refresh` to convert a whole catalogue in one go. The usual field preservation does not intervene: it only restores fields a fresh scrape left empty, and a translated title is not empty.
 
 **Per-site delay precedence:** `--site-delay <id>=N` (CLI) > `site_delays.<id>: N` (config) > `--delay`/`delay` (global). A site explicitly set to `0` disables delay even when the global default is non-zero. `--full` re-fetches every scene (carrying price history forward) and drops scenes no longer on the site. `--refresh` traverses the full scene list but re-uses existing IDs to update metadata in place and detect deletions.
+
+### Whole-marketplace scrapes
+
+A few scrapers cover a marketplace, a site where many creators each sell from their own page (today `yourvids`; see [scrapers.md](scrapers.md)). Given the marketplace's main page instead of one creator's, `fss scrape` lists every creator on the site and scrapes each one as an ordinary studio, stored under its own URL. That is thousands of scrapes, so fss first fetches the creator list (and nothing else), prints what the run would be, and asks:
+
+```
+$ fss scrape https://yourvids.com
+
+[warn] https://yourvids.com is the whole yourvids marketplace, not one studio.
+       creators found:   1,000 (1,000 to scrape, 0 already up to date)
+       suggested delay:  2000 ms between requests (yours: 500 ms — the run will use 2000 ms)
+       estimated time:   at least 33m, realistically several times that
+       storage:          the SQLite database at ~/.local/share/fss/fss.db (no database is configured, so the default location), not JSON files.
+                         JSON / CSV files can be written from it at any time:
+                             fss export --db -o json,csv --out-dir <dir>
+       This is a very large operation. It can be interrupted and resumed by
+       running the same command again. A creator that is interrupted mid-scrape
+       is only partly stored; fss records it and re-scrapes it in full next time.
+       Scrape all 1,000 creators? Type yes or no:
+```
+
+(The creator count above is an illustration.)
+
+- **The answer.** Only `yes` or `y` starts the run. `no`, `n`, an empty line or end of input stops it with nothing scraped (exit 2, a refusal). Anything else asks once more, then stops. Ctrl-C at the question stops it too (exit 3). The answer is English-only, like the save guards' question.
+- **No terminal, or `--format json`.** Nothing can be asked, so fss refuses before any request, with an error naming `--yes` (exit 2, `refused` with reason `not_confirmed` in JSON). `--yes` answers this question and nothing else; `--force` does not answer it. The same holds under `--cancel-on-stdin-eof`, which takes stdin.
+- **The only target.** The main page cannot be combined with other URLs, `--targets-from`, `--creator` or `--all-creators`, nor with `--name`, `--performer` or `--studio` (which would label every creator alike): each is an `invalid_args` error before any request. Run the marketplace on its own.
+- **Storage.** A marketplace run always writes to the SQLite database: the one `--db` or `db:` names, or the default location when neither does (the warning says which). `--db=""` is an error. No JSON or CSV file is written during the run, and `-o/--output` is ignored with a notice; `fss export` writes the files afterwards, for every studio or for named ones.
+- **Delay.** Each marketplace scraper suggests a delay (2000 ms for YourVids). If you have not chosen one for that site, the run uses the larger of the suggestion and your configured `delay:`. If you have (`--delay`, `--site-delay <id>=N` or `site_delays.<id>`), your value is used even when it is lower, and the warning says plainly that it is below the suggestion. One schedule paces the whole run, the creator list included, so a creator's first request also waits for the previous creator's last.
+- **Estimate.** `creators × delay` is the floor: one request per creator. Most creators take more than one.
+- **Resume and refresh.** Run the same command again. A creator whose last complete scrape is within the last 30 days is skipped (`--stale` sets another window, e.g. `--stale 7d`), so the second run picks up where the first stopped, and a later one refreshes what has aged out. The rest run in the site's listing order. A creator cut off mid-scrape is marked in flight, and its next scrape walks its whole listing (see [Interrupted scrapes](#interrupted-scrapes)).
+- **`--limit N`** scrapes at most the first N creators due. The warning still appears, and its count, estimate and question change ("Scrape the first 200 of 1,000 creators?"). Repeating the command with the same limit moves on to the next N, since the ones just scraped are now up to date.
+- **An incomplete list scrapes nothing.** If any part of the creator list cannot be read, or it lists no creators, the run stops with an error before scraping: a partial list is never scraped as if it were the site.
+- `fss check`, `fss detect` and the MCP tools treat the main page exactly as before: no scraper handles it as a studio. The MCP `scrape` tool refuses it (see [mcp.md](mcp.md#what-it-will-not-do)).
 
 ### Relabelling a scrape: `--performer` / `--studio`
 
@@ -513,7 +548,7 @@ fss completion fish | source            # fish
 |------|---------|
 | 0 | Success. A traversal that merely came back incomplete (some pages failed but scenes were saved) still exits 0. A problem reported beside a complete scene, such as a release date the scraper could not read, does not make a traversal incomplete. |
 | 1 | Failure: an error, any `scrape` target failing, `stash import --apply` with failed scenes, `fss import` with unreadable or unsaveable files, or a `fss doctor` check failing. |
-| 2 | A save was refused or declined and nothing was written: the 0-scene guard, or a coverage-collapse, field-churn or all-new prompt answered no or skipped because stdin is not a terminal (`--force` overrides all of them). Also `fss forget --all --apply` not confirmed, too little free space for its database copy, and `fss forget --restore` into a store the trash did not come from. |
+| 2 | A save was refused or declined and nothing was written: the 0-scene guard, or a coverage-collapse, field-churn or all-new prompt answered no or skipped because stdin is not a terminal (`--force` overrides all of them). Also a whole-marketplace scrape not confirmed (answered no, or no terminal and no `--yes`), `fss forget --all --apply` not confirmed, too little free space for its database copy, and `fss forget --restore` into a store the trash did not come from. |
 | 3 | Interrupted by SIGINT/SIGTERM, or through stdin under `scrape --cancel-on-stdin-eof`. Partial results may have been saved; later targets did not run. |
 
 With several `scrape` targets the most severe code wins (3, then 1, then 2). Errors print once, without the flag list.
