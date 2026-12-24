@@ -76,6 +76,8 @@ type TargetResult struct {
 	RefusalReason  string    `json:"refusalReason,omitempty"`
 	// DetailMissingScenes: scenes stored without their detail page.
 	DetailMissingScenes int `json:"detailMissingScenes,omitempty"`
+	// Repair: the studio's whole listing was walked after a cut-off scrape.
+	Repair bool `json:"repair,omitempty"`
 }
 
 type Coverage struct {

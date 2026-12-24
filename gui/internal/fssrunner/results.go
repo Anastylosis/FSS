@@ -52,6 +52,8 @@ type Studio struct {
 	SiteID        string     `json:"siteId"`
 	Name          string     `json:"name,omitempty"`
 	LastScrapedAt *time.Time `json:"lastScrapedAt"`
+	// Interrupted: its last scrape was cut off; the next run repairs it.
+	Interrupted bool `json:"interrupted,omitempty"`
 }
 
 // StudiosResult is the result of `list-studios`. The paging fields are set
