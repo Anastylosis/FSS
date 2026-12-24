@@ -271,7 +271,7 @@ func TestKnownScenesRoundTripEveryMode(t *testing.T) {
 		{"catalogue", "/tour_ts/categories/movies_1_d.html", true},
 		{"category", "/tour_ts/categories/tag_1_d.html", true},
 		{"model", "/tour_ts/models/x.html", true},
-		{"alphabetical walk", "/tour_ts/categories/movies_1_n.html", false},
+		{"alphabetical walk", "/tour_ts/categories/movies_1_n.html", true},
 	}
 	for _, m := range modes {
 		t.Run(m.name, func(t *testing.T) {

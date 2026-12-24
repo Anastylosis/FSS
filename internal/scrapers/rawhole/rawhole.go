@@ -176,8 +176,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	// The listing is not guaranteed to be in date order and the tour publishes no ordered feed,
 	// so a stored id never means "everything after this is stored too" —
-	// KnownIDs cannot stop this walk early and is deliberately not consulted.
-	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
+	// a stored scene cannot stop this walk early: Paginate gets neither lookup.
+	popts := opts
+	popts.KnownIDs, popts.KnownScenes = nil, nil
+	scraper.Paginate(ctx, popts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		start := (page - 1) * chunkSize
 		if start >= len(urls) {
 			return scraper.PageResult{Done: true}, nil

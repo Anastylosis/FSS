@@ -97,7 +97,7 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 			if err == nil && sc.Date.IsZero() && c.dateErr != nil {
 				// Neither the listing nor the detail page gave a usable date.
 				select {
-				case out <- scraper.Error(scraper.ParseError(sc.URL, c.dateErr)):
+				case out <- scraper.Error(scraper.NonFatal(scraper.ParseError(sc.URL, c.dateErr))):
 				case <-ctx.Done():
 				}
 			}

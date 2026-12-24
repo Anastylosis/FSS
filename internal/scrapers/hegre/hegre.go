@@ -140,7 +140,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return
 	}
 	slugCh := make(chan string, 128)
-	go s.produceFilmSlugs(ctx, modelSlugs, slugCh, opts.Delay, out)
+	// The producer sends errors on out, so run must outlive it before out is closed.
+	producerDone := make(chan struct{})
+	go func() {
+		defer close(producerDone)
+		s.produceFilmSlugs(ctx, modelSlugs, slugCh, opts.Delay, out)
+	}()
+	defer func() { <-producerDone }()
 	s.emitFromChan(ctx, studioURL, slugCh, now, opts, out)
 }
 

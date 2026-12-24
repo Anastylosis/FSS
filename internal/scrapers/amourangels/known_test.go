@@ -1,0 +1,108 @@
+package amourangels
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/scraper"
+)
+
+// knownServer serves page 1 with sets 100 and 101, page 2 with 102 and 103,
+// and counts detail requests; ids in missing answer 404.
+func knownServer(t *testing.T, missing ...string) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var details atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/videos2.html":
+			_, _ = fmt.Fprint(w, listingHTML("100", "101"))
+		case r.URL.Path == "/videos2_2.html":
+			_, _ = fmt.Fprint(w, listingHTML("102", "103"))
+		case strings.HasPrefix(r.URL.Path, "/z_cover_"):
+			details.Add(1)
+			for _, id := range missing {
+				if r.URL.Path == "/z_cover_"+id+".html" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+			}
+			_, _ = fmt.Fprint(w, detailHTML("A Set", "BY ALEX", "2026-01-02", "10:30"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	orig := siteBase
+	siteBase = srv.URL
+	t.Cleanup(func() { siteBase = orig })
+	return srv, &details
+}
+
+func TestKnownScenesAreNotFetched(t *testing.T) {
+	srv, details := knownServer(t)
+	s := &Scraper{Client: srv.Client()}
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		details.Store(0)
+		return s.ListScenes(context.Background(), "studioURL", o)
+	}, scraper.ListOpts{})
+	// Last run knew one set of page 1, then stopped after that page.
+	if n := details.Load(); n != 1 {
+		t.Errorf("detail requests with one stored scene = %d, want 1", n)
+	}
+}
+
+func TestKnownSceneWhoseDetailIsGoneIsNotAnError(t *testing.T) {
+	srv, details := knownServer(t, "100")
+	s := &Scraper{Client: srv.Client()}
+	opts := scraper.ListOpts{KnownScenes: map[scraper.SceneKey]bool{{SiteID: "amourangels", ID: "100"}: true}}
+	ch, err := s.ListScenes(context.Background(), "studioURL", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	stopped := false
+	for r := range ch {
+		switch {
+		case r.Err != nil:
+			t.Errorf("unexpected error: %v", r.Err)
+		case r.Kind == scraper.KindScene:
+			ids = append(ids, r.Scene.ID)
+		case r.Kind == scraper.KindStoppedEarly:
+			stopped = true
+		}
+	}
+	if len(ids) != 1 || ids[0] != "101" || !stopped {
+		t.Errorf("scenes = %v stopped = %v, want [101] true", ids, stopped)
+	}
+	if n := details.Load(); n != 1 {
+		t.Errorf("detail requests = %d, want 1", n)
+	}
+}
+
+func TestPageWhereEveryDetailFailsDoesNotEndWalk(t *testing.T) {
+	srv, _ := knownServer(t, "100", "101")
+	s := &Scraper{Client: srv.Client()}
+	ch, err := s.ListScenes(context.Background(), "studioURL", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	errs := 0
+	for r := range ch {
+		if r.Err != nil {
+			errs++
+		}
+		if r.Kind == scraper.KindScene {
+			ids = append(ids, r.Scene.ID)
+		}
+	}
+	if errs != 2 || len(ids) != 2 {
+		t.Errorf("errors = %d scenes = %v, want 2 errors and the 2 scenes of page 2", errs, ids)
+	}
+}

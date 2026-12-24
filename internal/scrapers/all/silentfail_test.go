@@ -77,6 +77,14 @@ func fatalDateErrors(t *testing.T, root string) []string {
 			if !isSel(call.Fun, "scraper", "ParseError") || len(call.Args) != 2 || wrapped[call] {
 				return true
 			}
+			// An error carried in a variable or field named for a date
+			// (dateErr, c.badDate) is the same thing built elsewhere.
+			if _, isCall := call.Args[1].(*ast.CallExpr); !isCall {
+				if name := dateIdent(call.Args[1]); name != "" {
+					found = append(found, rel+":"+strconv.Itoa(fset.Position(call.Pos()).Line)+": "+name)
+				}
+				return true
+			}
 			inner, ok := call.Args[1].(*ast.CallExpr)
 			if !ok || len(inner.Args) == 0 {
 				return true
@@ -99,6 +107,18 @@ func fatalDateErrors(t *testing.T, root string) []string {
 	return found
 }
 
+// dateIdent returns the first identifier in e whose name mentions a date.
+func dateIdent(e ast.Expr) string {
+	name := ""
+	ast.Inspect(e, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && name == "" && strings.Contains(strings.ToLower(id.Name), "date") {
+			name = id.Name
+		}
+		return name == ""
+	})
+	return name
+}
+
 func TestDateErrorsAreNonFatal(t *testing.T) {
 	for _, p := range fatalDateErrors(t, "..") {
 		t.Error(p + ": a date error beside a complete scene must be scraper.NonFatal(...), or the run counts as incomplete (allow-list: fatalDateAllowed)")
@@ -114,12 +134,17 @@ func bad() error { return scraper.ParseError("u", fmt.Errorf("unreadable date %q
 func good() error { return scraper.NonFatal(scraper.ParseError("u", fmt.Errorf("unreadable date %q", "x"))) }
 
 func other() error { return scraper.ParseError("u", fmt.Errorf("no update cards")) }
+
+func viaVar(d struct{ dateErr error }) error { return scraper.ParseError("u", d.dateErr) }
+
+func viaVarGood(dateErr error) error { return scraper.NonFatal(scraper.ParseError("u", dateErr)) }
 `
 	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := fatalDateErrors(t, dir); len(got) != 1 || !strings.Contains(got[0], ":3:") {
-		t.Errorf("found %v, want only the call in bad", got)
+	got := fatalDateErrors(t, dir)
+	if len(got) != 2 || !strings.Contains(got[0], ":3:") || !strings.Contains(got[1], ":9:") {
+		t.Errorf("found %v, want the calls in bad and viaVar", got)
 	}
 }
 

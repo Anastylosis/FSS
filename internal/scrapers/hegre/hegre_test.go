@@ -388,3 +388,36 @@ func TestFailedRequestsAreReportedOnce(t *testing.T) {
 		}
 	})
 }
+
+func TestCancelMidRunDoesNotSendAfterClose(t *testing.T) {
+	var models strings.Builder
+	for i := 0; i < 40; i++ {
+		fmt.Fprintf(&models, `<a href="/models/m%d">m</a>`, i)
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/models" {
+			_, _ = fmt.Fprint(w, models.String())
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+	old := siteBase
+	siteBase = ts.URL
+	defer func() { siteBase = old }()
+
+	for i := 0; i < 50; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		s := New()
+		s.client = ts.Client()
+		ch, err := s.ListScenes(ctx, ts.URL, scraper.ListOpts{Workers: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Each dead model page is an error result; cancel after the first.
+		<-ch
+		cancel()
+		for range ch {
+		}
+	}
+}

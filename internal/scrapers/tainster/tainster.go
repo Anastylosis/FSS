@@ -213,7 +213,7 @@ func (s *Scraper) sendScene(ctx context.Context, item listingItem, studioURL str
 	}
 	if detail.dateErr != nil {
 		select {
-		case out <- scraper.Error(scraper.ParseError(scene.URL, detail.dateErr)):
+		case out <- scraper.Error(scraper.NonFatal(scraper.ParseError(scene.URL, detail.dateErr))):
 		case <-ctx.Done():
 			return false
 		}

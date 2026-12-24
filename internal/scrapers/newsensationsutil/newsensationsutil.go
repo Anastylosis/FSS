@@ -131,8 +131,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		known := opts
 		opts.KnownIDs = nil
 		opts.KnownScenes = nil
-		cfg.ListPage = s.unorderedPages(category, sort, known, opts.Delay)
+		skipped := false
+		cfg.ListPage = s.unorderedPages(category, sort, known, opts.Delay, &skipped)
 		scraper.Crawl(ctx, opts, out, cfg)
+		// Stored cards were left out, so what was sent is not the whole listing.
+		if skipped && ctx.Err() == nil {
+			select {
+			case out <- scraper.StoppedEarly():
+			case <-ctx.Done():
+			}
+		}
 		return
 	}
 
@@ -151,7 +159,7 @@ func (s *Scraper) categoryURL(category string, page int, sort string) string {
 // unorderedPages lists a category in a sort where a stored scene ends nothing.
 // A page whose cards are all stored is read through to the next one inside the
 // same call, so Crawl neither stops nor counts it as an unparseable page.
-func (s *Scraper) unorderedPages(category, sort string, known scraper.ListOpts, delay time.Duration) func(context.Context, int) (scraper.CrawlPage[workItem], error) {
+func (s *Scraper) unorderedPages(category, sort string, known scraper.ListOpts, delay time.Duration, skipped *bool) func(context.Context, int) (scraper.CrawlPage[workItem], error) {
 	next := 1
 	sawCards := false
 	seenPages := map[string]bool{}
@@ -188,9 +196,11 @@ func (s *Scraper) unorderedPages(category, sort string, known scraper.ListOpts, 
 			}
 			fresh := items[:0:0]
 			for _, it := range items {
-				if !known.Known(s.cfg.SiteID, it.id) {
-					fresh = append(fresh, it)
+				if known.Known(s.cfg.SiteID, it.id) {
+					*skipped = true
+					continue
 				}
+				fresh = append(fresh, it)
 			}
 			unparsed := raw - len(items)
 			if len(fresh) == 0 && unparsed == 0 {

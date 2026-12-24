@@ -292,3 +292,46 @@ func TestFailedDetailReportsOneError(t *testing.T) {
 		t.Errorf("scenes = %d, want 2 (the rest of the run)", scenes)
 	}
 }
+
+func TestPageOfFailedDetailsDoesNotEndTheWalk(t *testing.T) {
+	listing := mustFixture(t, "listing.html")
+	listingLast := mustFixture(t, "listing_last.html")
+	detail := mustFixture(t, "detail.html")
+	failed := map[string]bool{}
+	for _, slug := range listingSlugs([]byte(listing)) {
+		failed["/tour2/updates/"+slug+".html"] = true
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/tour2/updates/page_1.html", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, listing)
+	})
+	mux.HandleFunc("/tour2/updates/page_2.html", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, listingLast)
+	})
+	mux.HandleFunc("/tour2/updates/", func(w http.ResponseWriter, r *http.Request) {
+		if failed[r.URL.Path] {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprint(w, detail)
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	s := New()
+	s.base = ts.URL
+	s.client = ts.Client()
+
+	var scenes, errs int
+	for _, r := range collect(t, s, scraper.ListOpts{}) {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != 1 || errs != len(failed) {
+		t.Errorf("scenes=%d errors=%d, want 1 scene and %d errors", scenes, errs, len(failed))
+	}
+}
