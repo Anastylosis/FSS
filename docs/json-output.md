@@ -60,8 +60,9 @@ Branch on `code`. The `message` is for people and its wording can change.
 not try to tell a WAF block from an ordinary 403.
 
 Failures on individual pages during a scrape are not errors. The target still
-saves what it found and exits 0. They appear as `failures` counts and
-`complete: false` in that target's result (see [scrape](#scrape)).
+saves what it found and exits 0. They appear as `failures` counts in that
+target's result, with `complete: false` when one of them cost data (see
+[scrape](#scrape)).
 
 ## check
 
@@ -646,12 +647,12 @@ Target result fields:
 | `filled` | How many of the `coverage.fresh` scenes had each field: an object of integers `title`, `date`, `performers`, `tags`, `duration`, `thumbnail`, `description`, `price` (the same names and counts as the run record's `filled`, see [metadata.md](metadata.md#run-history)). The fill rate is a count over `coverage.fresh`. Present exactly when `coverage` is |
 | `complete` | False when fetch errors cost scenes or the run was cancelled; such a run never drops or soft-deletes. Absent, like `coverage`, when the target ended before its scraper started collecting: an unsupported URL, a studio lock or store that could not be taken or opened, a content language the scraper cannot serve, or a `skipped` target. Treat absent as "unknown", not as `true` |
 | `stoppedEarly` | The incremental early stop fired |
-| `failures` | Fetch errors by kind: `transport`, `parse`, `absent`, `unknown` |
+| `failures` | Errors reported in this run, by kind: `transport`, `parse`, `absent`, `unknown`. A count above zero does not by itself mean data is missing: an `absent` error, and a problem reported beside a complete scene (a release date the scraper could not read, counted under `parse`), leave `complete` true. Read `complete` and `status`, not the counts |
 | `written` | The database file when `--db` is in use, plus the export files (`.json`/`.csv`); empty when nothing was saved |
 | `elapsedSeconds` | Wall time for this target |
 | `refusalReason` | Present when `status` is `refused` |
 | `guardWarnings` | The save guards this run tripped, in the order `coverage_collapse`, `all_new`, `field_churn`; absent when none did. Present on an incremental run too, which only reports them |
-| `detailMissingScenes` | Live scenes stored for this studio after the save that were saved without their own detail page (`detailMissing` in the studio file). Absent when there are none. Each detail page that failed in this run is also counted in `failures`, and makes `complete` false and the status `partial` unless its error was `absent` |
+| `detailMissingScenes` | Live scenes stored for this studio after the save that were saved without their own detail page (`detailMissing` in the studio file). Absent when there are none. Each detail page that failed in this run is also counted in `failures`, and makes `complete` false and the status `partial` unless its error was `absent`. (A problem beside a scene that IS complete does not mark the scene and does not make `complete` false) |
 
 `status` values:
 
