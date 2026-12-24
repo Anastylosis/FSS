@@ -356,3 +356,34 @@ func drainResults(ch <-chan scraper.SceneResult) ([]models.Scene, []error) {
 	}
 	return scenes, errs
 }
+
+func TestUntitledCardWithFailedDetailIsOnlyAnError(t *testing.T) {
+	listing := strings.Replace(string(readFixture(t, "listing.html")), `title="Layla Scarlett Pretty in Pink" class="inner"`, `title="" class="inner"`, 1)
+	detail := readFixture(t, "detail.html")
+	var listPages atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "Layla-Scarlett-Pink-Video"):
+			w.WriteHeader(http.StatusNotFound)
+		case strings.Contains(r.URL.Path, "/t4/trailers/"):
+			_, _ = w.Write(detail)
+		case listPages.Add(1) == 1:
+			_, _ = w.Write([]byte(listing))
+		default:
+			_, _ = w.Write([]byte("<html><body>no cards</body></html>"))
+		}
+	}))
+	defer srv.Close()
+
+	ch, err := newTestScraper(t, srv).ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, errs := drainResults(ch)
+	if len(errs) != 1 {
+		t.Errorf("got %d errors, want 1 (%v)", len(errs), errs)
+	}
+	if len(scenes) != 1 || scenes[0].DetailMissing || scenes[0].Title == "" {
+		t.Errorf("scenes = %+v, want only the titled, complete one", scenes)
+	}
+}

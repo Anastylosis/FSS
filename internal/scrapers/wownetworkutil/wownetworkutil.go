@@ -63,7 +63,7 @@ func (s *Scraper) MatchesURL(u string) bool { return s.matchRe.MatchString(u) }
 
 func isTrailerURL(rawURL string) bool {
 	u, err := url.Parse(rawURL)
-	return err == nil && u.RawQuery == "" && trailerPathRe.MatchString(u.Path)
+	return err == nil && trailerPathRe.MatchString(u.Path)
 }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
@@ -80,7 +80,7 @@ type sitemapURL struct {
 	Loc string `xml:"loc"`
 }
 
-var trailerPathRe = lazyre.New(`/tour/trailer/[^/]+/([a-z0-9-]+)$`)
+var trailerPathRe = lazyre.New(`/tour/trailer/[^/]+/([a-z0-9-]+)/?$`)
 
 // siteRoot returns the scheme://host origin of rawURL, dropping any path so the
 // root sitemap can be located regardless of which sub-URL was supplied.
@@ -364,6 +364,10 @@ func parseListingPerformers(body []byte, result map[string][]string) {
 }
 
 func extractSlug(u string) string {
+	// The path only: a query or fragment is not part of the scene's ID.
+	if p, err := url.Parse(u); err == nil && p.Path != "" {
+		u = p.Path
+	}
 	m := trailerPathRe.FindStringSubmatch(u)
 	if m == nil {
 		i := strings.LastIndex(u, "/")

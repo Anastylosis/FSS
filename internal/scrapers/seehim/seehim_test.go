@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -417,5 +419,88 @@ func TestContextCancellation(t *testing.T) {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("channel did not close after context cancellation")
+	}
+}
+
+func knownServer(t *testing.T, details map[string]int, mu *sync.Mutex, failPath string) *Scraper {
+	t.Helper()
+	listing := string(readFixture(t, "listing.html"))
+	page2 := strings.ReplaceAll(strings.ReplaceAll(listing, "set-target-7", "set-target-8"), "/trailers/", "/trailers/p2-")
+	detail := readFixture(t, "detail.html")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/categories/movies/1/latest/":
+			_, _ = fmt.Fprint(w, listing)
+		case r.URL.Path == "/categories/movies/2/latest/":
+			_, _ = fmt.Fprint(w, page2)
+		case strings.HasPrefix(r.URL.Path, "/trailers/"):
+			mu.Lock()
+			details[r.URL.Path]++
+			mu.Unlock()
+			if r.URL.Path == failPath {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write(detail)
+		default:
+			_, _ = fmt.Fprint(w, `<html></html>`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := newScraper(siteByID(t, "seehimfuck"))
+	s.Client = srv.Client()
+	s.base = srv.URL
+	return s
+}
+
+func TestKnownScenesRoundTripSkipsDetail(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	s := knownServer(t, details, &mu, "")
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		mu.Lock()
+		clear(details)
+		mu.Unlock()
+		return s.ListScenes(context.Background(), s.base, o)
+	}
+	first := testutil.KnownRoundTrip(t, run, scraper.ListOpts{})
+	if len(first) != 6 {
+		t.Fatalf("first run emitted %d scenes, want 6", len(first))
+	}
+	// The last run knew first[0]: no request for it, the other two on its page.
+	mu.Lock()
+	defer mu.Unlock()
+	if n := details[strings.TrimPrefix(first[0].URL, s.base)]; n != 0 {
+		t.Errorf("detail requested for known scene %s: %v", first[0].ID, details)
+	}
+	if len(details) != 2 {
+		t.Errorf("one known: %d detail requests, want the other 2 on its page: %v", len(details), details)
+	}
+}
+
+// A stored scene whose page would 404 is neither fetched, reported nor emitted.
+func TestKnownSceneWithFailingDetailIsQuiet(t *testing.T) {
+	var mu sync.Mutex
+	details := map[string]int{}
+	listing := newScraper(siteByID(t, "seehimfuck")).parseListing(readFixture(t, "listing.html"))
+	known := listing[0]
+	s := knownServer(t, details, &mu, "/trailers/"+path.Base(known.url))
+	ch, err := s.ListScenes(context.Background(), s.base, scraper.ListOpts{
+		KnownScenes: map[scraper.SceneKey]bool{{SiteID: "seehimfuck", ID: known.id}: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for r := range ch {
+		if r.Err != nil {
+			t.Errorf("unexpected error: %v", r.Err)
+		}
+		if r.Kind == scraper.KindScene {
+			ids = append(ids, r.Scene.ID)
+		}
+	}
+	if slices.Contains(ids, known.id) || len(ids) != 2 {
+		t.Errorf("scenes = %v, want the two others on the page", ids)
 	}
 }

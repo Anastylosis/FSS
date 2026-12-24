@@ -50,3 +50,45 @@ func TestDetailPageFailureIsReportedAndMarked(t *testing.T) {
 		t.Errorf("marked scenes = %d, complete scenes = %d, separate errors = %d; want 1, 1, 0", marked, complete, separate)
 	}
 }
+
+func TestUntitledCardWithFailedDetailIsOnlyAnError(t *testing.T) {
+	listing := bytes.Replace(read(t, "listing.html"), []byte(">Getting Ready For Tinder Date</a>"), []byte("></a>"), 1)
+	detail := read(t, "detail.html")
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/tour/categories/movies.html" || r.URL.Path == "/tour/categories/movies_2.html":
+			_, _ = w.Write(bytes.ReplaceAll(listing, []byte("https://plushies.tv"), []byte(srv.URL)))
+		case strings.Contains(r.URL.Path, "Getting-Ready-For-Tinder-Date"):
+			http.NotFound(w, r)
+		default:
+			_, _ = w.Write(detail)
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	s := New()
+	s.Client = srv.Client()
+	ch, err := s.ListScenes(context.Background(), "https://plushies.tv", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errs, scenes int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindError:
+			errs++
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing || r.Scene.Title == "" {
+				t.Errorf("scene %s: marked or untitled", r.Scene.ID)
+			}
+		}
+	}
+	if errs != 1 || scenes != 1 {
+		t.Errorf("errors = %d, scenes = %d; want 1, 1", errs, scenes)
+	}
+}

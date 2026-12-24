@@ -98,13 +98,17 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes, derrs := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		scenes, derrs := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay, opts.Known)
 		for _, derr := range derrs {
 			select {
 			case out <- scraper.Error(derr):
 			case <-ctx.Done():
 				return scraper.PageResult{}, ctx.Err()
 			}
+		}
+		if len(scenes) == 0 {
+			// Cards that all failed must not end the walk.
+			return scraper.PageResult{Continue: true}, nil
 		}
 		return scraper.PageResult{Scenes: scenes}, nil
 	})
@@ -124,7 +128,7 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]string, e
 	return codes, nil
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, codes []string, now time.Time, delay time.Duration) ([]models.Scene, []error) {
+func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, codes []string, now time.Time, delay time.Duration, known func(siteID, id string) bool) ([]models.Scene, []error) {
 	scraper.Debugf(1, "tokyohot: fetching %d details with %d workers", len(codes), workers)
 	scenes := make([]models.Scene, len(codes))
 	errs := make([]error, len(codes))
@@ -138,6 +142,10 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, cod
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
 			case <-ctx.Done():
+				return
+			}
+			if known("tokyohot", code) {
+				scenes[i] = models.Scene{ID: code, SiteID: "tokyohot"}
 				return
 			}
 			if !scraper.Pace(ctx, delay) {

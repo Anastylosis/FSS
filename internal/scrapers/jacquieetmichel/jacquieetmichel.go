@@ -104,7 +104,8 @@ func (s *Scraper) run(ctx context.Context, _ string, opts scraper.ListOpts, out 
 		}
 
 		scenes, dateErrs := s.fetchDetails(ctx, items, opts, now, out)
-		return scraper.PageResult{Scenes: scenes, DetailErrors: dateErrs, Total: total}, nil
+		// Every card failed: the walk must go on to the next page.
+		return scraper.PageResult{Scenes: scenes, DetailErrors: dateErrs, Total: total, Continue: len(scenes) == 0}, nil
 	})
 }
 

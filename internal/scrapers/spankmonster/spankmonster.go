@@ -103,8 +103,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes, derrs := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
-		return scraper.PageResult{Scenes: scenes, DetailErrors: derrs}, nil
+		scenes, derrs := s.enrich(ctx, out, opts, studioURL, fresh, now)
+		// Cards whose scenes were all dropped must not end the walk.
+		return scraper.PageResult{Scenes: scenes, DetailErrors: derrs, Continue: len(scenes) == 0}, nil
 	})
 }
 
@@ -166,7 +167,8 @@ func parseListing(body []byte) []listItem {
 
 // ---- detail enrichment ----
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
+func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, opts scraper.ListOpts, studioURL string, items []listItem, now time.Time) ([]models.Scene, map[string]error) {
+	workers, delay := scraper.WorkerCount(opts, detailWorkers), opts.Delay
 	scenes := make([]models.Scene, len(items))
 	errs := make([]error, len(items))
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(items), workers)
@@ -176,6 +178,10 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 		wg.Add(1)
 		go func(i int, it listItem) {
 			defer wg.Done()
+			if opts.Known(siteID, it.id) {
+				scenes[i] = models.Scene{ID: it.id, SiteID: siteID}
+				return
+			}
 			select {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
@@ -196,13 +202,21 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 		if sc.ID == "" {
 			continue
 		}
-		kept = append(kept, sc)
 		if errs[i] != nil && ctx.Err() == nil {
+			// Without a title the card is not worth keeping: report the error alone.
+			if sc.Title == "" {
+				select {
+				case out <- scraper.Error(errs[i]):
+				case <-ctx.Done():
+				}
+				continue
+			}
 			if derrs == nil {
 				derrs = map[string]error{}
 			}
 			derrs[sc.ID] = errs[i]
 		}
+		kept = append(kept, sc)
 	}
 	return kept, derrs
 }

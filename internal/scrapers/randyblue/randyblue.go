@@ -106,6 +106,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				return scraper.PageResult{}, ctx.Err()
 			}
 		}
+		if len(scenes) == 0 {
+			// Cards that all failed must not end the walk.
+			return scraper.PageResult{Continue: true}, nil
+		}
 		return scraper.PageResult{Scenes: scenes}, nil
 	})
 }

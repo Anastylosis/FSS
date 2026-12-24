@@ -466,8 +466,8 @@ func TestCategorySortGatesKnownIDs(t *testing.T) {
 		wantStopped bool
 	}{
 		{"d", 2, true},
-		{"n", 2, false},
-		{"p", 2, false},
+		{"n", 2, true},
+		{"p", 2, true},
 	}
 	for _, c := range cases {
 		t.Run(c.sort, func(t *testing.T) {

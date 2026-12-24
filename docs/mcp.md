@@ -113,9 +113,9 @@ The operator's configuration decides all of them:
   directories come from `mcp.identify_dirs` (see below); without an entry the
   tool is not registered. It runs `fss identify` as a dry run only: no `.nfo`
   file, report or poster is written, and nothing is downloaded. Its result
-  lists the names and relative paths of video files under the configured
-  directory and the scene each one matched, so the client learns what is in
-  that directory. A directory that is missing (an unmounted share, say)
+  carries the absolute path of the configured directory, the names and paths
+  of the video files under it and the scene each one matched, so the client
+  learns where that directory is and what is in it. A directory that is missing (an unmounted share, say)
   returns an `invalid_args` error naming the library and the path.
 
 - `find_scenes`, `compare_creator` and `stash_import_preview` read the JSON

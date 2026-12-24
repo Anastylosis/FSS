@@ -388,3 +388,52 @@ func TestUnreadableDateIsReportedOnce(t *testing.T) {
 		t.Fatalf("errs = %v, want one parse failure naming the bad date", errs)
 	}
 }
+
+func TestPageOfFailedDetailsDoesNotEndTheWalk(t *testing.T) {
+	listing := readFixture(t, "listing_page1.html")
+	empty := readFixture(t, "listing_empty.html")
+	const page2ID = "6a0000000000000000000001"
+	failed := map[string]bool{}
+	for _, it := range parseListing(listing) {
+		failed[it.id] = true
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/fr/content/list", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("page") {
+		case "", "1":
+			_, _ = fmt.Fprint(w, string(listing))
+		case "2":
+			_, _ = fmt.Fprintf(w, `<a href="/fr/content/%s/page-two">x</a>`, page2ID)
+		default:
+			_, _ = fmt.Fprint(w, string(empty))
+		}
+	})
+	mux.HandleFunc("/fr/content/", func(w http.ResponseWriter, r *http.Request) {
+		id := strings.Split(strings.TrimPrefix(r.URL.Path, "/fr/content/"), "/")[0]
+		if failed[id] {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `<script type="application/ld+json">{"@graph":[{"@type":"VideoObject","name":"S %s"}]}</script>`, id)
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	s := New()
+	s.base = ts.URL
+
+	var scenes, errs int
+	for _, r := range collect(t, s, scraper.ListOpts{Workers: 2}) {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.ID != page2ID {
+				t.Errorf("unexpected scene %s", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != 1 || errs != len(failed) {
+		t.Errorf("scenes=%d errors=%d, want 1 scene and %d errors", scenes, errs, len(failed))
+	}
+}

@@ -104,7 +104,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				return scraper.PageResult{}, ctx.Err()
 			}
 		}
-		return scraper.PageResult{Scenes: scenes}, nil
+		// Every card's page failed: the listing goes on, only this page is empty.
+		return scraper.PageResult{Scenes: scenes, Continue: true}, nil
 	})
 }
 

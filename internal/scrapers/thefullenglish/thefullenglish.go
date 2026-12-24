@@ -130,7 +130,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 			sc, dateErr := toScene(c, studioURL, now)
 			if dateErr != nil {
-				report(scraper.ParseError(c.url, dateErr))
+				report(scraper.NonFatal(scraper.ParseError(c.url, dateErr)))
 			}
 			if err := s.enrich(ctx, &sc, onSiteBase(c.url)); err != nil {
 				detailErrs[sc.ID] = err

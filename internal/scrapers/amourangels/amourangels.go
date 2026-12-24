@@ -96,7 +96,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes, failed := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		scenes, failed := s.enrich(ctx, opts, studioURL, fresh, now)
 		for _, err := range failed {
 			select {
 			case out <- scraper.Error(err):
@@ -104,7 +104,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				return scraper.PageResult{}, ctx.Err()
 			}
 		}
-		return scraper.PageResult{Scenes: scenes}, nil
+		// Continue: every detail failing must not end the walk.
+		return scraper.PageResult{Scenes: scenes, Continue: true}, nil
 	})
 }
 
@@ -131,7 +132,8 @@ func (s *Scraper) fetchListing(ctx context.Context, page int) ([]string, error) 
 	return ids, nil
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ids []string, now time.Time, delay time.Duration) ([]models.Scene, []error) {
+func (s *Scraper) enrich(ctx context.Context, opts scraper.ListOpts, studioURL string, ids []string, now time.Time) ([]models.Scene, []error) {
+	workers, delay := scraper.WorkerCount(opts, detailWorkers), opts.Delay
 	scenes := make([]models.Scene, len(ids))
 	errs := make([]error, len(ids))
 	var wg sync.WaitGroup
@@ -140,6 +142,10 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ids
 		wg.Add(1)
 		go func(i int, id string) {
 			defer wg.Done()
+			if opts.Known("amourangels", id) {
+				scenes[i] = models.Scene{ID: id, SiteID: "amourangels"} // stub: Paginate drops it
+				return
+			}
 			select {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()

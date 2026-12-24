@@ -115,7 +115,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes, derrs := s.enrich(ctx, out, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		scenes, derrs := s.enrich(ctx, out, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts)
 		res := scraper.PageResult{Scenes: scenes, DetailErrors: derrs}
 		if page == 1 {
 			res.Total = parseTotal(body)
@@ -153,7 +153,7 @@ func parseListing(body []byte) []listItem {
 	return items
 }
 
-func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
+func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, workers int, studioURL string, items []listItem, now time.Time, opts scraper.ListOpts) ([]models.Scene, map[string]error) {
 	scenes := make([]models.Scene, len(items))
 	errs := make([]error, len(items))
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.id, len(items), workers)
@@ -169,7 +169,12 @@ func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, wo
 			case <-ctx.Done():
 				return
 			}
-			if !scraper.Pace(ctx, delay) {
+			// A stored scene's page is not requested; Paginate drops the stub.
+			if opts.Known(s.cfg.id, it.id) {
+				scenes[i] = models.Scene{ID: it.id, SiteID: s.cfg.id}
+				return
+			}
+			if !scraper.Pace(ctx, opts.Delay) {
 				return
 			}
 			scenes[i], errs[i] = s.toScene(ctx, studioURL, it, now)

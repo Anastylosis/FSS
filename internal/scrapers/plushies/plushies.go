@@ -94,7 +94,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes, derrs := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		scenes, derrs := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), out, studioURL, fresh, now, opts.Delay)
 		return scraper.PageResult{Scenes: scenes, DetailErrors: derrs}, nil
 	})
 }
@@ -156,7 +156,7 @@ func parseListing(body []byte) []listItem {
 	return items
 }
 
-func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
+func (s *Scraper) enrich(ctx context.Context, workers int, out chan<- scraper.SceneResult, studioURL string, items []listItem, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
 	scenes := make([]models.Scene, len(items))
 	errs := make([]error, len(items))
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(items), workers)
@@ -184,6 +184,14 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 	var derrs map[string]error
 	for i, sc := range scenes {
 		if sc.ID == "" {
+			continue
+		}
+		if errs[i] != nil && sc.Title == "" && ctx.Err() == nil {
+			// Nothing worth storing without the page: report the error alone.
+			select {
+			case out <- scraper.Error(errs[i]):
+			case <-ctx.Done():
+			}
 			continue
 		}
 		kept = append(kept, sc)

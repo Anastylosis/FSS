@@ -132,8 +132,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes, derrs := s.enrich(ctx, out, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
-		return scraper.PageResult{Scenes: scenes, DetailErrors: derrs}, nil
+		scenes, derrs := s.enrich(ctx, out, opts, studioURL, fresh, now)
+		// Cards whose scenes were all dropped must not end the walk.
+		return scraper.PageResult{Scenes: scenes, DetailErrors: derrs, Continue: len(scenes) == 0}, nil
 	})
 }
 
@@ -242,7 +243,8 @@ func (s *Scraper) normalizeURL(u string) string {
 
 // ---- detail enrichment ----
 
-func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) ([]models.Scene, map[string]error) {
+func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, opts scraper.ListOpts, studioURL string, items []listItem, now time.Time) ([]models.Scene, map[string]error) {
+	workers, delay := scraper.WorkerCount(opts, detailWorkers), opts.Delay
 	scenes := make([]models.Scene, len(items))
 	errs := make([]error, len(items))
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(items), workers)
@@ -252,6 +254,10 @@ func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, wo
 		wg.Add(1)
 		go func(i int, it listItem) {
 			defer wg.Done()
+			if opts.Known(s.cfg.SiteID, it.id) {
+				scenes[i] = models.Scene{ID: it.id, SiteID: s.cfg.SiteID}
+				return
+			}
 			select {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()

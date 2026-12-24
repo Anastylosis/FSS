@@ -120,7 +120,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes, detailErrs, failed := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
+		// A stored scene needs no detail request; Paginate drops the stub.
+		var stubs []models.Scene
+		todo := fresh[:0]
+		for _, it := range fresh {
+			if opts.Known(s.cfg.SiteID, it.id) {
+				stubs = append(stubs, models.Scene{ID: it.id, SiteID: s.cfg.SiteID})
+				continue
+			}
+			todo = append(todo, it)
+		}
+		scenes, detailErrs, failed := s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, todo, now, opts.Delay)
+		scenes = append(scenes, stubs...)
 		for _, err := range failed {
 			select {
 			case out <- scraper.Error(err):

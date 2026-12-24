@@ -88,8 +88,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if len(fresh) == 0 {
 			return scraper.PageResult{Done: true}, nil
 		}
-		scenes := s.enrich(ctx, out, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)
-		return scraper.PageResult{Scenes: scenes}, nil
+		scenes := s.enrich(ctx, out, opts, studioURL, fresh, now)
+		// Continue: every detail failing must not end the walk.
+		return scraper.PageResult{Scenes: scenes, Continue: true}, nil
 	})
 }
 
@@ -117,7 +118,8 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listItem,
 	return items, nil
 }
 
-func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, workers int, studioURL string, items []listItem, now time.Time, delay time.Duration) []models.Scene {
+func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, opts scraper.ListOpts, studioURL string, items []listItem, now time.Time) []models.Scene {
+	workers, delay := scraper.WorkerCount(opts, detailWorkers), opts.Delay
 	scenes := make([]models.Scene, len(items))
 	errs := make([]error, len(items))
 	scraper.Debugf(1, "nudolls: fetching %d details with %d workers", len(items), workers)
@@ -127,6 +129,10 @@ func (s *Scraper) enrich(ctx context.Context, out chan<- scraper.SceneResult, wo
 		wg.Add(1)
 		go func(i int, it listItem) {
 			defer wg.Done()
+			if opts.Known(siteID, it.id) {
+				scenes[i] = models.Scene{ID: it.id, SiteID: siteID} // stub: Paginate drops it
+				return
+			}
 			select {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()

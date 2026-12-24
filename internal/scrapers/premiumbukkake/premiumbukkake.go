@@ -117,6 +117,8 @@ func (s *Scraper) run(ctx context.Context, _ string, opts scraper.ListOpts, out 
 		return scraper.PageResult{
 			Scenes: scenes,
 			Done:   !nextPageRe.Match(body),
+			// Every card failed: the walk must go on to the next page.
+			Continue: len(scenes) == 0,
 		}, nil
 	})
 }
