@@ -402,6 +402,9 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 // N times larger against unrelated hosts.
 func (r scrapeRun) all(ctx context.Context, st store.Store, targets []scrapeTarget, rep *scrapeReporter) error {
 	out := outOf(ctx)
+	if r.names == nil {
+		r.names = &studioNames{}
+	}
 	// The summary reports the error behind the exit code, so its code and
 	// message agree; text mode never prints it either way.
 	var worstErr error
@@ -473,10 +476,19 @@ type scrapeRun struct {
 	workers              int
 	sites                siteSettings
 	ov                   sceneOverrides
+	// names is shared by the targets of one all() call; one() with nil uses a fresh one.
+	names *studioNames
+	// skipExport leaves the per-target export files out when a database is in use.
+	skipExport bool
 }
 
+// exportsPerTarget is the one place that decides whether a target writes its
+// export file(s) after saving.
+func (r scrapeRun) exportsPerTarget() bool { return r.dbPath != "" && !r.skipExport }
+
 func scrapeOne(ctx context.Context, st store.Store, tgt scrapeTarget, name, dbPath, outDir string, formats []string, full, refresh, force, preserve bool, workers int, sites siteSettings, ov sceneOverrides) error {
-	return scrapeRun{name, dbPath, outDir, formats, full, refresh, force, preserve, workers, sites, ov}.one(ctx, st, tgt, &targetOutcome{}, nil)
+	return scrapeRun{name: name, dbPath: dbPath, outDir: outDir, formats: formats, full: full, refresh: refresh,
+		force: force, preserve: preserve, workers: workers, sites: sites, ov: ov}.one(ctx, st, tgt, &targetOutcome{}, nil)
 }
 
 // one scrapes a target under its studio lock. done, when set, runs with the
@@ -487,6 +499,10 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	name, dbPath, outDir, formats := r.name, r.dbPath, r.outDir, r.formats
 	full, refresh, force, preserve := r.full, r.refresh, r.force, r.preserve
 	workers, sites, ov := r.workers, r.sites, r.ov
+	names := r.names
+	if names == nil {
+		names = &studioNames{}
+	}
 	start := time.Now()
 	studioURL := tgt.url
 
@@ -568,7 +584,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	}
 
 	if name == "" && len(scenes) > 0 && scenes[0].Studio != "" {
-		name = derivedStudioName(st, key, scenes[0].Studio)
+		name = names.derive(st, key, scenes[0].Studio)
 	}
 
 	// A2: a clean 0-scene --full/--refresh would hard-delete (or soft-delete)
@@ -635,9 +651,11 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		LastScrapedAt: stamp,
 	}); uErr != nil {
 		scrapeWarn(ctx, errOf(ctx), levelWarn, "studio_record", fmt.Sprintf("warning: could not update studio record: %v\n", uErr))
+	} else {
+		names.record(key, name)
 	}
 
-	if dbPath != "" {
+	if r.exportsPerTarget() {
 		_, eErr := exportStudio(ctx, st, store.NewFlat(outDir, nil), studioURL, outDir, formats, nil, false, !sameDir(outDir, filepath.Dir(dbPath)))
 		if errors.Is(eErr, errExportRefused) {
 			scrapeWarn(ctx, errOf(ctx), levelWarn, "export_refused", fmt.Sprintf("warning: %v\n", eErr))
@@ -672,19 +690,40 @@ func fillRateLine(c coverage) string {
 	return fmt.Sprintf("  fill rates of %d fresh: %s", c.fresh, strings.Join(parts, ", "))
 }
 
-// derivedStudioName is the scene-derived name to store, or "" when the studio
-// already has one: only --name overwrites an existing name.
-func derivedStudioName(st store.Store, key store.StudioKey, derived string) string {
-	studios, err := st.ListStudios()
-	if err != nil {
-		return derived
-	}
-	for _, s := range studios {
-		if store.KeyFor(s.URL) == key && s.Name != "" {
-			return ""
+// studioNames tells whether a studio already has a name. It lists the store
+// once, on first use, and learns the names a run stores itself, so a run's
+// cost does not grow with its targets.
+type studioNames struct {
+	named map[store.StudioKey]bool
+}
+
+// derive is the scene-derived name to store, or "" when the studio already has
+// one: only --name overwrites an existing name.
+func (n *studioNames) derive(st store.Store, key store.StudioKey, derived string) string {
+	if n.named == nil {
+		studios, err := st.ListStudios()
+		if err != nil {
+			return derived
+		}
+		n.named = make(map[store.StudioKey]bool, len(studios))
+		for _, s := range studios {
+			if s.Name != "" {
+				n.named[store.KeyFor(s.URL)] = true
+			}
 		}
 	}
+	if n.named[key] {
+		return ""
+	}
 	return derived
+}
+
+// record notes a name the run just stored. Before the first derive there is
+// nothing to keep current: the listing will include it.
+func (n *studioNames) record(key store.StudioKey, name string) {
+	if n.named != nil && name != "" {
+		n.named[key] = true
+	}
 }
 
 // scrapeAll does a full traversal — no KnownIDs early-stop hint. Scenes that no
