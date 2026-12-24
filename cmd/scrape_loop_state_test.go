@@ -127,11 +127,15 @@ type memStore struct{ store.Store }
 func (memStore) LockContext(context.Context, store.StudioKey) (io.Closer, error) {
 	return nopCloser{}, nil
 }
-func (memStore) Load(store.StudioKey) ([]models.Scene, error)      { return nil, nil }
-func (memStore) Save(store.StudioKey, []models.Scene) error        { return nil }
-func (memStore) UpsertStudio(store.StudioKey, models.Studio) error { return nil }
-func (memStore) ListStudios() ([]models.Studio, error)             { return nil, nil }
-func (memStore) RecordRun(store.StudioKey, store.RunRecord) error  { return nil }
+func (memStore) Load(store.StudioKey) ([]models.Scene, error)          { return nil, nil }
+func (memStore) Save(store.StudioKey, []models.Scene) error            { return nil }
+func (memStore) UpsertStudio(store.StudioKey, models.Studio) error     { return nil }
+func (memStore) ListStudios() ([]models.Studio, error)                 { return nil, nil }
+func (memStore) RecordRun(store.StudioKey, store.RunRecord) error      { return nil }
+func (memStore) Studio(store.StudioKey) (*models.Studio, error)        { return nil, nil }
+func (memStore) MarkInFlight(store.StudioKey, time.Time) (bool, error) { return false, nil }
+func (memStore) ClearInFlight(store.StudioKey) error                   { return nil }
+func (memStore) InFlight(store.StudioKey) (bool, error)                { return false, nil }
 
 type nopCloser struct{}
 

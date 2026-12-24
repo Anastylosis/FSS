@@ -315,10 +315,12 @@ pass `--force` if you want those saves to proceed (see
 any store that cannot be scraped without a human.
 
 **Do not put a first-time full traversal on a cron timer.** There is no resume:
-an interrupted traversal saves what it got but no page cursor, and on a
-date-sorted site the next incremental run stops early at a known ID and reports
-success without ever reaching the older remainder. Let the first scrape of a
-large catalogue finish in one go.
+an interrupted traversal saves what it got but no page cursor. The studio is
+marked, so its next run walks the whole listing again from page 1 rather than
+stopping at the saved scenes (see
+[usage.md](usage.md#interrupted-scrapes)), but `--stale` does not look at the
+mark: a studio with an older complete scrape is not due until that stamp ages
+out. Let the first scrape of a large catalogue finish in one go.
 
 ---
 

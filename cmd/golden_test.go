@@ -229,6 +229,10 @@ func TestGoldenListStudios(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// a's first scrape was cut off.
+	if _, err := st.MarkInFlight(store.KeyFor("https://a.example.com"), ts); err != nil {
+		t.Fatal(err)
+	}
 	_ = st.Close()
 
 	out, err := runGolden(t, "list-studios", "--db="+db)

@@ -32,6 +32,7 @@ type runStore interface {
 	Runs() ([]store.RunRecord, error)
 	AckRuns(key store.StudioKey, ack store.RunAck) error
 	RunAcks() ([]store.RunAck, error)
+	InFlightStudios() ([]store.InFlightMark, error)
 }
 
 // runStoreFor opens the active store's run history: the configured database,
@@ -75,6 +76,37 @@ func runHistoryFor(c *config.Config) ([]store.RunRecord, []store.RunAck, string,
 	}
 	acks, err := st.RunAcks()
 	return runs, acks, src, err
+}
+
+// interruptedScrapes is the detail of the "interrupted scrapes" check and
+// whether to show it: only when a studio is marked or the marks are unreadable.
+// An unopenable store shows nothing, since the SQLite check already reports it.
+func interruptedScrapes(c *config.Config) (string, bool) {
+	st, _, done, err := openRunStore(c, false)
+	if err != nil {
+		return "", false
+	}
+	defer done()
+	marks, err := st.InFlightStudios()
+	if err != nil {
+		return err.Error(), true
+	}
+	if len(marks) == 0 {
+		return "", false
+	}
+	return interruptedDetail(marks), true
+}
+
+// interruptedDetail lists the marked studios with the command that repairs each.
+func interruptedDetail(marks []store.InFlightMark) string {
+	lines := make([]string, len(marks))
+	for i, m := range marks {
+		lines[i] = fmt.Sprintf("%s (since %s): fss scrape %s", m.StudioURL, m.Since.UTC().Format("2006-01-02 15:04"), m.StudioURL)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d studio(s) whose last scrape was cut off and may hold only their newest scenes; the next scrape of each walks its whole listing", len(marks))
+	writeFlags(&b, "", lines)
+	return b.String()
 }
 
 func badRunStatus(status string) bool {

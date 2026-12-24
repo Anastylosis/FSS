@@ -554,6 +554,9 @@ func (rs *restorer) restoreFiles(key store.StudioKey, e trashStudio) (restoreOut
 		return restoreOutcome{}, err
 	}
 	rs.restoreAck(key, e)
+	if err := rs.flat.ClearInFlight(key); err != nil {
+		out.warning = fmt.Sprintf("restored, but its in-flight mark could not be cleared: %v", err)
+	}
 	out.scenes = e.Scenes
 	if err := markRestored(rs.dir, e.URL); err != nil {
 		out.warning = fmt.Sprintf("restored, but %s could not be updated: %v", trashRestoringName, err)

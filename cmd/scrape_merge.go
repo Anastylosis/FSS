@@ -19,8 +19,12 @@ type sceneKey struct{ id, siteID string }
 func keyOf(s models.Scene) sceneKey { return sceneKey{id: s.ID, siteID: s.SiteID} }
 
 // traversal reports how a scrape ended, beyond the scenes it produced.
+// unseen means the walk may have missed scenes outright (cancelled, or an
+// error sent without a scene), which a later run's early stop would hide; a
+// scene stored without its detail page is retried by knownLookups instead.
 type traversal struct {
 	incomplete   bool // fetch errors cost scenes, or the run was cancelled
+	unseen       bool
 	stoppedEarly bool // the KnownIDs early-stop fired
 	failures     failureCounts
 }

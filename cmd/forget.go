@@ -450,6 +450,9 @@ func forgetCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetResu
 	}
 	err = s.apply(ctx, &res, present)
 	res.Totals = totalsOf(res.Studios)
+	if err == nil && o.all {
+		err = s.clearOrphanMarks(ctx)
+	}
 	return res, err
 }
 
@@ -532,6 +535,37 @@ func openForgetDB(path string, write bool) (*store.SQLite, error) {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
 	return db, nil
+}
+
+// clearOrphanMarks clears the in-flight marks --all left: a scrape killed
+// before its first save marks a studio that has nothing else stored, so no
+// forget target reaches it. A studio stored again meanwhile keeps its mark.
+func (s *forgetSession) clearOrphanMarks(ctx context.Context) error {
+	marks, err := s.st.InFlightStudios()
+	if err != nil {
+		return err
+	}
+	if s.flat != nil {
+		if err := s.refreshFlatRuns(); err != nil {
+			return err
+		}
+	}
+	for _, m := range marks {
+		key := store.KeyFor(m.StudioURL)
+		unlock, err := s.st.LockContext(ctx, key)
+		if err != nil {
+			return err
+		}
+		_, present, err := s.footprint(key)
+		if err == nil && !present {
+			err = s.st.ClearInFlight(key)
+		}
+		_ = unlock.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *forgetSession) close() {

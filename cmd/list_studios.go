@@ -44,6 +44,10 @@ type studioInfo struct {
 	SiteID        string     `json:"siteId"`
 	Name          string     `json:"name,omitempty"`
 	LastScrapedAt *time.Time `json:"lastScrapedAt"`
+	// Interrupted: the studio's last scrape was cut off, so it may hold only
+	// its newest scenes; the next scrape walks its whole listing. Absent
+	// otherwise.
+	Interrupted bool `json:"interrupted,omitempty"`
 }
 
 // The paging fields are pointers so a plain call keeps its original shape.
@@ -85,19 +89,21 @@ func listStudiosOptsFrom(cmd *cobra.Command) listStudiosOpts {
 func listStudiosCore(_ context.Context, c *config.Config, o listStudiosOpts) (listStudiosResult, error) {
 	res := listStudiosResult{Studios: []studioInfo{}}
 	var studios []models.Studio
+	var marked map[string]bool
 	var err error
 	if o.paged {
 		var total int
-		studios, total, err = loadStudioPage(c, o, &res)
+		studios, total, marked, err = loadStudioPage(c, o, &res)
 		if err != nil {
 			return res, err
 		}
 		res.Total = &total
 	} else {
-		studios, err = loadStudioList(c, o.db)
+		studios, marked, err = loadStudioList(c, o.db)
 	}
 	for _, s := range studios {
-		res.Studios = append(res.Studios, studioInfo{URL: s.URL, SiteID: s.SiteID, Name: s.Name, LastScrapedAt: s.LastScrapedAt})
+		res.Studios = append(res.Studios, studioInfo{URL: s.URL, SiteID: s.SiteID, Name: s.Name, LastScrapedAt: s.LastScrapedAt,
+			Interrupted: marked[s.URL]})
 	}
 	res.Count = len(res.Studios)
 	if res.Total != nil {
@@ -107,29 +113,47 @@ func listStudiosCore(_ context.Context, c *config.Config, o listStudiosOpts) (li
 	return res, err
 }
 
-func loadStudioPage(c *config.Config, o listStudiosOpts, res *listStudiosResult) ([]models.Studio, int, error) {
+func loadStudioPage(c *config.Config, o listStudiosOpts, res *listStudiosResult) ([]models.Studio, int, map[string]bool, error) {
 	if o.limit == 0 {
 		o.limit = studiosDefaultLimit
 	}
 	if o.limit < 0 || o.limit > studiosMaxLimit {
-		return nil, 0, withCode(codeInvalidArgs, fmt.Errorf("--limit must be 0 (the default, %d) or between 1 and %d, not %d", studiosDefaultLimit, studiosMaxLimit, o.limit))
+		return nil, 0, nil, withCode(codeInvalidArgs, fmt.Errorf("--limit must be 0 (the default, %d) or between 1 and %d, not %d", studiosDefaultLimit, studiosMaxLimit, o.limit))
 	}
 	if o.offset < 0 {
-		return nil, 0, withCode(codeInvalidArgs, fmt.Errorf("--offset must not be negative, not %d", o.offset))
+		return nil, 0, nil, withCode(codeInvalidArgs, fmt.Errorf("--offset must not be negative, not %d", o.offset))
 	}
 	if o.sort == "" {
 		o.sort = "added"
 	}
 	if o.sort != "added" && o.sort != "name" && o.sort != "scraped" {
-		return nil, 0, withCode(codeInvalidArgs, fmt.Errorf("--sort must be added, name or scraped, not %q", o.sort))
+		return nil, 0, nil, withCode(codeInvalidArgs, fmt.Errorf("--sort must be added, name or scraped, not %q", o.sort))
 	}
 	res.Offset, res.Limit = &o.offset, &o.limit
 	db, err := openStudioDB(c, o.db)
 	if err != nil || db == nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	defer func() { _ = db.Close() }()
-	return db.ListStudiosPage(store.StudioQuery{Filter: o.filter, Sort: o.sort, Asc: o.asc, Limit: o.limit, Offset: o.offset})
+	studios, total, err := db.ListStudiosPage(store.StudioQuery{Filter: o.filter, Sort: o.sort, Asc: o.asc, Limit: o.limit, Offset: o.offset})
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	marked, err := inFlightSet(db)
+	return studios, total, marked, err
+}
+
+// inFlightSet is the studios carrying an in-flight mark, by URL.
+func inFlightSet(st store.Store) (map[string]bool, error) {
+	marks, err := st.InFlightStudios()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(marks))
+	for _, m := range marks {
+		out[m.StudioURL] = true
+	}
+	return out, nil
 }
 
 func runListStudios(cmd *cobra.Command, _ []string) error {
@@ -157,6 +181,9 @@ func runListStudios(cmd *cobra.Command, _ []string) error {
 		if s.LastScrapedAt != nil {
 			last = s.LastScrapedAt.Format("2006-01-02")
 		}
+		if s.Interrupted {
+			last += "  (interrupted)"
+		}
 		fmt.Printf("%-30s  %-12s  last scraped: %s\n  %s\n", name, s.SiteID, last, s.URL)
 	}
 	if res.Total != nil {
@@ -182,13 +209,18 @@ func openStudioDB(c *config.Config, dbFlag *string) (*store.SQLite, error) {
 	return db, nil
 }
 
-func loadStudioList(c *config.Config, dbFlag *string) ([]models.Studio, error) {
+func loadStudioList(c *config.Config, dbFlag *string) ([]models.Studio, map[string]bool, error) {
 	db, err := openStudioDB(c, dbFlag)
 	if err != nil || db == nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = db.Close() }()
-	return db.ListStudios()
+	studios, err := db.ListStudios()
+	if err != nil {
+		return nil, nil, err
+	}
+	marked, err := inFlightSet(db)
+	return studios, marked, err
 }
 
 func dbMissing(path string) bool {

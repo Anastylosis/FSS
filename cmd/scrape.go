@@ -402,9 +402,6 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 // N times larger against unrelated hosts.
 func (r scrapeRun) all(ctx context.Context, st store.Store, targets []scrapeTarget, rep *scrapeReporter) error {
 	out := outOf(ctx)
-	if r.names == nil {
-		r.names = &studioNames{}
-	}
 	// The summary reports the error behind the exit code, so its code and
 	// message agree; text mode never prints it either way.
 	var worstErr error
@@ -476,8 +473,6 @@ type scrapeRun struct {
 	workers              int
 	sites                siteSettings
 	ov                   sceneOverrides
-	// names is shared by the targets of one all() call; one() with nil uses a fresh one.
-	names *studioNames
 	// skipExport leaves the per-target export files out when a database is in use.
 	skipExport bool
 }
@@ -499,10 +494,6 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	name, dbPath, outDir, formats := r.name, r.dbPath, r.outDir, r.formats
 	full, refresh, force, preserve := r.full, r.refresh, r.force, r.preserve
 	workers, sites, ov := r.workers, r.sites, r.ov
-	names := r.names
-	if names == nil {
-		names = &studioNames{}
-	}
 	start := time.Now()
 	studioURL := tgt.url
 
@@ -565,6 +556,23 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		_, _ = fmt.Fprintf(out, "  overriding: %s\n", ov.describe())
 	}
 
+	// marked: an earlier run left the mark, so this one repairs.
+	marked, mErr := st.MarkInFlight(key, time.Now().UTC())
+	if mErr != nil {
+		scrapeWarn(ctx, errOf(ctx), levelWarn, "in_flight_mark", fmt.Sprintf("warning: could not record the scrape as in flight: %v\n", mErr))
+	}
+	// The mark stays only while the store may hold scenes newer than a gap an
+	// early stop would hide. A run that saves nothing, or adds no scene, leaves
+	// it as it found it; a saved walk that missed nothing clears it.
+	keep := marked
+	defer func() {
+		if !keep {
+			if mErr := st.ClearInFlight(key); mErr != nil {
+				scrapeWarn(ctx, errOf(ctx), levelWarn, "in_flight_mark", fmt.Sprintf("warning: could not clear the in-flight mark: %v\n", mErr))
+			}
+		}
+	}()
+
 	var scenes []models.Scene
 	var cov coverage
 	switch {
@@ -574,6 +582,12 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	case refresh:
 		_, _ = fmt.Fprintf(out, "Refresh scrape: %s\n", tgt.label())
 		scenes, cov, err = scrapeRefresh(ctx, sc, st, studioURL, opts, preserve, ov)
+	case marked:
+		_, _ = fmt.Fprintf(out, "Incremental scrape: %s\n", tgt.label())
+		oc.repair = true
+		scrapeWarn(ctx, errOf(ctx), levelNotice, "interrupted_repair", fmt.Sprintf(
+			"  note: the last scrape of %s was cut off; walking its whole listing this time (stored scenes are kept)\n", studioURL))
+		scenes, cov, err = scrapeRepair(ctx, sc, st, studioURL, opts, preserve, ov)
 	default:
 		_, _ = fmt.Fprintf(out, "Incremental scrape: %s\n", tgt.label())
 		scenes, cov, err = scrapeIncremental(ctx, sc, st, studioURL, opts, preserve, ov)
@@ -584,7 +598,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	}
 
 	if name == "" && len(scenes) > 0 && scenes[0].Studio != "" {
-		name = names.derive(st, key, scenes[0].Studio)
+		name = derivedStudioName(st, key, scenes[0].Studio)
 	}
 
 	// A2: a clean 0-scene --full/--refresh would hard-delete (or soft-delete)
@@ -632,6 +646,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	if err := st.Save(key, scenes); err != nil {
 		return fmt.Errorf("saving results: %w", err)
 	}
+	keep = (cov.unseen || ctx.Err() != nil) && (marked || cov.newScenes > 0)
 	oc.saved = len(scenes)
 	oc.written = writtenPaths(studioURL, outDir, formats)
 	if dbPath != "" {
@@ -651,8 +666,6 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		LastScrapedAt: stamp,
 	}); uErr != nil {
 		scrapeWarn(ctx, errOf(ctx), levelWarn, "studio_record", fmt.Sprintf("warning: could not update studio record: %v\n", uErr))
-	} else {
-		names.record(key, name)
 	}
 
 	if r.exportsPerTarget() {
@@ -690,66 +703,49 @@ func fillRateLine(c coverage) string {
 	return fmt.Sprintf("  fill rates of %d fresh: %s", c.fresh, strings.Join(parts, ", "))
 }
 
-// studioNames tells whether a studio already has a name. It lists the store
-// once, on first use, and learns the names a run stores itself, so a run's
-// cost does not grow with its targets.
-type studioNames struct {
-	named map[store.StudioKey]bool
-}
-
-// derive is the scene-derived name to store, or "" when the studio already has
-// one: only --name overwrites an existing name.
-func (n *studioNames) derive(st store.Store, key store.StudioKey, derived string) string {
-	if n.named == nil {
-		studios, err := st.ListStudios()
-		if err != nil {
-			return derived
-		}
-		n.named = make(map[store.StudioKey]bool, len(studios))
-		for _, s := range studios {
-			if s.Name != "" {
-				n.named[store.KeyFor(s.URL)] = true
-			}
-		}
+// derivedStudioName is the scene-derived name to store, or "" when the studio
+// already has one: only --name overwrites an existing name. It looks the
+// studio up by key on every target, so a name another process stored during a
+// long run counts, and a run's cost does not grow with its targets.
+func derivedStudioName(st store.Store, key store.StudioKey, derived string) string {
+	s, err := st.Studio(key)
+	if err != nil || s == nil || s.Name == "" {
+		return derived
 	}
-	if n.named[key] {
-		return ""
-	}
-	return derived
-}
-
-// record notes a name the run just stored. Before the first derive there is
-// nothing to keep current: the listing will include it.
-func (n *studioNames) record(key store.StudioKey, name string) {
-	if n.named != nil && name != "" {
-		n.named[key] = true
-	}
+	return ""
 }
 
 // scrapeAll does a full traversal — no KnownIDs early-stop hint. Scenes that no
 // longer appear are dropped, unless the traversal was incomplete.
 func scrapeAll(ctx context.Context, sc scraper.StudioScraper, st store.Store, studioURL string, opts scraper.ListOpts, preserve bool, ov sceneOverrides) ([]models.Scene, coverage, error) {
-	return scrapeMode(ctx, sc, st, studioURL, opts, preserve, ov, absentDrop)
+	return scrapeMode(ctx, sc, st, studioURL, opts, preserve, ov, absentDrop, false)
 }
 
 // scrapeIncremental passes stored IDs to the scraper as an early-stop hint
 // (date-sorted sites), then merges fresh over existing.
 func scrapeIncremental(ctx context.Context, sc scraper.StudioScraper, st store.Store, studioURL string, opts scraper.ListOpts, preserve bool, ov sceneOverrides) ([]models.Scene, coverage, error) {
-	return scrapeMode(ctx, sc, st, studioURL, opts, preserve, ov, absentKeep)
+	return scrapeMode(ctx, sc, st, studioURL, opts, preserve, ov, absentKeep, false)
+}
+
+// scrapeRepair is the incremental run of a studio whose last scrape was cut
+// off: it walks the whole listing, since stopping at the stored scenes would
+// never reach the ones the cut-off run missed, but keeps every stored scene.
+func scrapeRepair(ctx context.Context, sc scraper.StudioScraper, st store.Store, studioURL string, opts scraper.ListOpts, preserve bool, ov sceneOverrides) ([]models.Scene, coverage, error) {
+	return scrapeMode(ctx, sc, st, studioURL, opts, preserve, ov, absentKeep, true)
 }
 
 // scrapeRefresh re-fetches everything and soft-deletes scenes that disappeared.
 func scrapeRefresh(ctx context.Context, sc scraper.StudioScraper, st store.Store, studioURL string, opts scraper.ListOpts, preserve bool, ov sceneOverrides) ([]models.Scene, coverage, error) {
-	return scrapeMode(ctx, sc, st, studioURL, opts, preserve, ov, absentSoftDelete)
+	return scrapeMode(ctx, sc, st, studioURL, opts, preserve, ov, absentSoftDelete, false)
 }
 
-func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, studioURL string, opts scraper.ListOpts, preserve bool, ov sceneOverrides, policy absentPolicy) ([]models.Scene, coverage, error) {
+func scrapeMode(ctx context.Context, sc scraper.StudioScraper, st store.Store, studioURL string, opts scraper.ListOpts, preserve bool, ov sceneOverrides, policy absentPolicy, walkAll bool) ([]models.Scene, coverage, error) {
 	existing, err := st.Load(store.KeyFor(studioURL))
 	if err != nil {
 		return nil, coverage{}, fmt.Errorf("loading existing scenes: %w", err)
 	}
 
-	if policy == absentKeep {
+	if policy == absentKeep && !walkAll {
 		var sites, retry int
 		opts.KnownIDs, opts.KnownScenes, sites, retry = knownLookups(existing, time.Now().UTC())
 		// KnownIDs is keyed on the bare ID, so on a studio holding several
@@ -846,7 +842,7 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 
 	ch, err := sc.ListScenes(ctx, studioURL, opts)
 	if err != nil {
-		return nil, traversal{incomplete: true}, fmt.Errorf("starting scrape: %w", err)
+		return nil, traversal{incomplete: true, unseen: true}, fmt.Errorf("starting scrape: %w", err)
 	}
 	w := outOf(ctx)
 	live := !jsonRun(ctx)
@@ -862,6 +858,7 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 	var scenes []models.Scene
 	errCount := 0
 	missing := 0 // errors that cost us scenes — see scraper.FailureKind
+	lost := 0    // of those, errors sent without a scene
 	byKind := map[scraper.FailureKind]int{}
 	total := 0
 	stoppedEarly := false
@@ -886,7 +883,9 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 			stoppedEarly = true
 			continue
 		case scraper.KindError:
+			before := missing
 			countErr(result.Err)
+			lost += missing - before
 			continue
 		case scraper.KindScene:
 			// A scene sent without its detail page carries the error that
@@ -921,13 +920,14 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 		_, _ = fmt.Fprintf(w, "Interrupted — saving %d partial results...\n", len(scenes))
 	}
 	if missing > 0 && len(scenes) == 0 {
-		return nil, traversal{incomplete: true, failures: failuresOf(byKind)}, fmt.Errorf("scrape failed with %d error(s) and 0 scenes", missing)
+		return nil, traversal{incomplete: true, unseen: true, failures: failuresOf(byKind)}, fmt.Errorf("scrape failed with %d error(s) and 0 scenes", missing)
 	}
 	// Only failures that cost us scenes make a traversal incomplete. A run
 	// whose sole errors were absent resources (an optional sub-listing the
 	// site does not have) saw everything there was to see, and used to be
 	// demoted to non-authoritative for no reason.
-	return scenes, traversal{incomplete: missing > 0 || ctx.Err() != nil, stoppedEarly: stoppedEarly, failures: failuresOf(byKind)}, nil
+	return scenes, traversal{incomplete: missing > 0 || ctx.Err() != nil, unseen: lost > 0 || ctx.Err() != nil,
+		stoppedEarly: stoppedEarly, failures: failuresOf(byKind)}, nil
 }
 
 // summarizeFailures renders the per-kind error breakdown in a stable order, so

@@ -41,6 +41,11 @@ func (s *SQLite) Restore(key StudioKey, fn func(*RestoreTx) error) error {
 	if err := fn(&RestoreTx{s: s, tx: tx, key: key}); err != nil {
 		return err
 	}
+	// A restored studio holds what was forgotten, which no interrupted
+	// scrape since then describes.
+	if err := clearInFlight(tx, key); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

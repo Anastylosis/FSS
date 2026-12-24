@@ -132,6 +132,11 @@ type Store interface {
     Export(format, path string, key StudioKey) error
     UpsertStudio(key StudioKey, studio models.Studio) error
     ListStudios() ([]models.Studio, error)
+    Studio(key StudioKey) (*models.Studio, error)
+    MarkInFlight(key StudioKey, at time.Time) (bool, error)
+    ClearInFlight(key StudioKey) error
+    InFlight(key StudioKey) (bool, error)
+    InFlightStudios() ([]InFlightMark, error)
     RecordRun(key StudioKey, run RunRecord) error
     Runs() ([]RunRecord, error)
     AckRuns(key StudioKey, ack RunAck) error
@@ -141,7 +146,7 @@ type Store interface {
 }
 ```
 
-`Forget` removes everything a studio has in the store, its `fss doctor --ack` acknowledgement included (a missing `run_acks` table or acknowledgement file is not created for it). The flat store removes the files before the run history. Outside the interface, `SQLite.ForgetRecorded` is `Forget` that writes the studio's `forgotten_studios` row in the same transaction, and `SQLite.Restore` runs one studio's restore in a single transaction (`RestoreTx` offers `Load`, `Save`, `UpsertStudio`, a runs merge and an acknowledgement, each on that transaction, through the same code the public methods use). See `docs/storage.md` § Removing studios and § Restore.
+`Studio` reads one studio row by its key (the primary key; always nil for the flat store), so `fss scrape` checks an existing name per target instead of listing every studio. The in-flight methods keep the mark that makes the next scrape of a cut-off studio walk its whole listing (see `docs/storage.md` § In-flight marks). `Forget` removes everything a studio has in the store, its `fss doctor --ack` acknowledgement and in-flight mark included (a missing `run_acks` or `scrapes_in_flight` table, acknowledgement or mark file is not created for it). The flat store removes the files before the run history. Outside the interface, `SQLite.ForgetRecorded` is `Forget` that writes the studio's `forgotten_studios` row in the same transaction, and `SQLite.Restore` runs one studio's restore in a single transaction (`RestoreTx` offers `Load`, `Save`, `UpsertStudio`, a runs merge and an acknowledgement, each on that transaction, through the same code the public methods use). See `docs/storage.md` § Removing studios and § Restore.
 
 **Studios are addressed by `StudioKey`, not by URL string.** A key is the
 canonical form of the studio URL (`output.CanonicalStudioURL`: https, lowercase

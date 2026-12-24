@@ -1,0 +1,4 @@
+Scrape history:
+  interrupted scrapes    warn  (2 studio(s) whose last scrape was cut off and may hold only their newest scenes; the next scrape of each walks its whole listing
+    https://a.example.com/s (since 2026-12-01 10:30): fss scrape https://a.example.com/s
+    https://b.example.com/s (since 2026-12-01 10:30): fss scrape https://b.example.com/s)

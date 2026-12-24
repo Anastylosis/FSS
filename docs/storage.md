@@ -238,6 +238,56 @@ acknowledgement keeps the flags' text and the start time of the studio's newest
 run at that moment; doctor treats a flag as acknowledged while it reads the same
 and no later run is `partial`, `failed` or `refused`.
 
+### In-flight marks
+
+A scrape cut off mid-studio has saved that studio's newest scenes only, and an
+ordinary incremental run would stop early at them and never reach the older
+ones. So every scrape marks its studio "in flight", under the studio lock,
+before it starts collecting, and clears the mark when it ends with a complete
+traversal saved. SQLite keeps the marks in a `scrapes_in_flight` table
+(`studio_url`, `since`), the flat store in `fss-in-flight.jsonl` in `out_dir`
+(one JSON object per studio, rewritten atomically under
+`fss-in-flight.jsonl.lock`, and removed when it empties; its `.jsonl` extension
+keeps it out of every `*.json` scan). The table is created by the first mark,
+like `run_acks`: no schema version is added (the schema stays 13), the
+`SQLite` check does not require it, and a build without the feature opens the
+database and ignores the table. Reads, `fss forget` and a clear never create
+the table, the file or its lock; a read-only open of a database without the
+table sees no marks.
+
+What a run does with the mark. The rule behind every row: the mark stays only
+while the store may hold scenes newer than a gap, which an incremental run's
+early stop would hide. A missing scene newer than everything stored is fetched
+by the next incremental run anyway.
+
+| Run outcome | Mark afterwards |
+|---|---|
+| Saved, traversal complete (an early stop at a known scene counts as complete; so does a run with 0 scenes) | cleared |
+| Saved, a scene's own detail page failed (the scene is stored `detailMissing`) | cleared: incremental runs retry such scenes for 30 days |
+| Saved, interrupted (Ctrl-C, SIGTERM) or an error cost scenes outright (a listing page failed, or a scene was sent as an error alone), and the run stored at least one scene the store did not hold | kept |
+| The same, but the run stored no new scene | as it was before the run |
+| Killed (SIGKILL, crash, power loss) | kept: nothing clears it |
+| Nothing saved: failed before any scene, a refusal (0-scene `--full`, a declined guard), a save error | as it was before the run |
+
+The mark is set and its previous state read in one step under the mark's own
+lock (the flat file's `.lock`, or one `INSERT … ON CONFLICT DO NOTHING`), so
+two scrapes of different studios never read the flat file outside that lock.
+
+The next run of a marked studio, if it is incremental, walks the studio's whole
+listing: it passes the scraper no known scenes, so nothing stops early. It
+keeps the incremental merge, so a stored scene the walk does not see is kept,
+not dropped or soft-deleted; only `--full` and `--refresh` do that, and on a
+marked studio they run as usual and clear the mark when complete.
+`fss list-studios` shows the mark, and `fss doctor` lists marked studios as a
+warning.
+
+The mark does not travel with `fss export` or `fss import`: a database built by
+import starts unmarked, and so does a flat store exported from a database.
+`fss forget` deletes a studio's mark with it (in the same transaction on
+SQLite), `--all` also clears marks whose studio has nothing else stored (a
+scrape killed before its first save), and a restored studio comes back
+unmarked.
+
 ### Migration 11 adds `price_history.currency`
 
 Adds a `currency TEXT NOT NULL DEFAULT ''` column; no rows are rewritten.
@@ -520,8 +570,8 @@ What a forget deletes, per store:
 
 | Store | Removed | Kept |
 |---|---|---|
-| SQLite | `scenes`, `scene_performers`, `scene_tags`, `scene_categories`, `scene_external_ids`, `price_history` and `scrape_runs` rows for the studio, its `run_acks` row if that table exists, and its `studios` row, in one transaction; then names no studio uses any more (`PruneVocabulary`) | the database file, other studios, shared names |
-| Flat | every `*.json` whose `studioUrl` is the studio (all spellings), its `fss-runs.jsonl` lines and its `fss-run-acks.jsonl` line (a missing file is not created) | the `.lock` sidecar, CSVs (unless `--files`), files that name no studio |
+| SQLite | `scenes`, `scene_performers`, `scene_tags`, `scene_categories`, `scene_external_ids`, `price_history` and `scrape_runs` rows for the studio, its `run_acks` and `scrapes_in_flight` rows if those tables exist, and its `studios` row, in one transaction; then names no studio uses any more (`PruneVocabulary`) | the database file, other studios, shared names |
+| Flat | every `*.json` whose `studioUrl` is the studio (all spellings), its `fss-runs.jsonl` lines, its `fss-run-acks.jsonl` line and its `fss-in-flight.jsonl` line (a missing file is not created) | the `.lock` sidecar, CSVs (unless `--files`), files that name no studio |
 
 No foreign key reaches the `studios` row, and `price_history` and `scrape_runs`
 have none at all, so each table is deleted explicitly; the junction tables would
@@ -587,7 +637,7 @@ On SQLite each studio is restored in one transaction, taken under the studio
 lock: the absence check (no `studios` row, no scenes), the `studios` row, the
 scenes through the import path with all their relations and price history, the
 runs merge, the acknowledgement and the deletion of the studio's
-`forgotten_studios` row, committed once. Everything is read from the trash
+`forgotten_studios` and `scrapes_in_flight` rows, committed once. Everything is read from the trash
 first (the JSON files, or for an `--all` trash the database copy), so a file
 that cannot be read fails the studio before anything is written. A failure or a
 kill at any point leaves the database as it was before the restore began, so
