@@ -266,3 +266,45 @@ func TestNonFatalErrorsArriveMarked(t *testing.T) {
 		t.Error("IsNonFatal is true for an ordinary or nil error")
 	}
 }
+
+// A callback that returns after the run was cancelled may hand back scenes
+// whose detail fetch was cut short: Paginate sends none of them.
+func TestPaginate_dropsThePageBuiltDuringCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	out := make(chan SceneResult, 8)
+	Paginate(ctx, ListOpts{}, "s", out, func(context.Context, int) (PageResult, error) {
+		cancel()
+		return PageResult{Scenes: []models.Scene{{ID: "1", SiteID: "s", Title: "half-built"}}, Done: true}, nil
+	})
+	close(out)
+	for r := range out {
+		t.Errorf("got %+v after cancel, want nothing", r.Kind)
+	}
+}
+
+// A Detail that returns no scene with a non-fatal error lost the scene: the
+// error must not read as "nothing went missing".
+func TestCrawl_nonFatalWithoutASceneIsALoss(t *testing.T) {
+	out := make(chan SceneResult, 4)
+	Crawl(context.Background(), ListOpts{}, out, CrawlConfig[string]{
+		SiteID: "s",
+		CardID: func(c string) string { return c },
+		ListPage: func(context.Context, int) (CrawlPage[string], error) {
+			return CrawlPage[string]{Cards: []string{"1"}, Raw: 1, Done: true}, nil
+		},
+		Detail: func(context.Context, string) (models.Scene, error) {
+			return models.Scene{}, NonFatal(ParseError("u", errors.New("unreadable date")))
+		},
+	})
+	close(out)
+	n := 0
+	for r := range out {
+		n++
+		if r.Kind != KindError || IsNonFatal(r.Err) {
+			t.Errorf("got %v (non-fatal=%v), want one ordinary error", r.Kind, IsNonFatal(r.Err))
+		}
+	}
+	if n != 1 {
+		t.Errorf("got %d results, want 1", n)
+	}
+}

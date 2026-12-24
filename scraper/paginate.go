@@ -159,6 +159,11 @@ func Paginate(ctx context.Context, opts ListOpts, siteID string, out chan<- Scen
 			}
 			return
 		}
+		// A page built while the run was being cancelled may hold scenes whose
+		// detail fetch was cut short; nothing from it is sent.
+		if ctx.Err() != nil {
+			return
+		}
 
 		// An empty Scenes slice ends the loop unless the callback asked to keep
 		// going (a page that filtered to zero, or a fixed-list walk with an
