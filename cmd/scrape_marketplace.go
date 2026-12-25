@@ -348,28 +348,48 @@ func marketQueue(creators []scrapeTarget, last map[string]time.Time, marked map[
 	return due, upToDate, repairs
 }
 
-// expand lists the creators, warns, asks, and returns the targets to run. No
-// targets and no error means there was nothing to do; the summary is written.
-func (m *marketplace) expand(ctx context.Context, rep *scrapeReporter) ([]scrapeTarget, error) {
+// targets lists the creators as ordinary targets, in the listing's order,
+// each normalised and de-duplicated as `fss scrape` adds them.
+func (m *marketplace) targets(ctx context.Context) (creators []scrapeTarget, empty int, err error) {
 	urls, empty, err := m.listCreators(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var ts targetSet
 	for _, u := range urls {
 		ts.add(scrapeTarget{url: normalizeInputURL(u)})
 	}
+	return ts.list, empty, nil
+}
+
+// dueFrom is the queue a run would scrape now, read from the database
+// without writing to it; a missing database makes every creator due.
+func (m *marketplace) dueFrom(creators []scrapeTarget) (due []scrapeTarget, upToDate, repairs int, err error) {
 	last, marked, err := lastScraped(m.dbPath)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	due, upToDate, repairs = marketQueue(creators, last, marked, m.window, time.Now().UTC())
+	return due, upToDate, repairs, nil
+}
+
+// expand lists the creators, warns, asks, and returns the targets to run. No
+// targets and no error means there was nothing to do; the summary is written.
+func (m *marketplace) expand(ctx context.Context, rep *scrapeReporter) ([]scrapeTarget, error) {
+	creators, empty, err := m.targets(ctx)
 	if err != nil {
 		return nil, err
 	}
-	due, upToDate, repairs := marketQueue(ts.list, last, marked, m.window, time.Now().UTC())
+	due, upToDate, repairs, err := m.dueFrom(creators)
+	if err != nil {
+		return nil, err
+	}
 	queue := due
 	if m.limit > 0 && len(queue) > m.limit {
 		queue = queue[:m.limit]
 	}
 	repairs = min(repairs, len(queue))
-	res := &marketplaceResult{URL: m.root, SiteID: m.dir.ID(), CreatorsFound: len(ts.list) + empty, Empty: empty,
+	res := &marketplaceResult{URL: m.root, SiteID: m.dir.ID(), CreatorsFound: len(creators) + empty, Empty: empty,
 		UpToDate: upToDate, Due: len(due), Limit: m.limit, Queued: len(queue),
 		SuggestedDelayMs: m.suggested.Milliseconds(), DelayMs: m.delay.Milliseconds(), Database: m.dbPath,
 		Repairs: repairs}

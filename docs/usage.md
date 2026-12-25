@@ -125,7 +125,28 @@ $ fss scrape https://yourvids.com
 - **The database is read before the question.** To count the creators due, fss reads the database before asking. Nothing is created and nothing is locked, but a database written by an older fss is migrated by that read, as the first read after an upgrade always is (see [storage.md](storage.md#moving-between-stores)), even if you then answer no.
 - **`--limit N`** scrapes at most the first N creators due, in the order above. The warning still appears, and its count, estimate and question change ("Scrape the first 200 of 1,000 creators?"). Repeating the command with the same limit moves on to the next N, since the ones just scraped are now up to date.
 - **An incomplete list scrapes nothing.** If any part of the creator list cannot be read, or it lists no creators, the run stops with an error before scraping: a partial list is never scraped as if it were the site.
+- `fss discover <root-url>` shows the same list and counts without scraping or asking (see below).
 - `fss check`, `fss detect` and the MCP tools treat the main page exactly as before: no scraper handles it as a studio. The MCP `scrape` tool refuses it (see [mcp.md](mcp.md#what-it-will-not-do)).
+
+### `fss discover <root-url>`
+
+Lists the creators of a marketplace's main page (see [Whole-marketplace scrapes](#whole-marketplace-scrapes)) without scraping any of them and without asking anything. It fetches the creator list and nothing else, writes nothing, and never opens a store for writing.
+
+```
+$ fss discover https://yourvids.com > creators.txt
+2,360 creators
+$ fss discover https://yourvids.com --count
+2360
+$ fss discover https://yourvids.com --due --db > due.txt
+17 of 2,360 creators due
+$ fss scrape --targets-from due.txt --db
+```
+
+- **Output.** One creator URL per line on stdout, in the site's order, and nothing else there; a one-line count goes to stderr. Creators the site reports as having nothing to sell are not listed and are counted on stderr. `--count` prints only the number.
+- **`--due`** lists only the creators a marketplace scrape would scrape now (not scraped completely within the window, cut-off ones included), in the order that scrape would use: cut off mid-scrape, then never scraped, then oldest first. `--stale 7d` changes the 30-day window, as for `fss scrape`. The database is the one `--db`, the configured `db:` or the default location names, opened read-only and never created: if the file does not exist, every creator is due. Write `--db=path`, not `--db path`.
+- **Delay.** The listing is paced with the delay `fss scrape` would use for the site (`--delay`, `--site-delay`, `site_delays:` or the scraper's suggestion).
+- **An incomplete list prints nothing.** If part of the list cannot be read, or the site lists no creators, stdout stays empty and the exit code is 1; Ctrl-C exits 3, also with nothing on stdout. A URL that is not a supported marketplace's main page is an `unsupported_url` error (exit 1) naming the supported marketplaces.
+- **`--format json`** prints one envelope with the numbers the scrape warning shows (creators found, due, up to date, the delay a run would use, the time estimate) and the creators; it always reads the database for them. See [json-output.md](json-output.md#discover).
 
 ### Relabelling a scrape: `--performer` / `--studio`
 

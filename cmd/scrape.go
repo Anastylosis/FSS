@@ -183,6 +183,23 @@ func runScrape(cmd *cobra.Command, args []string) error {
 	return err
 }
 
+// resolveDelaySettings is the delay a run starts from: --delay over the
+// config's, and the per-site overrides of the config with --site-delay on top.
+func resolveDelaySettings(c *config.Config, delayMS *int, siteDelayFlags []string) (time.Duration, map[string]int, error) {
+	ms := c.Delay
+	if delayMS != nil {
+		ms = *delayMS
+		if ms < 0 {
+			return 0, nil, withCode(codeInvalidArgs, fmt.Errorf("--delay must not be negative, got %d", ms))
+		}
+	}
+	siteDelays, err := mergeSiteDelays(c.SiteDelays, siteDelayFlags)
+	if err != nil {
+		return 0, nil, withCode(codeInvalidArgs, err)
+	}
+	return time.Duration(ms) * time.Millisecond, siteDelays, nil
+}
+
 // interruptContext cancels on the first signal and then restores default
 // handling, so a second one aborts instead of being swallowed by a context
 // whose stop is only deferred.
@@ -292,19 +309,9 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 		rep.warn("name_ignored", "warning: --name has no effect without --db (studio names are only stored in SQLite)\n")
 	}
 
-	delayMS := c.Delay
-	if o.delayMS != nil {
-		delayMS = *o.delayMS
-		if delayMS < 0 {
-			return withCode(codeInvalidArgs, fmt.Errorf("--delay must not be negative, got %d", delayMS))
-		}
-	}
-	defaultDelay := time.Duration(delayMS) * time.Millisecond
-
-	// Per-site delay overrides: config file first, then CLI --site-delay merged on top.
-	siteDelays, err := mergeSiteDelays(c.SiteDelays, o.siteDelays)
+	defaultDelay, siteDelays, err := resolveDelaySettings(c, o.delayMS, o.siteDelays)
 	if err != nil {
-		return withCode(codeInvalidArgs, err)
+		return err
 	}
 
 	if err := checkSiteIDsFor(c, o.siteDelays, o.siteCookies, o.siteLanguages); err != nil {

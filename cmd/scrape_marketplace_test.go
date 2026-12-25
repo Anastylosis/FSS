@@ -747,11 +747,11 @@ func TestMCPRefusesMarketplace(t *testing.T) {
 	}
 }
 
-// S6: nothing but scrape and MCP's refusal looks at directories, and only the
-// marketplace run lists creators.
-func TestOnlyScrapeUsesCreatorDirectories(t *testing.T) {
+// S6: nothing but scrape, discover and MCP's refusal looks at directories, and
+// only the marketplace code they share lists creators.
+func TestOnlyScrapeAndDiscoverUseCreatorDirectories(t *testing.T) {
 	allowed := map[string]map[string]bool{
-		"DirectoryForURL(": {"scrapetargets.go": true, "mcp_scrape.go": true},
+		"DirectoryForURL(": {"scrapetargets.go": true, "mcp_scrape.go": true, "discover.go": true},
 		".ListCreators(":   {"scrape_marketplace.go": true},
 	}
 	files, _ := filepath.Glob("*.go")
