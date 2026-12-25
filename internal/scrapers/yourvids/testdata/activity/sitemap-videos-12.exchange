@@ -1,0 +1,6 @@
+# fss exchange v1
+method: GET
+url: https://yourvids.com/sitemap-videos-12.xml
+status: 200
+response-header: Content-Type: application/xml
+body-file: sitemap-videos-12.xml

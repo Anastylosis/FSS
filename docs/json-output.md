@@ -149,7 +149,8 @@ With any of `--filter`, `--sort`, `--asc`, `--limit` or `--offset` the result ga
 
 `fss discover <root-url> --format json` lists a marketplace's creators and
 carries the numbers the `fss scrape` marketplace warning shows, so a caller can
-build its own confirmation from it. It reads the creator list and the database
+build its own confirmation from it. It reads the creator list (on YourVids also
+the video sitemap, when some creator could be skipped) and the database
 (read-only, never created) and scrapes nothing.
 
 ```json
@@ -161,6 +162,9 @@ build its own confirmation from it. It reads the creator list and the database
   (`--stale`, default 30 days); with no database file everything is due.
   `repairs` is how many due creators an earlier run cut off (they come first);
   `repairUrls` names the first ten. Both are left out when 0 / none.
+- `unchanged` and `refreshShortcut` are as in the scrape's `marketplace`
+  object ([below](#scrape)); with them, `creatorsFound` is `empty` +
+  `upToDate` + `unchanged` + `due`.
 - `delayMs` is what a run would use and the listing used; `yourDelayMs` is the
   configured delay for the site, `suggestedDelayMs` the scraper's suggestion and
   `delaySetBy` (`--delay` or `--site-delay/site_delays`) is present only when
@@ -734,7 +738,9 @@ Targets dropped by `--stale` are not reported as lines.
 | `creatorsFound` | Distinct creators in the site's list |
 | `empty` | Of those, creators the site itself says have nothing to sell; not scraped. Absent when none |
 | `upToDate` | Creators whose last complete scrape is within the refresh window (30 days, or `--stale`); not scraped. A creator whose last scrape was cut off is never counted here |
-| `due` | `creatorsFound` minus `empty` and `upToDate` |
+| `due` | `creatorsFound` minus `empty`, `upToDate` and `unchanged` |
+| `unchanged` | Creators past the window that the refresh shortcut skipped: the site's video sitemap lists no video for them newer than their last scrape (usage.md § Whole-marketplace scrapes, Refreshing). YourVids only. Absent when none |
+| `refreshShortcut` | Present when the shortcut was tried, which is only when some creator could be skipped and `--no-refresh-shortcut` was not given. `used` (bool), `requests` (made reading the sitemap), and when not used `reason` (`failed`: a file could not be read completely; `implausible`: too few creators named, too many entries without a creator, or no readable date; `stale`: the newest video on the site is too old) with `detail`, a human-readable explanation. When not used, `unchanged` is absent and every creator past the window is due |
 | `limit` | `--limit`, absent without it |
 | `queued` | Creators this run starts: `due`, or `limit` when that is smaller. One target line each |
 | `suggestedDelayMs` | The scraper's suggested delay between requests |

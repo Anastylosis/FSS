@@ -227,6 +227,38 @@ What it does not do:
   creators there are, read the stream to its end, and to take the first N,
   cancel the context after N.
 
+#### Creator activity (opt-in)
+
+A directory whose site says, in one place, when each creator last published
+can also implement `scraper.CreatorActivityLister` (YourVids only today, from
+its video sitemap). It is separate from `ListCreators` because it usually costs
+far more: on YourVids a dozen or more files and tens of megabytes, against two
+requests for the creator list.
+
+```go
+if al, ok := d.(scraper.CreatorActivityLister); ok {
+    act, err := al.ListCreatorActivity(ctx, scraper.DirectoryOpts{})
+    if err != nil {
+        // incomplete: use none of it
+    }
+    for creatorURL, newest := range act.Newest {
+        // newest: publication time (UTC) of the creator's newest listed video
+    }
+}
+```
+
+- It returns once the whole source is read. Any error means the result is
+  incomplete and must not be used; a source naming no creator is an error.
+- `Newest` is keyed by creator URL in the form `ListCreators` sends. A creator
+  absent from it is unknown, not idle: the source may list videos without their
+  creator (`Unattributed` counts those entries). A creator with any entry whose
+  date is missing or unreadable is left out of `Newest` and listed in `Undated`.
+- `Requests` is how many requests the read made; each took a pacer slot, as in
+  `ListCreators`.
+- How to use it safely is the caller's policy. `fss` skips a creator only
+  under the rules in [usage.md](usage.md#whole-marketplace-scrapes)
+  (Refreshing): a margin, a ceiling, and sanity checks on the whole result.
+
 ## Controlling Scrape Behaviour
 
 `ListOpts` configures how the scraper paginates:

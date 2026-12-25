@@ -52,6 +52,7 @@ func init() {
 	f.Bool("count", false, "print only the number of creators")
 	f.Bool("due", false, "only the creators a marketplace scrape would scrape now, in its order (reads the database)")
 	f.String("stale", "", "with --due, the window within which a creator counts as up to date, e.g. 12h, 7d, 2w (default 30d)")
+	f.Bool("no-refresh-shortcut", false, "with --due, keep the creators past the window that the site's video sitemap shows as unchanged (YourVids)")
 	f.String("db", "", "path to SQLite database for --due (no value = the configured db, or the default location)")
 	f.Lookup("db").NoOptDefVal = "default"
 	f.Int("delay", 0, "milliseconds between requests while listing (default from config)")
@@ -63,6 +64,7 @@ type discoverOpts struct {
 	url        string
 	count, due bool
 	stale      string
+	noShortcut bool
 	db         *string
 	delayMS    *int
 	siteDelays []string
@@ -80,6 +82,9 @@ type discoverResult struct {
 	UpToDate      int    `json:"upToDate"`
 	Due           int    `json:"due"`
 	Repairs       int    `json:"repairs,omitempty"`
+	// Unchanged and RefreshShortcut are marketplaceResult's.
+	Unchanged       int              `json:"unchanged,omitempty"`
+	RefreshShortcut *refreshShortcut `json:"refreshShortcut,omitempty"`
 	// RepairURLs is the first few cut-off creators, as the warning lists them.
 	RepairURLs       []string `json:"repairUrls,omitempty"`
 	SuggestedDelayMs int64    `json:"suggestedDelayMs"`
@@ -107,6 +112,7 @@ func discoverOptsFrom(cmd *cobra.Command, args []string) discoverOpts {
 	o.count, _ = f.GetBool("count")
 	o.due, _ = f.GetBool("due")
 	o.stale, _ = f.GetString("stale")
+	o.noShortcut, _ = f.GetBool("no-refresh-shortcut")
 	o.db = sourceOptsFrom(cmd).db
 	if f.Changed("delay") {
 		d, _ := f.GetInt("delay")
@@ -141,10 +147,13 @@ func discoverCore(ctx context.Context, c *config.Config, o discoverOpts) (discov
 	if o.stale != "" && !needDB {
 		return res, withCode(codeInvalidArgs, errors.New("--stale applies to --due"))
 	}
+	if o.noShortcut && !needDB {
+		return res, withCode(codeInvalidArgs, errors.New("--no-refresh-shortcut applies to --due"))
+	}
 	if needDB && o.db != nil && *o.db == "" {
 		return res, withCode(codeInvalidArgs, errors.New(`--db="" names no database; a marketplace's due creators are read from one`))
 	}
-	m := &marketplace{root: root, dir: dir, window: defaultMarketWindow, progress: o.progress}
+	m := &marketplace{root: root, dir: dir, window: defaultMarketWindow, progress: o.progress, noShortcut: o.noShortcut}
 	if o.stale != "" {
 		if m.window, err = parseStaleDuration(o.stale); err != nil {
 			return res, withCode(codeInvalidArgs, err)
@@ -173,10 +182,13 @@ func discoverCore(ctx context.Context, c *config.Config, o discoverOpts) (discov
 
 	queue := creators
 	if needDB {
-		var repairs int
-		if queue, res.UpToDate, repairs, err = m.dueFrom(creators); err != nil {
+		dq, err := m.dueFrom(ctx, creators)
+		if err != nil {
 			return res, err
 		}
+		queue = dq.due
+		repairs := dq.repairs
+		res.UpToDate, res.Unchanged, res.RefreshShortcut = dq.upToDate, dq.unchanged, dq.shortcut
 		res.Due, res.Repairs = len(queue), repairs
 		for _, t := range queue[:min(repairs, maxRepairsListed)] {
 			res.RepairURLs = append(res.RepairURLs, t.url)
@@ -237,6 +249,13 @@ func discoverSummary(r discoverResult, due bool) string {
 	}
 	if r.Empty > 0 {
 		_, _ = fmt.Fprintf(&b, " (%s more with nothing to sell, not listed)", groupDigits(r.Empty))
+	}
+	switch sc := r.RefreshShortcut; {
+	case sc == nil:
+	case sc.Used:
+		_, _ = fmt.Fprintf(&b, "; %s unchanged per the site's video sitemap (%d requests), not listed", groupDigits(r.Unchanged), sc.Requests)
+	default:
+		_, _ = fmt.Fprintf(&b, "; refresh shortcut not used (%s): %s", sc.Reason, sc.Detail)
 	}
 	return b.String()
 }

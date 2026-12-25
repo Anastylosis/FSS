@@ -449,3 +449,24 @@ func TestWalkChildDone(t *testing.T) {
 		t.Errorf("err = %v, want the empty file and the missing one", err)
 	}
 }
+
+// The video extension is read only in its own namespace.
+func TestDecodeVideoExtension(t *testing.T) {
+	body := `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+<url><loc>https://x.test/v/1</loc><video:video><video:title>t</video:title>
+<video:publication_date>2026-12-01T10:00:00+00:00</video:publication_date>
+<video:uploader info="https://x.test/creators/a">A</video:uploader></video:video></url>
+<url><loc>https://x.test/v/2</loc><lastmod>2026-12-01</lastmod></url>
+<url xmlns:o="urn:other"><loc>https://x.test/v/3</loc><o:video><o:publication_date>x</o:publication_date></o:video></url>
+</urlset>`
+	var got []Entry
+	if err := Decode(strings.NewReader(body), func(e Entry, _ Kind) error { got = append(got, e); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || len(got[0].Videos) != 1 || len(got[1].Videos) != 0 || len(got[2].Videos) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+	if v := got[0].Videos[0]; v.PublicationDate != "2026-12-01T10:00:00+00:00" || v.Uploader.Info != "https://x.test/creators/a" {
+		t.Errorf("video = %+v", v)
+	}
+}

@@ -35,6 +35,20 @@ type Entry struct {
 	// LastMod is the raw <lastmod>, empty when absent. It is a modification
 	// time, not a publish date.
 	LastMod string `xml:"lastmod"`
+	// Videos holds the entry's Google video-sitemap extension elements.
+	Videos []Video `xml:"http://www.google.com/schemas/sitemap-video/1.1 video"`
+}
+
+// Video is the part of a <video:video> element callers read; values are raw.
+type Video struct {
+	PublicationDate string   `xml:"publication_date"`
+	Uploader        Uploader `xml:"uploader"`
+}
+
+// Uploader is <video:uploader>; Info is its info attribute, a URL of the
+// uploader's page.
+type Uploader struct {
+	Info string `xml:"info,attr"`
 }
 
 // Kind says which element an Entry came from.

@@ -772,8 +772,9 @@ func TestMCPRefusesMarketplace(t *testing.T) {
 // only the marketplace code they share lists creators.
 func TestOnlyScrapeAndDiscoverUseCreatorDirectories(t *testing.T) {
 	allowed := map[string]map[string]bool{
-		"DirectoryForURL(": {"scrapetargets.go": true, "mcp_scrape.go": true, "discover.go": true},
-		".ListCreators(":   {"scrape_marketplace.go": true},
+		"DirectoryForURL(":      {"scrapetargets.go": true, "mcp_scrape.go": true, "discover.go": true},
+		".ListCreators(":        {"scrape_marketplace.go": true},
+		".ListCreatorActivity(": {"refresh_shortcut.go": true},
 	}
 	files, _ := filepath.Glob("*.go")
 	for _, f := range files {
