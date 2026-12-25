@@ -59,6 +59,16 @@ func TestDocsNumbersMatchCode(t *testing.T) {
 		re           string
 		want         func() int
 	}{
+		// The marketplace refresh shortcut.
+		{"docs/usage.md", "older than the last scrape by more than **<N> days**", `by more than \*\*(\d+) days\*\*`, func() int { return int(shortcutMargin / (24 * time.Hour)) }},
+		{"docs/usage.md", "that scrape is less than **<N> days** old", `less than \*\*(\d+) days\*\* old`, func() int { return int(shortcutCeiling / (24 * time.Hour)) }},
+		{"docs/usage.md", "once its last scrape is <N> days old", `once its last scrape is (\d+) days old`, func() int { return int(shortcutCeiling / (24 * time.Hour)) }},
+		{"docs/usage.md", "under <N> days", `past the window and under (\d+) days`, func() int { return int(shortcutCeiling / (24 * time.Hour)) }},
+		{"docs/usage.md", "the <N> days count from", `the (\d+) days count from`, func() int { return int(shortcutCeiling / (24 * time.Hour)) }},
+		{"docs/usage.md", "The <N> days cover", `The (\d+) days cover`, func() int { return int(shortcutMargin / (24 * time.Hour)) }},
+		{"docs/usage.md", "fewer than **<N>%** of the listed creators", `fewer than \*\*(\d+)%\*\* of the listed`, func() int { return int(shortcutMinShare * 100) }},
+		{"docs/usage.md", "more than **<N>%** of its entries", `more than \*\*(\d+)%\*\* of its entries`, func() int { return int(shortcutMaxUnattributed * 100) }},
+		{"docs/usage.md", "more than **<N> days** old", `more than \*\*(\d+) days\*\* old`, func() int { return int(shortcutFreshWithin / (24 * time.Hour)) }},
 		// Save guards.
 		{"docs/usage.md", "re-sees **less than <N>%**", `re-sees \*\*less than (\d+)%\*\*`, func() int { return int(coverageCollapseRatio * 100) }},
 		{"docs/usage.md", "| Fewer than <N> stored scenes |", `\| Fewer than (\d+) stored scenes \|`, func() int { return minStoredForCoverageCheck }},

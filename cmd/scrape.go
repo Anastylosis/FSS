@@ -69,6 +69,7 @@ func init() {
 	scrapeCmd.Flags().String("targets-from", "", "also scrape the studio URLs listed in this file, one per line (blank lines and lines starting with # are ignored)")
 	scrapeCmd.Flags().Bool("yes", false, "answer yes to the question a marketplace's main page asks before scraping every creator on it (not implied by --force)")
 	scrapeCmd.Flags().Int("limit", 0, "with a marketplace's main page, scrape at most this many of the creators due")
+	scrapeCmd.Flags().Bool("no-refresh-shortcut", false, "with a marketplace's main page, visit every creator past the window even where the site's video sitemap lists nothing new (YourVids)")
 	addFormatFlag(scrapeCmd)
 	scrapeCmd.Flags().Bool("progress", false, "with --format json, also stream start, total, progress and warning lines (see docs/json-output.md)")
 	scrapeCmd.Flags().Bool("cancel-on-stdin-eof", false, "stop the run as Ctrl-C does when stdin closes or reads a line \"stop\"; never prompts")
@@ -95,6 +96,7 @@ type scrapeOpts struct {
 	progress                               bool
 	yes                                    bool
 	limit                                  *int             // nil: --limit absent
+	noShortcut                             bool             // --no-refresh-shortcut
 	now                                    func() time.Time // progress rate limiter's clock; nil is time.Now
 	stderr                                 io.Writer
 	emit                                   func(typ string, ok bool, result any, je *jsonError)
@@ -145,6 +147,7 @@ func scrapeOptsFrom(cmd *cobra.Command, args []string) scrapeOpts {
 		n, _ := f.GetInt("limit")
 		o.limit = &n
 	}
+	o.noShortcut, _ = f.GetBool("no-refresh-shortcut")
 	if on, _ := f.GetBool("cancel-on-stdin-eof"); on {
 		o.cancelIn = os.Stdin
 	}

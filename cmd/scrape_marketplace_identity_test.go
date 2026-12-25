@@ -39,7 +39,8 @@ func TestMarketplaceAdoptsTheStoredSpelling(t *testing.T) {
 		for _, u := range listed {
 			ts = append(ts, scrapeTarget{url: u})
 		}
-		due, upToDate, _, err := m.dueFrom(ts)
+		dq, err := m.dueFrom(context.Background(), ts)
+		due, upToDate := dq.due, dq.upToDate
 		if err != nil || upToDate != 0 || len(due) != 2 {
 			t.Fatalf("%s: %v %d %v", root, due, upToDate, err)
 		}
@@ -52,7 +53,7 @@ func TestMarketplaceAdoptsTheStoredSpelling(t *testing.T) {
 func TestMarketplacePreferredURLMatchesTheRegistry(t *testing.T) {
 	for _, s := range scraper.All() {
 		dir, ok := s.(scraper.CreatorDirectory)
-		if !ok || dir.ID() == mdSc.ID() {
+		if !ok || dir.ID() == mdSc.ID() || dir.ID() == mdActSc.ID() {
 			continue
 		}
 		t.Run(dir.ID(), func(t *testing.T) {

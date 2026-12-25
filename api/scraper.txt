@@ -7,6 +7,7 @@ const KindError ResultKind = iota (iota=1)
 const KindScene ResultKind = iota (iota=0)
 const KindStoppedEarly ResultKind = iota (iota=3)
 const KindTotal ResultKind = iota (iota=2)
+embed CreatorActivityLister CreatorDirectory
 embed CreatorDirectory StudioScraper
 field CrawlConfig.CardID func(T1) string
 field CrawlConfig.ClampsPastEnd bool
@@ -23,6 +24,11 @@ field CrawlPage.Done bool
 field CrawlPage.ExpectScenes bool
 field CrawlPage.Raw int
 field CrawlPage.Total int
+field CreatorActivity.Entries int
+field CreatorActivity.Newest map[string]time.Time
+field CreatorActivity.Requests int
+field CreatorActivity.Unattributed int
+field CreatorActivity.Undated []string
 field CreatorResult.Empty bool
 field CreatorResult.Err error
 field CreatorResult.URL string
@@ -87,6 +93,7 @@ func WarnDelayBelow(string, time.Duration, time.Duration)
 func WarnURLFallthrough(string, string)
 func WithPacer(context.Context, *Pacer) context.Context
 func WorkerCount(ListOpts, int) int
+imethod CreatorActivityLister.ListCreatorActivity(context.Context, DirectoryOpts) (CreatorActivity, error)
 imethod CreatorDirectory.ListCreators(context.Context, DirectoryOpts) (<-chan CreatorResult, error)
 imethod CreatorDirectory.MatchesRootURL(string) bool
 imethod CreatorDirectory.SuggestedDelay() time.Duration
@@ -107,6 +114,8 @@ method ListOpts.Known(string, string) bool
 method ResultKind.String() string
 type CrawlConfig[T1 any] struct
 type CrawlPage[T1 any] struct
+type CreatorActivity struct
+type CreatorActivityLister interface
 type CreatorDirectory interface
 type CreatorResult struct
 type DirectoryOpts struct

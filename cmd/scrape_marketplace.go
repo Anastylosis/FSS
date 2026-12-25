@@ -35,6 +35,9 @@ type marketplace struct {
 	window time.Duration
 	limit  int // 0: no limit
 	yes    bool
+	// noShortcut visits every creator past the window, whatever the site's
+	// activity source says (--no-refresh-shortcut).
+	noShortcut bool
 
 	dbPath       string
 	dbDefaulted  bool   // no database configured or named: the default location
@@ -70,6 +73,10 @@ type marketplaceResult struct {
 	Database         string `json:"database"`
 	// Repairs is how many queued creators were cut off by an earlier run.
 	Repairs int `json:"repairs,omitempty"`
+	// Unchanged is how many creators past the window the refresh shortcut
+	// skipped; RefreshShortcut says whether it was tried and how it went.
+	Unchanged       int              `json:"unchanged,omitempty"`
+	RefreshShortcut *refreshShortcut `json:"refreshShortcut,omitempty"`
 	// Stopped is set when the run ended before its queue was done.
 	Stopped *marketStop `json:"stopped,omitempty"`
 }
@@ -181,6 +188,9 @@ func marketplaceFor(o scrapeOpts, targets []scrapeTarget) (*marketplace, error) 
 		if o.limit != nil {
 			return nil, withCode(codeInvalidArgs, errors.New("--limit applies only to a marketplace's main page (e.g. `fss scrape https://yourvids.com --limit 100`)"))
 		}
+		if o.noShortcut {
+			return nil, withCode(codeInvalidArgs, errors.New("--no-refresh-shortcut applies only to a marketplace's main page"))
+		}
 		return nil, nil
 	}
 	switch {
@@ -195,7 +205,7 @@ func marketplaceFor(o scrapeOpts, targets []scrapeTarget) (*marketplace, error) 
 	case o.performers != nil || o.studio != nil:
 		return nil, withCode(codeInvalidArgs, errors.New("--performer and --studio would relabel every creator on the marketplace and cannot be used with its main page"))
 	}
-	m := &marketplace{root: targets[0].url, dir: targets[0].market, window: defaultMarketWindow, yes: o.yes, exportDBFlag: "--db"}
+	m := &marketplace{root: targets[0].url, dir: targets[0].market, window: defaultMarketWindow, yes: o.yes, noShortcut: o.noShortcut, exportDBFlag: "--db"}
 	if o.limit != nil {
 		m.limit = *o.limit
 	}
@@ -429,17 +439,36 @@ func (m *marketplace) preferredURL(u string) string {
 }
 
 // dueFrom is the queue a run would scrape now, read from the database
-// without writing to it; a missing database makes every creator due.
-func (m *marketplace) dueFrom(creators []scrapeTarget) (due []scrapeTarget, upToDate, repairs int, err error) {
+// without writing to it; a missing database makes every creator due. Creators
+// the refresh shortcut clears are left out of the queue and counted apart.
+func (m *marketplace) dueFrom(ctx context.Context, creators []scrapeTarget) (dueQueue, error) {
+	var dq dueQueue
 	q, err := readQueueState(m.dbPath)
 	if err != nil {
-		return nil, 0, 0, err
+		return dq, err
 	}
 	if idf, ok := m.dir.(studioIdentifier); ok {
 		creators = adoptStoredSpellings(creators, idf, storedSpellings(q.studios, idf))
 	}
-	due, upToDate, repairs = marketQueue(creators, q, m.window, time.Now().UTC())
-	return due, upToDate, repairs, nil
+	now := time.Now().UTC()
+	skip, sc, err := m.unchangedCreators(ctx, creators, q, now)
+	if err != nil {
+		return dq, err
+	}
+	dq.shortcut = sc
+	if len(skip) > 0 {
+		kept := make([]scrapeTarget, 0, len(creators))
+		for _, t := range creators {
+			if skip[m.identityOf(t.url)] {
+				dq.unchanged++
+				continue
+			}
+			kept = append(kept, t)
+		}
+		creators = kept
+	}
+	dq.due, dq.upToDate, dq.repairs = marketQueue(creators, q, m.window, now)
+	return dq, nil
 }
 
 // expand lists the creators, warns, asks, and returns the targets to run. No
@@ -449,10 +478,11 @@ func (m *marketplace) expand(ctx context.Context, rep *scrapeReporter) ([]scrape
 	if err != nil {
 		return nil, err
 	}
-	due, upToDate, repairs, err := m.dueFrom(creators)
+	dq, err := m.dueFrom(ctx, creators)
 	if err != nil {
 		return nil, err
 	}
+	due, upToDate, repairs := dq.due, dq.upToDate, dq.repairs
 	queue := due
 	if m.limit > 0 && len(queue) > m.limit {
 		queue = queue[:m.limit]
@@ -461,11 +491,18 @@ func (m *marketplace) expand(ctx context.Context, rep *scrapeReporter) ([]scrape
 	res := &marketplaceResult{URL: m.root, SiteID: m.dir.ID(), CreatorsFound: len(creators) + empty, Empty: empty,
 		UpToDate: upToDate, Due: len(due), Limit: m.limit, Queued: len(queue),
 		SuggestedDelayMs: m.suggested.Milliseconds(), DelayMs: m.delay.Milliseconds(), Database: m.dbPath,
-		Repairs: repairs}
+		Repairs: repairs, Unchanged: dq.unchanged, RefreshShortcut: dq.shortcut}
 	rep.sum.Marketplace = res
 	m.repairs = queue[:repairs]
 
-	if len(queue) == 0 {
+	switch {
+	case len(queue) == 0 && res.Unchanged > 0:
+		_, _ = fmt.Fprintf(rep.stderr, "%s: nothing to do: of %s creators, %s were scraped within the last %s and %s have no video newer than\n"+
+			"their last scrape in the site's video sitemap (--no-refresh-shortcut visits those).\n",
+			m.root, groupDigits(res.CreatorsFound-empty), groupDigits(upToDate), humanAge(m.window), groupDigits(res.Unchanged))
+		rep.summary(nil)
+		return nil, nil
+	case len(queue) == 0:
 		_, _ = fmt.Fprintf(rep.stderr, "%s: all %s creators were scraped within the last %s; nothing to do.\n",
 			m.root, groupDigits(res.CreatorsFound-empty), humanAge(m.window))
 		rep.summary(nil)
@@ -492,6 +529,9 @@ func (m *marketplace) warning(r *marketplaceResult) string {
 	var b strings.Builder
 	_, _ = fmt.Fprintf(&b, "\n[warn] %s is the whole %s marketplace, not one studio.\n", m.root, m.dir.ID())
 	found := fmt.Sprintf("%s (%s to scrape, %s already up to date", groupDigits(r.CreatorsFound), groupDigits(r.Due), groupDigits(r.UpToDate))
+	if r.Unchanged > 0 {
+		found += fmt.Sprintf(", %s unchanged", groupDigits(r.Unchanged))
+	}
 	if r.Empty > 0 {
 		found += fmt.Sprintf(", %s with nothing to sell", groupDigits(r.Empty))
 	}
@@ -500,6 +540,7 @@ func (m *marketplace) warning(r *marketplaceResult) string {
 		found += fmt.Sprintf("; --limit %d scrapes the first %s", r.Limit, groupDigits(r.Queued))
 	}
 	_, _ = fmt.Fprintf(&b, "       creators found:   %s\n", found)
+	b.WriteString(shortcutLine(r.RefreshShortcut, r.Unchanged))
 	if n := len(m.repairs); n > 0 {
 		_, _ = fmt.Fprintf(&b, "       repaired first:   %s cut off mid-scrape by an earlier run, re-scraped in full:\n", groupDigits(n)+" "+nounFor(n, "creator"))
 		for i, t := range m.repairs {

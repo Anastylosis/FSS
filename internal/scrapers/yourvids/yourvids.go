@@ -26,14 +26,16 @@ const maxPages = 500
 const siteID = "yourvids"
 
 type Scraper struct {
-	client  *http.Client
-	apiBase string
+	client        *http.Client
+	sitemapClient *http.Client // the video sitemap files; nil uses client
+	apiBase       string
 }
 
 func New() *Scraper {
 	return &Scraper{
-		client:  httpx.NewClient(30 * time.Second),
-		apiBase: "https://yourvids.com",
+		client:        httpx.NewClient(30 * time.Second),
+		sitemapClient: httpx.NewClient(activityTimeout),
+		apiBase:       "https://yourvids.com",
 	}
 }
 
