@@ -150,6 +150,8 @@ type scrapeSummaryResult struct {
 	Refused     int  `json:"refused"`
 	Skipped     int  `json:"skipped"`
 	Interrupted bool `json:"interrupted"`
+	// Marketplace is set on a run started from a marketplace's main page.
+	Marketplace *marketplaceResult `json:"marketplace,omitempty"`
 }
 
 func (r scrapeRun) mode() string {

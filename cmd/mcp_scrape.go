@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Anastylosis/FSS/internal/config"
+	"github.com/Anastylosis/FSS/scraper"
 )
 
 type scrapeInput struct {
@@ -96,6 +97,9 @@ func requireScrapeDestination(c *config.Config) error {
 
 func scrapeHandler(c *config.Config, gate scrapeGate) func(context.Context, *mcp.CallToolRequest, scrapeInput) (*mcp.CallToolResult, scrapeOutput, error) {
 	return func(ctx context.Context, req *mcp.CallToolRequest, in scrapeInput) (*mcp.CallToolResult, scrapeOutput, error) {
+		if err := refuseMarketplaceRoots(in.URLs); err != nil {
+			return nil, scrapeOutput{}, mcpToolError(err)
+		}
 		if err := requireScrapeDestination(c); err != nil {
 			return nil, scrapeOutput{}, mcpToolError(err)
 		}
@@ -157,4 +161,17 @@ func scrapeHandler(c *config.Config, gate scrapeGate) func(context.Context, *mcp
 		}
 		return nil, out, nil
 	}
+}
+
+// refuseMarketplaceRoots keeps whole-marketplace runs out of MCP: they need a
+// person to read the warning and answer it. It makes no request.
+func refuseMarketplaceRoots(urls []string) error {
+	for _, u := range urls {
+		u = normalizeInputURL(u)
+		if _, err := scraper.DirectoryForURL(u); err == nil {
+			return withReason(codeUnsupportedURL, "marketplace_root", fmt.Errorf(
+				"%s is a whole marketplace, not one studio; the scrape tool does not scrape every creator of a marketplace. Run `fss scrape %s` in a terminal, which shows the size of the run and asks first", u, u))
+		}
+	}
+	return nil
 }

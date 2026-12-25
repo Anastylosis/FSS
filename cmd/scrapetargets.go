@@ -28,6 +28,38 @@ type scrapeTarget struct {
 	creator  string
 	delay    *time.Duration
 	language string
+	// market is set on a marketplace root URL, which is expanded into its
+	// creators before the run and never scraped itself.
+	market scraper.CreatorDirectory
+}
+
+// targetSet is the one funnel every target goes through: canonicalised and
+// de-duplicated, the first occurrence kept.
+type targetSet struct {
+	list []scrapeTarget
+	seen map[string]int
+}
+
+// add keeps the first occurrence of a URL, filling any delay or language it
+// lacks from a later one.
+func (s *targetSet) add(t scrapeTarget) {
+	if s.seen == nil {
+		s.seen = map[string]int{}
+	}
+	t.url = scraper.PreferredStudioURL(t.url)
+	key := output.CanonicalStudioURL(t.url)
+	if i, dup := s.seen[key]; dup {
+		prev := &s.list[i]
+		if prev.delay == nil {
+			prev.delay = t.delay
+		}
+		if prev.language == "" {
+			prev.language = t.language
+		}
+		return
+	}
+	s.seen[key] = len(s.list)
+	s.list = append(s.list, t)
 }
 
 // studioKey is the spelling a studio URL is stored, looked up and de-duplicated
@@ -64,31 +96,24 @@ func resolveTargetsFor(c *config.Config, args, named []string, all bool, creator
 		return nil, withCode(codeInvalidArgs, fmt.Errorf("nothing to scrape: pass a studio URL, --creator <name>, or --all-creators"))
 	}
 
-	var targets []scrapeTarget
-	seen := map[string]int{}
-	add := func(t scrapeTarget) {
-		t.url = scraper.PreferredStudioURL(t.url)
-		key := output.CanonicalStudioURL(t.url)
-		if i, dup := seen[key]; dup {
-			prev := &targets[i]
-			if prev.delay == nil {
-				prev.delay = t.delay
-			}
-			if prev.language == "" {
-				prev.language = t.language
-			}
-			return
-		}
-		seen[key] = len(targets)
-		targets = append(targets, t)
-	}
-
+	var ts targetSet
+	add := ts.add
+	markets := 0
 	for _, a := range args {
-		add(scrapeTarget{url: normalizeInputURL(a)})
+		t := scrapeTarget{url: normalizeInputURL(a)}
+		// Offline: MatchesRootURL only, so a root URL never reaches ForURL as a studio.
+		if d, err := scraper.DirectoryForURL(t.url); err == nil {
+			t.market = d
+			markets++
+		}
+		add(t)
+	}
+	if markets > 0 && (len(ts.list) > 1 || len(named) > 0 || all) {
+		return nil, withCode(codeInvalidArgs, errMarketplaceNotAlone)
 	}
 
 	if len(named) == 0 && !all {
-		return targets, nil
+		return ts.list, nil
 	}
 
 	list, err := loadCreatorsFrom(c, creatorsDir)
@@ -128,10 +153,10 @@ func resolveTargetsFor(c *config.Config, args, named []string, all bool, creator
 		}
 	}
 
-	if len(targets) == 0 {
+	if len(ts.list) == 0 {
 		return nil, fmt.Errorf("nothing to scrape: every selected store is disabled")
 	}
-	return targets, nil
+	return ts.list, nil
 }
 
 func displayCreatorsDirFor(c *config.Config, dir string) string {

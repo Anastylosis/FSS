@@ -48,10 +48,10 @@ Branch on `code`. The `message` is for people and its wording can change.
 |---|---|---|
 | `invalid_args` | Bad flag, argument or flag combination; also an input path that does not exist (`identify`'s video directory, or a scene source of `identify`, `compare`, `stash import`, `creators suggest` and `scenes`: a missing `--json` file, `--dir` or default `out_dir`; a missing `--db` file is `error`) | Fix the invocation |
 | `config` | The config file could not be loaded; for `creators`, also an unreadable `creators.d` | Check `fss config path`, or the files in `creators.d` |
-| `unsupported_url` | No scraper handles the URL | `fss check` / `fss detect` |
+| `unsupported_url` | No scraper handles the URL. From the MCP `scrape` tool also a marketplace's main page, with `reason` `marketplace_root` | `fss check` / `fss detect`; for `marketplace_root`, the CLI |
 | `transport` | A page never arrived (network failure or any HTTP error status, 404 included). See `httpStatus` | Retry later, raise `--delay` |
 | `parse` | A page arrived but could not be read; the site probably changed | Report it, retrying will not help |
-| `refused` | fss declined to save. `reason` is `zero_scenes`, `coverage_collapse`, `all_new` or `field_churn`; for `forget`, `not_confirmed`, `insufficient_space` or `other_store` | Inspect, then `--force` if the site really changed (`forget`: see [forget](#forget)) |
+| `refused` | fss declined to save. `reason` is `zero_scenes`, `coverage_collapse`, `all_new` or `field_churn`; for a whole-marketplace `scrape` not confirmed, `not_confirmed`; for `forget`, `not_confirmed`, `insufficient_space` or `other_store` | Inspect, then `--force` if the site really changed (`forget`: see [forget](#forget)) |
 | `interrupted` | SIGINT/SIGTERM, or stdin under `scrape --cancel-on-stdin-eof`. On a target that was running, whatever it had collected was saved. On a `skipped` scrape target that never started, nothing was saved | Re-run: an incremental run of a studio that was cut off walks its whole listing (usage.md § Interrupted scrapes) |
 | `stash_unreachable` | Stash did not answer | Check `stash_url` / API key |
 | `error` | Anything else | Read `message` |
@@ -660,7 +660,7 @@ Target result fields:
 | `complete` | False when fetch errors cost scenes or the run was cancelled; such a run never drops or soft-deletes. Absent, like `coverage`, when the target ended before its scraper started collecting: an unsupported URL, a studio lock or store that could not be taken or opened, a content language the scraper cannot serve, or a `skipped` target. Treat absent as "unknown", not as `true` |
 | `stoppedEarly` | The incremental early stop fired |
 | `failures` | Errors reported in this run, by kind: `transport`, `parse`, `absent`, `unknown`. A count above zero does not by itself mean data is missing: an `absent` error, and a problem reported beside a complete scene (a release date the scraper could not read, counted under `parse`), leave `complete` true. Read `complete` and `status`, not the counts |
-| `written` | The database file when `--db` is in use, plus the export files (`.json`/`.csv`); empty when nothing was saved |
+| `written` | The database file when `--db` is in use, plus the export files (`.json`/`.csv`); empty when nothing was saved. A whole-marketplace run writes no export files, so there it is the database only |
 | `elapsedSeconds` | Wall time for this target |
 | `refusalReason` | Present when `status` is `refused` |
 | `guardWarnings` | The save guards this run tripped, in the order `coverage_collapse`, `all_new`, `field_churn`; absent when none did. Present on an incremental run too, which only reports them |
@@ -688,6 +688,27 @@ Target result fields:
 When several guards fire, the reason is the first in `guardWarnings`. See [usage.md](usage.md#field-churn-and-all-new-scrapes) for what each compares.
 
 Targets dropped by `--stale` are not reported as lines.
+
+**Whole-marketplace runs.** Given a marketplace's main page ([usage.md](usage.md#whole-marketplace-scrapes)), JSON mode never asks, so without `--yes` the run is refused before any request: a summary with `targets` 0, `ok` false, exit 2 and error `{"code":"refused","reason":"not_confirmed"}`. With `--yes` each creator is an ordinary target line, and the summary gains a `marketplace` object:
+
+```json
+{"formatVersion":1,"command":"scrape","type":"summary","ok":true,"result":{"targets":2,"saved":2,"failed":0,"refused":0,"skipped":0,"interrupted":false,"marketplace":{"url":"https://yourvids.com","siteId":"yourvids","creatorsFound":3,"upToDate":0,"due":3,"limit":2,"queued":2,"suggestedDelayMs":2000,"delayMs":2000,"database":"/data/fss.db"}},"error":null}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `url`, `siteId` | The main page as given, and the scraper that listed its creators |
+| `creatorsFound` | Distinct creators in the site's list |
+| `empty` | Of those, creators the site itself says have nothing to sell; not scraped. Absent when none |
+| `upToDate` | Creators whose last complete scrape is within the refresh window (30 days, or `--stale`); not scraped. A creator whose last scrape was cut off is never counted here |
+| `due` | `creatorsFound` minus `empty` and `upToDate` |
+| `limit` | `--limit`, absent without it |
+| `queued` | Creators this run starts: `due`, or `limit` when that is smaller. One target line each |
+| `suggestedDelayMs` | The scraper's suggested delay between requests |
+| `delayMs` | The delay the run uses (see usage.md for how it is chosen) |
+| `database` | The SQLite database written. A marketplace run always writes to one, so each target's `written` is this file only: no export files are written during the run |
+
+When nothing is due the summary is `ok` with `targets` 0 and the `marketplace` object. A creator list that cannot be read completely, or lists no creators, fails the run before any target (`targets` 0, exit 1, no `marketplace` object). The text-mode warning also reaches stderr, and with `--progress` a `warning` line with code `marketplace` (and `output_ignored` when `-o/--output` was given).
 
 **Stopping a run without a signal.** A program running `fss scrape` can pass `--cancel-on-stdin-eof` and then close fss's stdin, or write the line `stop`, to stop it the way SIGINT does: the running target's line has `status: interrupted` with what it saved, later targets are `skipped`, the summary has `interrupted: true` and error code `interrupted`, and the exit code is 3. stderr says which it was (`run stopped: stdin closed`). This is the only way to stop fss cleanly from a parent on Windows. Keep stdin open for the whole run: an immediate end of input, as from `< /dev/null`, stops the run at once. The flag works with or without `--format json` and `--progress`; see [usage.md](usage.md#fss-scrape-studio-url).
 
@@ -733,6 +754,8 @@ Targets dropped by `--stale` are not reported as lines.
 | `url_fallthrough` | warn | The URL has a path the scraper does not recognise; it scraped the whole catalogue |
 | `pacing` | notice | `--delay` spaces the whole run, not each worker (once per process) |
 | `export_refused`, `studio_record`, `run_history`, `name_ignored` | warn | A side effect of the save did not happen; the scrape itself still counts |
+| `marketplace` | warn | A whole-marketplace run is starting: the warning text mode prints before its question. Not tied to a target |
+| `output_ignored` | warn | `-o/--output` was given to a whole-marketplace run, which writes only to the database |
 
 New codes can appear. A scraper's own warning that its configured delay is below the site's recommended minimum, the warning for a creator whose stores are all disabled, and the warning for an unknown scraper ID in config are printed before or outside a run's reporting and reach stderr only.
 

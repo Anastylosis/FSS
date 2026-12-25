@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/config"
+	"github.com/Anastylosis/FSS/scraper"
 )
 
 var docNumberWords = map[string]int{
@@ -69,6 +70,17 @@ func TestDocsNumbersMatchCode(t *testing.T) {
 		{"docs/json-output.md", "when it would lose at least <N> of them", `would lose at least (\w+) of them`, func() int { return minLostForSmallCollapse }},
 		{"docs/json-output.md", "the studio holds (at least <N>)", `holds \(at least (\d+)\) and none`, func() int { return minStoredForCoverageCheck }},
 		{"docs/json-output.md", "more than half of at least <N> re-collected", `more than half of at least (\d+) re-collected`, func() int { return minReseenForChurnCheck }},
+
+		// Whole-marketplace scrapes.
+		{"docs/usage.md", "is within the last <N> days is skipped", `is within the last (\d+) days is skipped`, func() int { return days(defaultMarketWindow) }},
+		{"docs/json-output.md", "the refresh window (<N> days", `the refresh window \((\d+) days`, func() int { return days(defaultMarketWindow) }},
+		{"docs/usage.md", "(<N> ms for YourVids)", `\((\d+) ms for YourVids\)`, func() int {
+			d, err := scraper.DirectoryForURL("https://yourvids.com")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return int(d.SuggestedDelay().Milliseconds())
+		}},
 
 		// Detail retry window and trash sweep.
 		{"docs/usage.md", "For **<N> days after the scene's `firstSeenAt`**", `For \*\*(\d+) days after the scene's`, func() int { return days(detailRetryWindow) }},

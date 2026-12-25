@@ -67,6 +67,8 @@ func init() {
 	scrapeCmd.Flags().String("stale", "", "only scrape studios not scraped within this window, e.g. 12h, 7d, 2w (needs --db)")
 	scrapeCmd.Flags().String("creators-dir", "", "directory of creator YAML files (default: config creators_dir, else ~/.config/fss/creators.d)")
 	scrapeCmd.Flags().String("targets-from", "", "also scrape the studio URLs listed in this file, one per line (blank lines and lines starting with # are ignored)")
+	scrapeCmd.Flags().Bool("yes", false, "answer yes to the question a marketplace's main page asks before scraping every creator on it (not implied by --force)")
+	scrapeCmd.Flags().Int("limit", 0, "with a marketplace's main page, scrape at most this many of the creators due")
 	addFormatFlag(scrapeCmd)
 	scrapeCmd.Flags().Bool("progress", false, "with --format json, also stream start, total, progress and warning lines (see docs/json-output.md)")
 	scrapeCmd.Flags().Bool("cancel-on-stdin-eof", false, "stop the run as Ctrl-C does when stdin closes or reads a line \"stop\"; never prompts")
@@ -91,6 +93,8 @@ type scrapeOpts struct {
 	studio                                 *string
 	machine                                bool
 	progress                               bool
+	yes                                    bool
+	limit                                  *int             // nil: --limit absent
 	now                                    func() time.Time // progress rate limiter's clock; nil is time.Now
 	stderr                                 io.Writer
 	emit                                   func(typ string, ok bool, result any, je *jsonError)
@@ -136,6 +140,11 @@ func scrapeOptsFrom(cmd *cobra.Command, args []string) scrapeOpts {
 		o.studio = &s
 	}
 	o.progress, _ = f.GetBool("progress")
+	o.yes, _ = f.GetBool("yes")
+	if f.Changed("limit") {
+		n, _ := f.GetInt("limit")
+		o.limit = &n
+	}
 	if on, _ := f.GetBool("cancel-on-stdin-eof"); on {
 		o.cancelIn = os.Stdin
 	}
@@ -236,6 +245,10 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 	if err != nil {
 		return err
 	}
+	mk, err := marketplaceFor(o, targets)
+	if err != nil {
+		return err
+	}
 
 	// --- resolve flags against config ---
 	full, refresh, force, noPreserve := o.full, o.refresh, o.force, o.noPreserve
@@ -266,6 +279,10 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 	}
 
 	dbPath := dbPathFor(c, o.db)
+	dbDefaulted := false
+	if mk != nil && dbPath == "" {
+		dbPath, dbDefaulted = config.ResolveDBPath("default"), true
+	}
 
 	name := o.name
 	if name != "" && len(targets) > 1 {
@@ -339,6 +356,22 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 	}
 	overrides.canon = creators.NewCanon(creatorList, studioKey)
 
+	if mk != nil {
+		if o.stale != "" {
+			if mk.window, err = parseStaleDuration(o.stale); err != nil {
+				return withCode(codeInvalidArgs, err)
+			}
+		}
+		if err := mk.confirmable(ctx, o); err != nil {
+			return err
+		}
+		mk.dbPath, mk.dbDefaulted, mk.outputFlag = dbPath, dbDefaulted, o.output
+		mk.resolveDelay(o.delayMS != nil, sites)
+		if targets, err = mk.expand(ctx, rep); err != nil || len(targets) == 0 {
+			return err
+		}
+	}
+
 	// --- pick store (opened once, shared across all URLs) ---
 	var st store.Store
 	if dbPath != "" {
@@ -368,7 +401,7 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 	// --stale is applied after the store is open so it can read the studios
 	// table, and before any fetching so a cron run that has nothing due exits
 	// without touching the network.
-	if o.stale != "" {
+	if o.stale != "" && mk == nil {
 		maxAge, err := parseStaleDuration(o.stale)
 		if err != nil {
 			return withCode(codeInvalidArgs, err)
@@ -393,7 +426,10 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 	}
 
 	run := scrapeRun{name: name, dbPath: dbPath, outDir: outDir, formats: formats, full: full, refresh: refresh,
-		force: force, preserve: !noPreserve, workers: workers, sites: sites, ov: overrides}
+		force: force, preserve: !noPreserve, workers: workers, sites: sites, ov: overrides, skipExport: mk != nil}
+	if mk != nil {
+		ctx = scraper.WithPacer(ctx, mk.pacer)
+	}
 	return run.all(ctx, st, targets, rep)
 }
 
@@ -648,9 +684,13 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	}
 	keep = (cov.unseen || ctx.Err() != nil) && (marked || cov.newScenes > 0)
 	oc.saved = len(scenes)
-	oc.written = writtenPaths(studioURL, outDir, formats)
-	if dbPath != "" {
-		oc.written = append([]string{dbPath}, oc.written...)
+	switch {
+	case dbPath == "":
+		oc.written = writtenPaths(studioURL, outDir, formats)
+	case r.exportsPerTarget():
+		oc.written = append([]string{dbPath}, writtenPaths(studioURL, outDir, formats)...)
+	default:
+		oc.written = []string{dbPath}
 	}
 
 	now := time.Now().UTC()
@@ -838,7 +878,11 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 	// starts. Without it a pool of N workers each waited `--delay` between its
 	// own requests, so the site saw bursts of N at a time — eight workers at the
 	// 500ms default meant ~16 requests a second, not two.
-	ctx = scraper.WithPacer(ctx, scraper.NewPacer(opts.Delay))
+	// A marketplace run brings one Pacer for all its creators, so a creator's
+	// first request also waits for the previous creator's last.
+	if scraper.PacerFrom(ctx) == nil {
+		ctx = scraper.WithPacer(ctx, scraper.NewPacer(opts.Delay))
+	}
 
 	ch, err := sc.ListScenes(ctx, studioURL, opts)
 	if err != nil {
