@@ -113,6 +113,23 @@ type Summary struct {
 	Refused     int  `json:"refused"`
 	Skipped     int  `json:"skipped"`
 	Interrupted bool `json:"interrupted"`
+	// Marketplace is set when the run was a marketplace's main page.
+	Marketplace *Marketplace `json:"marketplace,omitempty"`
+}
+
+// Marketplace is the size of a whole-marketplace run. Delays are in milliseconds.
+type Marketplace struct {
+	URL              string `json:"url"`
+	SiteID           string `json:"siteId"`
+	CreatorsFound    int    `json:"creatorsFound"`
+	Empty            int    `json:"empty,omitempty"`
+	UpToDate         int    `json:"upToDate"`
+	Due              int    `json:"due"`
+	Limit            int    `json:"limit,omitempty"`
+	Queued           int    `json:"queued"`
+	SuggestedDelayMs int64  `json:"suggestedDelayMs"`
+	DelayMs          int64  `json:"delayMs"`
+	Database         string `json:"database"`
 }
 
 // StartInfo is a "start" line: a target began. Index is 1-based.
