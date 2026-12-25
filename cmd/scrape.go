@@ -373,6 +373,9 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 			return err
 		}
 		mk.dbPath, mk.dbDefaulted, mk.outputFlag = dbPath, dbDefaulted, o.output
+		if !o.machine {
+			mk.progress = rep.stderr
+		}
 		mk.resolveDelay(o.delayMS != nil, sites)
 		if targets, err = mk.expand(ctx, rep); err != nil || len(targets) == 0 {
 			return err
@@ -430,9 +433,11 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 	}
 
 	run := scrapeRun{name: name, dbPath: dbPath, outDir: outDir, formats: formats, full: full, refresh: refresh,
-		force: force, preserve: !noPreserve, workers: workers, sites: sites, ov: overrides, skipExport: mk != nil}
+		force: force, preserve: !noPreserve, workers: workers, sites: sites, ov: overrides, skipExport: mk != nil,
+		pacers: map[string]*sitePacer{}}
 	if mk != nil {
-		ctx = scraper.WithPacer(ctx, mk.pacer)
+		// The listing used this pacer, so the first creator waits for it too.
+		run.pacers[mk.dir.ID()] = &sitePacer{p: mk.pacer, delay: mk.delay}
 		run.market = &marketRun{res: rep.sum.Marketplace}
 	}
 	return run.all(ctx, st, targets, rep)
@@ -547,6 +552,35 @@ type scrapeRun struct {
 	skipExport bool
 	market     *marketRun // nil unless the run came from a marketplace's main page
 	pos        string     // "[n / total] " before a marketplace target's header
+	// pacers holds each site's schedule across the run's targets; nil gives
+	// every target a fresh one.
+	pacers map[string]*sitePacer
+}
+
+// sitePacer is the schedule one site keeps across a run's targets.
+type sitePacer struct {
+	p     *scraper.Pacer
+	delay time.Duration
+}
+
+// paceSite puts the run's pacer for a site on ctx, so a target's first request
+// waits for the previous target's last on that site; the run's first request
+// to each site goes at once. A target with another delay gets a pacer of its
+// own once the previous one's next slot has come.
+func (r scrapeRun) paceSite(ctx context.Context, siteID string, delay time.Duration) context.Context {
+	if r.pacers == nil {
+		return ctx
+	}
+	sp := r.pacers[siteID]
+	switch {
+	case sp == nil:
+		sp = &sitePacer{p: scraper.NewPacer(delay), delay: delay}
+		r.pacers[siteID] = sp
+	case sp.delay != delay:
+		sp.p.Wait(ctx)
+		sp.p, sp.delay = scraper.NewPacer(delay), delay
+	}
+	return scraper.WithPacer(ctx, sp.p)
 }
 
 // exportsPerTarget is the one place that decides whether a target writes its
@@ -608,6 +642,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	delay := resolveTargetDelay(tgt, sc.ID(), sites)
 	scraper.Debugf(1, "scraper: %s, delay: %v, workers: %d (0 = scraper default)", sc.ID(), delay, workers)
 	noticePacingIsRunWide(ctx, out, delay, workers)
+	ctx = r.paceSite(ctx, sc.ID(), delay)
 
 	lang, err := scraper.ResolveLanguage(sc, resolveTargetLanguage(tgt, sc.ID(), sites))
 	if err != nil {
@@ -630,15 +665,23 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 
 	// marked: an earlier run left the mark, so this one repairs.
 	marked, mErr := st.MarkInFlight(key, time.Now().UTC())
-	if mErr != nil {
+	wrote := mErr == nil
+	if !wrote {
 		scrapeWarn(ctx, errOf(ctx), levelWarn, "in_flight_mark", fmt.Sprintf("warning: could not record the scrape as in flight: %v\n", mErr))
+		// An earlier run's mark still says this studio needs a repair.
+		marked, _ = st.InFlight(key)
 	}
 	// The mark stays only while the store may hold scenes newer than a gap an
 	// early stop would hide. A run that saves nothing, or adds no scene, leaves
-	// it as it found it; a saved walk that missed nothing clears it.
+	// it as it found it; a saved walk that missed nothing clears it. A run that
+	// could not write the mark never clears one.
 	keep := marked
 	defer func() {
 		oc.inFlight = keep
+		if !wrote {
+			oc.inFlight = marked
+			return
+		}
 		if !keep {
 			if mErr := st.ClearInFlight(key); mErr != nil {
 				scrapeWarn(ctx, errOf(ctx), levelWarn, "in_flight_mark", fmt.Sprintf("warning: could not clear the in-flight mark: %v\n", mErr))
@@ -915,8 +958,8 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 	// starts. Without it a pool of N workers each waited `--delay` between its
 	// own requests, so the site saw bursts of N at a time — eight workers at the
 	// 500ms default meant ~16 requests a second, not two.
-	// A marketplace run brings one Pacer for all its creators, so a creator's
-	// first request also waits for the previous creator's last.
+	// `fss scrape` brings one Pacer per site for all its targets, so a
+	// target's first request also waits for the previous target's last.
 	if scraper.PacerFrom(ctx) == nil {
 		ctx = scraper.WithPacer(ctx, scraper.NewPacer(opts.Delay))
 	}
@@ -1012,7 +1055,7 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 	// site does not have) saw everything there was to see, and used to be
 	// demoted to non-authoritative for no reason.
 	return scenes, traversal{incomplete: missing > 0 || ctx.Err() != nil, unseen: lost > 0 || ctx.Err() != nil,
-		stoppedEarly: stoppedEarly, failures: failuresOf(byKind)}, nil
+		stoppedEarly: stoppedEarly, failures: failuresOf(byKind), blocked: missing > 0 && blocked == missing}, nil
 }
 
 // summarizeFailures renders the per-kind error breakdown in a stable order, so

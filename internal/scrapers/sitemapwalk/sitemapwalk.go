@@ -224,6 +224,10 @@ type Walker struct {
 	// Follow decides whether a child file listed in an index is fetched; nil
 	// fetches every one. It sees each child's <loc> as listed.
 	Follow func(loc string) bool
+	// ChildDone, when set, runs after each followed child file was read
+	// without error; an error it returns counts as that file's failure. A
+	// caller uses it to refuse a well-formed file that held nothing it wants.
+	ChildDone func(loc string) error
 
 	requests int
 }
@@ -286,6 +290,12 @@ func (w *Walker) walk(ctx context.Context, u string, depth int, st *walkState) e
 		}
 		st.visited[c] = true
 		err := w.walk(ctx, c, depth+1, st)
+		if err == nil && w.ChildDone != nil {
+			if err = w.ChildDone(c); err != nil {
+				st.childErrs = append(st.childErrs, err)
+				continue
+			}
+		}
 		switch {
 		case err == nil:
 		case st.fnErr != nil:

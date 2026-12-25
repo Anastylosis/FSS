@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,8 +32,9 @@ func mdSlugs(root string, ts []scrapeTarget) []string {
 	return out
 }
 
-// Cut-off creators first (whatever their stamp), then never scraped, then
-// oldest first; listing order within a group; recent ones left out.
+// Cut-off creators first (whatever their stamp), then never scraped and never
+// tried, then never scraped but tried, oldest attempt first, then oldest
+// first; listing order within a group; recent ones left out.
 func TestMarketQueueOrder(t *testing.T) {
 	root := "https://m.example"
 	now := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
@@ -42,8 +44,10 @@ func TestMarketQueueOrder(t *testing.T) {
 		last[root+"/c/"+slug] = at
 	}
 	marked := map[string]bool{root + "/c/e": true, root + "/c/b": true, root + "/c/other": true}
-	due, upToDate, repairs := marketQueue(mdTargets(root, "a", "b", "c", "d", "e", "f", "g", "h", "i"), last, marked, 30*24*time.Hour, now)
-	want := []string{"b", "e", "c", "g", "h", "a", "d", "i"}
+	attempted := map[string]time.Time{root + "/c/g": days(3), root + "/c/j": days(1), root + "/c/k": days(9), root + "/c/b": days(1)}
+	q := queueState{last: last, marked: marked, attempted: attempted}
+	due, upToDate, repairs := marketQueue(mdTargets(root, "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"), q, 30*24*time.Hour, now)
+	want := []string{"b", "e", "c", "k", "g", "j", "h", "a", "d", "i"}
 	if got := mdSlugs(root, due); !reflect.DeepEqual(got, want) {
 		t.Errorf("order = %v, want %v", got, want)
 	}
@@ -265,13 +269,16 @@ func TestMarketplaceBlockBreaker(t *testing.T) {
 		{"trips at 3", map[string]error{"a": err403, "b": err429, "c": err403}, true, []string{"a", "b", "c"}},
 		{"not at 2", map[string]error{"a": err403, "b": err429}, false, []string{"a", "b", "c", "d", "e"}},
 		{"a success resets", map[string]error{"a": err403, "b": err403, "d": err403, "e": err403}, false, []string{"a", "b", "c", "d", "e"}},
-		{"a partial creator resets", map[string]error{"a": err403, "b": err403, "partialc": err403, "d": err403, "e": err403}, false, []string{"a", "b", "partialc", "d", "e"}},
+		// A ban that lets page 1 through and refuses page 2 saves a scene per creator.
+		{"partial creators refused later trip", map[string]error{"partiala": err429, "partialb": err403, "partialc": err429}, true, []string{"partiala", "partialb", "partialc"}},
+		{"a partial creator refused later counts", map[string]error{"a": err403, "b": err403, "partialc": err429}, true, []string{"a", "b", "partialc"}},
+		{"a partial creator with a parse error resets", map[string]error{"a": err403, "b": err403, "partialc": errParse, "d": err403, "e": err403}, false, []string{"a", "b", "partialc", "d", "e"}},
 		{"parse and 404 reset", map[string]error{"a": err403, "b": errParse, "c": err403, "d": err404, "e": err403}, false, []string{"a", "b", "c", "d", "e"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			creators := tc.scraped
 			if tc.trip {
-				creators = []string{"a", "b", "c", "d", "e"}
+				creators = append(slices.Clone(tc.scraped), "d", "e")
 			}
 			s := useMarketplace(t, creators...)
 			s.fail = tc.fail
@@ -409,5 +416,51 @@ func TestMarketplaceStoppedProgressLine(t *testing.T) {
 	r.events = sink.ev
 	if sum := r.summary(t); r.code != ExitInterrupted || sum.Marketplace.Stopped != nil || strings.Contains(r.stderr, "remain") {
 		t.Errorf("exit %d, stopped %+v, stderr:\n%s", r.code, sum.Marketplace.Stopped, r.stderr)
+	}
+}
+
+// A creator that always fails is never stamped. It must not hold the head of
+// the queue: creators never tried come first, then the failed ones, oldest
+// attempt first.
+func TestMarketplaceFailingCreatorsDoNotHoldTheQueue(t *testing.T) {
+	s := useMarketplace(t, "a", "b", "c", "d", "e", "f", "g")
+	s.fail = map[string]error{"a": err403, "c": err403, "e": err403}
+	dir := t.TempDir()
+	mdRun(t, s, dir, true, "", mdJSON)
+	if !reflect.DeepEqual(s.order, []string{"a", "b", "c", "d", "e", "f", "g"}) {
+		t.Fatalf("run 1 scraped %v", s.order)
+	}
+
+	s.creators = append(s.creators, "h", "i")
+	s.order = nil
+	mdRun(t, s, dir, true, "", func(o *scrapeOpts) { mdJSON(o); n := 2; o.limit = &n })
+	if !reflect.DeepEqual(s.order, []string{"h", "i"}) {
+		t.Errorf("run 2 scraped %v, want the new creators before the failing ones", s.order)
+	}
+
+	s.creators = append(s.creators, "j")
+	s.order = nil
+	mdRun(t, s, dir, true, "", mdJSON)
+	if !reflect.DeepEqual(s.order, []string{"j", "a", "c", "e"}) {
+		t.Errorf("run 3 scraped %v, want j, then the failing ones oldest attempt first", s.order)
+	}
+}
+
+// --limit with creators that always fail still makes progress.
+func TestMarketplaceLimitPastFailingCreators(t *testing.T) {
+	s := useMarketplace(t, "x", "y", "z", "w")
+	s.fail = map[string]error{"x": err403, "y": err404}
+	dir := t.TempDir()
+	limit := func(o *scrapeOpts) { mdJSON(o); n := 2; o.limit = &n }
+	mdRun(t, s, dir, true, "", limit)
+	s.order = nil
+	mdRun(t, s, dir, true, "", limit)
+	if !reflect.DeepEqual(s.order, []string{"z", "w"}) {
+		t.Errorf("run 2 scraped %v, want the two never tried", s.order)
+	}
+	s.order = nil
+	mdRun(t, s, dir, true, "", limit)
+	if !reflect.DeepEqual(s.order, []string{"x", "y"}) {
+		t.Errorf("run 3 scraped %v, want the failing ones again", s.order)
 	}
 }

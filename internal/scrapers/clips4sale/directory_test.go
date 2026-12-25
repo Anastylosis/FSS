@@ -307,3 +307,37 @@ func TestListCreatorsRecoversFromAPanic(t *testing.T) {
 		t.Errorf("got %v and %v, want exactly one error", urls, errs)
 	}
 }
+
+// An empty clip or studio file is a file the site lost: the list is
+// incomplete. A clip file naming only studios already seen is not empty.
+func TestListCreatorsReportsAnEmptySitemapFile(t *testing.T) {
+	for _, empty := range []string{"/sitemap_clips2.xml", "/sitemap_studios1.xml"} {
+		t.Run(empty, func(t *testing.T) {
+			bodies := map[string]string{
+				"/sitemap.xml":          clipsFirstIndex,
+				"/sitemap_clips1.xml":   `<urlset>` + clipEntry("500", "35000001") + `</urlset>`,
+				"/sitemap_clips2.xml":   `<urlset>` + clipEntry("500", "35000002") + clipEntry("79", "35000003") + `</urlset>`,
+				"/sitemap_studios1.xml": `<urlset>` + studioEntry("79", "silvercherrys") + `</urlset>`,
+			}
+			bodies[empty] = `<urlset/>`
+			srv, _ := creatorSite(t, bodies)
+			s := New()
+			s.siteBase = srv.URL
+			_, errs := collectCreators(context.Background(), t, s)
+			if len(errs) != 1 || !strings.Contains(errs[0].Error(), "creator list incomplete") || !strings.Contains(errs[0].Error(), empty) {
+				t.Errorf("errs = %v, want one naming the empty file", errs)
+			}
+		})
+	}
+	srv, _ := creatorSite(t, map[string]string{
+		"/sitemap.xml":          clipsFirstIndex,
+		"/sitemap_clips1.xml":   `<urlset>` + clipEntry("79", "35000001") + `</urlset>`,
+		"/sitemap_clips2.xml":   `<urlset>` + clipEntry("79", "35000002") + `</urlset>`,
+		"/sitemap_studios1.xml": `<urlset>` + studioEntry("79", "silvercherrys") + `</urlset>`,
+	})
+	s := New()
+	s.siteBase = srv.URL
+	if urls, errs := collectCreators(context.Background(), t, s); len(errs) != 0 || len(urls) != 1 {
+		t.Errorf("clip files naming only known studios: got %v and %v", urls, errs)
+	}
+}

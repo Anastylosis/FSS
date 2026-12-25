@@ -110,6 +110,20 @@ func (s *Scraper) PreferredStudioURL(studioURL string) string {
 	return "https://yourvids.com/creators/" + slug
 }
 
+// StudioIdentity names the creator behind any URL MatchesURL accepts by the
+// slug, so the /creators/ and bare-slug forms, with or without www., compare
+// equal. The slug's case is kept: every slug the site lists is lower case and
+// nothing shows it folds case. It is not a storage key.
+func (s *Scraper) StudioIdentity(u string) string {
+	if !s.MatchesURL(u) {
+		return ""
+	}
+	if slug := creatorSlug(u); slug != "" {
+		return "yourvids/" + slug
+	}
+	return ""
+}
+
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	slug := creatorSlug(studioURL)
 	if slug == "" {

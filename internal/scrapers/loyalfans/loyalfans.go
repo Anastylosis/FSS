@@ -121,6 +121,9 @@ func slugFromURL(u string) string {
 func (s *Scraper) run(ctx context.Context, studioURL, slug string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
+	if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+		return
+	}
 	cookies, err := s.initSession(ctx)
 	if err != nil {
 		send(ctx, out, scraper.Error(fmt.Errorf("loyalfans session: %w", err)))
@@ -148,6 +151,9 @@ func (s *Scraper) run(ctx context.Context, studioURL, slug string, opts scraper.
 	duplicates := 0
 
 	for {
+		if !scraper.Pace(ctx, opts.Delay) {
+			return
+		}
 		results, nextToken, err := s.fetchPage(ctx, slug, pageToken, cookies)
 		if err != nil {
 			send(ctx, out, scraper.Error(err))
@@ -176,10 +182,6 @@ func (s *Scraper) run(ctx context.Context, studioURL, slug string, opts scraper.
 			break
 		}
 		pageToken = nextToken
-
-		if !scraper.Pace(ctx, opts.Delay) {
-			return
-		}
 	}
 }
 

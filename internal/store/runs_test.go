@@ -243,3 +243,35 @@ func TestRunLogLineFormat(t *testing.T) {
 		t.Errorf("line:\n got %s\nwant %s", data, want)
 	}
 }
+
+// LastRunStarts reads each studio's latest run that did not end with the
+// skipped status, in one query, keyed by stored studio URL.
+func TestSQLiteLastRunStarts(t *testing.T) {
+	s := newTestDB(t)
+	at := func(m int) time.Time { return time.Date(2026, 12, 1, 0, m, 0, 0, time.UTC) }
+	for _, r := range []struct {
+		url    string
+		min    int
+		status string
+	}{
+		{"https://a.example/s", 1, "failed"},
+		{"https://a.example/s", 5, "failed"},
+		{"https://b.example/s", 2, "failed"},
+		{"https://b.example/s", 9, "interrupted"},
+		{"https://c.example/s", 3, "interrupted"},
+	} {
+		run := sampleRun(0)
+		run.StartedAt, run.Status = at(r.min), r.status
+		if err := s.RecordRun(KeyFor(r.url), run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.LastRunStarts("interrupted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]time.Time{"https://a.example/s": at(5), "https://b.example/s": at(2)}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

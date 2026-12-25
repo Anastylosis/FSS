@@ -626,3 +626,40 @@ func TestDoctorListsInterruptedScrapes(t *testing.T) {
 	doctorCore(ctx, c, doctorOpts{w: &text})
 	checkGolden(t, "doctor_interrupted.text.golden", scrubRunLog(sectionText(text.String(), "Scrape history:"), dir))
 }
+
+// markFails is a store whose in-flight mark write fails.
+type markFails struct{ store.Store }
+
+func (markFails) MarkInFlight(store.StudioKey, time.Time) (bool, error) {
+	return false, errors.New("disk full")
+}
+
+// A failed mark write never clears a mark an earlier run left: the run reads
+// the mark instead, repairs, and leaves the mark for a run that can write.
+func TestInFlight_failedMarkWriteKeepsTheEarlierMark(t *testing.T) {
+	db, err := store.NewSQLite(filepath.Join(t.TempDir(), "fss.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	url := ifPrefix + "ok/markfail"
+	key := store.KeyFor(url)
+	if err := db.Save(key, []models.Scene{{ID: "a", SiteID: "inflight", StudioURL: url, Title: "t a", URL: url + "/a", ScrapedAt: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.MarkInFlight(key, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	ifSc.reset("b", "a")
+	ctx := context.Background()
+	r := scrapeRun{dbPath: "x", workers: 1, preserve: true, skipExport: true}
+	if err := r.one(ctx, markFails{db}, scrapeTarget{url: url}, &targetOutcome{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if k := ifSc.known(); len(k) != 1 || k[0] != 0 {
+		t.Errorf("known lookups = %v, want none: the studio was marked, so the run repairs", k)
+	}
+	if ok, err := db.InFlight(key); err != nil || !ok {
+		t.Errorf("mark = %v, %v; want the earlier run's mark kept", ok, err)
+	}
+}

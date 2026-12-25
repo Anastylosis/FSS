@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -41,5 +44,34 @@ func TestMarketplaceAdoptsTheStoredSpelling(t *testing.T) {
 			t.Fatalf("%s: %v %d %v", root, due, upToDate, err)
 		}
 		t.Logf("%s: %s, %s", root, due[0].url, due[1].url)
+	}
+}
+
+// The marketplace's own preferred-URL lookup gives what the registry scan
+// gives, for every creator each directory's fixture lists.
+func TestMarketplacePreferredURLMatchesTheRegistry(t *testing.T) {
+	for _, s := range scraper.All() {
+		dir, ok := s.(scraper.CreatorDirectory)
+		if !ok || dir.ID() == mdSc.ID() {
+			continue
+		}
+		t.Run(dir.ID(), func(t *testing.T) {
+			httpx.ReplayFixtures(t, filepath.Join("..", "internal", "scrapers", dir.ID(), "testdata", "directory"))
+			m := &marketplace{root: "https://x.test", dir: dir}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			urls, _, err := m.listCreators(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, u := range urls {
+				for _, v := range []string{u, strings.Replace(u, "/creators/", "/", 1)} {
+					v = normalizeInputURL(v)
+					if got, want := m.preferredURL(v), scraper.PreferredStudioURL(v); got != want {
+						t.Errorf("preferredURL(%q) = %q, registry says %q", v, got, want)
+					}
+				}
+			}
+		})
 	}
 }

@@ -344,7 +344,16 @@ example (`internal/scrapers/yourvids/directory.go`).
   request, and returns a failed child file as an error after the walk instead of stopping.
   Follow only the child files that list creators, and prefer the sitemap index over a
   hard-coded file name when the site splits large lists into numbered files.
-- **Zero creators is an error**, never an empty list.
+- **Zero creators is an error**, never an empty list, and so is a followed child file that
+  parses but yields no creator entry (`Walker.ChildDone`): a file the site lost must not read
+  as a shorter list. Count entries read, not new creators.
+- **Implement `StudioIdentity(url) string`**, keyed on what is stable (an ID, or the slug
+  when there is none), so a studio stored under another spelling is not scraped into a second
+  row; `TestDirectoryStudioIdentity` requires it.
+- **Every request of a creator's scrape takes one pacer slot**, the first one included
+  (`PacerFrom(ctx)` before the first request, `scraper.Pace` after): a marketplace run hands
+  the same pacer from one creator to the next. Each package pins it with
+  `testutil.AssertOneSlotPerRequest`.
 - **Add a replay fixture at `<id>/testdata/directory/`**, trimmed from real responses.
   `TestDirectoryEmitsURLsItsScraperAccepts` (in `internal/scrapers/all`) fails for a
   directory without one, and checks every URL it yields against the scraper's own

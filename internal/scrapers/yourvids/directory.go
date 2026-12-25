@@ -56,7 +56,7 @@ func (s *Scraper) listCreators(ctx context.Context, opts scraper.DirectoryOpts, 
 		return
 	}
 	indexURL := s.apiBase + "/sitemap.xml"
-	var files int
+	var files, inFile int
 	w := &sitemapwalk.Walker{
 		Client:  s.client,
 		Headers: httpx.BrowserHeaders(httpx.UserAgentFirefox),
@@ -69,6 +69,14 @@ func (s *Scraper) listCreators(ctx context.Context, opts scraper.DirectoryOpts, 
 			files++
 			return true
 		},
+		ChildDone: func(loc string) error {
+			n := inFile
+			inFile = 0
+			if n == 0 {
+				return emptyFile(loc)
+			}
+			return nil
+		},
 	}
 	seen := map[string]bool{}
 	var skipped int
@@ -78,6 +86,7 @@ func (s *Scraper) listCreators(ctx context.Context, opts scraper.DirectoryOpts, 
 			skipped++
 			return nil
 		}
+		inFile++
 		if seen[creatorURL] {
 			return nil
 		}
@@ -113,6 +122,12 @@ func creatorFromLoc(loc, host string) string {
 		return ""
 	}
 	return "https://yourvids.com/creators/" + m[1]
+}
+
+// emptyFile is the error for a well-formed sitemap file that held no creator:
+// a site losing a file must not read as a shorter list.
+func emptyFile(loc string) error {
+	return scraper.ParseError(loc, errors.New("sitemap file lists no creator"))
 }
 
 func sameHost(a, b string) bool {

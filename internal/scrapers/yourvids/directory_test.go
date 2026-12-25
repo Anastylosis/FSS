@@ -225,3 +225,22 @@ func TestRootURLForms(t *testing.T) {
 		t.Errorf("SuggestedDelay = %v", s.SuggestedDelay())
 	}
 }
+
+// A creator file that parses but lists nobody is a file the site lost, not a
+// file of no creators: the list is incomplete.
+func TestListCreatorsReportsAnEmptyCreatorFile(t *testing.T) {
+	srv, _ := creatorSite(t, map[string]string{
+		"/sitemap.xml":            twoFileIndex,
+		"/sitemap-creators.xml":   `<urlset><url><loc>{base}/creators/cattie</loc></url></urlset>`,
+		"/sitemap-creators-1.xml": `<urlset/>`,
+	})
+	s := New()
+	s.apiBase = srv.URL
+	urls, errs := collectCreators(t, s)
+	if !slices.Equal(urls, []string{"https://yourvids.com/creators/cattie"}) {
+		t.Errorf("urls = %v", urls)
+	}
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "incomplete") || !strings.Contains(errs[0].Error(), "sitemap-creators-1.xml") {
+		t.Errorf("errs = %v, want one naming the empty file", errs)
+	}
+}

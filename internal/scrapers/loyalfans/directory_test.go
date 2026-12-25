@@ -249,3 +249,22 @@ func TestListCreatorsRecoversFromAPanic(t *testing.T) {
 		t.Errorf("got %v and %v, want exactly one error", urls, errs)
 	}
 }
+
+// A model file that parses but lists no creator is a file the site lost: the
+// list is incomplete.
+func TestListCreatorsReportsAnEmptyModelFile(t *testing.T) {
+	srv, _ := creatorSite(t, map[string]string{
+		"/sitemap/sitemap-index.xml": twoFileIndex,
+		mf1:                          `<urlset>` + model("{base}", "bettie_bondage") + `</urlset>`,
+		mf2:                          `<urlset/>`,
+	})
+	s := New()
+	s.base = srv.URL
+	urls, errs := collectCreators(t, s)
+	if !slices.Equal(urls, []string{"https://www.loyalfans.com/bettie_bondage"}) {
+		t.Errorf("urls = %v", urls)
+	}
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "creator list incomplete") || !strings.Contains(errs[0].Error(), mf2) {
+		t.Errorf("errs = %v, want one naming the empty file", errs)
+	}
+}

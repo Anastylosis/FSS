@@ -31,6 +31,7 @@ type Scraper struct {
 	tsBase     string
 	collection string
 	perPage    int
+	delay      time.Duration // spaces redirect hops when ctx carries no pacer
 }
 
 func New() *Scraper {
@@ -66,13 +67,34 @@ func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
 }
 
+// StudioIdentity names the store behind any URL MatchesURL accepts by its
+// member ID, so a renamed username, the www. host and zero padding compare
+// equal. It is not a storage key: stored URLs keep the spelling they were
+// saved under.
+func (s *Scraper) StudioIdentity(u string) string {
+	if !s.MatchesURL(u) {
+		return ""
+	}
+	m := storeRe.FindStringSubmatch(u)
+	if m == nil {
+		return ""
+	}
+	id := strings.TrimLeft(m[1], "0")
+	if id == "" {
+		id = "0"
+	}
+	return "iwantclips/store/" + id
+}
+
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	memberID, _, err := storeParams(studioURL)
 	if err != nil {
 		return nil, err
 	}
+	rs := *s
+	rs.delay = opts.Delay
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, memberID, opts, out)
+	go rs.run(ctx, studioURL, memberID, opts, out)
 	return out, nil
 }
 
@@ -106,8 +128,14 @@ func (s *Scraper) run(ctx context.Context, studioURL, memberID string, opts scra
 			// Typesense keys are ephemeral — refresh once on 401 and retry.
 			var se *httpx.StatusError
 			if errors.As(err, &se) && se.StatusCode == http.StatusUnauthorized {
+				if !scraper.Pace(ctx, opts.Delay) {
+					return scraper.PageResult{}, ctx.Err()
+				}
 				apiKey, tsBase, err = s.fetchAPIKey(ctx, studioURL)
 				if err == nil {
+					if !scraper.Pace(ctx, opts.Delay) {
+						return scraper.PageResult{}, ctx.Err()
+					}
 					docs, total, err = s.fetchPage(ctx, apiKey, tsBase, memberID, page)
 				} else {
 					err = fmt.Errorf("refreshing api key: %w", err)
@@ -140,11 +168,43 @@ var apiKeyRe = lazyre.New(`apiKey:\s*'([^']+)'`)
 var tsHostRe = lazyre.New(`host:\s*'([^']+)'`)
 var tsProtoRe = lazyre.New(`protocol:\s*'([^']+)'`)
 
+// maxRedirects bounds the hops getStore follows, as net/http's default does.
+const maxRedirects = 10
+
+// getStore requests a store page and follows its redirects itself (a www.
+// URL answers 301 to the bare host), so each hop takes a pacer slot of its
+// own outside the client's timeout.
+func (s *Scraper) getStore(ctx context.Context, u string) (*http.Response, error) {
+	c := *s.client
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	cur, err := url.Parse(u)
+	if err != nil {
+		return nil, err
+	}
+	for hop := 0; ; hop++ {
+		resp, err := httpx.Do(ctx, &c, httpx.Request{URL: cur.String(), Headers: iwcDefaultHeaders()})
+		if err != nil {
+			return nil, err
+		}
+		loc := resp.Header.Get("Location")
+		if resp.StatusCode < 300 || resp.StatusCode > 399 || loc == "" {
+			return resp, nil
+		}
+		_ = resp.Body.Close()
+		if hop == maxRedirects {
+			return nil, fmt.Errorf("%s: stopped after %d redirects", u, maxRedirects)
+		}
+		if cur, err = cur.Parse(loc); err != nil {
+			return nil, fmt.Errorf("%s: redirect to %q: %w", u, loc, err)
+		}
+		if !scraper.Pace(ctx, s.delay) {
+			return nil, ctx.Err()
+		}
+	}
+}
+
 func (s *Scraper) fetchAPIKey(ctx context.Context, studioURL string) (apiKey, tsBase string, err error) {
-	resp, err := httpx.Do(ctx, s.client, httpx.Request{
-		URL:     studioURL,
-		Headers: iwcDefaultHeaders(),
-	})
+	resp, err := s.getStore(ctx, studioURL)
 	if err != nil {
 		return "", "", err
 	}

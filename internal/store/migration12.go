@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // migration12 adds the run history. See docs/storage.md.
@@ -107,6 +108,31 @@ func (s *SQLite) Runs() ([]RunRecord, error) {
 // StudioRuns returns one studio's run history, oldest first.
 func (s *SQLite) StudioRuns(key StudioKey) ([]RunRecord, error) {
 	return s.queryRuns(`WHERE studio_url = ?`, key.url)
+}
+
+// LastRunStarts returns when each studio's latest run whose status is not
+// skipStatus started, keyed by stored studio URL, in one query: a whole
+// marketplace's queue is ordered by it without reading every run.
+func (s *SQLite) LastRunStarts(skipStatus string) (map[string]time.Time, error) {
+	rows, err := s.db.Query(`SELECT r.studio_url, r.started_at FROM scrape_runs r
+		JOIN (SELECT MAX(id) AS id FROM scrape_runs WHERE status <> ? GROUP BY studio_url) l ON r.id = l.id`, skipStatus)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var u, started string
+		if err := rows.Scan(&u, &started); err != nil {
+			return nil, err
+		}
+		t, err := parseStr(started)
+		if err != nil {
+			return nil, fmt.Errorf("parsing started_at: %w", err)
+		}
+		out[u] = t
+	}
+	return out, rows.Err()
 }
 
 func (s *SQLite) queryRuns(where string, args ...any) ([]RunRecord, error) {

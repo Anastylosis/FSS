@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"sort"
@@ -65,7 +66,8 @@ type discoverOpts struct {
 	db         *string
 	delayMS    *int
 	siteDelays []string
-	machine    bool // --format json: also counts what is due, since the warning shows it
+	machine    bool      // --format json: also counts what is due, since the warning shows it
+	progress   io.Writer // where a listing in progress says so; nil for none
 }
 
 // discoverResult carries the numbers of the scrape warning; field names match
@@ -142,7 +144,7 @@ func discoverCore(ctx context.Context, c *config.Config, o discoverOpts) (discov
 	if needDB && o.db != nil && *o.db == "" {
 		return res, withCode(codeInvalidArgs, errors.New(`--db="" names no database; a marketplace's due creators are read from one`))
 	}
-	m := &marketplace{root: root, dir: dir, window: defaultMarketWindow}
+	m := &marketplace{root: root, dir: dir, window: defaultMarketWindow, progress: o.progress}
 	if o.stale != "" {
 		if m.window, err = parseStaleDuration(o.stale); err != nil {
 			return res, withCode(codeInvalidArgs, err)
@@ -198,6 +200,9 @@ func runDiscover(cmd *cobra.Command, args []string) error {
 	ctx, stop := signal.NotifyContext(cmdContext(cmd), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	o := discoverOptsFrom(cmd, args)
+	if !o.machine {
+		o.progress = cmd.ErrOrStderr()
+	}
 	res, err := discoverCore(ctx, cfg, o)
 	if o.machine {
 		if err != nil {

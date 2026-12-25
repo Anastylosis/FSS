@@ -242,3 +242,22 @@ func TestListCreatorsRecoversFromAPanic(t *testing.T) {
 		t.Errorf("got %v and %v, want exactly one error", urls, errs)
 	}
 }
+
+// A profile file that parses but lists no creator is a file the site lost:
+// the list is incomplete.
+func TestListCreatorsReportsAnEmptyProfileFile(t *testing.T) {
+	srv, _ := creatorSite(t, map[string]string{
+		"/sitemaps/sitemap.xml": twoFileIndex,
+		pf1:                     `<urlset>` + profile("{base}", "18", "velvet-skye") + `</urlset>`,
+		pf2:                     `<urlset></urlset>`,
+	})
+	s := New()
+	s.siteBase = srv.URL
+	urls, errs := collectCreators(t, s)
+	if !slices.Equal(urls, []string{"https://www.manyvids.com/Profile/18/velvet-skye/Store/Videos"}) {
+		t.Errorf("urls = %v", urls)
+	}
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "creator list incomplete") || !strings.Contains(errs[0].Error(), "2.xml") {
+		t.Errorf("errs = %v, want one naming the empty file", errs)
+	}
+}

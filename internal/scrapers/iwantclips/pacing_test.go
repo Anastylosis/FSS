@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -74,4 +75,53 @@ func TestStorePageRequestTakesAPacerSlot(t *testing.T) {
 	for range ch {
 	}
 	log.check(t, start, delay, 2)
+}
+
+// Every request, the key refresh after a 401 and the redirect a www. store
+// URL gets included, takes a slot of the run's pacer, so a marketplace run's
+// creators never go out back to back.
+func TestEveryRequestTakesAPacerSlot(t *testing.T) {
+	var hits testutil.RequestCounter
+	var mu sync.Mutex
+	searches := 0
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Hit()
+		// Stands in for www.iwantclips.com, which answers 301 to the bare host.
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/www"); ok {
+			http.Redirect(w, r, rest, http.StatusMovedPermanently)
+			return
+		}
+		if strings.Contains(r.URL.Path, "/collections/") {
+			mu.Lock()
+			searches++
+			n := searches
+			mu.Unlock()
+			if n == 2 {
+				http.Error(w, "expired", http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(makeTSResponse([]iwcDoc{testDoc("101", 1700002000)}, 1))
+			return
+		}
+		_, _ = w.Write(storeHTML(ts.URL))
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), siteBase: ts.URL, collection: defaultCollection, perPage: 2}
+	testutil.AssertOneSlotPerRequest(t, 150*time.Millisecond, &hits, func(ctx context.Context) {
+		for _, u := range []string{ts.URL + "/store/1/one", ts.URL + "/store/2/two", ts.URL + "/www/store/3/three"} {
+			ch, err := s.ListScenes(ctx, u, scraper.ListOpts{Delay: 150 * time.Millisecond})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if errs := testutil.Drain(ch); len(errs) > 0 {
+				t.Fatal(errs)
+			}
+		}
+	})
+	if hits.Count() != 9 {
+		t.Errorf("requests = %d, want 9 (the second creator refreshes its key once, the third is redirected)", hits.Count())
+	}
 }

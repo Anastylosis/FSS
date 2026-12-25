@@ -10,11 +10,13 @@ Done: 1 scenes saved (<N>s elapsed).
 Done: 1 scenes saved (<N>s elapsed).
   fill rates of 1 fresh: title 100%, date 0%, performers 0%, tags 0%, duration 0%, thumbnail 0%, description 0%, price 0%
 --- stderr ---
+Listing the creators of http://<HOST> ...
 
 [warn] http://<HOST> is the whole mktdir marketplace, not one studio.
        creators found:   3 (3 to scrape, 0 already up to date); --limit 2 scrapes the first 2
        suggested delay:  2000 ms between requests (yours: 2000 ms, set with --delay; the run will use 2000 ms)
        estimated time:   at least 4s, realistically several times that
+                         (a floor of one request per creator; more on some sites)
        storage:          the SQLite database at <DIRA>/t.db, not JSON files.
                          JSON / CSV files can be written from it at any time:
                              fss export --db=<DIRA>/t.db -o json,csv --out-dir <dir>
