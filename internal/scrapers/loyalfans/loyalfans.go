@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -50,10 +51,49 @@ func (s *Scraper) Patterns() []string {
 // most likely to paste, so it is matched alongside the bare profile. Without
 // the explicit /store branch slugFromURL's last-segment fallback would return
 // "store" and scrape a creator that does not exist.
-var matchRe = lazyre.New(`^https?://(?:www\.)?loyalfans\.com/([a-zA-Z0-9_-]+)(?:/store)?/?$`)
+//
+// A slug may hold interior dots and non-ASCII letters (big.booty_drika,
+// carmenmaría). The bare namespace also holds the site's own paths, so names
+// robots.txt and the sitemap index show to be the site's, and file-like names,
+// are refused.
+var matchRe = lazyre.New(`^https?://(?:www\.)?loyalfans\.com/([\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*)(?:/store)?/?$`)
+
+// reservedPaths are top-level paths the site uses itself (robots.txt and the
+// sitemap index, 2026-12-08).
+var reservedPaths = map[string]bool{"api": true, "search": true, "sitemap": true, "blog": true}
+
+// fileExts are extensions that make a top-level name a file, not a creator.
+var fileExts = map[string]bool{
+	"txt": true, "xml": true, "json": true, "js": true, "css": true, "map": true, "ico": true,
+	"png": true, "jpg": true, "jpeg": true, "gif": true, "svg": true, "webp": true,
+	"html": true, "htm": true, "php": true, "webmanifest": true, "gz": true,
+}
 
 func (s *Scraper) MatchesURL(u string) bool {
-	return matchRe.MatchString(u)
+	m := matchRe.FindStringSubmatch(u)
+	return m != nil && !reservedSlug(m[1])
+}
+
+func reservedSlug(slug string) bool {
+	lower := strings.ToLower(slug)
+	if reservedPaths[lower] {
+		return true
+	}
+	if i := strings.LastIndexByte(lower, '.'); i >= 0 && fileExts[lower[i+1:]] {
+		return true
+	}
+	return false
+}
+
+// StudioIdentity names the creator behind any URL MatchesURL accepts, so the
+// profile and store spellings, with or without www, compare equal. The slug's
+// case is kept: the listing matches the owner slug exactly. It is not a
+// storage key: stored URLs keep the spelling they were saved under.
+func (s *Scraper) StudioIdentity(u string) string {
+	if !s.MatchesURL(u) {
+		return ""
+	}
+	return "loyalfans/" + slugFromURL(u)
 }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
@@ -223,7 +263,7 @@ func (s *Scraper) fetchPage(ctx context.Context, slug, pageToken string, cookies
 	headers["Accept"] = "application/json"
 	headers["Content-Type"] = "application/json"
 	headers["Origin"] = s.base
-	headers["Referer"] = s.base + "/" + slug
+	headers["Referer"] = s.base + "/" + url.PathEscape(slug)
 	if len(cookies) > 0 {
 		headers["Cookie"] = cookieHeader(cookies)
 	}

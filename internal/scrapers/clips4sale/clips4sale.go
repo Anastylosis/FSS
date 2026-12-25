@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -55,27 +56,44 @@ func (s *Scraper) ID() string { return "clips4sale" }
 func (s *Scraper) Patterns() []string {
 	return []string{
 		"clips4sale.com/studio/{studioId}/{studioSlug}",
+		"clips4sale.com/studio/{studioId}",
 	}
 }
 
-// studioRe matches studio URLs but not individual clip URLs. Studio slugs
-// start with a letter; clip IDs are purely numeric. The slug is optional: the
-// site publishes bare /studio/{id} links and redirects them to the slugged form.
-var studioRe = lazyre.New(`^https?://(?:www\.)?clips4sale\.com/studio/(\d+)(?:/([a-zA-Z][^/?]*)|/?(?:$|\?))`)
+// studioRe matches studio URLs. A clip URL is /studio/{id}/{clipId}/{slug}, so
+// an all-digit second segment is a clip ID and studioParams rejects it; any
+// other second segment is a studio slug, which may start with a digit or "-".
+// The slug is optional: the site publishes bare /studio/{id} links and
+// redirects them to the slugged form.
+var studioRe = lazyre.New(`^https?://(?:www\.)?clips4sale\.com/studio/(\d+)(?:/([^/?#]+)(?:[/?#]|$)|/?(?:$|[?#]))`)
+
+// Paths the site redirects to; the studio ID decides whether it is the same studio.
+var (
+	studioPathRe = lazyre.New(`^/studio/(\d+)/([^/?#]+)`)
+	// A closed studio, and a studio with no clips, redirect to a category page.
+	categoryPathRe = lazyre.New(`^/(?:[a-z]{2}/)?clips/category/`)
+)
 
 func (s *Scraper) MatchesURL(u string) bool {
-	return studioRe.MatchString(u)
+	_, _, err := studioParams(u)
+	return err == nil
+}
+
+// StudioIdentity names the studio behind any URL MatchesURL accepts, so the
+// slugged, bare, renamed and www-less spellings of one studio compare equal.
+// It is not a storage key: stored URLs keep the spelling they were saved under.
+func (s *Scraper) StudioIdentity(u string) string {
+	id, _, err := studioParams(u)
+	if err != nil {
+		return ""
+	}
+	return "clips4sale/studio/" + id
 }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	sid, slug, err := studioParams(studioURL)
 	if err != nil {
 		return nil, err
-	}
-	if slug == "" {
-		if slug, err = s.resolveSlug(ctx, sid); err != nil {
-			return nil, err
-		}
 	}
 	out := make(chan scraper.SceneResult)
 	go s.run(ctx, studioURL, sid, slug, opts, out)
@@ -92,6 +110,29 @@ func (s *Scraper) run(ctx context.Context, studioURL, sid, slug string, opts scr
 	defer close(out)
 	now := time.Now().UTC()
 
+	if slug == "" {
+		if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+			return
+		}
+		var err error
+		slug, err = s.resolveSlug(ctx, sid)
+		if errors.Is(err, errNoListing) {
+			scraper.Debugf(1, "clips4sale: studio %s redirects to a category page: closed or no clips", sid)
+			return
+		}
+		if err != nil {
+			select {
+			case out <- scraper.Error(err):
+			case <-ctx.Done():
+			}
+			return
+		}
+		// Paginate spaces page 1 itself only when a pacer is on the context.
+		if scraper.PacerFrom(ctx) == nil && !scraper.Pace(ctx, opts.Delay) {
+			return
+		}
+	}
+
 	// C4S uses recommended sort, not date order, so KnownIDs early-stop
 	// cannot be used. Clear KnownIDs so Paginate never triggers it.
 	paginateOpts := opts
@@ -99,10 +140,27 @@ func (s *Scraper) run(ctx context.Context, studioURL, sid, slug string, opts scr
 	paginateOpts.KnownScenes = nil
 
 	scraper.Paginate(ctx, paginateOpts, "clips4sale", out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		clips, clipsCount, err := s.fetchPage(ctx, sid, slug, page)
+		lp, err := s.fetchPage(ctx, sid, slug, page)
 		if err != nil {
 			return scraper.PageResult{}, err
 		}
+		if lp.slug != "" && lp.slug != slug {
+			// A stale slug is redirected to the bare studio page, dropping the
+			// listing path, so the page is asked again under the new slug.
+			scraper.Debugf(1, "clips4sale: studio %s moved from %q to %q", sid, slug, lp.slug)
+			slug = lp.slug
+			if !scraper.Pace(ctx, opts.Delay) {
+				return scraper.PageResult{}, ctx.Err()
+			}
+			if lp, err = s.fetchPage(ctx, sid, slug, page); err != nil {
+				return scraper.PageResult{}, err
+			}
+		}
+		if lp.noListing {
+			scraper.Debugf(1, "clips4sale: studio %s redirects to a category page: closed or no clips", sid)
+			return scraper.PageResult{Done: true}, nil
+		}
+		clips, clipsCount := lp.clips, lp.count
 
 		var scenes []models.Scene
 		for _, clip := range clips {
@@ -124,7 +182,16 @@ func (s *Scraper) run(ctx context.Context, studioURL, sid, slug string, opts scr
 
 // ---- page fetch ----
 
-func (s *Scraper) fetchPage(ctx context.Context, studioID, slug string, page int) ([]c4sClip, int, error) {
+// listingPage is one listing page, or the news that page 1 redirected to a
+// category page (noListing). slug is the one the site answered under.
+type listingPage struct {
+	clips     []c4sClip
+	count     int
+	slug      string
+	noListing bool
+}
+
+func (s *Scraper) fetchPage(ctx context.Context, studioID, slug string, page int) (listingPage, error) {
 	u := fmt.Sprintf(
 		"%s/studio/%s/%s/Cat0-AllCategories/Page%d/C4SSort-recommended/Limit%d/?onlyClips=true",
 		s.siteBase, studioID, slug, page, s.pageLimit,
@@ -134,16 +201,45 @@ func (s *Scraper) fetchPage(ctx context.Context, studioID, slug string, page int
 		Headers: httpx.BrowserHeaders(httpx.UserAgentChrome),
 	})
 	if err != nil {
-		return nil, 0, err
+		return listingPage{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := httpx.ReadBody(resp.Body)
-	if err != nil {
-		return nil, 0, fmt.Errorf("reading response: %w", err)
+	landed := finalPath(resp)
+	if page == 1 && categoryPathRe.MatchString(landed) {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		return listingPage{noListing: true}, nil
+	}
+	var lp listingPage
+	if m := studioPathRe.FindStringSubmatch(landed); m != nil && m[1] == studioID {
+		lp.slug = m[2]
 	}
 
-	return extractClips(body)
+	body, err := httpx.ReadBody(resp.Body)
+	if err != nil {
+		return listingPage{}, fmt.Errorf("reading response: %w", err)
+	}
+	lp.clips, lp.count, err = extractClips(body)
+	if err != nil {
+		return listingPage{}, scraper.ParseError(u, err)
+	}
+	return lp, nil
+}
+
+// finalPath is the escaped path a response was served from after redirects,
+// or "" when a redirect left the host first asked.
+func finalPath(resp *http.Response) string {
+	if resp.Request == nil || resp.Request.URL == nil {
+		return ""
+	}
+	first := resp.Request
+	for first.Response != nil && first.Response.Request != nil {
+		first = first.Response.Request
+	}
+	if !strings.EqualFold(first.URL.Hostname(), resp.Request.URL.Hostname()) {
+		return ""
+	}
+	return resp.Request.URL.EscapedPath()
 }
 
 // extractClips finds window.__remixContext in page HTML and returns the clips
@@ -252,11 +348,16 @@ func toScene(studioURL, siteBase string, clip c4sClip, now time.Time) (models.Sc
 
 // ---- helpers ----
 
+// errNoListing is the site's answer for a closed studio or one with no clips:
+// a redirect to a category page.
+var errNoListing = errors.New("studio redirects to a category page")
+
 // resolveSlug follows the bare /studio/{id} redirect to learn the slug, which
 // the paginated listing URL needs.
 func (s *Scraper) resolveSlug(ctx context.Context, sid string) (string, error) {
+	u := fmt.Sprintf("%s/studio/%s", s.siteBase, sid)
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{
-		URL:     fmt.Sprintf("%s/studio/%s", s.siteBase, sid),
+		URL:     u,
 		Headers: httpx.BrowserHeaders(httpx.UserAgentChrome),
 	})
 	if err != nil {
@@ -265,18 +366,37 @@ func (s *Scraper) resolveSlug(ctx context.Context, sid string) (string, error) {
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 
-	if m := studioRe.FindStringSubmatch(resp.Request.URL.String()); m != nil && m[2] != "" {
+	landed := finalPath(resp)
+	if categoryPathRe.MatchString(landed) {
+		return "", errNoListing
+	}
+	// The redirect target is the studio page itself, so even an all-digit
+	// slug (one studio has one) is a slug here.
+	if m := studioPathRe.FindStringSubmatch(landed); m != nil && m[1] == sid && strings.TrimSuffix(landed, "/") == m[0] {
 		return m[2], nil
 	}
-	return "", fmt.Errorf("studio %s: no slug in %s", sid, resp.Request.URL)
+	return "", scraper.ParseError(u, fmt.Errorf("studio %s: no slug in the redirect target %s", sid, landed))
 }
 
 func studioParams(u string) (id, slug string, err error) {
 	m := studioRe.FindStringSubmatch(u)
-	if m == nil {
+	if m == nil || allDigits(m[2]) {
 		return "", "", fmt.Errorf("cannot extract studio params from %q", u)
 	}
 	return m[1], m[2], nil
+}
+
+// allDigits reports a non-empty all-digit segment: a clip ID, not a slug.
+func allDigits(seg string) bool {
+	if seg == "" {
+		return false
+	}
+	for _, c := range seg {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // parseDate parses Clips4Sale date strings like "1/24/25 10:22 PM".

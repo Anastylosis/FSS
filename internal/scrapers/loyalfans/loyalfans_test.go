@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -442,5 +443,94 @@ func TestListScenesSkipsRepeatsAcrossPages(t *testing.T) {
 			t.Errorf("scene %q emitted more than once", sc.ID)
 		}
 		seen[sc.ID] = true
+	}
+}
+
+// Real sitemap slugs (2026-12-08) the old [a-zA-Z0-9_-] rule refused: all 13
+// of the 21,014 in model files 0, 10, 20 and 29.
+func TestMatchesURLAcceptsDottedAndNonASCIISlugs(t *testing.T) {
+	s := New()
+	for _, slug := range []string{
+		"carmenmaría", "big.booty_drika", "elizabethdesireemusic.com", "AngelClair.xo", "Gianna.Doll",
+		"brooklyn.amelia44", "miffys.passengers", "princesa.aurora420", "domina.duchess", "Lina.soler",
+		"Sr.Oak97", "goddess.Genevieve", "emmer.sin",
+	} {
+		for _, u := range []string{"https://www.loyalfans.com/" + slug, "https://loyalfans.com/" + slug + "/store/"} {
+			if !s.MatchesURL(u) {
+				t.Errorf("MatchesURL(%q) = false", u)
+			}
+			if got := slugFromURL(u); got != slug {
+				t.Errorf("slugFromURL(%q) = %q", u, got)
+			}
+		}
+	}
+}
+
+// The bare namespace is shared with the site's own paths: the ones robots.txt
+// and the sitemap index name, and anything shaped like a file, stay refused.
+func TestMatchesURLRefusesTheSitesOwnPaths(t *testing.T) {
+	s := New()
+	for _, u := range []string{
+		"https://www.loyalfans.com/api", "https://www.loyalfans.com/API/", "https://www.loyalfans.com/search",
+		"https://www.loyalfans.com/sitemap", "https://www.loyalfans.com/blog",
+		"https://www.loyalfans.com/robots.txt", "https://www.loyalfans.com/sitemap.xml", "https://www.loyalfans.com/favicon.ico",
+		"https://www.loyalfans.com/ngsw.json", "https://www.loyalfans.com/main.3f2a.js", "https://www.loyalfans.com/manifest.webmanifest",
+		"https://www.loyalfans.com/.well-known", "https://www.loyalfans.com/a..b", "https://www.loyalfans.com/trailing.",
+		"https://www.loyalfans.com/with%20space", "https://www.loyalfans.com/sitemap/sitemap-index.xml",
+		"https://www.loyalfans.com/bettie_bondage/audio-store", "https://www.loyalfans.com/bettie_bondage/video/x",
+	} {
+		if s.MatchesURL(u) {
+			t.Errorf("MatchesURL(%q) = true", u)
+		}
+	}
+}
+
+func TestStudioIdentityJoinsProfileAndStore(t *testing.T) {
+	s := New()
+	for _, u := range []string{
+		"https://www.loyalfans.com/goddexxdaphne", "https://loyalfans.com/goddexxdaphne/store",
+		"http://www.loyalfans.com/goddexxdaphne/", "https://www.loyalfans.com/goddexxdaphne/store/",
+	} {
+		if got := s.StudioIdentity(u); got != "loyalfans/goddexxdaphne" {
+			t.Errorf("StudioIdentity(%q) = %q", u, got)
+		}
+	}
+	if a, b := s.StudioIdentity("https://www.loyalfans.com/Goddess-Valora"), s.StudioIdentity("https://www.loyalfans.com/goddess-valora"); a == b {
+		t.Errorf("identities %q and %q: the listing matches the owner slug's case, so case must count", a, b)
+	}
+	if got := s.StudioIdentity("https://www.loyalfans.com/api"); got != "" {
+		t.Errorf("StudioIdentity of a reserved path = %q", got)
+	}
+}
+
+func TestNonASCIISlugIsSentEscapedInTheReferer(t *testing.T) {
+	var mu sync.Mutex
+	var referer, query string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v2/advanced-search" {
+			var req searchRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			mu.Lock()
+			referer, query = r.Header.Get("Referer"), req.Query
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(searchResponse{Success: true, Data: makeVideos("carmenmaría", 1)})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	ch, err := s.ListScenes(context.Background(), "https://www.loyalfans.com/carmenmaría", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scenes := testutil.CollectScenes(t, ch); len(scenes) != 1 {
+		t.Fatalf("got %d scenes, want 1", len(scenes))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if query != "carmenmaría" || referer != ts.URL+"/carmenmar%C3%ADa" {
+		t.Errorf("query %q, Referer %q", query, referer)
 	}
 }

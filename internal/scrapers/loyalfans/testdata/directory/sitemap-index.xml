@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9 http://www.sitemaps.org/schemas/sitemap/0.9/siteindex.xsd">
+  <sitemap>
+    <loc>https://www.loyalfans.com/sitemap/xmls-static/static.xml</loc>
+    <lastmod>2026-12-08T10:27:56+00:00</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://www.loyalfans.com/sitemap/posts/0.xml</loc>
+    <lastmod>2026-12-08T10:27:56+00:00</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://www.loyalfans.com/sitemap/models/0.xml</loc>
+    <lastmod>2026-12-08T10:27:56+00:00</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://www.loyalfans.com/sitemap/models/10.xml</loc>
+    <lastmod>2026-12-08T10:27:56+00:00</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://www.loyalfans.com/sitemap/models/20.xml</loc>
+    <lastmod>2026-12-08T10:27:56+00:00</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://www.loyalfans.com/sitemap/models/29.xml</loc>
+    <lastmod>2026-12-08T10:27:56+00:00</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://www.loyalfans.com/sitemap/categories/categories.xml</loc>
+    <lastmod>2026-12-08T10:27:56+00:00</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://www.loyalfans.com/blog/post-sitemap.xml</loc>
+    <lastmod>2026-12-08T10:27:56+00:00</lastmod>
+  </sitemap>
+</sitemapindex>
