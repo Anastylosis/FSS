@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -365,6 +366,13 @@ func (m *marketplace) targets(ctx context.Context) (creators []scrapeTarget, emp
 // dueFrom is the queue a run would scrape now, read from the database
 // without writing to it; a missing database makes every creator due.
 func (m *marketplace) dueFrom(creators []scrapeTarget) (due []scrapeTarget, upToDate, repairs int, err error) {
+	if idf, ok := m.dir.(studioIdentifier); ok {
+		stored, err := storedSpellings(m.dbPath, idf)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		creators = adoptStoredSpellings(creators, idf, stored)
+	}
 	last, marked, err := lastScraped(m.dbPath)
 	if err != nil {
 		return nil, 0, 0, err
@@ -547,4 +555,59 @@ func roughDuration(d time.Duration) string {
 		return fmt.Sprintf("%dh %dm", int(d.Hours()), int(d.Minutes())%60)
 	}
 	return fmt.Sprintf("%dd %dh", int(d.Hours())/24, int(d.Hours())%24)
+}
+
+// studioIdentifier is implemented by a directory whose site serves one studio
+// at several URLs (a slug that changes, a bare ID form). The identity is only
+// compared, never stored.
+type studioIdentifier interface {
+	StudioIdentity(studioURL string) string
+}
+
+// storedSpellings maps each stored studio's identity to the URL it is stored
+// under; of two rows for one studio, the one scraped last wins.
+func storedSpellings(dbPath string, idf studioIdentifier) (map[string]string, error) {
+	if _, err := os.Stat(dbPath); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	db, err := openDBForRead(dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("opening database: %w", err)
+	}
+	defer func() { _ = db.Close() }()
+	studios, err := db.ListStudios()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	when := map[string]time.Time{}
+	for _, s := range studios {
+		id := idf.StudioIdentity(s.URL)
+		if id == "" {
+			continue
+		}
+		var t time.Time
+		if s.LastScrapedAt != nil {
+			t = *s.LastScrapedAt
+		}
+		if prev, ok := out[id]; !ok || t.After(when[id]) || (t.Equal(when[id]) && s.URL < prev) {
+			out[id], when[id] = s.URL, t
+		}
+	}
+	return out, nil
+}
+
+// adoptStoredSpellings scrapes a listed creator under the URL it is already
+// stored under, so a new spelling never becomes a second studio.
+func adoptStoredSpellings(creators []scrapeTarget, idf studioIdentifier, stored map[string]string) []scrapeTarget {
+	if len(stored) == 0 {
+		return creators
+	}
+	out := slices.Clone(creators)
+	for i := range out {
+		if u, ok := stored[idf.StudioIdentity(out[i].url)]; ok {
+			out[i].url = u
+		}
+	}
+	return out
 }

@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -290,10 +292,11 @@ func TestFetchPage(t *testing.T) {
 	defer ts.Close()
 
 	s := &Scraper{client: ts.Client(), siteBase: ts.URL, pageLimit: defaultPageLimit}
-	got, _, err := s.fetchPage(context.Background(), "27897", "bettie-bondage", 1)
+	lp, err := s.fetchPage(context.Background(), "27897", "bettie-bondage", 1)
 	if err != nil {
 		t.Fatalf("fetchPage: %v", err)
 	}
+	got := lp.clips
 	if len(got) != 2 {
 		t.Fatalf("clips len = %d, want 2", len(got))
 	}
@@ -629,5 +632,249 @@ func TestResolveSlugFollowsTheRedirect(t *testing.T) {
 	}
 	if err != nil && !strings.Contains(err.Error(), "no slug") {
 		t.Errorf("resolveSlug error = %v", err)
+	}
+}
+
+// Real studio-sitemap slugs (2026-12-08) that start with a digit or "-": 132
+// of the 133 the old letter-first rule rejected. The 133rd, 273213/27321, is
+// all digits and stays rejected, like a clip URL cut after its clip ID.
+func TestMatchesURLAcceptsSlugsThatDoNotStartWithALetter(t *testing.T) {
+	s := New()
+	for _, u := range []string{
+		"https://www.clips4sale.com/studio/76787/76787-mistress-aleana-s-queendom",
+		"https://www.clips4sale.com/studio/70376/----24-7-slavery----",
+		"https://www.clips4sale.com/studio/86889/--nathan-justice--",
+		"https://www.clips4sale.com/studio/4733/---britney-s-pregnant-again-------",
+		"https://www.clips4sale.com/studio/13552/-ballbusting-footjob",
+		"https://www.clips4sale.com/studio/269459/247diaperslave",
+		"https://www.clips4sale.com/studio/136505/49th-Street",
+		"https://www.clips4sale.com/studio/217831/18-factory",
+		"https://www.clips4sale.com/studio/930/930-gothfemmefatale",
+		"https://www.clips4sale.com/studio/255713/18%2BandMILFs",
+		"https://clips4sale.com/studio/76787/76787-mistress-aleana-s-queendom/",
+		"https://www.clips4sale.com/studio/76787/76787-mistress-aleana-s-queendom/Cat0-AllCategories/Page2/C4SSort-recommended/Limit24/",
+		"https://www.clips4sale.com/studio/76787/76787-mistress-aleana-s-queendom?onlyClips=true",
+	} {
+		if !s.MatchesURL(u) {
+			t.Errorf("MatchesURL(%q) = false", u)
+		}
+	}
+	for _, u := range []string{
+		"https://www.clips4sale.com/studio/273213/27321",
+		"https://www.clips4sale.com/studio/1/2",
+		"https://www.clips4sale.com/studio/1/2/",
+		"https://www.clips4sale.com/studio/1/2?x=1",
+		"https://www.clips4sale.com/studio/1/2/slug",
+		"https://www.clips4sale.com/studio/534275/35198007/jerk-off-instruction-stories-51b-download",
+		"https://www.clips4sale.com/de/studio/76787/76787-mistress-aleana-s-queendom",
+		"https://www.clips4sale.com/studio/x/slug",
+		"https://www.clips4sale.com/studio/",
+	} {
+		if s.MatchesURL(u) {
+			t.Errorf("MatchesURL(%q) = true", u)
+		}
+	}
+}
+
+// Every URL the directory emits must match a pattern, or each target warns
+// that it falls through to a whole-catalogue scrape.
+func TestPatternsCoverTheBareAndSluggedForms(t *testing.T) {
+	s := New()
+	for _, u := range []string{
+		"https://www.clips4sale.com/studio/534275",
+		"https://www.clips4sale.com/studio/76787/76787-mistress-aleana-s-queendom",
+	} {
+		if scraper.URLLooksUnhandled(s, u) {
+			t.Errorf("%s looks unhandled", u)
+		}
+	}
+}
+
+func TestStudioIdentityIgnoresSlugHostAndTrailingPath(t *testing.T) {
+	s := New()
+	want := "clips4sale/studio/159363"
+	for _, u := range []string{
+		"https://www.clips4sale.com/studio/159363/miss-whip",
+		"https://clips4sale.com/studio/159363/miss-whip",
+		"http://clips4sale.com/studio/159363",
+		"https://www.clips4sale.com/studio/159363/",
+		"https://www.clips4sale.com/studio/159363/renamed-since",
+		"https://www.clips4sale.com/studio/159363/miss-whip/Cat0-AllCategories/Page1/C4SSort-recommended/Limit24/",
+	} {
+		if got := s.StudioIdentity(u); got != want {
+			t.Errorf("StudioIdentity(%q) = %q, want %q", u, got, want)
+		}
+	}
+	for _, u := range []string{"https://www.clips4sale.com/studio/1/2/slug", "https://example.com/studio/159363"} {
+		if got := s.StudioIdentity(u); got != "" {
+			t.Errorf("StudioIdentity(%q) = %q, want empty", u, got)
+		}
+	}
+}
+
+// categoryPage is what a closed studio, or one with no clips, lands on: a
+// Remix page without the studio route. Before the redirect was recognised the
+// scraper read it as a broken listing.
+func categoryPage() []byte {
+	return []byte(`<html><body><script>window.__remixContext = {"state":{"loaderData":{"routes/($lang).clips.category.$id.($catName)":{"clips":[]}}}}</script></body></html>`)
+}
+
+func TestCategoryPageIsNotAListing(t *testing.T) {
+	if _, _, err := extractClips(categoryPage()); err == nil {
+		t.Fatal("extractClips read a category page as a studio listing")
+	}
+}
+
+func scrapeAll(t *testing.T, s *Scraper, studioURL string) (ids []string, errs []error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ch, err := s.ListScenes(ctx, studioURL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatalf("ListScenes: %v", err)
+	}
+	for r := range ch {
+		switch {
+		case r.Err != nil:
+			errs = append(errs, r.Err)
+		case r.Scene.ID != "":
+			ids = append(ids, r.Scene.ID)
+		}
+	}
+	return ids, errs
+}
+
+// GET /studio/212 answered 301 to /clips/category/6/GAY-TICKLING on 2026-12-08,
+// and the listing of studio 428377 (no clips) 301 to /clips/category/1147/CHUBBY.
+// Both end as an empty listing, no scene and no error: a new studio is recorded
+// with 0 scenes; a stored one is merged on an incremental run (with the
+// coverage warning) and refused on --full/--refresh, never wiped.
+func TestClosedStudioIsAnEmptyListing(t *testing.T) {
+	for name, studioURL := range map[string]string{
+		"bare":    "https://www.clips4sale.com/studio/212",
+		"slugged": "https://www.clips4sale.com/studio/428377/chubbydaddybearluka",
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/studio/212":
+					http.Redirect(w, r, "/clips/category/6/GAY-TICKLING", http.StatusMovedPermanently)
+				case strings.HasPrefix(r.URL.Path, "/studio/428377/"):
+					http.Redirect(w, r, "/clips/category/1147/CHUBBY", http.StatusMovedPermanently)
+				case strings.HasPrefix(r.URL.Path, "/clips/category/"):
+					_, _ = w.Write(categoryPage())
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer ts.Close()
+			s := &Scraper{client: ts.Client(), siteBase: ts.URL, pageLimit: defaultPageLimit}
+			ids, errs := scrapeAll(t, s, studioURL)
+			if len(ids) != 0 || len(errs) != 0 {
+				t.Errorf("got scenes %v and errors %v, want neither", ids, errs)
+			}
+		})
+	}
+}
+
+// A redirect anywhere else (a login or challenge page) is not "no clips".
+func TestRedirectOffTheStudioIsAnError(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/login" {
+			_, _ = w.Write([]byte("<html>sign in</html>"))
+			return
+		}
+		http.Redirect(w, r, "/login", http.StatusFound)
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), siteBase: ts.URL, pageLimit: defaultPageLimit}
+	for _, u := range []string{"https://www.clips4sale.com/studio/212", "https://www.clips4sale.com/studio/27897/bettie-bondage"} {
+		ids, errs := scrapeAll(t, s, u)
+		if len(ids) != 0 || len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+			t.Errorf("%s: got scenes %v and errors %v, want one parse failure", u, ids, errs)
+		}
+	}
+}
+
+// A studio renamed by its owner. A listing URL with a wrong slug answered 301
+// to the bare studio page on 2026-12-08 (/studio/290087/x/Cat0-AllCategories/
+// Page1/... to /studio/290087/alfahardcore), dropping the listing path, so page
+// 1 is asked again under the new slug and the walk goes on under it.
+func TestRenamedStudioFollowsTheNewSlug(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/studio/27897/old-name/"):
+			http.Redirect(w, r, "/studio/27897/bettie-bondage", http.StatusMovedPermanently)
+		case r.URL.Path == "/studio/27897/bettie-bondage":
+			_, _ = w.Write(pageHTML([]c4sClip{{ClipID: "999", Title: "Studio page, not the clip listing"}}))
+		case strings.Contains(r.URL.Path, "/Page1/"):
+			_, _ = w.Write(pageHTML([]c4sClip{{ClipID: "111", Title: "One"}}))
+		default:
+			_, _ = w.Write(pageHTML(nil))
+		}
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), siteBase: ts.URL, pageLimit: defaultPageLimit}
+	ids, errs := scrapeAll(t, s, "https://www.clips4sale.com/studio/27897/old-name")
+	if len(errs) != 0 || !slices.Equal(ids, []string{"111"}) {
+		t.Fatalf("got scenes %v and errors %v", ids, errs)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"/studio/27897/old-name/Cat0-AllCategories/Page1/C4SSort-recommended/Limit24/", "/studio/27897/bettie-bondage",
+		"/studio/27897/bettie-bondage/Cat0-AllCategories/Page1/C4SSort-recommended/Limit24/",
+		"/studio/27897/bettie-bondage/Cat0-AllCategories/Page2/C4SSort-recommended/Limit24/"}
+	if !slices.Equal(paths, want) {
+		t.Errorf("requests = %v, want %v", paths, want)
+	}
+}
+
+// One studio-sitemap studio has an all-digit slug (273213/27321), which
+// MatchesURL cannot tell from a clip ID; the directory lists it bare, and the
+// redirect to the studio page gives the slug.
+func TestBareStudioWithAnAllDigitSlug(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/studio/273213":
+			http.Redirect(w, r, "/studio/273213/27321", http.StatusMovedPermanently)
+		case strings.HasPrefix(r.URL.Path, "/studio/273213/27321/Cat0-AllCategories/Page1/"):
+			_, _ = w.Write(pageHTML([]c4sClip{{ClipID: "111", Title: "One"}}))
+		case strings.HasPrefix(r.URL.Path, "/studio/273213/27321"):
+			_, _ = w.Write(pageHTML(nil))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), siteBase: ts.URL, pageLimit: defaultPageLimit}
+	ids, errs := scrapeAll(t, s, "https://www.clips4sale.com/studio/273213")
+	if len(errs) != 0 || !slices.Equal(ids, []string{"111"}) {
+		t.Errorf("got scenes %v and errors %v", ids, errs)
+	}
+}
+
+func TestBareStudioResolvesItsSlugThenWalks(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/studio/388809":
+			http.Redirect(w, r, "/studio/388809/my-store-388809", http.StatusMovedPermanently)
+		case strings.HasPrefix(r.URL.Path, "/studio/388809/my-store-388809/Cat0-AllCategories/Page1/"):
+			_, _ = w.Write(pageHTML([]c4sClip{{ClipID: "111", Title: "One"}}))
+		case strings.HasPrefix(r.URL.Path, "/studio/388809/my-store-388809"):
+			_, _ = w.Write(pageHTML(nil))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), siteBase: ts.URL, pageLimit: defaultPageLimit}
+	ids, errs := scrapeAll(t, s, "https://www.clips4sale.com/studio/388809")
+	if len(errs) != 0 || !slices.Equal(ids, []string{"111"}) {
+		t.Errorf("got scenes %v and errors %v", ids, errs)
 	}
 }

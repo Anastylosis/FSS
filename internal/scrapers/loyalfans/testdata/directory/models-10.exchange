@@ -1,0 +1,6 @@
+# fss exchange v1
+method: GET
+url: https://www.loyalfans.com/sitemap/models/10.xml
+status: 200
+response-header: Content-Type: application/xml
+body-file: models-10.xml

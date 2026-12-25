@@ -170,6 +170,14 @@ a non-creator at the first request with an error naming the problem. That error 
 deliberately **not** a `scraper.AbsentError`: the missing thing is the entire catalogue,
 so the run must count as incomplete and stay ineligible for an authoritative delete.
 
+Widen a pattern from the site's own data, as far as the real values need and no further.
+LoyalFans' slugs may hold dots, which is where a site's files live, so only interior dots
+are accepted and file-like names (`robots.txt`) and the paths its robots.txt and sitemap
+index show to be its own (`api`, `search`, `sitemap`, `blog`) stay refused. Clips4Sale's
+studio slugs may start with a digit, but its clip URLs put an all-digit clip ID in the same
+place, so an all-digit second segment stays refused and such a studio is reached by its
+bare `/studio/{id}`.
+
 ### 4c. Slicing repeated blocks
 
 Go's regexp is RE2: **no lookahead**. Closing a repeated block with an alternation
