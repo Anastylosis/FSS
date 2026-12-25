@@ -85,6 +85,7 @@ type targetOutcome struct {
 	guards           []string
 	status           string // set by the first statusOf, so record and target line agree
 	repair           bool   // the studio carried an in-flight mark, so the whole listing was walked
+	inFlight         bool   // the scrape left the studio marked in flight
 }
 
 // statusOf computes the target's status once; the run record and the target

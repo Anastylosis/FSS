@@ -42,6 +42,12 @@ type mdSite struct {
 	listed    int
 	delays    map[string]time.Duration
 	listDelay time.Duration
+
+	order    []string         // creator slugs in the order their scrapes started
+	fail     map[string]error // creator slug -> the error its listing sends; a "partial…" slug also sends a scene
+	cutAt    string           // creator whose scrape is cut off after one scene
+	cancelAt string           // creator whose scrape is cancelled before any scene
+	cancel   context.CancelFunc
 }
 
 func (s *mdSite) root() string { return s.srv.URL }
@@ -91,7 +97,7 @@ func init() { scraper.Register(mdSc) }
 
 func useMarketplace(t *testing.T, creators ...string) *mdSite {
 	t.Helper()
-	s := &mdSite{creators: creators, suggested: 2 * time.Second, hits: map[string]int{}, delays: map[string]time.Duration{}}
+	s := &mdSite{creators: creators, suggested: 2 * time.Second, hits: map[string]int{}, delays: map[string]time.Duration{}, fail: map[string]error{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.hits[r.URL.Path]++
@@ -177,8 +183,11 @@ func (d *mdDir) ListCreators(ctx context.Context, opts scraper.DirectoryOpts) (<
 
 func (d *mdDir) ListScenes(ctx context.Context, u string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	s := d.cur.Load()
+	slug := strings.TrimPrefix(u, s.root()+"/c/")
 	s.mu.Lock()
 	s.delays[u] = opts.Delay
+	s.order = append(s.order, slug)
+	ferr, cancel := s.fail[slug], s.cancel
 	s.mu.Unlock()
 	ch := make(chan scraper.SceneResult, 2)
 	if s.paced && !scraper.Pace(ctx, opts.Delay) {
@@ -190,7 +199,23 @@ func (d *mdDir) ListScenes(ctx context.Context, u string, opts scraper.ListOpts)
 		close(ch)
 		return ch, nil
 	}
+	if slug == s.cancelAt {
+		cancel()
+		close(ch)
+		return ch, nil
+	}
+	if ferr != nil && !strings.HasPrefix(slug, "partial") {
+		ch <- scraper.Error(ferr)
+		close(ch)
+		return ch, nil
+	}
+	if ferr != nil {
+		ch <- scraper.Error(ferr) // a later page lost after this creator's first scene
+	}
 	ch <- scraper.Scene(models.Scene{ID: "1", SiteID: "mktdir", StudioURL: u, Studio: "S", Title: "t", URL: u + "/v/1", ScrapedAt: time.Now().UTC()})
+	if slug == s.cutAt {
+		cancel()
+	}
 	close(ch)
 	return ch, nil
 }
@@ -199,6 +224,7 @@ type mdResult struct {
 	sum    scrapeSummaryResult
 	err    error
 	code   int
+	stdout string
 	stderr string
 	events []pkgbEvent
 }
@@ -229,9 +255,14 @@ func mdRun(t *testing.T, s *mdSite, dir string, terminal bool, answer string, mo
 	if o.machine && o.emit == nil {
 		o.emit = sink.emit
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.mu.Lock()
+	s.cancel = cancel
+	s.mu.Unlock()
 	var r mdResult
-	_ = captureStdout(t, func() {
-		_ = captureStderr(t, func() { r.sum, r.err = scrapeCore(context.Background(), pkgbCfg(), o) })
+	r.stdout = captureStdout(t, func() {
+		_ = captureStderr(t, func() { r.sum, r.err = scrapeCore(ctx, pkgbCfg(), o) })
 	})
 	r.code, r.stderr, r.events = codeOf(r.err), errBuf.String(), sink.ev
 	return r

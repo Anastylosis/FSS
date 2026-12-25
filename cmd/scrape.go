@@ -419,18 +419,27 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 
 	ctx = rep.bind(ctx)
 	if ctx.Err() != nil {
-		// Cancelled during setup: nothing ran, so every target is skipped.
-		run := scrapeRun{full: full, refresh: refresh}
-		rep.skipped(run, targets)
-		return rep.finish(&exitError{code: ExitInterrupted, err: errors.New("interrupted"), reported: true})
+		return cancelledAtSetup(rep, scrapeRun{full: full, refresh: refresh}, targets, mk != nil)
 	}
 
 	run := scrapeRun{name: name, dbPath: dbPath, outDir: outDir, formats: formats, full: full, refresh: refresh,
 		force: force, preserve: !noPreserve, workers: workers, sites: sites, ov: overrides, skipExport: mk != nil}
 	if mk != nil {
 		ctx = scraper.WithPacer(ctx, mk.pacer)
+		run.market = &marketRun{res: rep.sum.Marketplace}
 	}
 	return run.all(ctx, st, targets, rep)
+}
+
+// cancelledAtSetup ends a run cancelled before its first target: every target
+// is skipped, or on a marketplace run counted once as remaining.
+func cancelledAtSetup(rep *scrapeReporter, run scrapeRun, targets []scrapeTarget, market bool) error {
+	if market {
+		(&marketRun{res: rep.sum.Marketplace}).stop(rep)
+	} else {
+		rep.skipped(run, targets)
+	}
+	return rep.finish(&exitError{code: ExitInterrupted, err: errors.New("interrupted"), reported: true})
 }
 
 // all scrapes the targets one after another. --workers controls intra-scrape
@@ -447,9 +456,14 @@ func (r scrapeRun) all(ctx context.Context, st store.Store, targets []scrapeTarg
 			worst, worstErr = c, err
 		}
 	}
+	mr := r.market
 	for i, tgt := range targets {
 		if i > 0 {
 			_, _ = fmt.Fprintln(out)
+		}
+		rr := r
+		if mr != nil {
+			rr.pos = fmt.Sprintf("[%s / %s] ", groupDigits(i+1), groupDigits(len(targets)))
 		}
 		if rep.ev != nil {
 			var siteID string
@@ -460,7 +474,7 @@ func (r scrapeRun) all(ctx context.Context, st store.Store, targets []scrapeTarg
 		}
 		start := time.Now()
 		var oc targetOutcome
-		err := r.one(ctx, st, tgt, &oc, func(err error) { r.record(ctx, st, tgt, &oc, err, start, time.Since(start)) })
+		err := rr.one(ctx, st, tgt, &oc, func(err error) { r.record(ctx, st, tgt, &oc, err, start, time.Since(start)) })
 		if err != nil {
 			if !isReported(err) {
 				_, _ = fmt.Fprintf(errOf(ctx), "error scraping %s: %v\n", tgt.url, httpx.RedactError(err))
@@ -474,14 +488,27 @@ func (r scrapeRun) all(ctx context.Context, st store.Store, targets []scrapeTarg
 		elapsed := time.Since(start)
 		rep.ev.done()
 		rep.target(ctx, r, tgt, &oc, err, elapsed)
+		if mr != nil && mr.step(i, tgt, &oc, oc.statusOf(ctx, err)) {
+			break
+		}
 		if ctx.Err() != nil {
-			rep.skipped(r, targets[i+1:])
+			// A marketplace run reports what is left once, in its summary.
+			if mr == nil {
+				rep.skipped(r, targets[i+1:])
+			}
 			break
 		}
 	}
 	interrupted := ctx.Err() != nil
 	if interrupted {
 		note(&exitError{code: ExitInterrupted, err: errors.New("interrupted")})
+	}
+	if mr != nil && (mr.tripped || interrupted && mr.finished < len(targets)) {
+		mr.stop(rep)
+		if mr.tripped && !interrupted {
+			worst, worstErr = ExitFailure, withReason(codeTransport, reasonBlocked, fmt.Errorf(
+				"stopped after %d creators in a row were refused with HTTP 403 or 429; run the same command again later to continue", mr.blocked))
+		}
 	}
 	if worstErr == nil {
 		rep.summary(nil)
@@ -511,6 +538,8 @@ type scrapeRun struct {
 	ov                   sceneOverrides
 	// skipExport leaves the per-target export files out when a database is in use.
 	skipExport bool
+	market     *marketRun // nil unless the run came from a marketplace's main page
+	pos        string     // "[n / total] " before a marketplace target's header
 }
 
 // exportsPerTarget is the one place that decides whether a target writes its
@@ -602,6 +631,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	// it as it found it; a saved walk that missed nothing clears it.
 	keep := marked
 	defer func() {
+		oc.inFlight = keep
 		if !keep {
 			if mErr := st.ClearInFlight(key); mErr != nil {
 				scrapeWarn(ctx, errOf(ctx), levelWarn, "in_flight_mark", fmt.Sprintf("warning: could not clear the in-flight mark: %v\n", mErr))
@@ -613,19 +643,19 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	var cov coverage
 	switch {
 	case full:
-		_, _ = fmt.Fprintf(out, "Full scrape: %s\n", tgt.label())
+		_, _ = fmt.Fprintf(out, "%sFull scrape: %s\n", r.pos, tgt.label())
 		scenes, cov, err = scrapeAll(ctx, sc, st, studioURL, opts, preserve, ov)
 	case refresh:
-		_, _ = fmt.Fprintf(out, "Refresh scrape: %s\n", tgt.label())
+		_, _ = fmt.Fprintf(out, "%sRefresh scrape: %s\n", r.pos, tgt.label())
 		scenes, cov, err = scrapeRefresh(ctx, sc, st, studioURL, opts, preserve, ov)
 	case marked:
-		_, _ = fmt.Fprintf(out, "Incremental scrape: %s\n", tgt.label())
+		_, _ = fmt.Fprintf(out, "%sIncremental scrape: %s\n", r.pos, tgt.label())
 		oc.repair = true
 		scrapeWarn(ctx, errOf(ctx), levelNotice, "interrupted_repair", fmt.Sprintf(
 			"  note: the last scrape of %s was cut off; walking its whole listing this time (stored scenes are kept)\n", studioURL))
 		scenes, cov, err = scrapeRepair(ctx, sc, st, studioURL, opts, preserve, ov)
 	default:
-		_, _ = fmt.Fprintf(out, "Incremental scrape: %s\n", tgt.label())
+		_, _ = fmt.Fprintf(out, "%sIncremental scrape: %s\n", r.pos, tgt.label())
 		scenes, cov, err = scrapeIncremental(ctx, sc, st, studioURL, opts, preserve, ov)
 	}
 	oc.cov, oc.haveCov = cov, true
@@ -886,7 +916,7 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 
 	ch, err := sc.ListScenes(ctx, studioURL, opts)
 	if err != nil {
-		return nil, traversal{incomplete: true, unseen: true}, fmt.Errorf("starting scrape: %w", err)
+		return nil, traversal{incomplete: true, unseen: true, blocked: isBlockedStatus(err)}, fmt.Errorf("starting scrape: %w", err)
 	}
 	w := outOf(ctx)
 	live := !jsonRun(ctx)
@@ -903,6 +933,7 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 	errCount := 0
 	missing := 0 // errors that cost us scenes — see scraper.FailureKind
 	lost := 0    // of those, errors sent without a scene
+	blocked := 0 // of the missing ones, HTTP 403 or 429
 	byKind := map[scraper.FailureKind]int{}
 	total := 0
 	stoppedEarly := false
@@ -914,6 +945,9 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 		// and counted, but nothing is missing, so the run stays complete.
 		if kind.MissingData() && !scraper.IsNonFatal(err) {
 			missing++
+			if isBlockedStatus(err) {
+				blocked++
+			}
 		}
 		scrapeWarn(ctx, errOf(ctx), levelWarn, "fetch_error", fmt.Sprintf("%swarning: %v\n", warnPre, httpx.RedactError(err)))
 	}
@@ -964,7 +998,7 @@ func collectScenes(ctx context.Context, sc scraper.StudioScraper, studioURL stri
 		_, _ = fmt.Fprintf(w, "Interrupted — saving %d partial results...\n", len(scenes))
 	}
 	if missing > 0 && len(scenes) == 0 {
-		return nil, traversal{incomplete: true, unseen: true, failures: failuresOf(byKind)}, fmt.Errorf("scrape failed with %d error(s) and 0 scenes", missing)
+		return nil, traversal{incomplete: true, unseen: true, failures: failuresOf(byKind), blocked: blocked == missing}, fmt.Errorf("scrape failed with %d error(s) and 0 scenes", missing)
 	}
 	// Only failures that cost us scenes make a traversal incomplete. A run
 	// whose sole errors were absent resources (an optional sub-listing the
