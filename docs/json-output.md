@@ -11,7 +11,7 @@ to `scrape --output json`, which picks the format of the files a scrape writes.
 
 | Command | Shape |
 |---|---|
-| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `identify`, `creators`, `config path`, `config init`, `config get`, `config set`, `forget` | one envelope |
+| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `identify`, `creators`, `config path`, `config init`, `config get`, `config set`, `forget`, `discover` | one envelope |
 | `scrape` | JSON Lines: one envelope per finished target, then a summary; `--progress` adds live lines |
 
 For the files a scrape writes, see [schema/studio-file.schema.json](schema/studio-file.schema.json)
@@ -144,6 +144,39 @@ With any of `--filter`, `--sort`, `--asc`, `--limit` or `--offset` the result ga
 ```
 
 `total` is the number of studios matching `--filter` before paging, `count` the size of this page. The MCP `list_studios` tool does not take these options.
+
+## discover
+
+`fss discover <root-url> --format json` lists a marketplace's creators and
+carries the numbers the `fss scrape` marketplace warning shows, so a caller can
+build its own confirmation from it. It reads the creator list and the database
+(read-only, never created) and scrapes nothing.
+
+```json
+{"url":"https://yourvids.com","siteId":"yourvids","creatorsFound":2360,"empty":3,"upToDate":2000,"due":357,"repairs":1,"repairUrls":["https://yourvids.com/janedoe"],"suggestedDelayMs":2000,"yourDelayMs":500,"delayMs":2000,"estimateSeconds":714,"database":"/home/me/.local/share/fss/fss.db","creators":["https://yourvids.com/janedoe","…"]}
+```
+
+- `creatorsFound` counts every creator including the `empty` ones (nothing to
+  sell; not listed). `due` and `upToDate` split the rest by the refresh window
+  (`--stale`, default 30 days); with no database file everything is due.
+  `repairs` is how many due creators an earlier run cut off (they come first);
+  `repairUrls` names the first ten. Both are left out when 0 / none.
+- `delayMs` is what a run would use and the listing used; `yourDelayMs` is the
+  configured delay for the site, `suggestedDelayMs` the scraper's suggestion and
+  `delaySetBy` (`--delay` or `--site-delay/site_delays`) is present only when
+  the operator chose a delay for this site.
+- `estimateSeconds` is `due` x `delayMs`, whole seconds: the warning's floor of
+  one request per creator.
+- `database` is the path read; `databaseDefaulted` is `true` (otherwise left
+  out) when no database was named or configured.
+- `creators` is every listed creator in the site's order, or with `--due` only
+  the due ones in the order a scrape would use (`[]` when none). `--count` leaves
+  the key out. `due` is reported with or without `--due`.
+
+Errors: `unsupported_url` for a URL that is not a supported marketplace's main
+page, `invalid_args`, and `error` or `transport` for a creator list that could
+not be read completely (no partial list is returned; `result` is `null`).
+Interrupted is exit 3.
 
 ## creators
 

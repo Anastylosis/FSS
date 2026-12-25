@@ -1,0 +1,1 @@
+{"formatVersion":1,"command":"discover","ok":false,"result":null,"error":{"code":"unsupported_url","message":"https://example.com/ is not the main page of a supported marketplace; fss discover works on: <IDS>"}}
