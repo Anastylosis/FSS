@@ -130,6 +130,20 @@ type Marketplace struct {
 	SuggestedDelayMs int64  `json:"suggestedDelayMs"`
 	DelayMs          int64  `json:"delayMs"`
 	Database         string `json:"database"`
+	// Repairs: cut-off creators the run scrapes first.
+	Repairs int `json:"repairs,omitempty"`
+	// Stopped is set when the run ended before its queue was done.
+	Stopped *MarketStop `json:"stopped,omitempty"`
+}
+
+// MarketStop says how far a stopped marketplace run got. Reason is
+// "interrupted" or "blocked"; CutOff is the creator left partly stored.
+type MarketStop struct {
+	Reason    string `json:"reason"`
+	Finished  int    `json:"finished"`
+	Remaining int    `json:"remaining"`
+	CutOff    string `json:"cutOff,omitempty"`
+	Blocked   int    `json:"blocked,omitempty"`
 }
 
 // StartInfo is a "start" line: a target began. Index is 1-based.

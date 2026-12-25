@@ -294,6 +294,15 @@ var goldenDecoders = map[string]func(t *testing.T, b []byte){
 	},
 }
 
+// No fss golden shows a stopped marketplace run, so its shape is pinned here.
+func TestStoppedMarketplaceDecodes(t *testing.T) {
+	line := `{"formatVersion":1,"command":"scrape","type":"summary","ok":false,"result":{"targets":3,"saved":1,"failed":0,"refused":0,"skipped":0,"interrupted":true,"marketplace":{"url":"https://x.test","siteId":"x","creatorsFound":3,"upToDate":0,"due":3,"queued":3,"suggestedDelayMs":2000,"delayMs":2000,"database":"/d.db","repairs":1,"stopped":{"reason":"interrupted","finished":1,"remaining":2,"cutOff":"https://x.test/c/b"}}},"error":{"code":"interrupted","message":"interrupted"}}`
+	st := decodeStrict[Summary](t, []byte(line)).Result.Marketplace.Stopped
+	if st == nil || st.Reason != "interrupted" || st.Finished != 1 || st.Remaining != 2 || st.CutOff == "" {
+		t.Errorf("%+v", st)
+	}
+}
+
 func TestGoldensDecode(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(goldenDir, "*.json.golden"))
 	if err != nil {
