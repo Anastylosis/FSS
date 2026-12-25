@@ -1,0 +1,7 @@
+# fss exchange v1
+method: GET
+url: https://www.manyvids.com/sitemaps/sitemap.xml
+status: 200
+response-header: Content-Type: application/xml
+body-file: sitemap.xml
+
