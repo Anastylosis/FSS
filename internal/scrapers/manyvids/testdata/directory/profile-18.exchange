@@ -1,0 +1,7 @@
+# fss exchange v1
+method: GET
+url: https://www.manyvids.com/sitemaps/profile/1ab2f3d9-318a-4ab0-a608-6a103c1f9ccc/18.xml
+status: 200
+response-header: Content-Type: application/xml
+body-file: profile-18.xml
+
