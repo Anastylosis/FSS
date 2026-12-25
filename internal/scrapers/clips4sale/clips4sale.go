@@ -9,6 +9,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +34,7 @@ type Scraper struct {
 	client    *http.Client
 	siteBase  string
 	pageLimit int
+	delay     time.Duration // spaces redirect hops when ctx carries no pacer
 }
 
 func New() *Scraper {
@@ -87,7 +89,16 @@ func (s *Scraper) StudioIdentity(u string) string {
 	if err != nil {
 		return ""
 	}
-	return "clips4sale/studio/" + id
+	return "clips4sale/studio/" + trimZeros(id)
+}
+
+// trimZeros writes an all-digit ID as the number it is, as the directory
+// reads it, without the overflow a conversion could hit.
+func trimZeros(id string) string {
+	if t := strings.TrimLeft(id, "0"); t != "" {
+		return t
+	}
+	return "0"
 }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
@@ -95,9 +106,55 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	if err != nil {
 		return nil, err
 	}
+	rs := *s
+	rs.delay = opts.Delay
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, sid, slug, opts, out)
+	go rs.run(ctx, studioURL, sid, slug, opts, out)
 	return out, nil
+}
+
+// maxRedirects bounds the hops get follows, as net/http's default does.
+const maxRedirects = 10
+
+// get requests u and follows its redirects itself, so that each hop takes a
+// pacer slot of its own outside the client's timeout: the site sees a hop as
+// one more request. landed is the escaped path the response came from, or ""
+// when a redirect left the host first asked.
+func (s *Scraper) get(ctx context.Context, u string) (resp *http.Response, landed string, err error) {
+	c := *s.client
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	first, err := url.Parse(u)
+	if err != nil {
+		return nil, "", err
+	}
+	cur := first
+	for hop := 0; ; hop++ {
+		resp, err = httpx.Do(ctx, &c, httpx.Request{URL: cur.String(), Headers: httpx.BrowserHeaders(httpx.UserAgentChrome)})
+		if err != nil {
+			return nil, "", err
+		}
+		loc := resp.Header.Get("Location")
+		if resp.StatusCode < 300 || resp.StatusCode > 399 || loc == "" {
+			break
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		_ = resp.Body.Close()
+		if hop == maxRedirects {
+			return nil, "", fmt.Errorf("%s: stopped after %d redirects", u, maxRedirects)
+		}
+		next, err := cur.Parse(loc)
+		if err != nil {
+			return nil, "", fmt.Errorf("%s: redirect to %q: %w", u, loc, err)
+		}
+		cur = next
+		if !scraper.Pace(ctx, s.delay) {
+			return nil, "", ctx.Err()
+		}
+	}
+	if strings.EqualFold(first.Hostname(), cur.Hostname()) {
+		landed = cur.EscapedPath()
+	}
+	return resp, landed, nil
 }
 
 // ---- worker orchestration ----
@@ -196,16 +253,12 @@ func (s *Scraper) fetchPage(ctx context.Context, studioID, slug string, page int
 		"%s/studio/%s/%s/Cat0-AllCategories/Page%d/C4SSort-recommended/Limit%d/?onlyClips=true",
 		s.siteBase, studioID, slug, page, s.pageLimit,
 	)
-	resp, err := httpx.Do(ctx, s.client, httpx.Request{
-		URL:     u,
-		Headers: httpx.BrowserHeaders(httpx.UserAgentChrome),
-	})
+	resp, landed, err := s.get(ctx, u)
 	if err != nil {
 		return listingPage{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	landed := finalPath(resp)
 	if page == 1 && categoryPathRe.MatchString(landed) {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 		return listingPage{noListing: true}, nil
@@ -224,22 +277,6 @@ func (s *Scraper) fetchPage(ctx context.Context, studioID, slug string, page int
 		return listingPage{}, scraper.ParseError(u, err)
 	}
 	return lp, nil
-}
-
-// finalPath is the escaped path a response was served from after redirects,
-// or "" when a redirect left the host first asked.
-func finalPath(resp *http.Response) string {
-	if resp.Request == nil || resp.Request.URL == nil {
-		return ""
-	}
-	first := resp.Request
-	for first.Response != nil && first.Response.Request != nil {
-		first = first.Response.Request
-	}
-	if !strings.EqualFold(first.URL.Hostname(), resp.Request.URL.Hostname()) {
-		return ""
-	}
-	return resp.Request.URL.EscapedPath()
 }
 
 // extractClips finds window.__remixContext in page HTML and returns the clips
@@ -356,17 +393,13 @@ var errNoListing = errors.New("studio redirects to a category page")
 // the paginated listing URL needs.
 func (s *Scraper) resolveSlug(ctx context.Context, sid string) (string, error) {
 	u := fmt.Sprintf("%s/studio/%s", s.siteBase, sid)
-	resp, err := httpx.Do(ctx, s.client, httpx.Request{
-		URL:     u,
-		Headers: httpx.BrowserHeaders(httpx.UserAgentChrome),
-	})
+	resp, landed, err := s.get(ctx, u)
 	if err != nil {
 		return "", fmt.Errorf("resolving studio %s: %w", sid, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 
-	landed := finalPath(resp)
 	if categoryPathRe.MatchString(landed) {
 		return "", errNoListing
 	}

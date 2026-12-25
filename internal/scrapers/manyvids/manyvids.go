@@ -59,6 +59,21 @@ func (s *Scraper) MatchesURL(u string) bool {
 	return profileRe.MatchString(u)
 }
 
+// StudioIdentity names the creator behind any URL MatchesURL accepts by
+// their ID, so a renamed slug, the bare host and zero padding compare equal.
+// It is not a storage key: stored URLs keep the spelling they were saved under.
+func (s *Scraper) StudioIdentity(u string) string {
+	m := profileRe.FindStringSubmatch(u)
+	if m == nil {
+		return ""
+	}
+	id := strings.TrimLeft(m[1], "0")
+	if id == "" {
+		id = "0"
+	}
+	return "manyvids/" + id
+}
+
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	cid, err := creatorID(studioURL)
 	if err != nil {
@@ -126,7 +141,12 @@ func (s *Scraper) run(ctx context.Context, studioURL, cid string, opts scraper.L
 		if ctx.Err() != nil {
 			break
 		}
-		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
+		if page == 1 {
+			// The previous creator, or the listing, may have used the pacer.
+			if p := scraper.PacerFrom(ctx); p != nil && !p.Wait(ctx) {
+				break
+			}
+		} else if !scraper.Pace(ctx, opts.Delay) {
 			break
 		}
 		scraper.Debugf(1, "manyvids: fetching page %d", page)

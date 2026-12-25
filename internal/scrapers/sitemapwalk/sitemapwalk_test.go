@@ -422,3 +422,30 @@ func TestPaceRequest(t *testing.T) {
 		}
 	})
 }
+
+// ChildDone runs once per child read cleanly, and its error is that child's
+// failure; a child that failed on its own is not passed to it.
+func TestWalkChildDone(t *testing.T) {
+	s := newSite(t, map[string]string{
+		"/sitemap.xml": index("{base}/a.xml", "{base}/empty.xml", "{base}/missing.xml"),
+		"/a.xml":       urlset("https://x.test/a"),
+		"/empty.xml":   `<urlset/>`,
+	})
+	n := 0
+	var done []string
+	w := &Walker{Client: s.srv.Client(), ChildDone: func(loc string) error {
+		done = append(done, strings.TrimPrefix(loc, s.srv.URL))
+		if n == 0 {
+			return fmt.Errorf("%s lists nothing", loc)
+		}
+		n = 0
+		return nil
+	}}
+	err := w.Walk(context.Background(), s.srv.URL+"/sitemap.xml", func(Entry) error { n++; return nil })
+	if !slices.Equal(done, []string{"/a.xml", "/empty.xml"}) {
+		t.Errorf("ChildDone saw %v", done)
+	}
+	if err == nil || !strings.Contains(err.Error(), "empty.xml lists nothing") || !strings.Contains(err.Error(), "404") {
+		t.Errorf("err = %v, want the empty file and the missing one", err)
+	}
+}

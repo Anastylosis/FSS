@@ -2,6 +2,7 @@ package all
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,6 +104,74 @@ func TestDirectoryEmitsURLsItsScraperAccepts(t *testing.T) {
 				}
 			}
 			if n == 0 {
+				t.Error("the fixture yielded no creators")
+			}
+		})
+	}
+}
+
+// spellings writes u the trivially different ways a store may already hold
+// it: www. or not, http or https, with or without a trailing slash.
+func spellings(t *testing.T, u string) []string {
+	t.Helper()
+	p, err := url.Parse(u)
+	if err != nil {
+		t.Fatalf("emitted %q, which does not parse: %v", u, err)
+	}
+	// The path is kept byte for byte: re-escaping it is not a trivial change.
+	_, rest, _ := strings.Cut(u, "://"+p.Host)
+	rest = strings.TrimSuffix(rest, "/")
+	var out []string
+	for _, scheme := range []string{"https", "http"} {
+		for _, host := range []string{strings.TrimPrefix(p.Host, "www."), "www." + strings.TrimPrefix(p.Host, "www.")} {
+			for _, path := range []string{rest, rest + "/"} {
+				out = append(out, scheme+"://"+host+path)
+			}
+		}
+	}
+	return out
+}
+
+// A marketplace run compares a listed creator with the stored studios through
+// StudioIdentity, so every directory has one: it names every creator its
+// fixture lists, tells them apart, and ignores the trivial spellings.
+func TestDirectoryStudioIdentity(t *testing.T) {
+	type identifier interface{ StudioIdentity(string) string }
+	for _, d := range directories(t) {
+		t.Run(d.ID(), func(t *testing.T) {
+			idf, ok := d.(identifier)
+			if !ok {
+				t.Fatalf("%s lists creators but has no StudioIdentity, so a studio stored under another spelling gets a second row", d.ID())
+			}
+			httpx.ReplayFixtures(t, filepath.Join("..", d.ID(), "testdata", "directory"))
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			ch, err := d.ListCreators(ctx, scraper.DirectoryOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := map[string]string{}
+			for r := range ch {
+				if r.Err != nil {
+					t.Errorf("error result: %v", r.Err)
+					continue
+				}
+				id := idf.StudioIdentity(r.URL)
+				if id == "" {
+					t.Errorf("StudioIdentity(%q) is empty", r.URL)
+					continue
+				}
+				if prev, dup := owner[id]; dup {
+					t.Errorf("%q and %q share the identity %q", prev, r.URL, id)
+				}
+				owner[id] = r.URL
+				for _, v := range spellings(t, r.URL) {
+					if got := idf.StudioIdentity(v); got != id {
+						t.Errorf("StudioIdentity(%q) = %q, want %q as for %q", v, got, id, r.URL)
+					}
+				}
+			}
+			if len(owner) == 0 {
 				t.Error("the fixture yielded no creators")
 			}
 		})

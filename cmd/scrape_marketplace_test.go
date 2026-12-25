@@ -33,7 +33,9 @@ type mdSite struct {
 	empty     int  // creators the site reports as having nothing to sell
 	failAfter bool // end the list with an error result
 	suggested time.Duration
-	paced     bool // take a pacer slot before each request, as real scrapers do
+	paced     bool             // take a pacer slot before each request, as real scrapers do
+	listPause time.Duration    // between listed creators
+	pacers    []*scraper.Pacer // the pacer each paced request found on its context
 
 	at []time.Time // arrival of each request
 
@@ -79,6 +81,19 @@ func (s *mdSite) sceneHits() int {
 		}
 	}
 	return n
+}
+
+// pace takes a slot the way a real scraper's first request does: from the
+// pacer on ctx only, so a creator given a fresh pacer goes out at once.
+func (s *mdSite) pace(ctx context.Context) bool {
+	if !s.paced {
+		return true
+	}
+	p := scraper.PacerFrom(ctx)
+	s.mu.Lock()
+	s.pacers = append(s.pacers, p)
+	s.mu.Unlock()
+	return p == nil || p.Wait(ctx)
 }
 
 func (s *mdSite) listCalls() int {
@@ -159,7 +174,7 @@ func (d *mdDir) ListCreators(ctx context.Context, opts scraper.DirectoryOpts) (<
 				return false
 			}
 		}
-		if s.paced && !scraper.Pace(ctx, opts.Delay) {
+		if !s.pace(ctx) {
 			return
 		}
 		if err := get(s.root() + "/creators"); err != nil {
@@ -167,6 +182,7 @@ func (d *mdDir) ListCreators(ctx context.Context, opts scraper.DirectoryOpts) (<
 			return
 		}
 		for _, c := range s.creators {
+			time.Sleep(s.listPause)
 			if !send(scraper.CreatorResult{URL: s.root() + "/c/" + c}) {
 				return
 			}
@@ -190,7 +206,7 @@ func (d *mdDir) ListScenes(ctx context.Context, u string, opts scraper.ListOpts)
 	ferr, cancel := s.fail[slug], s.cancel
 	s.mu.Unlock()
 	ch := make(chan scraper.SceneResult, 2)
-	if s.paced && !scraper.Pace(ctx, opts.Delay) {
+	if !s.pace(ctx) {
 		close(ch)
 		return ch, nil
 	}
@@ -587,6 +603,11 @@ func TestMarketplacePacesAcrossCreators(t *testing.T) {
 	if len(s.at) != 5 {
 		t.Fatalf("requests = %d", len(s.at))
 	}
+	for i, p := range s.pacers {
+		if p == nil || p != s.pacers[0] {
+			t.Errorf("request %d paced by %p, want the listing's pacer %p", i, p, s.pacers[0])
+		}
+	}
 	for i := 1; i < len(s.at); i++ {
 		if gap := s.at[i].Sub(s.at[i-1]); gap < 50*time.Millisecond {
 			t.Errorf("request %d came %v after the previous one, want at least the 60ms delay", i, gap)
@@ -847,4 +868,34 @@ func TestGoldenScrapeMarketplace(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkGolden(t, "scrape_marketplace.text.golden", norm(out+"--- stderr ---\n"+errText))
+}
+
+// A listing says it started and, while it runs, how many creators it found,
+// on stderr in text mode only.
+func TestMarketplaceListingProgress(t *testing.T) {
+	defer func(d time.Duration) { listProgressEvery = d }(listProgressEvery)
+	listProgressEvery = 20 * time.Millisecond
+	s := useMarketplace(t, "a", "b", "c", "d")
+	s.listPause = 30 * time.Millisecond
+	r := mdRun(t, s, t.TempDir(), true, "yes\n", nil)
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	start := "Listing the creators of " + s.root() + " ...\n"
+	if !strings.HasPrefix(r.stderr, start) || !regexp.MustCompile(`\n  \d creators found so far \(\d+s elapsed\)\n`).MatchString(r.stderr) {
+		t.Errorf("stderr:\n%s", r.stderr)
+	}
+	if strings.Contains(r.stdout, "creators found so far") {
+		t.Error("listing progress on stdout")
+	}
+
+	s = useMarketplace(t, "a", "b")
+	s.listPause = 30 * time.Millisecond
+	r = mdRun(t, s, t.TempDir(), true, "", mdJSON)
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if strings.Contains(r.stderr, "Listing the creators") || strings.Contains(r.stderr, "found so far") {
+		t.Errorf("JSON mode printed listing progress:\n%s", r.stderr)
+	}
 }

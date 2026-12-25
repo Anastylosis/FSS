@@ -74,7 +74,7 @@ func TestDocsNumbersMatchCode(t *testing.T) {
 		// Whole-marketplace scrapes.
 		{"docs/usage.md", "is within the last <N> days is skipped", `is within the last (\d+) days is skipped`, func() int { return days(defaultMarketWindow) }},
 		{"docs/json-output.md", "the refresh window (<N> days", `the refresh window \((\d+) days`, func() int { return days(defaultMarketWindow) }},
-		{"docs/usage.md", "If <N> creators in a row fail outright", `If (\d+) creators in a row fail outright`, func() int { return blockBreakerAfter }},
+		{"docs/usage.md", "If <N> creators in a row end incomplete", `If (\d+) creators in a row end incomplete`, func() int { return blockBreakerAfter }},
 		{"docs/json-output.md", "stops the run after <N> creators in a row", `stops the run after (\d+) creators in a row`, func() int { return blockBreakerAfter }},
 		{"docs/usage.md", "(`repaired first:`, the first <N> by URL", "\\(`repaired first:`, the first (\\w+) by URL", func() int { return maxRepairsListed }},
 		{"docs/usage.md", "(<N> ms for YourVids)", `\((\d+) ms for YourVids\)`, func() int {

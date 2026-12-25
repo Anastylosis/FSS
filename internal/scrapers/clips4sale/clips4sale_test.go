@@ -700,6 +700,9 @@ func TestStudioIdentityIgnoresSlugHostAndTrailingPath(t *testing.T) {
 		"https://www.clips4sale.com/studio/159363/",
 		"https://www.clips4sale.com/studio/159363/renamed-since",
 		"https://www.clips4sale.com/studio/159363/miss-whip/Cat0-AllCategories/Page1/C4SSort-recommended/Limit24/",
+		// The directory reads IDs as numbers, so a zero-padded one is the same studio.
+		"https://www.clips4sale.com/studio/0159363/miss-whip",
+		"https://www.clips4sale.com/studio/00159363",
 	} {
 		if got := s.StudioIdentity(u); got != want {
 			t.Errorf("StudioIdentity(%q) = %q, want %q", u, got, want)

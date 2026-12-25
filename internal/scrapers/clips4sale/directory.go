@@ -61,7 +61,7 @@ func (s *Scraper) listCreators(ctx context.Context, opts scraper.DirectoryOpts, 
 		return
 	}
 	indexURL := s.siteBase + "/sitemap.xml"
-	var studioFiles int
+	var studioFiles, inFile int
 	var clipFiles []string
 	queued := map[string]bool{}
 	w := &sitemapwalk.Walker{
@@ -82,6 +82,15 @@ func (s *Scraper) listCreators(ctx context.Context, opts scraper.DirectoryOpts, 
 				clipFiles = append(clipFiles, loc)
 			}
 			return false
+		},
+		// Entries read, not new studios: a clip file may name only known ones.
+		ChildDone: func(loc string) error {
+			n := inFile
+			inFile = 0
+			if n == 0 {
+				return emptyFile(loc)
+			}
+			return nil
 		},
 	}
 	// Studio IDs are a few hundred thousand at most; nothing else is kept.
@@ -107,6 +116,7 @@ func (s *Scraper) listCreators(ctx context.Context, opts scraper.DirectoryOpts, 
 			skipped++
 			return nil
 		}
+		inFile++
 		return emit(id, creatorURL)
 	}); err != nil {
 		errs = append(errs, err)
@@ -117,15 +127,20 @@ func (s *Scraper) listCreators(ctx context.Context, opts scraper.DirectoryOpts, 
 	}
 
 	for i, f := range clipFiles {
+		inFile = 0
 		err := w.Walk(ctx, f, func(e sitemapwalk.Entry) error {
 			id := studioFromClipLoc(e.Loc, base.Host)
 			if id < 0 {
 				return nil
 			}
+			inFile++
 			return emit(id, bareStudioURL(id))
 		})
 		if ctx.Err() != nil {
 			return
+		}
+		if err == nil && inFile == 0 {
+			err = emptyFile(f)
 		}
 		if err != nil {
 			errs = append(errs, err)
@@ -193,6 +208,12 @@ func studioFromClipLoc(loc, host string) int {
 
 func bareStudioURL(id int) string {
 	return "https://www.clips4sale.com/studio/" + strconv.Itoa(id)
+}
+
+// emptyFile is the error for a well-formed sitemap file that held no creator:
+// a site losing a file must not read as a shorter list.
+func emptyFile(loc string) error {
+	return scraper.ParseError(loc, errors.New("sitemap file lists no creator"))
 }
 
 func sameHost(a, b string) bool {

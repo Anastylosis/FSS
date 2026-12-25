@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/output"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -43,11 +44,16 @@ type marketplace struct {
 	resolved, suggested, delay time.Duration
 	explicitBy                 string         // the setting that chose the delay for this site, "" when none did
 	pacer                      *scraper.Pacer // the listing and every creator share it
+	progress                   io.Writer      // text-mode stderr for listing progress; nil for none
 
 	repairs []scrapeTarget // queued creators an earlier run cut off; the queue's head
 }
 
 const maxRepairsListed = 10
+
+// listProgressEvery is how often a listing in progress says how far it got;
+// tests shorten it.
+var listProgressEvery = 30 * time.Second
 
 // marketplaceResult is the summary's account of a marketplace run.
 type marketplaceResult struct {
@@ -121,8 +127,9 @@ func isBlockedStatus(err error) bool {
 }
 
 // step accounts for one finished target and reports whether the breaker
-// tripped. Only a creator that failed outright, every lost page a 403 or
-// 429, counts as blocked; anything else resets the count.
+// tripped. A creator that ended incomplete, failed or partial, with every
+// lost page a 403 or 429 counts as blocked: a ban may let page 1 through.
+// Anything else resets the count.
 func (mr *marketRun) step(i int, tgt scrapeTarget, oc *targetOutcome, status string) bool {
 	switch {
 	case status != statusInterrupted:
@@ -130,7 +137,7 @@ func (mr *marketRun) step(i int, tgt scrapeTarget, oc *targetOutcome, status str
 	case oc.haveCov && oc.inFlight:
 		mr.cutOff, mr.cutOffIndex = tgt.url, i+1
 	}
-	if status == statusFailed && oc.haveCov && oc.cov.blocked {
+	if (status == statusFailed || status == statusPartial) && oc.haveCov && oc.cov.blocked {
 		mr.blocked++
 	} else {
 		mr.blocked = 0
@@ -252,7 +259,27 @@ func (m *marketplace) listCreators(ctx context.Context) (urls []string, empty in
 	}
 	var first error
 	failed := 0
-	for r := range ch {
+	start := time.Now()
+	var tick <-chan time.Time
+	if m.progress != nil {
+		_, _ = fmt.Fprintf(m.progress, "Listing the creators of %s ...\n", m.root)
+		t := time.NewTicker(listProgressEvery)
+		defer t.Stop()
+		tick = t.C
+	}
+	for {
+		var r scraper.CreatorResult
+		var ok bool
+		select {
+		case r, ok = <-ch:
+		case <-tick:
+			_, _ = fmt.Fprintf(m.progress, "  %s creators found so far (%s elapsed)\n",
+				groupDigits(len(urls)+empty), time.Since(start).Round(time.Second))
+			continue
+		}
+		if !ok {
+			break
+		}
 		switch {
 		case r.Err != nil:
 			failed++
@@ -277,44 +304,64 @@ func (m *marketplace) listCreators(ctx context.Context) (urls []string, empty in
 	return urls, empty, nil
 }
 
-// lastScraped reads each studio's last complete scrape and the studios marked
-// in flight, without creating or locking the database, so a run that is
-// declined leaves nothing behind.
-func lastScraped(dbPath string) (last map[string]time.Time, marked map[string]bool, err error) {
+// queueState is what the database says about the studios a marketplace run
+// orders: keyed by canonical studio URL.
+type queueState struct {
+	last      map[string]time.Time // last complete scrape
+	attempted map[string]time.Time // start of the last run that was not interrupted
+	marked    map[string]bool      // cut off mid-scrape
+	studios   []models.Studio
+}
+
+// readQueueState reads the studios, their marks and their last attempts in
+// one open, without creating or locking the database, so a run that is
+// declined leaves nothing behind. A missing database is an empty state.
+func readQueueState(dbPath string) (queueState, error) {
+	var q queueState
 	if _, err := os.Stat(dbPath); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil
+		return q, nil
 	}
 	db, err := openDBForRead(dbPath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("opening database: %w", err)
+		return q, fmt.Errorf("opening database: %w", err)
 	}
 	defer func() { _ = db.Close() }()
-	studios, err := db.ListStudios()
-	if err != nil {
-		return nil, nil, err
+	if q.studios, err = db.ListStudios(); err != nil {
+		return q, err
 	}
-	last = make(map[string]time.Time, len(studios))
-	for _, s := range studios {
+	q.last = make(map[string]time.Time, len(q.studios))
+	for _, s := range q.studios {
 		if s.LastScrapedAt != nil {
-			last[output.CanonicalStudioURL(s.URL)] = *s.LastScrapedAt
+			q.last[output.CanonicalStudioURL(s.URL)] = *s.LastScrapedAt
 		}
 	}
 	marks, err := db.InFlightStudios()
 	if err != nil {
-		return nil, nil, err
+		return q, err
 	}
-	marked = make(map[string]bool, len(marks))
+	q.marked = make(map[string]bool, len(marks))
 	for _, mk := range marks {
-		marked[output.CanonicalStudioURL(mk.StudioURL)] = true
+		q.marked[output.CanonicalStudioURL(mk.StudioURL)] = true
 	}
-	return last, marked, nil
+	// An interrupt says nothing about the creator, so it is no attempt.
+	runs, err := db.LastRunStarts(statusInterrupted)
+	if err != nil {
+		return q, err
+	}
+	q.attempted = make(map[string]time.Time, len(runs))
+	for u, at := range runs {
+		q.attempted[output.CanonicalStudioURL(u)] = at
+	}
+	return q, nil
 }
 
 // marketQueue orders the creators due: those cut off mid-scrape first (always
-// due, whatever their stamp), then those never scraped, then the rest oldest
-// first; within a group the listing's order holds. Creators scraped within
+// due, whatever their stamp), then those never scraped and never tried, then
+// those never scraped whose last attempt failed, oldest attempt first, then
+// the rest oldest first; otherwise the listing's order holds. A creator that
+// always fails so never holds the head of the queue. Creators scraped within
 // the window are left out. The first repairs entries are the cut-off ones.
-func marketQueue(creators []scrapeTarget, last map[string]time.Time, marked map[string]bool, window time.Duration, now time.Time) (due []scrapeTarget, upToDate, repairs int) {
+func marketQueue(creators []scrapeTarget, q queueState, window time.Duration, now time.Time) (due []scrapeTarget, upToDate, repairs int) {
 	type entry struct {
 		t     scrapeTarget
 		group int
@@ -323,17 +370,21 @@ func marketQueue(creators []scrapeTarget, last map[string]time.Time, marked map[
 	var es []entry
 	for _, t := range creators {
 		key := output.CanonicalStudioURL(t.url)
-		when, ok := last[key]
+		when, ok := q.last[key]
 		switch {
-		case marked[key]:
+		case q.marked[key]:
 			es = append(es, entry{t: t, group: 0})
 			repairs++
 		case !ok:
-			es = append(es, entry{t: t, group: 1})
+			if tried, ok := q.attempted[key]; ok {
+				es = append(es, entry{t: t, group: 2, when: tried})
+			} else {
+				es = append(es, entry{t: t, group: 1})
+			}
 		case now.Sub(when) < window:
 			upToDate++
 		default:
-			es = append(es, entry{t: t, group: 2, when: when})
+			es = append(es, entry{t: t, group: 3, when: when})
 		}
 	}
 	sort.SliceStable(es, func(i, j int) bool {
@@ -356,28 +407,38 @@ func (m *marketplace) targets(ctx context.Context) (creators []scrapeTarget, emp
 	if err != nil {
 		return nil, 0, err
 	}
-	var ts targetSet
+	ts := targetSet{prefer: m.preferredURL}
 	for _, u := range urls {
 		ts.add(scrapeTarget{url: normalizeInputURL(u)})
 	}
 	return ts.list, empty, nil
 }
 
+// preferredURL is scraper.PreferredStudioURL without its registry scan: the
+// scraper is already known. A URL it does not claim takes the generic path.
+func (m *marketplace) preferredURL(u string) string {
+	if !m.dir.MatchesURL(u) {
+		return scraper.PreferredStudioURL(u)
+	}
+	if c, ok := m.dir.(scraper.StudioURLCanonicalizer); ok {
+		if p := c.PreferredStudioURL(u); p != "" {
+			return p
+		}
+	}
+	return u
+}
+
 // dueFrom is the queue a run would scrape now, read from the database
 // without writing to it; a missing database makes every creator due.
 func (m *marketplace) dueFrom(creators []scrapeTarget) (due []scrapeTarget, upToDate, repairs int, err error) {
-	if idf, ok := m.dir.(studioIdentifier); ok {
-		stored, err := storedSpellings(m.dbPath, idf)
-		if err != nil {
-			return nil, 0, 0, err
-		}
-		creators = adoptStoredSpellings(creators, idf, stored)
-	}
-	last, marked, err := lastScraped(m.dbPath)
+	q, err := readQueueState(m.dbPath)
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	due, upToDate, repairs = marketQueue(creators, last, marked, m.window, time.Now().UTC())
+	if idf, ok := m.dir.(studioIdentifier); ok {
+		creators = adoptStoredSpellings(creators, idf, storedSpellings(q.studios, idf))
+	}
+	due, upToDate, repairs = marketQueue(creators, q, m.window, time.Now().UTC())
 	return due, upToDate, repairs, nil
 }
 
@@ -460,6 +521,7 @@ func (m *marketplace) warning(r *marketplaceResult) string {
 	}
 	_, _ = fmt.Fprintf(&b, "       suggested delay:  %d ms between requests (%s)\n", m.suggested.Milliseconds(), yours)
 	_, _ = fmt.Fprintf(&b, "       estimated time:   at least %s, realistically several times that\n", roughDuration(time.Duration(r.Queued)*m.delay))
+	b.WriteString("                         (a floor of one request per creator; more on some sites)\n")
 	where := "the SQLite database at " + m.dbPath
 	if m.dbDefaulted {
 		where += " (no database is configured, so the default location)"
@@ -566,19 +628,7 @@ type studioIdentifier interface {
 
 // storedSpellings maps each stored studio's identity to the URL it is stored
 // under; of two rows for one studio, the one scraped last wins.
-func storedSpellings(dbPath string, idf studioIdentifier) (map[string]string, error) {
-	if _, err := os.Stat(dbPath); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	db, err := openDBForRead(dbPath)
-	if err != nil {
-		return nil, fmt.Errorf("opening database: %w", err)
-	}
-	defer func() { _ = db.Close() }()
-	studios, err := db.ListStudios()
-	if err != nil {
-		return nil, err
-	}
+func storedSpellings(studios []models.Studio, idf studioIdentifier) map[string]string {
 	out := map[string]string{}
 	when := map[string]time.Time{}
 	for _, s := range studios {
@@ -594,7 +644,7 @@ func storedSpellings(dbPath string, idf studioIdentifier) (map[string]string, er
 			out[id], when[id] = s.URL, t
 		}
 	}
-	return out, nil
+	return out
 }
 
 // adoptStoredSpellings scrapes a listed creator under the URL it is already

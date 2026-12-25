@@ -92,7 +92,7 @@ func TestDiscoverText(t *testing.T) {
 			t.Errorf("stdout carries more than creator URLs: %q", l)
 		}
 	}
-	if want := "4 creators (1 more with nothing to sell, not listed)\n"; errOut != want {
+	if want := "Listing the creators of " + s.root() + " ...\n4 creators (1 more with nothing to sell, not listed)\n"; errOut != want {
 		t.Errorf("stderr = %q, want %q", errOut, want)
 	}
 	if s.total() != 1 || s.count("/creators") != 1 || s.sceneHits() != 0 {
@@ -113,11 +113,11 @@ func TestDiscoverDueMatchesMarketQueue(t *testing.T) {
 	}
 
 	creators := []scrapeTarget{{url: s.root() + "/c/a"}, {url: s.root() + "/c/b"}, {url: s.root() + "/c/c"}, {url: s.root() + "/c/d"}}
-	last, marked, err := lastScraped(db)
+	q, err := readQueueState(db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	due, upToDate, repairs := marketQueue(creators, last, marked, defaultMarketWindow, time.Now().UTC())
+	due, upToDate, repairs := marketQueue(creators, q, defaultMarketWindow, time.Now().UTC())
 	var want []string
 	for _, d := range due {
 		want = append(want, strings.TrimPrefix(d.url, s.root()+"/c/"))
@@ -128,7 +128,7 @@ func TestDiscoverDueMatchesMarketQueue(t *testing.T) {
 	if upToDate != 1 || repairs != 1 {
 		t.Errorf("upToDate %d repairs %d", upToDate, repairs)
 	}
-	if want := "3 of 4 creators due (1 more with nothing to sell, not listed)\n"; errOut != want {
+	if want := "Listing the creators of " + s.root() + " ...\n3 of 4 creators due (1 more with nothing to sell, not listed)\n"; errOut != want {
 		t.Errorf("stderr = %q", errOut)
 	}
 
@@ -385,5 +385,31 @@ func TestGoldenDiscover(t *testing.T) {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		checkGolden(t, tc.name+".golden", norm(out))
+	}
+}
+
+// fss discover says on stderr that the listing started and how far it got;
+// stdout stays the bare list, and JSON mode prints no progress.
+func TestDiscoverListingProgress(t *testing.T) {
+	defer func(d time.Duration) { listProgressEvery = d }(listProgressEvery)
+	listProgressEvery = 20 * time.Millisecond
+	s, _ := discoverSite(t, false)
+	s.listPause = 30 * time.Millisecond
+	out, errOut, err := discoverRun(t, s.root())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(errOut, "Listing the creators of "+s.root()+" ...\n") || !strings.Contains(errOut, " creators found so far (") {
+		t.Errorf("stderr:\n%s", errOut)
+	}
+	if strings.Contains(out, "Listing") || strings.Contains(out, "found so far") {
+		t.Errorf("stdout:\n%s", out)
+	}
+	_, errOut, err = discoverRun(t, s.root(), "--format", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(errOut, "Listing the creators") {
+		t.Errorf("JSON mode stderr:\n%s", errOut)
 	}
 }

@@ -38,6 +38,9 @@ type scrapeTarget struct {
 type targetSet struct {
 	list []scrapeTarget
 	seen map[string]int
+	// prefer, when set, stands in for scraper.PreferredStudioURL where the
+	// scraper is already known; it must give the same result.
+	prefer func(string) string
 }
 
 // add keeps the first occurrence of a URL, filling any delay or language it
@@ -46,7 +49,11 @@ func (s *targetSet) add(t scrapeTarget) {
 	if s.seen == nil {
 		s.seen = map[string]int{}
 	}
-	t.url = scraper.PreferredStudioURL(t.url)
+	if s.prefer != nil {
+		t.url = s.prefer(t.url)
+	} else {
+		t.url = scraper.PreferredStudioURL(t.url)
+	}
 	key := output.CanonicalStudioURL(t.url)
 	if i, dup := s.seen[key]; dup {
 		prev := &s.list[i]

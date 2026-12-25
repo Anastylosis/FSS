@@ -268,6 +268,7 @@ by the next incremental run anyway.
 | The same, but the run stored no new scene | as it was before the run |
 | Killed (SIGKILL, crash, power loss) | kept: nothing clears it |
 | Nothing saved: failed before any scene, a refusal (0-scene `--full`, a declined guard), a save error | as it was before the run |
+| The mark could not be written (a warning says so) | as it was before the run: the run reads it instead, repairs a marked studio, and never clears it |
 
 The mark is set and its previous state read in one step under the mark's own
 lock (the flat file's `.lock`, or one `INSERT … ON CONFLICT DO NOTHING`), so
