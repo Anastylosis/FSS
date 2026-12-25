@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/output"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -39,7 +42,11 @@ type marketplace struct {
 	resolved, suggested, delay time.Duration
 	explicitBy                 string         // the setting that chose the delay for this site, "" when none did
 	pacer                      *scraper.Pacer // the listing and every creator share it
+
+	repairs []scrapeTarget // queued creators an earlier run cut off; the queue's head
 }
+
+const maxRepairsListed = 10
 
 // marketplaceResult is the summary's account of a marketplace run.
 type marketplaceResult struct {
@@ -54,6 +61,109 @@ type marketplaceResult struct {
 	SuggestedDelayMs int64  `json:"suggestedDelayMs"`
 	DelayMs          int64  `json:"delayMs"`
 	Database         string `json:"database"`
+	// Repairs is how many queued creators were cut off by an earlier run.
+	Repairs int `json:"repairs,omitempty"`
+	// Stopped is set when the run ended before its queue was done.
+	Stopped *marketStop `json:"stopped,omitempty"`
+}
+
+// marketStop is how a marketplace run that ended early left its queue:
+// finished + remaining is always queued.
+type marketStop struct {
+	Reason    string `json:"reason"` // stopInterrupted or stopBlocked
+	Finished  int    `json:"finished"`
+	Remaining int    `json:"remaining"`
+	CutOff    string `json:"cutOff,omitempty"`
+	Blocked   int    `json:"blocked,omitempty"`
+}
+
+const (
+	stopInterrupted = "interrupted"
+	stopBlocked     = "blocked"
+	reasonBlocked   = "blocked"
+
+	// blockBreakerAfter consecutive blocked creators stop a marketplace run.
+	blockBreakerAfter = 3
+)
+
+// marketRun is a marketplace run's state across its targets; ordinary runs
+// have none.
+type marketRun struct {
+	res         *marketplaceResult
+	finished    int
+	blocked     int // consecutive creators that failed as blocked
+	tripped     bool
+	cutOff      string
+	cutOffIndex int
+}
+
+// isBlockedStatus reports whether err carries an HTTP 403 or 429 anywhere in
+// its tree: httpx ends a retried 429 in a join of its attempts.
+func isBlockedStatus(err error) bool {
+	if err == nil {
+		return false
+	}
+	if se, ok := err.(*httpx.StatusError); ok { //nolint:errorlint // walks the tree itself
+		return se.StatusCode == http.StatusForbidden || se.StatusCode == http.StatusTooManyRequests
+	}
+	switch u := err.(type) { //nolint:errorlint // walks the tree itself
+	case interface{ Unwrap() []error }:
+		for _, e := range u.Unwrap() {
+			if isBlockedStatus(e) {
+				return true
+			}
+		}
+	case interface{ Unwrap() error }:
+		return isBlockedStatus(u.Unwrap())
+	}
+	return false
+}
+
+// step accounts for one finished target and reports whether the breaker
+// tripped. Only a creator that failed outright, every lost page a 403 or
+// 429, counts as blocked; anything else resets the count.
+func (mr *marketRun) step(i int, tgt scrapeTarget, oc *targetOutcome, status string) bool {
+	switch {
+	case status != statusInterrupted:
+		mr.finished++
+	case oc.haveCov && oc.inFlight:
+		mr.cutOff, mr.cutOffIndex = tgt.url, i+1
+	}
+	if status == statusFailed && oc.haveCov && oc.cov.blocked {
+		mr.blocked++
+	} else {
+		mr.blocked = 0
+	}
+	mr.tripped = mr.blocked >= blockBreakerAfter
+	return mr.tripped
+}
+
+// stop records and prints how the run left its queue.
+func (mr *marketRun) stop(rep *scrapeReporter) {
+	queued := mr.res.Queued
+	s := &marketStop{Reason: stopInterrupted, Finished: mr.finished, Remaining: queued - mr.finished, CutOff: mr.cutOff}
+	if mr.tripped {
+		s.Reason, s.Blocked = stopBlocked, mr.blocked
+	}
+	mr.res.Stopped = s
+	fin := fmt.Sprintf("%s of %s creators finished, %s remain", groupDigits(s.Finished), groupDigits(queued), groupDigits(s.Remaining))
+	var b strings.Builder
+	switch {
+	case mr.tripped:
+		_, _ = fmt.Fprintf(&b, "\n[warn] stopped: the last %d creators in a row were refused with HTTP 403 or 429, so %s is probably blocking this run.\n", s.Blocked, mr.res.SiteID)
+		b.WriteString("       Carrying on against a ban only deepens it.\n")
+		_, _ = fmt.Fprintf(&b, "       %s; the %d refused creators were not marked as scraped and will be retried.\n", fin, s.Blocked)
+		b.WriteString("       Wait some hours, then run the same command again to continue; a longer --delay may help.\n")
+	case s.CutOff != "":
+		_, _ = fmt.Fprintf(&b, "\n[warn] interrupted while scraping %s\n", s.CutOff)
+		_, _ = fmt.Fprintf(&b, "       (%s creator %s of %s): it is only partly stored.\n", mr.res.SiteID, groupDigits(mr.cutOffIndex), groupDigits(queued))
+		_, _ = fmt.Fprintf(&b, "       %s. Run the same command again to continue;\n", fin)
+		b.WriteString("       this creator will be re-scraped in full first.\n")
+	default:
+		_, _ = fmt.Fprintf(&b, "\n[warn] interrupted: %s.\n", fin)
+		b.WriteString("       Run the same command again to continue.\n")
+	}
+	rep.warn("marketplace_stopped", b.String())
 }
 
 // marketplaceFor returns the marketplace run the targets ask for, or nil, and
@@ -166,51 +276,76 @@ func (m *marketplace) listCreators(ctx context.Context) (urls []string, empty in
 	return urls, empty, nil
 }
 
-// lastScraped reads each studio's last complete scrape, leaving out studios
-// marked in flight, without creating or locking the database, so a run that
-// is declined leaves nothing behind.
-func lastScraped(dbPath string) (map[string]time.Time, error) {
+// lastScraped reads each studio's last complete scrape and the studios marked
+// in flight, without creating or locking the database, so a run that is
+// declined leaves nothing behind.
+func lastScraped(dbPath string) (last map[string]time.Time, marked map[string]bool, err error) {
 	if _, err := os.Stat(dbPath); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	db, err := openDBForRead(dbPath)
 	if err != nil {
-		return nil, fmt.Errorf("opening database: %w", err)
+		return nil, nil, fmt.Errorf("opening database: %w", err)
 	}
 	defer func() { _ = db.Close() }()
 	studios, err := db.ListStudios()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	last := make(map[string]time.Time, len(studios))
+	last = make(map[string]time.Time, len(studios))
 	for _, s := range studios {
 		if s.LastScrapedAt != nil {
 			last[output.CanonicalStudioURL(s.URL)] = *s.LastScrapedAt
 		}
 	}
-	// A studio cut off after an older complete scrape keeps that stamp; it is
-	// due anyway, since the warning promises its repair on the next run.
 	marks, err := db.InFlightStudios()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	marked = make(map[string]bool, len(marks))
 	for _, mk := range marks {
-		delete(last, output.CanonicalStudioURL(mk.StudioURL))
+		marked[output.CanonicalStudioURL(mk.StudioURL)] = true
 	}
-	return last, nil
+	return last, marked, nil
 }
 
-// marketQueue splits the creators into those due and those scraped within the
-// window, keeping the listing's order. T4 reorders this queue.
-func marketQueue(creators []scrapeTarget, last map[string]time.Time, window time.Duration, now time.Time) (due []scrapeTarget, upToDate int) {
-	for _, t := range creators {
-		if when, ok := last[output.CanonicalStudioURL(t.url)]; ok && now.Sub(when) < window {
-			upToDate++
-			continue
-		}
-		due = append(due, t)
+// marketQueue orders the creators due: those cut off mid-scrape first (always
+// due, whatever their stamp), then those never scraped, then the rest oldest
+// first; within a group the listing's order holds. Creators scraped within
+// the window are left out. The first repairs entries are the cut-off ones.
+func marketQueue(creators []scrapeTarget, last map[string]time.Time, marked map[string]bool, window time.Duration, now time.Time) (due []scrapeTarget, upToDate, repairs int) {
+	type entry struct {
+		t     scrapeTarget
+		group int
+		when  time.Time
 	}
-	return due, upToDate
+	var es []entry
+	for _, t := range creators {
+		key := output.CanonicalStudioURL(t.url)
+		when, ok := last[key]
+		switch {
+		case marked[key]:
+			es = append(es, entry{t: t, group: 0})
+			repairs++
+		case !ok:
+			es = append(es, entry{t: t, group: 1})
+		case now.Sub(when) < window:
+			upToDate++
+		default:
+			es = append(es, entry{t: t, group: 2, when: when})
+		}
+	}
+	sort.SliceStable(es, func(i, j int) bool {
+		if es[i].group != es[j].group {
+			return es[i].group < es[j].group
+		}
+		return es[i].when.Before(es[j].when)
+	})
+	due = make([]scrapeTarget, len(es))
+	for i, e := range es {
+		due[i] = e.t
+	}
+	return due, upToDate, repairs
 }
 
 // expand lists the creators, warns, asks, and returns the targets to run. No
@@ -224,19 +359,22 @@ func (m *marketplace) expand(ctx context.Context, rep *scrapeReporter) ([]scrape
 	for _, u := range urls {
 		ts.add(scrapeTarget{url: normalizeInputURL(u)})
 	}
-	last, err := lastScraped(m.dbPath)
+	last, marked, err := lastScraped(m.dbPath)
 	if err != nil {
 		return nil, err
 	}
-	due, upToDate := marketQueue(ts.list, last, m.window, time.Now().UTC())
+	due, upToDate, repairs := marketQueue(ts.list, last, marked, m.window, time.Now().UTC())
 	queue := due
 	if m.limit > 0 && len(queue) > m.limit {
 		queue = queue[:m.limit]
 	}
+	repairs = min(repairs, len(queue))
 	res := &marketplaceResult{URL: m.root, SiteID: m.dir.ID(), CreatorsFound: len(ts.list) + empty, Empty: empty,
 		UpToDate: upToDate, Due: len(due), Limit: m.limit, Queued: len(queue),
-		SuggestedDelayMs: m.suggested.Milliseconds(), DelayMs: m.delay.Milliseconds(), Database: m.dbPath}
+		SuggestedDelayMs: m.suggested.Milliseconds(), DelayMs: m.delay.Milliseconds(), Database: m.dbPath,
+		Repairs: repairs}
 	rep.sum.Marketplace = res
+	m.repairs = queue[:repairs]
 
 	if len(queue) == 0 {
 		_, _ = fmt.Fprintf(rep.stderr, "%s: all %s creators were scraped within the last %s; nothing to do.\n",
@@ -273,6 +411,16 @@ func (m *marketplace) warning(r *marketplaceResult) string {
 		found += fmt.Sprintf("; --limit %d scrapes the first %s", r.Limit, groupDigits(r.Queued))
 	}
 	_, _ = fmt.Fprintf(&b, "       creators found:   %s\n", found)
+	if n := len(m.repairs); n > 0 {
+		_, _ = fmt.Fprintf(&b, "       repaired first:   %s cut off mid-scrape by an earlier run, re-scraped in full:\n", groupDigits(n)+" "+nounFor(n, "creator"))
+		for i, t := range m.repairs {
+			if i == maxRepairsListed {
+				_, _ = fmt.Fprintf(&b, "                             and %s more\n", groupDigits(n-i))
+				break
+			}
+			_, _ = fmt.Fprintf(&b, "                             %s\n", t.url)
+		}
+	}
 	yours := fmt.Sprintf("yours: %d ms", m.resolved.Milliseconds())
 	switch {
 	case m.explicitBy != "" && m.delay < m.suggested:

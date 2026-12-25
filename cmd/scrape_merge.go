@@ -27,6 +27,7 @@ type traversal struct {
 	unseen       bool
 	stoppedEarly bool // the KnownIDs early-stop fired
 	failures     failureCounts
+	blocked      bool // every error that cost scenes was an HTTP 403 or 429
 }
 
 // coverage measures a scrape against what the store already holds. A scraper

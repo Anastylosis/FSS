@@ -1,10 +1,10 @@
-Incremental scrape: http://<HOST>/c/alpha
+[1 / 2] Incremental scrape: http://<HOST>/c/alpha
   fetching: 1 scenes (<N>s elapsed)
   1 new, 0 existing → 1 total
 Done: 1 scenes saved (<N>s elapsed).
   fill rates of 1 fresh: title 100%, date 0%, performers 0%, tags 0%, duration 0%, thumbnail 0%, description 0%, price 0%
 
-Incremental scrape: http://<HOST>/c/beta
+[2 / 2] Incremental scrape: http://<HOST>/c/beta
   fetching: 1 scenes (<N>s elapsed)
   1 new, 0 existing → 1 total
 Done: 1 scenes saved (<N>s elapsed).
