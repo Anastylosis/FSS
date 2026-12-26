@@ -78,6 +78,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, out chan<- scraper.
 	if !send(ctx, out, scraper.Progress(len(scenes))) {
 		return
 	}
+	// Stored scenes are re-emitted: the response is already fetched, and the merge picks up price and field changes.
 	for _, scene := range scenes {
 		if !send(ctx, out, scraper.Scene(scene)) {
 			return
