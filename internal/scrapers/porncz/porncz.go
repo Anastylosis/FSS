@@ -173,14 +173,28 @@ func parseTotalPages(body []byte) int {
 
 func (s *Scraper) fetchDetail(ctx context.Context, item listItem, studioURL string) (models.Scene, error) {
 	sceneURL := s.base + "/en/" + item.slug
+	// What the card alone gives, so Crawl can keep the scene when the detail fails.
+	stub := models.Scene{
+		ID:        item.slug,
+		SiteID:    siteID,
+		StudioURL: studioURL,
+		Title:     item.title,
+		URL:       sceneURL,
+		Thumbnail: item.thumb,
+		Studio:    studioName,
+		ScrapedAt: time.Now().UTC(),
+	}
+	if stub.Title == "" {
+		stub = models.Scene{} // no ID: Crawl sends the error alone
+	}
 	body, err := s.fetchPage(ctx, sceneURL)
 	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", item.slug, err)
+		return stub, fmt.Errorf("detail %s: %w", item.slug, err)
 	}
 
 	vo := parseutil.ExtractVideoObject(body)
 	if vo == nil {
-		return models.Scene{}, fmt.Errorf("detail %s: no VideoObject JSON-LD", item.slug)
+		return stub, scraper.ParseError(sceneURL, fmt.Errorf("detail %s: no VideoObject JSON-LD", item.slug))
 	}
 
 	title := strings.TrimSpace(vo.Name)

@@ -274,7 +274,7 @@ func toScene(p product, studioURL string, now time.Time, performers, genres map[
 // unpublished item, neither of which is an unreadable date.
 func parseDate(raw string) (time.Time, bool) {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || strings.HasPrefix(raw, "0000-00-00") {
+	if raw == "" || strings.HasPrefix(raw, "0000-00-00") || !strings.ContainsAny(raw, "0123456789") {
 		return time.Time{}, true
 	}
 	t, err := parseutil.TryParseDate(raw, "2006-01-02T15:04:05", time.RFC3339)

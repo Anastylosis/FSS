@@ -200,7 +200,7 @@ func parseCard(card []byte) (listItem, bool) {
 		if raw := cleanText(string(m[1])); raw != "" {
 			if t, err := parseutil.TryParseDate(raw, dateLayout, "Jan 2, 2006"); err == nil {
 				it.date = t.UTC()
-			} else {
+			} else if strings.ContainsAny(raw, "0123456789") {
 				it.badDate = raw
 			}
 		}

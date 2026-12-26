@@ -511,3 +511,39 @@ func TestKnownRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedDetailMarksSceneOnce(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "page_1"):
+			_, _ = fmt.Fprintf(w, fixtureListPage, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL, ts.URL)
+		case strings.Contains(r.URL.Path, "page_2"):
+			_, _ = w.Write([]byte(`<html><body><h2><span>Latest Updates</span></h2><h2><span>Most Popular Updates</span></h2></body></html>`))
+		default:
+			http.Error(w, "boom", http.StatusInternalServerError)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client(), siteBase: ts.URL}
+	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, marked, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing && r.Err != nil {
+				marked++
+			}
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != 2 || marked != 2 || errs != 0 {
+		t.Errorf("scenes=%d marked-with-error=%d separate errors=%d, want 2, 2, 0", scenes, marked, errs)
+	}
+}

@@ -297,8 +297,17 @@ func TestFailedDetailMarksSceneAndReportsOnce(t *testing.T) {
 	}
 }
 
+func TestCardDatePlaceholderIsNotBad(t *testing.T) {
+	listing := strings.Replace(readFixture(t, "listing.html"), "June 18, 2026", "Coming soon", 1)
+	for _, it := range parseListingPage([]byte(listing)) {
+		if it.badDate != "" {
+			t.Errorf("item %s badDate = %q, want none", it.id, it.badDate)
+		}
+	}
+}
+
 func TestUnreadableCardDateIsOneParseError(t *testing.T) {
-	listing := strings.Replace(readFixture(t, "listing.html"), "June 18, 2026", "next week", 1)
+	listing := strings.Replace(readFixture(t, "listing.html"), "June 18, 2026", "next week 25", 1)
 	detail := readFixture(t, "detail.html")
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

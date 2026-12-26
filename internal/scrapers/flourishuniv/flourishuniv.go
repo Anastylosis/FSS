@@ -250,15 +250,18 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 
 		scene, err := s.buildScene(ctx, ep, studioURL, now)
-		if err != nil {
-			select {
-			case out <- scraper.Error(err):
-			case <-ctx.Done():
-				return
-			}
+		res := scraper.Scene(scene)
+		switch {
+		case err == nil:
+		case ctx.Err() != nil:
+			return
+		case scene.Title == "":
+			res = scraper.Error(err)
+		default:
+			res = scraper.SceneWithoutDetail(scene, err)
 		}
 		select {
-		case out <- scraper.Scene(scene):
+		case out <- res:
 		case <-ctx.Done():
 			return
 		}

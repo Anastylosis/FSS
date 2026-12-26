@@ -326,9 +326,10 @@ func TestUnreadableAddedDateIsOneParseError(t *testing.T) {
 		case strings.Contains(r.URL.RawQuery, "slug=/"):
 			_, _ = fmt.Fprint(w, `{"success":true,"blocks":[{"cms_block_id":"42","settings":{"type":"set_list"}}]}`)
 		case strings.Contains(r.URL.Path, "/content/sets"):
-			_, _ = fmt.Fprint(w, `{"success":true,"total_count":"3","sets":[`+
+			_, _ = fmt.Fprint(w, `{"success":true,"total_count":"4","sets":[`+
 				`{"cms_set_id":"1","name":"Good","slug":"good","added_nice":"2026-01-05"},`+
 				`{"cms_set_id":"2","name":"Bad","slug":"bad","added_nice":"Jan 6th"},`+
+				`{"cms_set_id":"4","name":"Soon","slug":"soon","added_nice":"Coming soon"},`+
 				`{"cms_set_id":"3","name":"None","slug":"none","added_nice":""}]}`)
 		default:
 			_, _ = fmt.Fprint(w, `{"success":true,"servers":[]}`)
@@ -354,8 +355,8 @@ func TestUnreadableAddedDateIsOneParseError(t *testing.T) {
 			errs = append(errs, r.Err)
 		}
 	}
-	if len(scenes) != 3 || len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
-		t.Fatalf("scenes=%d errs=%v, want 3 scenes and one parse failure", len(scenes), errs)
+	if len(scenes) != 4 || len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Fatalf("scenes=%d errs=%v, want 4 scenes and one parse failure (a placeholder without digits is no error)", len(scenes), errs)
 	}
 	for _, sc := range scenes {
 		if sc.DetailMissing || (sc.ID == "1") == sc.Date.IsZero() {

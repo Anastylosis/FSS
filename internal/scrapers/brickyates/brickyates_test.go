@@ -351,3 +351,43 @@ func TestKnownScenesSkipDetailRequests(t *testing.T) {
 		t.Errorf("detail of the stored scene requested %d times, want 1 (first run only)", got)
 	}
 }
+
+func TestFailedDetailIsMarkedAndReported(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/tour/trailers/starter.html":
+			http.Error(w, "boom", http.StatusInternalServerError)
+		case strings.HasPrefix(r.URL.Path, "/tour/trailers/"):
+			_, _ = fmt.Fprint(w, detailPage)
+		case r.URL.Path == "/tour/categories/Movies/1/latest/":
+			_, _ = fmt.Fprint(w, `<div class="items clear">`+
+				cardHTML("331", "entree", "Entree", "/tour/content/a.jpg")+
+				cardHTML("330", "starter", "The Starter", "/tour/content/b.jpg")+`</div>`)
+		default:
+			_, _ = fmt.Fprint(w, `<div class="items clear"></div>`)
+		}
+	}))
+	defer ts.Close()
+	ch, err := newTestScraper(ts).ListScenes(context.Background(), ts.URL+"/tour/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, marked, standalone int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				marked++
+				if r.Err == nil || r.Scene.ID != "330" {
+					t.Errorf("marked scene %q without its error (%v)", r.Scene.ID, r.Err)
+				}
+			}
+		case scraper.KindError:
+			standalone++
+		}
+	}
+	if scenes != 2 || marked != 1 || standalone != 0 {
+		t.Errorf("scenes=%d marked=%d standalone errors=%d, want 2, 1, 0", scenes, marked, standalone)
+	}
+}

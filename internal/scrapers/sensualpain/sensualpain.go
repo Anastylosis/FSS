@@ -149,7 +149,7 @@ func parseListing(body []byte) []item {
 		if raw := strings.TrimSpace(r.DatePublished); raw != "" {
 			if t, err := parseutil.TryParseDate(raw, "2006-01-02", "2006-01-02T15:04:05", time.RFC3339); err == nil {
 				it.date = t.UTC()
-			} else {
+			} else if strings.ContainsAny(raw, "0123456789") {
 				it.badDate = raw
 			}
 		}

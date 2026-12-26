@@ -618,3 +618,36 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("one known: %d detail requests, want 2", got)
 	}
 }
+
+func TestUnreadableDateIsReported(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/sitemap.xml", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(gz(`<sitemapindex><sitemap><loc>https://xconfessions.com/child.xml</loc></sitemap></sitemapindex>`))
+	})
+	mux.HandleFunc("/child.xml", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(gz(`<urlset><url><loc>https://xconfessions.com/film/good</loc></url><url><loc>https://xconfessions.com/film/bad</loc></url></urlset>`))
+	})
+	mux.HandleFunc("/film/good", func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, filmPage) })
+	mux.HandleFunc("/film/bad", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, strings.ReplaceAll(filmPage, "2026-08-13", "2026-13-45"))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	s := newTestScraper(t, "xconfessions", srv)
+	scenes, errs := collect(t, s, srv.URL+"/", scraper.ListOpts{Workers: 1})
+	if len(scenes) != 2 {
+		t.Fatalf("got %d scenes, want 2", len(scenes))
+	}
+	for _, sc := range scenes {
+		if sc.DetailMissing {
+			t.Errorf("%s marked DetailMissing", sc.ID)
+		}
+		if sc.ID == "bad" && !sc.Date.IsZero() {
+			t.Errorf("bad scene has date %v", sc.Date)
+		}
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse || !scraper.IsNonFatal(errs[0]) {
+		t.Fatalf("errors = %v, want one non-fatal parse error", errs)
+	}
+}
