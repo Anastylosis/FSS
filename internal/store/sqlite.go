@@ -1482,6 +1482,28 @@ func (s *SQLite) SceneCounts() (map[string]int, error) {
 	return counts, rows.Err()
 }
 
+// LiveSceneRefs streams the studio URL, site ID and ID of every live scene,
+// one row at a time and in no particular order. Soft-deleted scenes are
+// skipped. It reads no other column, so a store of millions of scenes costs
+// one table scan and no per-studio loads; fn returning an error stops it.
+func (s *SQLite) LiveSceneRefs(fn func(studioURL, siteID, id string) error) error {
+	rows, err := s.db.Query(`SELECT studio_url, site_id, id FROM scenes WHERE deleted_at IS NULL`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var u, site, id string
+		if err := rows.Scan(&u, &site, &id); err != nil {
+			return err
+		}
+		if err := fn(u, site, id); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 // JunctionTablesMissingCascade names the junction tables lacking the
 // ON DELETE CASCADE foreign key to scenes that Save's hard delete relies on.
 func (s *SQLite) JunctionTablesMissingCascade() ([]string, error) {

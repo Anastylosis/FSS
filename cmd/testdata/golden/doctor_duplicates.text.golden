@@ -1,0 +1,4 @@
+  studios stored twice   warn  (2 studio(s) stored under more than one URL; fss never merges or deletes them
+    the same studio: https://ident.example.com/studio/123/new-name (2 scenes, last scraped 2026-12-04); https://ident.example.com/studio/123/old-name (3 scenes, last scraped 2026-12-01)
+    the same scenes, at least 95 shared: https://scenes.example.com/a (100 scenes, last scraped 2026-12-01); https://scenes.example.com/a2 (95 scenes, last scraped 2026-12-01)
+    keep the URL to scrape from now on; preview removing the other with `fss forget <url>`, then add --apply)
