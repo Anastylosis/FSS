@@ -58,10 +58,7 @@ const siteID = "houseofyre"
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+	workers := scraper.WorkerCount(opts, 4)
 
 	work := make(chan listingScene)
 	var wg sync.WaitGroup

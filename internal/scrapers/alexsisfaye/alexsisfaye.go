@@ -80,6 +80,7 @@ type card struct {
 	slug     string
 	title    string
 	date     time.Time
+	badDate  string
 	duration int
 	thumb    string
 }
@@ -126,6 +127,15 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 		}
 		failed := s.enrich(ctx, unknown, opts)
+		for _, c := range fresh {
+			if c.badDate == "" || opts.Known(siteID, c.slug) || failed[c.slug] != nil {
+				continue
+			}
+			if failed == nil {
+				failed = map[string]error{}
+			}
+			failed[c.slug] = scraper.NonFatal(scraper.ParseError(s.base+"/videos/"+c.slug, fmt.Errorf("unreadable date %q", c.badDate)))
+		}
 		scenes := make([]models.Scene, 0, len(fresh))
 		for _, c := range fresh {
 			if opts.Known(siteID, c.slug) {
@@ -158,6 +168,8 @@ func parseListing(body string) []card {
 		if d := dateRe.FindStringSubmatch(block); d != nil {
 			if t, err := parseutil.TryParseDate(d[1], "02/01/2006"); err == nil {
 				c.date = t
+			} else {
+				c.badDate = d[1]
 			}
 		}
 		if th := thumbRe.FindStringSubmatch(block); th != nil {

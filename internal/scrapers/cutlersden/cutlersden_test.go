@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -387,5 +388,35 @@ func TestKnownRoundTrip(t *testing.T) {
 		if strings.Contains(path, first[0].ID) {
 			t.Errorf("detail requested for known scene: %s", path)
 		}
+	}
+}
+
+// A site that serves its page 1 again, still linking a next page, must not be
+// walked forever.
+func TestRepeatedPageEndsTheWalk(t *testing.T) {
+	var srv *httptest.Server
+	var pages atomic.Int32
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "movies_") {
+			pages.Add(1)
+			_, _ = w.Write(serveFixture(t, "listing_page1.html", srv.URL))
+			return
+		}
+		_, _ = w.Write(serveFixture(t, "detail.html", srv.URL))
+	}))
+	defer srv.Close()
+	s := New()
+	s.base = srv.URL
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ch, err := s.ListScenes(ctx, "https://cutlersden.com/", scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(testutil.CollectScenes(t, ch)); got == 0 {
+		t.Error("no scenes")
+	}
+	if n := pages.Load(); n != 2 {
+		t.Errorf("listing requested %d times, want 2 (page 1, then the repeat)", n)
 	}
 }

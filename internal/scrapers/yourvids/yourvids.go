@@ -338,14 +338,10 @@ func toScene(studioURL string, v apiVideo, description string, tags []string, no
 		ScrapedAt:   now,
 	}
 
+	// The API gives only flags: is_4k names a resolution, is_hd does not (it
+	// covers 720p), so only the former is emitted and no dimensions are implied.
 	if v.Is4K {
-		scene.Width = 3840
-		scene.Height = 2160
 		scene.Resolution = "4K"
-	} else if v.IsHD {
-		scene.Width = 1920
-		scene.Height = 1080
-		scene.Resolution = "1080p"
 	}
 
 	if t, err := time.Parse("2006-01-02 15:04:05", v.CreatedAt); err == nil {

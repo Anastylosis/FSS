@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
@@ -166,5 +167,34 @@ func TestKnownScenesRoundTrip(t *testing.T) {
 		testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 			return s.ListScenes(context.Background(), studioURL, o)
 		}, scraper.ListOpts{})
+	}
+}
+
+// A full page whose cards are partly untitled must not read as the last page.
+func TestUntitledCardDoesNotEndTheWalk(t *testing.T) {
+	var page2 atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/categories/movies_1_d.html":
+			_, _ = fmt.Fprint(w, strings.Replace(cards(1, perPage), "Scene 100", "", 1))
+		case "/categories/movies_2_d.html":
+			page2.Add(1)
+			_, _ = fmt.Fprint(w, cards(2, 2))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	u, _ := url.Parse(ts.URL)
+	s := &Scraper{client: &http.Client{Transport: redirectTransport{u}}}
+	ch, err := s.ListScenes(context.Background(), siteBase+"/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(testutil.CollectScenes(t, ch)); got != perPage-1+2 {
+		t.Errorf("got %d scenes, want %d", got, perPage-1+2)
+	}
+	if page2.Load() != 1 {
+		t.Errorf("page 2 requested %d times, want 1", page2.Load())
 	}
 }

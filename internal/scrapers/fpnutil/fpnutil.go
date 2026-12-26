@@ -167,7 +167,7 @@ func ParseListingPage(body []byte) []listingScene {
 		var performers []string
 		seen := map[string]bool{}
 		for _, m := range performerRe.FindAllStringSubmatch(block, -1) {
-			name := strings.TrimSpace(m[1])
+			name := strings.TrimSpace(html.UnescapeString(m[1]))
 			if name != "" && !seen[name] {
 				seen[name] = true
 				performers = append(performers, name)
@@ -292,7 +292,7 @@ func parseDetailPerformers(body []byte) []string {
 	seen := map[string]bool{}
 	for _, m := range detailPerformerBlockRe.FindAllSubmatch(body, -1) {
 		text := stripTagsRe.ReplaceAll(m[1], nil)
-		name := strings.TrimSpace(string(text))
+		name := strings.TrimSpace(html.UnescapeString(string(text)))
 		if name != "" && !seen[name] {
 			seen[name] = true
 			performers = append(performers, name)

@@ -391,3 +391,50 @@ func TestFailedDetailIsMarkedAndReported(t *testing.T) {
 		t.Errorf("scenes=%d marked=%d standalone errors=%d, want 2, 1, 0", scenes, marked, standalone)
 	}
 }
+
+func TestUnreadableDateIsReported(t *testing.T) {
+	bad := strings.Replace(detailPage, "January 23, 2024", "Smarch 31, 2024", 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/tour/trailers/starter.html":
+			_, _ = fmt.Fprint(w, bad)
+		case strings.HasPrefix(r.URL.Path, "/tour/trailers/"):
+			_, _ = fmt.Fprint(w, detailPage)
+		case r.URL.Path == "/tour/categories/Movies/1/latest/":
+			_, _ = fmt.Fprint(w, `<div class="items clear">`+
+				cardHTML("331", "entree", "Entree", "/tour/content/a.jpg")+
+				cardHTML("330", "starter", "The Starter", "/tour/content/b.jpg")+`</div>`)
+		default:
+			_, _ = fmt.Fprint(w, `<div class="items clear"></div>`)
+		}
+	}))
+	defer ts.Close()
+	ch, err := newTestScraper(ts).ListScenes(context.Background(), ts.URL+"/tour/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, undated, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.Date.IsZero() {
+				undated++
+			}
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %q marked DetailMissing", r.Scene.ID)
+			}
+			if r.Err != nil {
+				errs++
+				if scraper.Classify(r.Err) != scraper.FailureParse {
+					t.Errorf("error class = %v, want parse: %v", scraper.Classify(r.Err), r.Err)
+				}
+			}
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != 2 || undated != 1 || errs != 1 {
+		t.Errorf("scenes=%d undated=%d errors=%d, want 2, 1, 1", scenes, undated, errs)
+	}
+}

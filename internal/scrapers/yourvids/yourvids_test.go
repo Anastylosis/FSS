@@ -126,11 +126,8 @@ func TestToScene(t *testing.T) {
 	if scene.Views != 100 {
 		t.Errorf("Views = %d", scene.Views)
 	}
-	if scene.Resolution != "1080p" {
-		t.Errorf("Resolution = %q", scene.Resolution)
-	}
-	if scene.Width != 1920 || scene.Height != 1080 {
-		t.Errorf("Width/Height = %d/%d", scene.Width, scene.Height)
+	if scene.Resolution != "" || scene.Width != 0 || scene.Height != 0 {
+		t.Errorf("is_hd alone does not state a resolution: got %q %dx%d", scene.Resolution, scene.Width, scene.Height)
 	}
 	if scene.Description != "Full description." {
 		t.Errorf("Description = %q", scene.Description)
@@ -169,8 +166,8 @@ func TestToScene_4K(t *testing.T) {
 		IsHD: true, Is4K: true, CreatedAt: "2026-01-01 00:00:00",
 	}
 	scene := toScene("https://yourvids.com/creators/x", v, "", nil, fixedTime())
-	if scene.Resolution != "4K" || scene.Width != 3840 {
-		t.Errorf("Resolution=%q Width=%d", scene.Resolution, scene.Width)
+	if scene.Resolution != "4K" || scene.Width != 0 || scene.Height != 0 {
+		t.Errorf("Resolution=%q %dx%d, want 4K with no dimensions", scene.Resolution, scene.Width, scene.Height)
 	}
 }
 

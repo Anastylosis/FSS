@@ -449,3 +449,48 @@ func TestFailedDetailKeepsTitledSceneMarked(t *testing.T) {
 		t.Errorf("marked=%d complete=%d separate errors=%d, want 1, 1, 0", marked, complete, errs)
 	}
 }
+
+func TestUnreadableDateIsReported(t *testing.T) {
+	listing := strings.Replace(listingHTML, "Apr 20, 2026", "Sept 20, 2026", 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/video/gallery" {
+			_, _ = fmt.Fprint(w, listing)
+			return
+		}
+		_, _ = fmt.Fprint(w, detailHTML)
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{Workers: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, undated, errs := 0, 0, 0
+	for res := range ch {
+		switch res.Kind {
+		case scraper.KindScene:
+			scenes++
+			if res.Scene.Date.IsZero() {
+				undated++
+			}
+			if res.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", res.Scene.ID)
+			}
+			if res.Err != nil {
+				errs++
+				if scraper.Classify(res.Err) != scraper.FailureParse {
+					t.Errorf("error %v is not a parse failure", res.Err)
+				}
+			}
+		case scraper.KindError:
+			errs++
+			if scraper.Classify(res.Err) != scraper.FailureParse {
+				t.Errorf("error %v is not a parse failure", res.Err)
+			}
+		}
+	}
+	if scenes != 2 || undated != 1 || errs != 1 {
+		t.Errorf("scenes=%d undated=%d errors=%d, want 2, 1, 1", scenes, undated, errs)
+	}
+}

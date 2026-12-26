@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,6 +96,22 @@ func TestParseListingPage(t *testing.T) {
 	}
 	if sc2.Duration != 31*60 {
 		t.Errorf("Duration = %d, want %d", sc2.Duration, 31*60)
+	}
+}
+
+func TestParseListingPageUnescapesPerformers(t *testing.T) {
+	body := strings.Replace(sampleCard, ">Naomi Russell</a>", ">Naomi &amp; D&#39;Arcy</a>", 1)
+	scenes := ParseListingPage([]byte(body))
+	if len(scenes) != 1 || scenes[0].Performers[0] != "Naomi & D'Arcy" {
+		t.Fatalf("scenes = %+v", scenes)
+	}
+}
+
+func TestParseDetailPerformersUnescaped(t *testing.T) {
+	body := []byte(`<a href="/models/x.html"><span>Naomi &amp; D&#39;Arcy</span></a>`)
+	got := parseDetailPerformers(body)
+	if len(got) != 1 || got[0] != "Naomi & D'Arcy" {
+		t.Fatalf("got %v", got)
 	}
 }
 

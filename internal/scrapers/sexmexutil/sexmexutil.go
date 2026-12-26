@@ -223,7 +223,7 @@ func parseCard(block []byte, id string) card {
 
 	seen := make(map[string]bool)
 	for _, m := range performerRe.FindAllSubmatch(block, -1) {
-		name := strings.TrimSpace(string(m[1]))
+		name := strings.TrimSpace(html.UnescapeString(string(m[1])))
 		if name != "" && !seen[name] {
 			seen[name] = true
 			c.performers = append(c.performers, name)

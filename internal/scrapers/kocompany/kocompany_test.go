@@ -79,23 +79,21 @@ func TestParseListing(t *testing.T) {
 	if first.thumb != "/upload/save_image/beast/KBEA390_DVD/KBEA390_DVD_A.jpg" {
 		t.Errorf("Thumb = %q", first.thumb)
 	}
-	if len(first.tags) != 2 {
-		t.Errorf("Tags = %v, want 2", first.tags)
-	}
 
 	// Second card: entity unescape (&amp; → &).
 	second := items[1]
 	if second.title != "BACKWILD 20 & more" {
 		t.Errorf("Second title = %q (entity unescape failed?)", second.title)
 	}
-	if len(second.tags) != 1 {
-		t.Errorf("Second tags = %v, want 1", second.tags)
-	}
+}
 
-	// Third card: no badges.
-	third := items[2]
-	if len(third.tags) != 0 {
-		t.Errorf("Third tags = %v, want empty", third.tags)
+func TestToSceneHasNoBadgeTags(t *testing.T) {
+	s := New(sites[0])
+	for _, it := range parseListing([]byte(listingHTML)) {
+		sc := s.toScene(it, "https://ko-video.com", time.Now())
+		if len(sc.Tags) != 0 {
+			t.Errorf("%s: Tags = %v, want none (NEW / クーポン are promotions)", sc.ID, sc.Tags)
+		}
 	}
 }
 

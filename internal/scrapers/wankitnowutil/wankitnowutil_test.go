@@ -37,6 +37,8 @@ func TestNormalizePerformer(t *testing.T) {
 		{"Jane Doe", "Jane Doe"},
 		{"SINGLE", "Single"},
 		{"  extra   spaces  ", "Extra Spaces"},
+		{"Alexis McKenzie", "Alexis McKenzie"},
+		{"  Jean-Luc  DeLuca ", "Jean-Luc DeLuca"},
 	}
 	for _, tt := range tests {
 		if got := normalizePerformer(tt.in); got != tt.want {

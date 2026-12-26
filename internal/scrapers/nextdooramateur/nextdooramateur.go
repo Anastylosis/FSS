@@ -249,8 +249,8 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	workers = min(workers, len(refs))
 
 	// The index is alphabetical, not dated, so there is no order in which a
-	// stored id means "everything after this is stored too" — KnownIDs cannot
-	// stop this walk early and is deliberately not consulted.
+	// stored id means "everything after this is stored too": a stored shoot is
+	// skipped before its preview request, but the walk never stops early.
 	jobs := make(chan previewRef)
 	var wg sync.WaitGroup
 	for range workers {
@@ -267,9 +267,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 		}()
 	}
+	skipped := false
 	func() {
 		defer close(jobs)
 		for _, ref := range refs {
+			if opts.Known(s.cfg.SiteID, ref.id) {
+				skipped = true
+				continue
+			}
 			if !scraper.Pace(ctx, opts.Delay) {
 				return
 			}
@@ -281,6 +286,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 	}()
 	wg.Wait()
+	if skipped && ctx.Err() == nil {
+		send(ctx, out, scraper.StoppedEarly())
+	}
 }
 
 func send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneResult) {

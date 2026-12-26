@@ -200,16 +200,29 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				}
 				scene, err := s.toScene(ctx, studioURL, ref, now)
 				res := scraper.Scene(scene)
+				var after *scraper.SceneResult
 				if err != nil {
 					if ctx.Err() != nil {
 						return
 					}
-					res = scraper.Error(err)
+					if scraper.IsNonFatal(err) {
+						e := scraper.Error(err)
+						after = &e
+					} else {
+						res = scraper.Error(err)
+					}
 				}
 				select {
 				case out <- res:
 				case <-ctx.Done():
 					return
+				}
+				if after != nil {
+					select {
+					case out <- *after:
+					case <-ctx.Done():
+						return
+					}
 				}
 			}
 		}()
@@ -296,10 +309,13 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, ref sceneRef, n
 
 	// The first date after the <h1> is the scene's; earlier ones belong to
 	// nav/promo and later ones to the related rail.
+	var dateErr error
 	if loc := h1Re.FindStringIndex(detail); loc != nil {
 		if m := dateRe.FindStringSubmatch(detail[loc[1]:]); m != nil {
 			if t, err := time.Parse("Jan 2, 2006", m[1]); err == nil {
 				scene.Date = t.UTC()
+			} else {
+				dateErr = scraper.NonFatal(scraper.ParseError(ref.url, fmt.Errorf("unreadable date %q", m[1])))
 			}
 		}
 	}
@@ -307,7 +323,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, ref sceneRef, n
 	scene.Performers = labelledSlugs(detail, modelsLabelRe, modelLinkRe)
 	scene.Categories = labelledSlugs(detail, catsLabelRe, catLinkRe)
 
-	return scene, nil
+	return scene, dateErr
 }
 
 // labelledSlugs reads the links inside a labelled block, stopping at the next

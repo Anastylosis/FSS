@@ -829,6 +829,21 @@ func TestParseListingUnescapesTitleAndDescription(t *testing.T) {
 	}
 }
 
+func TestParseListingUnescapesPerformers(t *testing.T) {
+	body := `<div class="videoarea clear">
+            <h3><a href="videos/100/x">Scene</a></h3>
+            <p class="date">January 5th 2016</p>
+            <p>Featuring: Ana &amp; Co, D&#39;Arcy</p>
+        </div>`
+	items := ParseListing([]byte(body), "videos")
+	if len(items) != 1 {
+		t.Fatalf("got %d items, want 1", len(items))
+	}
+	if got := strings.Join(items[0].Performers, "|"); got != "Ana & Co|D'Arcy" {
+		t.Errorf("Performers = %q", got)
+	}
+}
+
 func TestDedup(t *testing.T) {
 	duped := `<html><body>
 <div class="videoarea clear">

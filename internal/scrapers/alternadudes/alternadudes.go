@@ -54,9 +54,7 @@ var (
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 3
-	}
+	opts.Workers = scraper.WorkerCount(opts, 3)
 	out := make(chan scraper.SceneResult)
 	go s.run(ctx, studioURL, opts, out)
 	return out, nil

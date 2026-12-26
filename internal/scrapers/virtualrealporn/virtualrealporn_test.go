@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/models"
@@ -426,5 +427,42 @@ func TestAdvertisedURLsRequestTheSitemapFirst(t *testing.T) {
 		if first != "/sitemap.xml" {
 			t.Errorf("%q: first request %q, want /sitemap.xml", path, first)
 		}
+	}
+}
+
+func TestCancelledScrapeStops(t *testing.T) {
+	srv := newTestServer(t)
+	s := newTestScraper(t, srv)
+	testutil.AssertCancellable(t, s, srv.URL, scraper.ListOpts{Workers: 1})
+}
+
+func TestFetchDetailsReturnsOnCancel(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	s := newTestScraper(t, srv)
+	urls := make([]string, 20)
+	for i := range urls {
+		urls[i] = fmt.Sprintf("%s/vr-porn-video/s-%d/", srv.URL, i)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.fetchDetails(ctx, urls, scraper.ListOpts{Workers: 1}, time.Now())
+	}()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("fetchDetails still running 5s after cancel")
 	}
 }

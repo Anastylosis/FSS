@@ -101,10 +101,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	listingURL := s.resolveListing(studioURL, base)
 	scraper.Debugf(1, "%s: listing URL %s", siteID, listingURL)
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: %d detail workers", siteID, workers)
 
 	work := make(chan listingScene)

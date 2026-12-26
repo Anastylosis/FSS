@@ -180,10 +180,7 @@ func parseDetailPage(body []byte) detailPage {
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 3
-	}
+	workers := scraper.WorkerCount(opts, 3)
 
 	body, err := s.fetch(ctx, s.base+"/")
 	if err != nil {

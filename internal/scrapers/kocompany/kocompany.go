@@ -25,9 +25,9 @@
 // Fields lifted: the product code (`KBEA390_DVD`) is the stable ID, the
 // title is taken from the inner `<span>` (the `<img alt>` and the span
 // are usually identical; the span is more reliable when the alt is
-// truncated), the thumbnail URL from `<img src>`, and any tag badges
-// (`NEW`, `クーポン`) from the list_tag span children. Detail pages
-// exist but aren't fetched — every field stash needs (title, ID,
+// truncated) and the thumbnail URL from `<img src>`. The list_tag badges
+// (`NEW`, `クーポン`) are promotions, not genres, and are ignored. Detail
+// pages exist but aren't fetched — every field stash needs (title, ID,
 // thumbnail, brand) is already on the listing.
 //
 // Pagination: `<div class="page_nav_head">` lists numbered `pageno`
@@ -119,8 +119,6 @@ var (
 	// Thumbnail: the `<img src="…">` URL — root-relative on the EC-CUBE
 	// CMS, absolutised in toScene.
 	thumbRe = lazyre.New(`<img[^>]+src="(/[^"]+)"`)
-	// Badge tags: `<span class="icon_qpn">クーポン</span>` etc.
-	badgeRe = lazyre.New(`<span class="icon_\w+">\s*([^<]+?)\s*</span>`)
 	// Pagination: `fnModeSubmit('', 'pageno', N)` references in the
 	// page-nav block. The highest N is the last page.
 	pageNoRe = lazyre.New(`fnModeSubmit\(\s*['"][^'"]*['"]\s*,\s*['"]pageno['"]\s*,\s*(\d+)\s*\)`)
@@ -130,7 +128,6 @@ type sceneItem struct {
 	id    string
 	title string
 	thumb string
-	tags  []string
 }
 
 func parseListing(body []byte) []sceneItem {
@@ -166,13 +163,6 @@ func parseListing(body []byte) []sceneItem {
 		if m := thumbRe.FindStringSubmatch(block); m != nil {
 			item.thumb = m[1]
 		}
-		for _, bm := range badgeRe.FindAllStringSubmatch(block, -1) {
-			tag := strings.TrimSpace(bm[1])
-			if tag != "" {
-				item.tags = append(item.tags, tag)
-			}
-		}
-
 		items = append(items, item)
 	}
 	return items
@@ -248,7 +238,6 @@ func (s *Scraper) toScene(item sceneItem, studioURL string, now time.Time) model
 		Thumbnail: thumb,
 		Studio:    studioName,
 		Series:    s.cfg.SiteName,
-		Tags:      item.tags,
 		ScrapedAt: now,
 	}
 }

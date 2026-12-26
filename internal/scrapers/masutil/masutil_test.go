@@ -188,10 +188,11 @@ func TestMatchesURL(t *testing.T) {
 
 func TestToScene(t *testing.T) {
 	cfg := SiteConfig{
-		SiteID: "plumperpass",
-		Domain: "plumperpass.com",
-		PageID: "584",
-		Base:   "https://www.plumperpass.com",
+		SiteID:     "plumperpass",
+		Domain:     "plumperpass.com",
+		StudioName: "Plumper Pass",
+		PageID:     "584",
+		Base:       "https://www.plumperpass.com",
 	}
 	card := CardData{
 		LID:        "16384",
@@ -206,6 +207,9 @@ func TestToScene(t *testing.T) {
 	}
 	if sc.SiteID != "plumperpass" {
 		t.Errorf("SiteID = %q", sc.SiteID)
+	}
+	if sc.Studio != "Plumper Pass" {
+		t.Errorf("Studio = %q, want Plumper Pass", sc.Studio)
 	}
 	if sc.URL != "https://www.plumperpass.com/t1/refstat.php?lid=16384&sid=584" {
 		t.Errorf("URL = %q", sc.URL)

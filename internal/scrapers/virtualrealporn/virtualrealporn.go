@@ -248,10 +248,7 @@ func (s *Scraper) sceneSitemapFiles(ctx context.Context) ([]string, error) {
 // scene; known IDs become lightweight stubs (no detail fetch) and detail-fetch
 // failures are dropped and returned.
 func (s *Scraper) fetchDetails(ctx context.Context, urls []string, opts scraper.ListOpts, now time.Time) ([]models.Scene, []error) {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.SiteID, len(urls), workers)
 
 	results := make([]models.Scene, len(urls))
@@ -272,7 +269,11 @@ func (s *Scraper) fetchDetails(ctx context.Context, urls []string, opts scraper.
 		wg.Add(1)
 		go func(idx int, rawURL, id string) {
 			defer wg.Done()
-			sem <- struct{}{}
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
 			defer func() { <-sem }()
 
 			if !scraper.Pace(ctx, opts.Delay) {

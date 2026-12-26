@@ -236,6 +236,7 @@ func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scrape
 	}
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(scenes), workers)
 	errs := make([]error, len(scenes))
+	badDates := make([]error, len(scenes))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 	for i := range scenes {
@@ -259,11 +260,17 @@ func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scrape
 				return
 			}
 			applyDetail(&scenes[i], body, s.base)
+			if raw := unreadableDate(body); raw != "" {
+				badDates[i] = scraper.NonFatal(scraper.ParseError(scenes[i].URL, fmt.Errorf("unreadable date %q", raw)))
+			}
 		}(i)
 	}
 	wg.Wait()
 	var failed map[string]error
 	for i, err := range errs {
+		if err == nil {
+			err = badDates[i]
+		}
 		if err != nil {
 			if failed == nil {
 				failed = map[string]error{}
@@ -272,6 +279,23 @@ func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scrape
 		}
 	}
 	return failed
+}
+
+// unreadableDate returns the detail page's date text when it has one that no
+// layout reads.
+func unreadableDate(body string) string {
+	info := detailInfoRe.FindStringSubmatch(body)
+	if info == nil {
+		return ""
+	}
+	d := dateRe.FindStringSubmatch(info[1])
+	if d == nil {
+		return ""
+	}
+	if _, err := parseutil.TryParseDate(d[1], dateLayouts...); err == nil {
+		return ""
+	}
+	return d[1]
 }
 
 // applyDetail folds the detail page into a scene built from its listing card.

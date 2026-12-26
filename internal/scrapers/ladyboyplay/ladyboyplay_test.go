@@ -3,9 +3,12 @@ package ladyboyplay
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/Anastylosis/FSS/scraper"
@@ -88,5 +91,77 @@ func TestRunEndToEnd(t *testing.T) {
 	}
 	if len(got) != 2 {
 		t.Errorf("scenes = %v, want the two released ones", got)
+	}
+}
+
+func pagedServer(t *testing.T, total int, honourOffset bool) (*httptest.Server, *[]int) {
+	t.Helper()
+	var mu sync.Mutex
+	var offsets []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		if !honourOffset {
+			offset = 0
+		}
+		switch r.URL.Path {
+		case "/api/v1/performers":
+			_, _ = w.Write([]byte("[]"))
+		case "/api/v1/videos":
+			mu.Lock()
+			offsets = append(offsets, offset)
+			mu.Unlock()
+			rows := []map[string]any{}
+			for i := offset; i < min(offset+limit, total); i++ {
+				rows = append(rows, map[string]any{"_id": fmt.Sprintf("v%d", i), "alias": "a", "name": "V", "status": "active", "type": "recent"})
+			}
+			_ = json.NewEncoder(w).Encode(rows)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &offsets
+}
+
+func countScenes(t *testing.T, s *Scraper) int {
+	t.Helper()
+	ch, err := s.ListScenes(context.Background(), "https://ladyboyplay.com", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			n++
+		case scraper.KindError:
+			t.Errorf("error: %v", r.Err)
+		}
+	}
+	return n
+}
+
+func TestPagesByOffsetUntilAShortPage(t *testing.T) {
+	srv, offsets := pagedServer(t, pageSize+500, true)
+	s := New()
+	s.base = srv.URL
+	if got := countScenes(t, s); got != pageSize+500 {
+		t.Errorf("scenes = %d, want %d", got, pageSize+500)
+	}
+	if len(*offsets) != 2 || (*offsets)[1] != pageSize {
+		t.Errorf("video offsets = %v, want [0 %d]", *offsets, pageSize)
+	}
+}
+
+func TestIgnoredOffsetEndsTheWalk(t *testing.T) {
+	srv, offsets := pagedServer(t, pageSize+500, false)
+	s := New()
+	s.base = srv.URL
+	if got := countScenes(t, s); got != pageSize {
+		t.Errorf("scenes = %d, want %d", got, pageSize)
+	}
+	if len(*offsets) != 2 {
+		t.Errorf("video requests = %d, want 2", len(*offsets))
 	}
 }

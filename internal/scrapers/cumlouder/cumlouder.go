@@ -209,7 +209,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return
 		}
 		res := scraper.Scene(r.scene)
+		var after *scraper.SceneResult
 		switch {
+		case r.err != nil && scraper.IsNonFatal(r.err):
+			e := scraper.Error(r.err)
+			after = &e
 		case r.err != nil && r.scene.Title != "":
 			res = scraper.SceneWithoutDetail(r.scene, r.err)
 		case r.err != nil:
@@ -219,6 +223,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		case out <- res:
 		case <-ctx.Done():
 			return
+		}
+		if after != nil {
+			select {
+			case out <- *after:
+			case <-ctx.Done():
+				return
+			}
 		}
 	}
 	if skipped.Load() && ctx.Err() == nil {
@@ -286,8 +297,12 @@ func (s *Scraper) fetchDetail(ctx context.Context, item listItem, studioURL stri
 		ScrapedAt: now,
 	}
 
+	var dateErr error
 	if item.relDate != "" {
 		scene.Date = approxDate(item.relDate, now)
+		if scene.Date.IsZero() && strings.ContainsAny(item.relDate, "0123456789") {
+			dateErr = scraper.NonFatal(scraper.ParseError(item.url, fmt.Errorf("unreadable date %q", item.relDate)))
+		}
 	}
 
 	body, err := s.fetch(ctx, item.url)
@@ -321,7 +336,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, item listItem, studioURL stri
 		}
 	}
 
-	return scene, nil
+	return scene, dateErr
 }
 
 func (s *Scraper) fetch(ctx context.Context, u string) ([]byte, error) {

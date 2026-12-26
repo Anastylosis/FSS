@@ -85,9 +85,6 @@ func TestParseListingFiltersPhotos(t *testing.T) {
 	if first.duration != 13*60+52 {
 		t.Errorf("duration = %d, want %d", first.duration, 13*60+52)
 	}
-	if first.likes != 5 {
-		t.Errorf("likes = %d, want 5", first.likes)
-	}
 	if !strings.Contains(first.thumbnail, "mjedge.net") {
 		t.Errorf("thumbnail = %q", first.thumbnail)
 	}
@@ -166,6 +163,9 @@ func TestRunPaginatedEndToEnd(t *testing.T) {
 	}
 	if sc.ScrapedAt.IsZero() {
 		t.Error("ScrapedAt not set")
+	}
+	if sc.Likes != 0 {
+		t.Errorf("Likes = %d, want 0: the card's stars are a rating, not a like count", sc.Likes)
 	}
 }
 

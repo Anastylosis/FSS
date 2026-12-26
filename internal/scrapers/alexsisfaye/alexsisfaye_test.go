@@ -198,3 +198,48 @@ func TestFailedDetailIsMarkedAndReported(t *testing.T) {
 		t.Errorf("scenes=%d marked=%d standalone errors=%d, want >=2, 1, 0", scenes, marked, errs)
 	}
 }
+
+func TestUnreadableDateIsReported(t *testing.T) {
+	listing, detail := fixture(t, "listing.html"), fixture(t, "detail.html")
+	listing = strings.Replace(listing, "14/10/2026", "31/02/2026", 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/videos" && r.URL.Query().Get("page") == "1":
+			_, _ = w.Write([]byte(listing))
+		case strings.HasPrefix(r.URL.Path, "/videos/"):
+			_, _ = w.Write([]byte(detail))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	ch, err := s.ListScenes(context.Background(), "https://alexsisfaye.com/videos", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, undated, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.Date.IsZero() {
+				undated++
+			}
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %q marked DetailMissing", r.Scene.ID)
+			}
+			if r.Err != nil {
+				errs++
+				if scraper.Classify(r.Err) != scraper.FailureParse {
+					t.Errorf("error class = %v, want parse: %v", scraper.Classify(r.Err), r.Err)
+				}
+			}
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes < 2 || undated != 1 || errs != 1 {
+		t.Errorf("scenes=%d undated=%d errors=%d, want >=2, 1, 1", scenes, undated, errs)
+	}
+}

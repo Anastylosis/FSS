@@ -221,10 +221,7 @@ func (s *Scraper) collectListing(ctx context.Context, studioURL string, kind url
 }
 
 func (s *Scraper) fetchDetails(ctx context.Context, studioURL string, items []listItem, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(items), workers)
 
 	work := make(chan listItem, workers)

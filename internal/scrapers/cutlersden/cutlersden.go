@@ -27,6 +27,10 @@ import (
 	"github.com/Anastylosis/FSS/scraper"
 )
 
+// maxListingPages is far above any real catalogue; reaching it means the site
+// never ends its listing, which is reported rather than walked forever.
+const maxListingPages = 5000
+
 const (
 	siteID     = "cutlersden"
 	studioName = "Cutler's Den"
@@ -151,6 +155,13 @@ func (s *Scraper) collectListing(ctx context.Context, kind urlKind, slug string,
 		if ctx.Err() != nil {
 			return items, false
 		}
+		if page > maxListingPages {
+			select {
+			case out <- scraper.Error(fmt.Errorf("%s: listing still going after %d pages, stopping", siteID, maxListingPages)):
+			case <-ctx.Done():
+			}
+			return items, false
+		}
 		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
 			return items, false
 		}
@@ -173,11 +184,13 @@ func (s *Scraper) collectListing(ctx context.Context, kind urlKind, slug string,
 			return finish()
 		}
 
+		fresh := 0
 		for _, item := range parsed {
 			if seen[item.id] {
 				continue
 			}
 			seen[item.id] = true
+			fresh++
 			if opts.Known(siteID, item.id) {
 				scraper.Debugf(1, "%s: known ID %s, stopping after this page", siteID, item.id)
 				stopped = true
@@ -186,7 +199,8 @@ func (s *Scraper) collectListing(ctx context.Context, kind urlKind, slug string,
 			items = append(items, item)
 		}
 
-		if stopped || !hasNextPage(body) {
+		// A page with nothing new is the site repeating itself past its end.
+		if fresh == 0 || stopped || !hasNextPage(body) {
 			return finish()
 		}
 	}

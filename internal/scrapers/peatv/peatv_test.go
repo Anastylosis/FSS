@@ -468,3 +468,39 @@ func TestEmptyFirstPageReportsParseError(t *testing.T) {
 		})
 	}
 }
+
+// A site that serves its last page again for every page past the end must not
+// be walked forever.
+func TestRepeatedPageEndsTheWalk(t *testing.T) {
+	repeating := strings.Replace(fixtureListing, `title="last page"`, `title="x"`, 1)
+	var pages atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/search.php"):
+			pages.Add(1)
+			_, _ = fmt.Fprint(w, repeating)
+		case strings.HasPrefix(r.URL.Path, "/monthly_detail.php"):
+			_, _ = fmt.Fprint(w, fixtureDetail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.client = ts.Client()
+	s.base = ts.URL
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ch, err := s.ListScenes(ctx, ts.URL+"/search.php?b=1", scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes := testutil.CollectScenes(t, ch)
+	if len(scenes) != 2 {
+		t.Errorf("got %d scenes, want 2", len(scenes))
+	}
+	if n := pages.Load(); n != 2 {
+		t.Errorf("listing requested %d times, want 2 (page 1, then the repeat)", n)
+	}
+}

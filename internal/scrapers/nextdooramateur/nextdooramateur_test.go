@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -408,4 +409,47 @@ func TestRunReportsAFailedIndexPageButKeepsTheRest(t *testing.T) {
 	if len(errs) != 1 {
 		t.Errorf("errors = %v, want one for the failed index page", errs)
 	}
+}
+
+// A stored shoot costs no preview request, and the alphabetical walk goes on
+// past it.
+func TestKnownShootsSkipTheirPreviewRequest(t *testing.T) {
+	f := &fakeSite{
+		index: map[string]string{"/tour/": `<a href="previews/adara/index.html">a</a>
+			<a href="previews/beth/index.html">b</a><a href="previews/cara/index.html">c</a>`},
+		previews: map[string]string{
+			"/previews/adara/index.html": previewPage,
+			"/previews/beth/index.html":  previewPage,
+			"/previews/cara/index.html":  previewPage,
+		},
+	}
+	s := newTestScraper(t, sites[6], f)
+
+	var previews []int
+	run := func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		if len(previews) > 0 {
+			previews[len(previews)-1] = countPreviews(f.hitList())
+		}
+		f.mu.Lock()
+		f.hits = nil
+		f.mu.Unlock()
+		previews = append(previews, 0)
+		return s.ListScenes(context.Background(), "http://westcoastgangbangs.example/", o)
+	}
+	testutil.KnownRoundTrip(t, run, scraper.ListOpts{Workers: 1})
+	previews[len(previews)-1] = countPreviews(f.hitList())
+
+	if want := []int{3, 0, 2}; !slices.Equal(previews, want) {
+		t.Errorf("preview requests per run = %v, want %v", previews, want)
+	}
+}
+
+func countPreviews(hits []string) int {
+	n := 0
+	for _, h := range hits {
+		if strings.HasPrefix(h, "/previews/") {
+			n++
+		}
+	}
+	return n
 }

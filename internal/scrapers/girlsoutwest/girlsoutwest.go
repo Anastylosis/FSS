@@ -206,7 +206,6 @@ func listingToScene(ls listingScene, studioURL string, now time.Time) models.Sce
 		Duration:   ls.duration,
 		Date:       ls.date,
 		Performers: ls.performers,
-		Likes:      ls.rating,
 		ScrapedAt:  now,
 	}
 }
@@ -269,7 +268,6 @@ type listingScene struct {
 	duration   int
 	date       time.Time
 	performers []string
-	rating     int
 }
 
 var (
@@ -279,7 +277,6 @@ var (
 	modelLinkRe  = lazyre.New(`<a href="[^"]*?/models/[^"]+">([^<]+)</a>`)
 	clockRe      = lazyre.New(`fa-clock"></i>\s*(\d+:\d+(?::\d+)?)`)
 	calendarRe   = lazyre.New(`fa-calendar"></i>\s*([^<]+)`)
-	starRatingRe = lazyre.New(`fa-star"></i>\s*([\d.]+)`)
 	thumbRe      = lazyre.New(`(?:poster|src)="([^"]+contentthumbs/[^"]+)"`)
 	pageHrefRe   = lazyre.New(`_(\d+)_d\.html`)
 )
@@ -348,12 +345,6 @@ func parseListingEntry(block, base string) listingScene {
 
 	if m := calendarRe.FindStringSubmatch(block); m != nil {
 		ls.date = parseDate(strings.TrimSpace(m[1]))
-	}
-
-	if m := starRatingRe.FindStringSubmatch(block); m != nil {
-		if f, err := strconv.ParseFloat(m[1], 64); err == nil {
-			ls.rating = int(f * 10)
-		}
 	}
 
 	if m := thumbRe.FindStringSubmatch(block); m != nil {

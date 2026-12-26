@@ -110,6 +110,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			return scraper.PageResult{}, err
 		}
 		scenes := parseListing(body, studioURL)
+		// Count raw blocks: a card without a title is dropped from scenes, and
+		// that must not read as a short last page.
+		raw := len(blockRe.FindAllIndex(body, -1))
 		var total int
 		if page == 1 {
 			total = estimateTotal(body)
@@ -117,7 +120,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		return scraper.PageResult{
 			Scenes: scenes,
 			Total:  total,
-			Done:   len(scenes) < perPage,
+			Done:   raw < perPage,
+			// Every card of a full page can be untitled; the walk still goes on.
+			Continue: len(scenes) == 0 && raw >= perPage,
 		}, nil
 	})
 }

@@ -19,9 +19,8 @@ const scrapersImportPrefix = "github.com/Anastylosis/FSS/internal/scrapers/"
 // never reach Paginate or Crawl, each with the reason. An entry must stay
 // true: the test below fails on one that no longer needs it.
 var knownWalkAllowed = map[string]string{
-	"camsoda":         "the whole catalogue is one response, not date-ordered, and is deliberately re-emitted whole on every run (see ListScenes)",
-	"loyalfans":       "the cursor listing is not date-ordered and the pages carry whole scenes, so it clears both known maps and re-walks (see run)",
-	"nextdooramateur": "the alphabetical index gives no order that makes a stored ID mean the rest is stored; every preview is fetched",
+	"camsoda":   "the whole catalogue is one response, not date-ordered, and is deliberately re-emitted whole on every run (see ListScenes)",
+	"loyalfans": "the cursor listing is not date-ordered and the pages carry whole scenes, so it clears both known maps and re-walks (see run)",
 }
 
 func init() {

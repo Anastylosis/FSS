@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,6 +101,14 @@ const fixtureCard = `
     </div>
 </div>
 </a></div>`
+
+func TestParseCardsUnescapesPerformers(t *testing.T) {
+	body := strings.Replace(fixtureCard, ">Nicky Ferrari</a>\n        </p>", ">Nicky &amp; D&#39;Arcy</a>\n        </p>", 1)
+	cards := parseCards([]byte(body))
+	if len(cards) != 1 || len(cards[0].performers) != 1 || cards[0].performers[0] != "Nicky & D'Arcy" {
+		t.Fatalf("cards = %+v", cards)
+	}
+}
 
 func TestParseCards(t *testing.T) {
 	cards := parseCards([]byte(fixtureCard))
