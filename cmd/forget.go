@@ -76,6 +76,10 @@ const (
 	forgetRestored      = "restored"
 	forgetSkipped       = "skipped"
 	forgetFailed        = "failed"
+	// forgetWouldClearMark / forgetMarkCleared: the studio holds only an
+	// interrupted-scrape mark, which is all there is to clear.
+	forgetWouldClearMark = "would_clear_mark"
+	forgetMarkCleared    = "mark_cleared"
 
 	refusalNotConfirmed = "not_confirmed"
 	refusalNoSpace      = "insufficient_space"
@@ -404,7 +408,7 @@ func forgetCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetResu
 	}
 	res.Skipped = s.skipped()
 
-	var present []int
+	var present, orphans []int
 	for _, t := range targets {
 		entry, ok, err := s.describe(t)
 		if err != nil {
@@ -412,20 +416,32 @@ func forgetCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetResu
 		}
 		if !ok {
 			entry.Status = forgetNotFound
-			res.Totals.NotFound++
+			if marked, err := s.st.InFlight(t.key); err != nil {
+				return res, err
+			} else if marked {
+				entry.Status = forgetWouldClearMark
+				orphans = append(orphans, len(res.Studios))
+			}
 		} else {
 			entry.Status = forgetWouldRemove
 			present = append(present, len(res.Studios))
 		}
 		res.Studios = append(res.Studios, entry)
 	}
+	if o.all {
+		more, err := s.orphanMarks(&res)
+		if err != nil {
+			return res, err
+		}
+		orphans = append(orphans, more...)
+	}
 	res.Totals = totalsOf(res.Studios)
 
-	if o.all && s.db != nil {
+	if o.all && s.db != nil && len(present) > 0 {
 		dbInfo := databaseInfo(s.ref.Path)
 		res.Database = &dbInfo
 	}
-	if len(present) == 0 {
+	if len(present) == 0 && len(orphans) == 0 {
 		if o.all {
 			return res, withCode(codeInvalidArgs, fmt.Errorf("the store at %s holds no studios; nothing to forget", s.ref.Path))
 		}
@@ -436,6 +452,13 @@ func forgetCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetResu
 	}
 	if o.all && !o.yes {
 		return res, refuseForget(refusalNotConfirmed, "--all --apply needs --yes (or, in text mode at a terminal, typing DELETE)")
+	}
+
+	if len(present) == 0 {
+		// Nothing is stored for these studios: no trash, no sweep.
+		err = s.clearMarks(ctx, &res, orphans)
+		res.Totals = totalsOf(res.Studios)
+		return res, err
 	}
 
 	// Before the space check: freeing old trash may be what makes the copy fit.
@@ -450,8 +473,9 @@ func forgetCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetResu
 	}
 	err = s.apply(ctx, &res, present)
 	res.Totals = totalsOf(res.Studios)
-	if err == nil && o.all {
-		err = s.clearOrphanMarks(ctx)
+	if err == nil {
+		err = s.clearMarks(ctx, &res, orphans)
+		res.Totals = totalsOf(res.Studios)
 	}
 	return res, err
 }
@@ -537,26 +561,50 @@ func openForgetDB(path string, write bool) (*store.SQLite, error) {
 	return db, nil
 }
 
-// clearOrphanMarks clears the in-flight marks --all left: a scrape killed
-// before its first save marks a studio that has nothing else stored, so no
-// forget target reaches it. A studio stored again meanwhile keeps its mark.
-func (s *forgetSession) clearOrphanMarks(ctx context.Context) error {
+// orphanMarks adds an entry for every mark --all finds on a studio the store
+// holds nothing else for: a scrape killed before its first save leaves one,
+// and no forget target reaches it.
+func (s *forgetSession) orphanMarks(res *forgetResult) ([]int, error) {
 	marks, err := s.st.InFlightStudios()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if s.flat != nil {
-		if err := s.refreshFlatRuns(); err != nil {
-			return err
-		}
-	}
+	var out []int
 	for _, m := range marks {
-		key := store.KeyFor(m.StudioURL)
+		if _, present, err := s.footprint(store.KeyFor(m.StudioURL)); err != nil {
+			return nil, err
+		} else if present {
+			continue
+		}
+		out = append(out, len(res.Studios))
+		res.Studios = append(res.Studios, forgetStudio{URL: store.KeyFor(m.StudioURL).String(), Status: forgetWouldClearMark})
+	}
+	return out, nil
+}
+
+// clearMarks clears the marks of the studios at idx under each studio's lock.
+// A studio stored again since the preview keeps its mark: the scrape that
+// stored it may be the cut-off one, and without the mark its next run would
+// stop early at the stored scenes.
+func (s *forgetSession) clearMarks(ctx context.Context, res *forgetResult, idx []int) error {
+	for _, i := range idx {
+		st := &res.Studios[i]
+		key := store.KeyFor(st.URL)
 		unlock, err := s.st.LockContext(ctx, key)
 		if err != nil {
 			return err
 		}
-		_, present, err := s.footprint(key)
+		if s.flat != nil {
+			// The index and run log were read before the lock.
+			_, err = s.flat.Refresh()
+			if err == nil {
+				err = s.refreshFlatRuns()
+			}
+		}
+		var present bool
+		if err == nil {
+			_, present, err = s.footprint(key)
+		}
 		if err == nil && !present {
 			err = s.st.ClearInFlight(key)
 		}
@@ -564,6 +612,11 @@ func (s *forgetSession) clearOrphanMarks(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if present {
+			st.Status, st.Error = forgetNotRemoved, "stored again since the preview; its interrupted-scrape mark was kept"
+			continue
+		}
+		st.Status = forgetMarkCleared
 	}
 	return nil
 }
@@ -652,6 +705,13 @@ func (s *forgetSession) targets(c *config.Config) ([]forgetTarget, error) {
 			if _, ok, err := s.footprint(key); err == nil && !ok {
 				if _, rawOK, err := s.footprint(raw); err == nil && rawOK {
 					key = raw
+				} else if err == nil {
+					// A studio with only a mark is stored under the spelling its scrape used.
+					if m, _ := s.st.InFlight(key); !m {
+						if rm, _ := s.st.InFlight(raw); rm {
+							key = raw
+						}
+					}
 				}
 			}
 		}
@@ -761,7 +821,7 @@ func totalsOf(studios []forgetStudio) forgetTotals {
 		case forgetNotFound:
 			t.NotFound++
 			continue
-		case forgetNotRemoved:
+		case forgetNotRemoved, forgetWouldClearMark, forgetMarkCleared:
 			continue
 		}
 		t.Studios++
@@ -867,13 +927,22 @@ func renderForget(w io.Writer, res forgetResult) {
 	if res.Applied {
 		verb = "Forgot"
 	}
+	marks := 0
+	for _, st := range res.Studios {
+		if st.Status == forgetWouldClearMark || st.Status == forgetMarkCleared {
+			marks++
+		}
+	}
 	_, _ = fmt.Fprintln(w)
-	if t.Studios > 0 || t.NotFound == 0 {
+	if t.Studios > 0 || (t.NotFound == 0 && marks == 0) {
 		_, _ = fmt.Fprintf(w, "%s %d studio(s): %d scene(s), %d price snapshot(s), %d run record(s)", verb, t.Studios, t.Scenes, t.PriceSnapshots, t.Runs)
 		if t.Exports > 0 {
 			_, _ = fmt.Fprintf(w, ", %d exported file(s)", t.Exports)
 		}
 		_, _ = fmt.Fprintln(w, ".")
+	}
+	if marks > 0 && res.All {
+		_, _ = fmt.Fprintf(w, "%d studio(s) with only an interrupted-scrape mark; %s\n", marks, markVerdict(res.Applied))
 	}
 	if t.NotFound > 0 {
 		_, _ = fmt.Fprintf(w, "%d not in the library.\n", t.NotFound)
@@ -919,6 +988,13 @@ func renderForgetStudio(w io.Writer, st forgetStudio) {
 		_, _ = fmt.Fprintf(w, "  %s: not in the library\n", label)
 		return
 	}
+	if st.Status == forgetWouldClearMark || st.Status == forgetMarkCleared {
+		_, _ = fmt.Fprintf(w, "  %s\n    only an interrupted-scrape mark; %s\n", st.URL, markVerdict(st.Status == forgetMarkCleared))
+		if st.Error != "" {
+			_, _ = fmt.Fprintf(w, "    error: %s\n", st.Error)
+		}
+		return
+	}
 	if st.Name != "" {
 		_, _ = fmt.Fprintf(w, "  %s\n    %s\n", st.Name, st.URL)
 	} else {
@@ -952,4 +1028,11 @@ func trashScrapedAt(st *models.Studio) time.Time {
 		return *st.LastScrapedAt
 	}
 	return time.Time{}
+}
+
+func markVerdict(applied bool) string {
+	if applied {
+		return "cleared"
+	}
+	return "--apply clears it"
 }

@@ -79,22 +79,23 @@ func runHistoryFor(c *config.Config) ([]store.RunRecord, []store.RunAck, string,
 }
 
 // interruptedScrapes is the detail of the "interrupted scrapes" check and
-// whether to show it: only when a studio is marked or the marks are unreadable.
-// An unopenable store shows nothing, since the SQLite check already reports it.
-func interruptedScrapes(c *config.Config) (string, bool) {
+// the marks themselves, and whether to show it: only when a studio is marked
+// or the marks are unreadable. An unopenable store shows nothing, since the
+// SQLite check already reports it.
+func interruptedScrapes(c *config.Config) (string, []store.InFlightMark, bool) {
 	st, _, done, err := openRunStore(c, false)
 	if err != nil {
-		return "", false
+		return "", nil, false
 	}
 	defer done()
 	marks, err := st.InFlightStudios()
 	if err != nil {
-		return err.Error(), true
+		return err.Error(), nil, true
 	}
 	if len(marks) == 0 {
-		return "", false
+		return "", nil, false
 	}
-	return interruptedDetail(marks), true
+	return interruptedDetail(marks), marks, true
 }
 
 // interruptedDetail lists the marked studios with the command that repairs each.

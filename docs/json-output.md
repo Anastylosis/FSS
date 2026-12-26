@@ -323,7 +323,11 @@ none of them. A failing one lists the studios it flags in `detail`, one per
 line. When any studio carries an in-flight mark (its last scrape was cut off),
 the section also holds an `interrupted scrapes` check, always `warn`, whose
 `detail` lists each marked studio with the `fss scrape` command that repairs
-it; it is absent when nothing is marked. See [usage.md](usage.md#fss-doctor). `--prune` still deletes, and the
+it (the text names the first ten studios, then `… and N more`); it is absent
+when nothing is marked. The check also carries an `interrupted` array (absent
+when empty) with every marked studio, whatever the cap on `detail`:
+`{"url": "https://…/studio", "since": "2026-12-01T10:30:00Z"}`, ordered by URL.
+See [usage.md](usage.md#fss-doctor). `--prune` still deletes, and the
 `vocabulary` check's `detail` says what was removed.
 
 A studio that `fss forget` removed whose JSON files in `out_dir` are the ones
@@ -547,6 +551,12 @@ not removed. `mode` is `forget` or `restore`.
   fully present), or `partly_removed` (the delete began and then failed, e.g.
   an export could not be removed; `error` says why and its trash is kept).
   Totals count `would_remove`, `removed` and `partly_removed` studios.
+  `would_clear_mark` (dry run) and `mark_cleared` (applied) name a studio that
+  holds only an interrupted-scrape mark: nothing is stored for it, so there is
+  no trash for it and no count in the totals, and the exit code is 0. Such a
+  studio is not `not_found`, and with `--all` it appears in `studios` too. If
+  the studio was stored again before the clear it is `not_removed` with an
+  `error`, and its mark is kept.
 - `files` lists a flat store's studio files; `exports` the files `--files`
   removes (also listed in a dry run). `input` is absent for `--all`.
 - `trash` is set only when something was removed. `swept` names trash folders

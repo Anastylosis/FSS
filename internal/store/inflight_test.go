@@ -68,17 +68,46 @@ func TestFlatInFlight(t *testing.T) {
 	}
 }
 
-// Reads and clears on a directory with no marks create nothing, not even the
-// directory.
+// Reads and clears on a directory with no marks create nothing: no lock, no
+// sidecar, no file.
 func TestFlatInFlightReadsCreateNothing(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "out")
+	dir := t.TempDir()
 	f := NewFlat(dir, nil)
 	key := KeyFor("https://a.example")
-	_, _ = f.InFlight(key)
-	_, _ = f.InFlightStudios()
-	_ = f.ClearInFlight(key)
-	if _, err := os.Stat(dir); !os.IsNotExist(err) {
-		t.Errorf("reads made %s: %v", dir, err)
+	listing := func() []string {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		return names
+	}
+	for name, read := range map[string]func() error{
+		"InFlight":        func() error { _, err := f.InFlight(key); return err },
+		"InFlightStudios": func() error { _, err := f.InFlightStudios(); return err },
+		"ClearInFlight":   func() error { return f.ClearInFlight(key) },
+	} {
+		if err := read(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := listing(); len(got) != 0 {
+			t.Fatalf("%s created %v", name, got)
+		}
+	}
+	// A directory that does not exist stays missing too.
+	missing := filepath.Join(dir, "out")
+	g := NewFlat(missing, nil)
+	if _, err := g.InFlightStudios(); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.ClearInFlight(key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Errorf("reads made %s: %v", missing, err)
 	}
 }
 
@@ -215,21 +244,62 @@ func TestForgetClearsInFlight(t *testing.T) {
 	}
 }
 
-// A restore brings the studio back unmarked, whatever marked it meanwhile.
-func TestRestoreClearsInFlight(t *testing.T) {
+// A restore clears a mark made while the studio was absent, and sets the
+// forgotten studio's own mark again only when fn asks for it.
+func TestRestoreSetsTheMarkItWasGiven(t *testing.T) {
+	scenes := []models.Scene{{ID: "1", SiteID: "x", Title: "t", URL: "u", ScrapedAt: time.Now().UTC()}}
+	since := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name    string
+		carried bool
+	}{{"unmarked entry", false}, {"marked entry", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTestDB(t)
+			key := KeyFor("https://r.example")
+			if _, err := s.MarkInFlight(key, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			err := s.Restore(key, func(tx *RestoreTx) error {
+				if err := tx.Save(key, scenes); err != nil {
+					return err
+				}
+				if tc.carried {
+					return tx.MarkInFlight(since)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			marks, _ := s.InFlightStudios()
+			switch {
+			case tc.carried && (len(marks) != 1 || !marks[0].Since.Equal(since)):
+				t.Errorf("marks = %+v, want the trashed one at %v", marks, since)
+			case !tc.carried && len(marks) != 0:
+				t.Errorf("the mark made after the forget outlived the restore: %+v", marks)
+			}
+		})
+	}
+}
+
+// A restore that fails after fn set the mark leaves none behind.
+func TestRestoreRollsTheMarkBack(t *testing.T) {
 	s := newTestDB(t)
 	key := KeyFor("https://r.example")
-	if _, err := s.MarkInFlight(key, time.Now()); err != nil {
-		t.Fatal(err)
-	}
 	err := s.Restore(key, func(tx *RestoreTx) error {
-		return tx.Save(key, []models.Scene{{ID: "1", SiteID: "x", Title: "t", URL: "u", ScrapedAt: time.Now().UTC()}})
+		if err := tx.MarkInFlight(time.Now()); err != nil {
+			return err
+		}
+		return fmt.Errorf("boom")
 	})
-	if err != nil {
-		t.Fatal(err)
+	if err == nil {
+		t.Fatal("restore succeeded")
 	}
 	if ok, _ := s.InFlight(key); ok {
-		t.Error("the mark outlived the restore")
+		t.Error("a rolled-back restore left a mark")
+	}
+	if n := count(t, s, `SELECT COUNT(*) FROM sqlite_master WHERE name='scrapes_in_flight'`); n != 0 {
+		t.Error("a rolled-back restore left the table")
 	}
 }
 
@@ -252,9 +322,11 @@ func TestStudioByKey(t *testing.T) {
 	}
 }
 
-// A released database migrates and takes a mark at schema 13. Builds before
-// this one open it unchanged: they check only schema_version and their own
-// expectedTables, and never read a table they do not know.
+// A released database migrates and takes a mark at schema 13 without a
+// migration: the table is not an expected one, the schema version stays 13,
+// and every read path runs on the database with the table and without it. A
+// build older than this one is not run here; that it opens such a database
+// rests on it checking only schema_version and its own expectedTables.
 func TestInFlightOnAMigratedFixture(t *testing.T) {
 	path := copyFixture(t, 11)
 	s, err := NewSQLite(path)
@@ -262,12 +334,57 @@ func TestInFlightOnAMigratedFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := KeyFor("https://fixture.example")
+	other := KeyFor("https://other.example")
+	readPaths := func(t *testing.T, s *SQLite, wantMarked bool) {
+		t.Helper()
+		if v := count(t, s, `SELECT MAX(version) FROM schema_version`); v != 13 {
+			t.Errorf("schema version %d, want 13", v)
+		}
+		if missing, err := s.MissingTables(); err != nil || len(missing) != 0 {
+			t.Errorf("missing tables %v, err %v", missing, err)
+		}
+		if ok, err := s.InFlight(key); err != nil || ok != wantMarked {
+			t.Errorf("InFlight = %v, %v; want %v", ok, err, wantMarked)
+		}
+		if marks, err := s.InFlightStudios(); err != nil || (len(marks) > 0) != wantMarked {
+			t.Errorf("InFlightStudios = %+v, %v; want marked %v", marks, err, wantMarked)
+		}
+		keys, err := s.StoredKeys()
+		if err != nil {
+			t.Fatalf("StoredKeys: %v", err)
+		}
+		for _, k := range append(keys, key, other) {
+			if _, err := s.Footprint(k); err != nil {
+				t.Errorf("Footprint(%s): %v", k, err)
+			}
+			if _, err := s.Fingerprint(k); err != nil {
+				t.Errorf("Fingerprint(%s): %v", k, err)
+			}
+			if _, err := s.StudioRuns(k); err != nil {
+				t.Errorf("StudioRuns(%s): %v", k, err)
+			}
+			if _, err := s.Studio(k); err != nil {
+				t.Errorf("Studio(%s): %v", k, err)
+			}
+		}
+		if _, err := s.ListStudios(); err != nil {
+			t.Errorf("ListStudios: %v", err)
+		}
+		if _, err := s.Runs(); err != nil {
+			t.Errorf("Runs: %v", err)
+		}
+		if _, err := s.RunAcks(); err != nil {
+			t.Errorf("RunAcks: %v", err)
+		}
+		if err := s.ClearInFlight(other); err != nil {
+			t.Errorf("ClearInFlight: %v", err)
+		}
+	}
+	t.Run("without the table", func(t *testing.T) { readPaths(t, s, false) })
 	if _, err := s.MarkInFlight(key, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if v := count(t, s, `SELECT MAX(version) FROM schema_version`); v != 13 {
-		t.Errorf("schema version %d, want 13", v)
-	}
+	t.Run("with the table", func(t *testing.T) { readPaths(t, s, true) })
 	if slices.Contains(expectedTables, InFlightTable) {
 		t.Error("scrapes_in_flight must stay out of expectedTables")
 	}

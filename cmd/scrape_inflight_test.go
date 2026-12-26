@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -222,8 +223,11 @@ func TestInFlight_outcomes(t *testing.T) {
 		seed       []string
 		full       bool
 		markBefore bool
-		wantMark   bool
-		wantCode   int
+		// walkKnown: the walk does not stop at a known scene, so a lost page
+		// after one still happens.
+		walkKnown bool
+		wantMark  bool
+		wantCode  int
 	}{
 		{name: "complete", path: "ok", ids: []string{"a", "b"}, wantMark: false},
 		{name: "complete repair", path: "ok", ids: []string{"a", "b"}, seed: []string{"b"}, markBefore: true, wantMark: false},
@@ -232,7 +236,7 @@ func TestInFlight_outcomes(t *testing.T) {
 		{name: "interrupted stored", path: "int", ids: []string{"a", "b", "c"}, seed: []string{"z"}, wantMark: true, wantCode: ExitInterrupted},
 		{name: "interrupted before anything new", path: "intfirst", seed: []string{"a"}, wantMark: false, wantCode: ExitInterrupted},
 		{name: "interrupted before anything new, marked", path: "intfirst", seed: []string{"a"}, markBefore: true, wantMark: true, wantCode: ExitInterrupted},
-		{name: "listing page lost, nothing new", path: "lost", ids: []string{"a", "b", "c"}, seed: []string{"a", "c"}, wantMark: false},
+		{name: "listing page lost, nothing new", path: "lost", ids: []string{"a", "b", "c"}, seed: []string{"a", "c"}, walkKnown: true, wantMark: false},
 		{name: "listing page lost", path: "lost", ids: []string{"a", "b", "c"}, wantMark: true},
 		{name: "detail page lost", path: "detail", ids: []string{"a", "b", "c"}, wantMark: false},
 		{name: "failed before any scene", path: "fail", wantMark: false, wantCode: ExitFailure},
@@ -246,6 +250,11 @@ func TestInFlight_outcomes(t *testing.T) {
 				e := &mktEnv{t: t, sqlite: k.sqlite, dir: t.TempDir()}
 				url := ifPrefix + tc.path + "/s"
 				ifSc.reset(tc.ids...)
+				if tc.walkKnown {
+					ifSc.mu.Lock()
+					ifSc.stopKnown = false
+					ifSc.mu.Unlock()
+				}
 				if len(tc.seed) > 0 {
 					ifSeed(t, e, url, tc.seed...)
 				}
@@ -430,8 +439,8 @@ func hasInFlightTable(t *testing.T, path string) bool {
 }
 
 // forget removes the mark with the studio, --all clears a mark that has no
-// studio behind it, a restore brings a studio back unmarked, and a dry run
-// creates nothing.
+// studio behind it, a restore brings a studio back with the mark it was
+// forgotten with, and a dry run creates nothing.
 func TestInFlight_forgetAndRestore(t *testing.T) {
 	t.Run("sqlite", func(t *testing.T) {
 		forgetEnv(t)
@@ -474,8 +483,8 @@ func TestInFlight_forgetAndRestore(t *testing.T) {
 		if _, err := doRestore(t, forgetOpts{db: &path}); err != nil {
 			t.Fatal(err)
 		}
-		if m := marks(); len(m) != 0 {
-			t.Errorf("marks after restore: %+v", m)
+		if m := marks(); len(m) != 1 || m[0].StudioURL != targetURL || !m[0].Since.Equal(forgetClock) {
+			t.Errorf("marks after restore: %+v, want the one the studio was forgotten with", m)
 		}
 		orphan := "https://orphan.example.com/s"
 		setMark(orphan)
@@ -519,8 +528,8 @@ func TestInFlight_forgetAndRestore(t *testing.T) {
 		if _, err := doRestore(t, forgetOpts{db: noDB(), outDir: dir}); err != nil {
 			t.Fatal(err)
 		}
-		if m, _ := flat.InFlightStudios(); len(m) != 0 {
-			t.Errorf("marks after restore: %+v", m)
+		if m, _ := flat.InFlightStudios(); len(m) != 1 || m[0].StudioURL != targetURL || !m[0].Since.Equal(forgetClock) {
+			t.Errorf("marks after restore: %+v, want the one the studio was forgotten with", m)
 		}
 		if _, err := flat.MarkInFlight(store.KeyFor("https://orphan.example.com/s"), forgetClock); err != nil {
 			t.Fatal(err)
@@ -600,6 +609,52 @@ func TestListStudiosShowsTheMark(t *testing.T) {
 	}
 }
 
+// The mark is looked up for the studios on the page, not the first page: a
+// marked studio beyond --offset, or the only one on a later page, shows it.
+func TestListStudiosMarkOnALaterPage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "l.db")
+	db, err := store.NewSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	urls := []string{"https://a.example.com", "https://b.example.com", "https://c.example.com", "https://d.example.com", "https://e.example.com"}
+	for _, u := range urls {
+		if err := db.UpsertStudio(store.KeyFor(u), models.Studio{SiteID: "x", AddedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.MarkInFlight(store.KeyFor("https://e.example.com"), now); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	for _, tc := range []struct {
+		offset, limit int
+		want          []string
+		marked        string
+	}{
+		{0, 2, urls[:2], ""},
+		{2, 2, urls[2:4], ""},
+		{4, 2, urls[4:], "https://e.example.com"},
+		{3, 5, urls[3:], "https://e.example.com"},
+	} {
+		res, err := listStudiosCore(context.Background(), nil, listStudiosOpts{db: &path, paged: true, sort: "name", asc: true, offset: tc.offset, limit: tc.limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, s := range res.Studios {
+			got = append(got, s.URL)
+			if s.Interrupted != (s.URL == tc.marked) {
+				t.Errorf("offset %d: %s interrupted = %v", tc.offset, s.URL, s.Interrupted)
+			}
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("offset %d limit %d: page = %v, want %v", tc.offset, tc.limit, got, tc.want)
+		}
+	}
+}
+
 func TestDoctorListsInterruptedScrapes(t *testing.T) {
 	dir := t.TempDir()
 	c := &config.Config{OutDir: dir}
@@ -625,6 +680,37 @@ func TestDoctorListsInterruptedScrapes(t *testing.T) {
 	cancel()
 	doctorCore(ctx, c, doctorOpts{w: &text})
 	checkGolden(t, "doctor_interrupted.text.golden", scrubRunLog(sectionText(text.String(), "Scrape history:"), dir))
+}
+
+// The text caps the studios it names; the JSON field lists every marked one.
+func TestDoctorInterruptedListsEveryStudioInJSON(t *testing.T) {
+	dir := t.TempDir()
+	c := &config.Config{OutDir: dir}
+	f := store.NewFlat(dir, nil)
+	since := time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC)
+	const n = maxFlagsShown + 3
+	var want []doctorInterrupted
+	for i := 0; i < n; i++ {
+		u := fmt.Sprintf("https://s%02d.example.com/s", i)
+		if _, err := f.MarkInFlight(store.KeyFor(u), since); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, doctorInterrupted{URL: u, Since: since})
+	}
+	got := historySection(historyDoctor(t, c))
+	if len(got) != 1 || got[0].Name != "interrupted scrapes" {
+		t.Fatalf("checks = %+v", got)
+	}
+	if !slices.Equal(got[0].Interrupted, want) {
+		t.Errorf("interrupted = %+v, want all %d", got[0].Interrupted, n)
+	}
+	if !strings.Contains(got[0].Detail, "… and 3 more") || strings.Contains(got[0].Detail, "s12.example.com") {
+		t.Errorf("the text detail is not capped: %s", got[0].Detail)
+	}
+	b, _ := json.Marshal(got[0])
+	if !strings.Contains(string(b), `"interrupted":[{"url":"https://s00.example.com/s","since":"2026-12-01T10:30:00Z"}`) {
+		t.Errorf("json = %s", b)
+	}
 }
 
 // markFails is a store whose in-flight mark write fails.

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Anastylosis/FSS/models"
 )
@@ -38,12 +39,12 @@ func (s *SQLite) Restore(key StudioKey, fn func(*RestoreTx) error) error {
 	if present {
 		return ErrStudioPresent
 	}
-	if err := fn(&RestoreTx{s: s, tx: tx, key: key}); err != nil {
+	// A mark made since the forget describes no scrape of what fn restores;
+	// fn puts back the one the forgotten studio carried.
+	if err := clearInFlight(tx, key); err != nil {
 		return err
 	}
-	// A restored studio holds what was forgotten, which no interrupted
-	// scrape since then describes.
-	if err := clearInFlight(tx, key); err != nil {
+	if err := fn(&RestoreTx{s: s, tx: tx, key: key}); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -111,4 +112,14 @@ func (r *RestoreTx) RestoreAck(ack RunAck) error {
 // ClearForgotten deletes the studio's forgotten record.
 func (r *RestoreTx) ClearForgotten() error {
 	return clearForgotten(r.tx, r.key)
+}
+
+// MarkInFlight records the studio as in flight since the given time: the
+// forgotten studio was cut off, so it is still partial.
+func (r *RestoreTx) MarkInFlight(since time.Time) error {
+	if _, err := r.tx.Exec(inFlightTable); err != nil {
+		return err
+	}
+	_, err := r.tx.Exec(`INSERT OR REPLACE INTO scrapes_in_flight (studio_url, since) VALUES (?, ?)`, r.key.url, timeStr(since.UTC()))
+	return err
 }

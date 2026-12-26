@@ -285,9 +285,21 @@ warning.
 The mark does not travel with `fss export` or `fss import`: a database built by
 import starts unmarked, and so does a flat store exported from a database.
 `fss forget` deletes a studio's mark with it (in the same transaction on
-SQLite), `--all` also clears marks whose studio has nothing else stored (a
-scrape killed before its first save), and a restored studio comes back
-unmarked.
+SQLite) but records it in the trash entry (`inFlight`, the mark's time), and
+restore sets it again, so a cut-off studio that was forgotten and restored is
+still repaired by its next run. A trash entry without the field restores
+unmarked, as every trash did before; the manifest version stays 1, and a build
+that does not know the field ignores it. A mark that appeared after the forget
+(the studio was absent) is cleared by the restore.
+
+A studio with only a mark (a scrape killed before its first save: no studio
+row, no file) can be forgotten like any other. A dry run says "only an
+interrupted-scrape mark; --apply clears it" and changes nothing; `--apply`
+clears the mark under the studio lock and writes no trash, since there is
+nothing to restore. `--all` does the same for every such mark, also when they
+are all the store holds. A studio stored again between the preview and the
+clear keeps its mark: the scrape that stored it may be the cut-off one, and
+without the mark its next run would stop early at the stored scenes.
 
 ### Migration 11 adds `price_history.currency`
 
@@ -637,8 +649,10 @@ A restore writes the studio only after proving it absent, under its lock.
 On SQLite each studio is restored in one transaction, taken under the studio
 lock: the absence check (no `studios` row, no scenes), the `studios` row, the
 scenes through the import path with all their relations and price history, the
-runs merge, the acknowledgement and the deletion of the studio's
-`forgotten_studios` and `scrapes_in_flight` rows, committed once. Everything is read from the trash
+runs merge, the acknowledgement, the studio's interrupted-scrape mark (cleared
+first, so a mark made while the studio was absent goes, then set again only when
+the trashed entry carried one) and the deletion of the studio's
+`forgotten_studios` row, committed once. Everything is read from the trash
 first (the JSON files, or for an `--all` trash the database copy), so a file
 that cannot be read fails the studio before anything is written. A failure or a
 kill at any point leaves the database as it was before the restore began, so
@@ -673,7 +687,10 @@ restore undoes what it wrote and skips the studio. Where the filesystem has no
 hard links (FAT, some network shares, a non-NTFS Windows volume) the file is
 created exclusively (`O_EXCL`) and copied instead, with the same result. The
 studio's acknowledgement is put back only if none exists, checked and written
-under the acknowledgement file's lock, so one made during the restore stays. A studio file with zero scenes comes back too.
+under the acknowledgement file's lock, so one made during the restore stays. The
+in-flight mark goes last: a mark made since the forget is cleared, and the
+trashed one is set again when the entry carried one, so a restore that failed
+leaves no mark on an absent studio. A studio file with zero scenes comes back too.
 
 The manifest carries what restore needs to be safe. `removed.log` in the trash
 folder gets one line per studio, durably, just before its delete begins (a

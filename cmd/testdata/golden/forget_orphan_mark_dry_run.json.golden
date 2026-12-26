@@ -1,0 +1,2 @@
+{"formatVersion":1,"command":"forget","ok":true,"result":{"mode":"forget","applied":false,"store":{"kind":"sqlite","path":"<DIRA>/fss.db"},"studios":[{"input":"https://orphan.example.com/cut-off","url":"https://orphan.example.com/cut-off","status":"would_clear_mark","scenes":0,"softDeleted":0,"priceSnapshots":0,"runs":0}],"totals":{"studios":0,"scenes":0,"priceSnapshots":0,"runs":0,"exports":0,"notFound":0},"swept":[]},"error":null}
+exit: 0

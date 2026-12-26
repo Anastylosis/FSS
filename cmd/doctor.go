@@ -50,6 +50,15 @@ type doctorCheck struct {
 	// Notes are findings that do not fail the check: studios fss forget
 	// removed whose JSON file is still in out_dir.
 	Notes []string `json:"notes,omitempty"`
+	// Interrupted lists every studio of the "interrupted scrapes" check;
+	// Detail names only the first few.
+	Interrupted []doctorInterrupted `json:"interrupted,omitempty"`
+}
+
+// doctorInterrupted is one studio whose last scrape was cut off.
+type doctorInterrupted struct {
+	URL   string    `json:"url"`
+	Since time.Time `json:"since"`
 }
 
 const (
@@ -329,12 +338,15 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 	// Shown only once there is a history or a mark, so a store that never ran
 	// a scrape since this landed reads exactly as before.
 	runs, acks, histSrc, histErr := runHistoryFor(c)
-	marksDetail, marked := interruptedScrapes(c)
+	marksDetail, marks, marked := interruptedScrapes(c)
 	if histErr != nil || len(runs) > 0 || marked {
 		section("Scrape history")
 		historyChecks(w, histSrc, runs, acks, histErr, check, func(a []string) { checks[len(checks)-1].Acknowledged = a })
 		if marked {
 			checkS("interrupted scrapes", func() (string, string) { return marksDetail, statusWarn })
+			for _, m := range marks {
+				checks[len(checks)-1].Interrupted = append(checks[len(checks)-1].Interrupted, doctorInterrupted{URL: m.StudioURL, Since: m.Since.UTC()})
+			}
 		}
 	}
 

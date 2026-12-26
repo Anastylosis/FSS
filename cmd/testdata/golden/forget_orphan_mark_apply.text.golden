@@ -1,0 +1,6 @@
+Store: SQLite database <DIRA>/fss.db
+
+  https://orphan.example.com/cut-off
+    only an interrupted-scrape mark; cleared
+
+exit: 0
