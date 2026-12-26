@@ -1,0 +1,8 @@
+Store: SQLite database <DIRA>/fss.db
+
+--- DRY RUN (pass --apply to forget these studios) ---
+
+  https://orphan.example.com/cut-off
+    only an interrupted-scrape mark; --apply clears it
+
+exit: 0

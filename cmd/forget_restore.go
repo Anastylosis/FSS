@@ -477,6 +477,11 @@ func (rs *restorer) restoreRows(key store.StudioKey, e trashStudio) (restoreOutc
 				return err
 			}
 		}
+		if e.InFlight != nil {
+			if err := tx.MarkInFlight(*e.InFlight); err != nil {
+				return err
+			}
+		}
 		return tx.ClearForgotten()
 	})
 	switch {
@@ -554,8 +559,13 @@ func (rs *restorer) restoreFiles(key store.StudioKey, e trashStudio) (restoreOut
 		return restoreOutcome{}, err
 	}
 	rs.restoreAck(key, e)
+	// A mark made since the forget is cleared; the trashed one is put back.
 	if err := rs.flat.ClearInFlight(key); err != nil {
 		out.warning = fmt.Sprintf("restored, but its in-flight mark could not be cleared: %v", err)
+	} else if e.InFlight != nil {
+		if _, err := rs.flat.MarkInFlight(key, *e.InFlight); err != nil {
+			out.warning = fmt.Sprintf("restored, but its in-flight mark could not be set again: %v", err)
+		}
 	}
 	out.scenes = e.Scenes
 	if err := markRestored(rs.dir, e.URL); err != nil {

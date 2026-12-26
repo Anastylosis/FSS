@@ -1,0 +1,11 @@
+Store: SQLite database <DIRA>/fss.db
+
+--- DRY RUN (pass --apply to forget these studios) ---
+
+Every studio in the store: 2
+
+Would forget 2 studio(s): 3 scene(s), 3 price snapshot(s), 2 run record(s).
+1 studio(s) with only an interrupted-scrape mark; --apply clears it
+The database (<SIZE>) is copied into the trash first; <SIZE> free there.
+Exported files are left alone (pass --files to remove them too).
+exit: 0

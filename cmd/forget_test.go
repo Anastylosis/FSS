@@ -902,6 +902,33 @@ func TestGoldenForget(t *testing.T) {
 	goldenForget(t, "not_found", []string{dir, root}, "forget", "--db="+path, "https://absent.example.com")
 	goldenForget(t, "all_refused", []string{dir, root}, "forget", "--db="+path, "--all", "--apply")
 
+	// A studio with only an interrupted-scrape mark.
+	const orphanURL = "https://orphan.example.com/cut-off"
+	markOrphan := func(path string) {
+		db, err := store.NewSQLite(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		if _, err := db.MarkInFlight(store.KeyFor(orphanURL), forgetClock); err != nil {
+			t.Fatal(err)
+		}
+	}
+	markOrphan(path)
+	goldenForget(t, "orphan_mark_dry_run", []string{dir, root}, "forget", "--db="+path, orphanURL)
+	goldenForget(t, "orphan_mark_all_dry_run", []string{dir, root}, "forget", "--db="+path, "--all")
+	for _, mode := range []string{"text", "json"} {
+		dir, path = fresh()
+		markOrphan(path)
+		args := []string{"forget", "--db=" + path, orphanURL, "--apply"}
+		if mode == "json" {
+			args = append(args, "--format", "json")
+		}
+		out, err := runGolden(t, args...)
+		out += fmt.Sprintf("exit: %d\n", exitOf(err))
+		checkGolden(t, "forget_orphan_mark_apply."+mode+".golden", normalizeOut(out, dir, root))
+	}
+
 	for _, mode := range []string{"text", "json"} {
 		dir, path = fresh()
 		args := []string{"forget", "--db=" + path, targetURL, "--apply"}

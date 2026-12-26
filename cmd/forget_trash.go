@@ -77,6 +77,10 @@ type trashStudio struct {
 	// Ack is the studio's doctor acknowledgement, put back by restore unless
 	// one exists by then.
 	Ack *store.RunAck `json:"ack,omitempty"`
+	// InFlight is when the studio's interrupted-scrape mark was set. Restore
+	// sets it again, since the studio is as partial as it was; trash without
+	// it restores unmarked.
+	InFlight *time.Time `json:"inFlight,omitempty"`
 	// Retrashed: the studio changed after the database copy, so its JSON file
 	// here, not the copy, is what restore uses.
 	Retrashed bool `json:"retrashed,omitempty"`
@@ -452,7 +456,37 @@ func (s *forgetSession) dataPrint(key store.StudioKey) (string, error) {
 		return "", err
 	}
 	writeAckPrint(h, ack)
+	mark, err := s.studioMark(key)
+	if err != nil {
+		return "", err
+	}
+	writeMarkPrint(h, mark)
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// studioMark is when the studio was marked in flight, nil when it is not.
+func (s *forgetSession) studioMark(key store.StudioKey) (*time.Time, error) {
+	marks, err := s.st.InFlightStudios()
+	if err != nil {
+		return nil, err
+	}
+	return findMark(marks, key), nil
+}
+
+func findMark(marks []store.InFlightMark, key store.StudioKey) *time.Time {
+	for _, m := range marks {
+		if m.StudioURL == key.String() {
+			since := m.Since
+			return &since
+		}
+	}
+	return nil
+}
+
+func writeMarkPrint(h io.Writer, m *time.Time) {
+	if m != nil {
+		_, _ = fmt.Fprintf(h, "in-flight %s\n", m.UTC().Format(time.RFC3339Nano))
+	}
 }
 
 // studioAck is the studio's doctor acknowledgement, nil when it has none.
@@ -560,6 +594,9 @@ func (s *forgetSession) writeTrash(dir string, key store.StudioKey) (trashStudio
 	if e.Ack, err = s.studioAck(key); err != nil {
 		return e, p, err
 	}
+	if e.InFlight, err = s.studioMark(key); err != nil {
+		return e, p, err
+	}
 	if s.db != nil {
 		fp, err := s.db.Footprint(key)
 		if err != nil {
@@ -657,6 +694,7 @@ func (s *forgetSession) apply(ctx context.Context, res *forgetResult, present []
 	man := trashManifest{Version: trashManifestVersion, CreatedAt: forgetNow().UTC(), Store: s.ref, All: s.o.all}
 	fromBackup := s.o.all && s.db != nil
 	var backupAcks []store.RunAck
+	var backupMarks []store.InFlightMark
 	if fromBackup {
 		copyPath := filepath.Join(dir, trashDatabaseName)
 		if err := s.db.BackupTo(ctx, copyPath); err != nil {
@@ -670,6 +708,9 @@ func (s *forgetSession) apply(ctx context.Context, res *forgetResult, present []
 		if backupAcks, err = backup.RunAcks(); err != nil {
 			return fail(err)
 		}
+		if backupMarks, err = backup.InFlightStudios(); err != nil {
+			return fail(err)
+		}
 	}
 
 	entries := make([]trashStudio, len(present))
@@ -680,7 +721,7 @@ func (s *forgetSession) apply(ctx context.Context, res *forgetResult, present []
 		}
 		key := store.KeyFor(res.Studios[i].URL)
 		if backup != nil {
-			if err := s.trashFromBackup(ctx, dir, backup, backupAcks, key, &entries[n], &prints[n]); err != nil {
+			if err := s.trashFromBackup(ctx, dir, backup, backupAcks, backupMarks, key, &entries[n], &prints[n]); err != nil {
 				return fail(err)
 			}
 			continue
@@ -782,13 +823,13 @@ func (s *forgetSession) apply(ctx context.Context, res *forgetResult, present []
 
 // trashFromBackup describes key from the database copy, and copies its
 // exports (which the copy does not hold) under the studio lock.
-func (s *forgetSession) trashFromBackup(ctx context.Context, dir string, backup *store.SQLite, acks []store.RunAck, key store.StudioKey, e *trashStudio, p *trashPrints) error {
+func (s *forgetSession) trashFromBackup(ctx context.Context, dir string, backup *store.SQLite, acks []store.RunAck, marks []store.InFlightMark, key store.StudioKey, e *trashStudio, p *trashPrints) error {
 	fp, err := backup.Footprint(key)
 	if err != nil {
 		return err
 	}
 	*e = trashStudio{URL: key.String(), Studio: fp.Studio, Scenes: fp.Scenes, SoftDeleted: fp.SoftDeleted, PriceSnapshots: fp.PriceSnapshots,
-		RunCount: fp.Runs, Ack: findAck(acks, key)}
+		RunCount: fp.Runs, Ack: findAck(acks, key), InFlight: findMark(marks, key)}
 	dbPrint, err := backup.Fingerprint(key)
 	if err != nil {
 		return err
@@ -797,6 +838,7 @@ func (s *forgetSession) trashFromBackup(ctx context.Context, dir string, backup 
 	h := sha256.New()
 	_, _ = io.WriteString(h, dbPrint+"\n")
 	writeAckPrint(h, e.Ack)
+	writeMarkPrint(h, e.InFlight)
 	p.data = hex.EncodeToString(h.Sum(nil))
 	if !s.o.files {
 		return nil
