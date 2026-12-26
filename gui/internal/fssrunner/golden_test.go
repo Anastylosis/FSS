@@ -247,6 +247,20 @@ var goldenDecoders = map[string]func(t *testing.T, b []byte){
 			t.Errorf("%+v", r)
 		}
 	},
+	"doctor_duplicates.json.golden": func(t *testing.T, b []byte) {
+		var c DoctorCheck
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&c); err != nil {
+			t.Fatal(err)
+		}
+		if c.Name != "studios stored twice" || c.Status != "warn" || len(c.Duplicates) != 2 {
+			t.Fatalf("%+v", c)
+		}
+		if d := c.Duplicates[0]; d.Reason != "identity" || len(d.URLs) != 2 {
+			t.Errorf("%+v", d)
+		}
+	},
 	"doctor_interrupted.json.golden": func(t *testing.T, b []byte) {
 		var checks []DoctorCheck
 		dec := json.NewDecoder(bytes.NewReader(b))

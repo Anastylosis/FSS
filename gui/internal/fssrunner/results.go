@@ -175,6 +175,16 @@ type DoctorCheck struct {
 	Notes []string `json:"notes,omitempty"`
 	// Interrupted is set on the "interrupted scrapes" check, one entry per marked studio.
 	Interrupted []DoctorInterrupted `json:"interrupted,omitempty"`
+	// Duplicates is set on the "studios stored twice" check, one entry per group.
+	Duplicates []DoctorDuplicate `json:"duplicates,omitempty"`
+}
+
+// DoctorDuplicate is one studio stored under several URLs. Reason is
+// "identity" or "scenes"; Shared is the scene overlap for "scenes".
+type DoctorDuplicate struct {
+	Reason string   `json:"reason"`
+	URLs   []string `json:"urls"`
+	Shared int      `json:"shared,omitempty"`
 }
 
 // DoctorInterrupted is a studio whose last scrape was cut off.
