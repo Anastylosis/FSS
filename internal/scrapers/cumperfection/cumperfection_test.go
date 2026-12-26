@@ -198,3 +198,48 @@ func TestUntitledCardDoesNotEndTheWalk(t *testing.T) {
 		t.Errorf("page 2 requested %d times, want 1", page2.Load())
 	}
 }
+
+// A printed date the layout cannot read is reported once, beside a complete,
+// unmarked scene, on the model page and the paginated walk alike.
+func TestUnreadableDateIsReported(t *testing.T) {
+	page := `<div class="update_details" data-setid="1"><!-- Title -->
+<a title="" href="/join/">Good</a>
+<div class="cell update_date"><!-- Date -->June 25, 2026</div></div>
+<div class="update_details" data-setid="2"><!-- Title -->
+<a title="" href="/join/">Bad</a>
+<div class="cell update_date"><!-- Date -->Sept 5, 2026</div></div>
+<div class="update_details" data-setid="3"><!-- Title -->
+<a title="" href="/join/">Blank</a>
+<div class="cell update_date"><!-- Date --></div></div>`
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, page)
+	}))
+	defer ts.Close()
+	u, _ := url.Parse(ts.URL)
+
+	for _, studioURL := range []string{siteBase + "/", ts.URL + "/models/x.html"} {
+		s := &Scraper{client: &http.Client{Transport: redirectTransport{u}}}
+		ch, err := s.ListScenes(context.Background(), studioURL, scraper.ListOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var scenes, errs int
+		for r := range ch {
+			switch r.Kind {
+			case scraper.KindScene:
+				scenes++
+				if r.Scene.DetailMissing {
+					t.Errorf("%s: scene %s marked DetailMissing", studioURL, r.Scene.ID)
+				}
+			case scraper.KindError:
+				errs++
+				if scraper.Classify(r.Err) != scraper.FailureParse || !scraper.IsNonFatal(r.Err) {
+					t.Errorf("%s: error %v, want non-fatal parse failure", studioURL, r.Err)
+				}
+			}
+		}
+		if scenes != 3 || errs != 1 {
+			t.Errorf("%s: %d scenes, %d errors, want 3 and 1", studioURL, scenes, errs)
+		}
+	}
+}
