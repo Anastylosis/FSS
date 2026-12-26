@@ -242,10 +242,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	scraper.Debugf(1, "%s: %d preview pages linked", s.cfg.SiteID, len(refs))
 	send(ctx, out, scraper.Progress(len(refs)))
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = defaultWorkers
-	}
+	workers := scraper.WorkerCount(opts, defaultWorkers)
 	workers = min(workers, len(refs))
 
 	// The index is alphabetical, not dated, so there is no order in which a

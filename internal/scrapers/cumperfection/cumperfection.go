@@ -76,7 +76,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 			return
 		}
-		scenes := parseListing(body, studioURL)
+		scenes, badDates := parseCards(body, studioURL)
 		select {
 		case out <- scraper.Progress(len(scenes)):
 		case <-ctx.Done():
@@ -92,6 +92,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			case out <- scraper.Scene(sc):
 			case <-ctx.Done():
 				return
+			}
+			if raw, ok := badDates[sc.ID]; ok {
+				select {
+				case out <- scraper.Error(scraper.NonFatal(scraper.ParseError(sc.URL, fmt.Errorf("unreadable date %q", raw)))):
+				case <-ctx.Done():
+					return
+				}
 			}
 		}
 		if skipped {
@@ -109,7 +116,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if err != nil {
 			return scraper.PageResult{}, err
 		}
-		scenes := parseListing(body, studioURL)
+		scenes, badDates := parseCards(body, studioURL)
+		var dateErrs map[string]error
+		for _, sc := range scenes {
+			if raw, ok := badDates[sc.ID]; ok {
+				if dateErrs == nil {
+					dateErrs = map[string]error{}
+				}
+				dateErrs[sc.ID] = scraper.NonFatal(scraper.ParseError(sc.URL, fmt.Errorf("unreadable date %q", raw)))
+			}
+		}
 		// Count raw blocks: a card without a title is dropped from scenes, and
 		// that must not read as a short last page.
 		raw := len(blockRe.FindAllIndex(body, -1))
@@ -118,9 +134,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			total = estimateTotal(body)
 		}
 		return scraper.PageResult{
-			Scenes: scenes,
-			Total:  total,
-			Done:   raw < perPage,
+			Scenes:       scenes,
+			DetailErrors: dateErrs,
+			Total:        total,
+			Done:         raw < perPage,
 			// Every card of a full page can be untitled; the walk still goes on.
 			Continue: len(scenes) == 0 && raw >= perPage,
 		}, nil
@@ -128,18 +145,27 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 var (
-	blockRe     = lazyre.New(`class="update_details" data-setid="(\d+)"`)
-	titleRe     = lazyre.New(`(?s)<!-- Title -->\s*<a[^>]*>\s*(.*?)\s*</a>`)
-	modelRe     = lazyre.New(`href="([^"]*/models/[^"]+\.html)"[^>]*>([^<]+)</a>`)
-	durationRe  = lazyre.New(`(\d+)\s*(?:&nbsp;)*\s*minute`)
-	dateBlockRe = lazyre.New(`(?s)class="[^"]*update_date[^"]*">(.*?)</div>`)
-	dateValRe   = lazyre.New(`[A-Z][a-z]+ \d{1,2}, \d{4}`)
-	thumbRe     = lazyre.New(`data-src0_1x="([^"]+)"`)
-	pageOfRe    = lazyre.New(`Page \d+ of (\d+)`)
+	blockRe       = lazyre.New(`class="update_details" data-setid="(\d+)"`)
+	titleRe       = lazyre.New(`(?s)<!-- Title -->\s*<a[^>]*>\s*(.*?)\s*</a>`)
+	modelRe       = lazyre.New(`href="([^"]*/models/[^"]+\.html)"[^>]*>([^<]+)</a>`)
+	durationRe    = lazyre.New(`(\d+)\s*(?:&nbsp;)*\s*minute`)
+	dateBlockRe   = lazyre.New(`(?s)class="[^"]*update_date[^"]*">(.*?)</div>`)
+	dateValRe     = lazyre.New(`[A-Z][a-z]+ \d{1,2}, \d{4}`)
+	htmlCommentRe = lazyre.New(`(?s)<!--.*?-->`)
+	thumbRe       = lazyre.New(`data-src0_1x="([^"]+)"`)
+	pageOfRe      = lazyre.New(`Page \d+ of (\d+)`)
 )
 
 // parseListing extracts every scene card from a listing/model page.
 func parseListing(body []byte, studioURL string) []models.Scene {
+	scenes, _ := parseCards(body, studioURL)
+	return scenes
+}
+
+// parseCards also returns, by scene ID, the date text of a card whose date
+// is printed but not readable.
+func parseCards(body []byte, studioURL string) ([]models.Scene, map[string]string) {
+	badDates := map[string]string{}
 	page := string(body)
 	locs := blockRe.FindAllStringSubmatchIndex(page, -1)
 	scenes := make([]models.Scene, 0, len(locs))
@@ -192,10 +218,14 @@ func parseListing(body []byte, studioURL string) []models.Scene {
 		}
 
 		if m := dateBlockRe.FindStringSubmatch(block); m != nil {
-			if dm := dateValRe.FindString(m[1]); dm != "" {
-				if t, err := time.Parse("January 2, 2006", dm); err == nil {
-					scene.Date = t.UTC()
-				}
+			dm := dateValRe.FindString(m[1])
+			if dm == "" {
+				dm = strings.TrimSpace(htmlCommentRe.ReplaceAllString(m[1], ""))
+			}
+			if t, err := time.Parse("January 2, 2006", dm); err == nil {
+				scene.Date = t.UTC()
+			} else if strings.ContainsAny(dm, "0123456789") {
+				badDates[id] = dm
 			}
 		}
 
@@ -208,7 +238,7 @@ func parseListing(body []byte, studioURL string) []models.Scene {
 		}
 		scenes = append(scenes, scene)
 	}
-	return scenes
+	return scenes, badDates
 }
 
 func estimateTotal(body []byte) int {
