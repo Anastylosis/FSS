@@ -259,10 +259,7 @@ func (s *siteScraper) fetchPerformers(ctx context.Context, pageURL string) ([]st
 
 func (s *siteScraper) fetchDetailsAndEmit(ctx context.Context, _ string, posts []wpPost, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	now := time.Now().UTC()
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = 4
-	}
+	workers := scraper.WorkerCount(opts, 4)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", s.cfg.id, len(posts), workers)
 
 	work := make(chan wpPost, workers)

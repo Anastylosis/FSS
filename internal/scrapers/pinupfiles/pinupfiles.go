@@ -213,13 +213,8 @@ var (
 	// cardDateDurRe pulls "MM:SS | <i ...></i> Mon D, YYYY" from item-date.
 	cardDateDurRe = lazyre.New(`(?s)<div class="item-date">\s*([0-9:]+)\s*\|[^>]*></i>\s*([A-Za-z]{3,} \d{1,2}, \d{4})`)
 
-	// cardStarsRe matches the item-stars block; filled stars are counted below.
-	cardStarsRe = lazyre.New(`(?s)<div class="item-stars">(.*?)</div>`)
-
 	// cardModelRe pulls each performer from /models/{slug}.html links in the card.
 	cardModelRe = lazyre.New(`<a href="https?://[^"]*?/models/[^"]+\.html">([^<]+)</a>`)
-
-	starRe = lazyre.New(`fa-star\b`)
 
 	// pageNumRe finds /categories/movies/{N}/latest/ links for total estimation.
 	pageNumRe = lazyre.New(`/categories/movies/(\d+)/latest/`)
@@ -236,7 +231,6 @@ type listItem struct {
 	performers []string
 	date       time.Time
 	duration   int
-	likes      int
 	badDate    string
 }
 
@@ -274,10 +268,6 @@ func parseCard(card []byte) (listItem, bool) {
 		} else {
 			it.badDate = string(mDD[2])
 		}
-	}
-
-	if mStars := cardStarsRe.FindSubmatch(card); mStars != nil {
-		it.likes = len(starRe.FindAll(mStars[1], -1))
 	}
 
 	for _, mp := range cardModelRe.FindAllSubmatch(card, -1) {
@@ -466,7 +456,6 @@ func toScene(base string, it listItem, d detailData, now time.Time) (models.Scen
 		Performers:  it.performers,
 		Tags:        d.tags,
 		Duration:    duration,
-		Likes:       it.likes,
 		Studio:      studio,
 		ScrapedAt:   now,
 	}, dateErr

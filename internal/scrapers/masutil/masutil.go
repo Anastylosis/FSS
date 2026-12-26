@@ -19,8 +19,10 @@ import (
 type SiteConfig struct {
 	SiteID string
 	Domain string
-	PageID string // MAS page template ID for the videos listing
-	Base   string // e.g. "https://www.plumperpass.com"
+	// StudioName is the brand shown on Scene.Studio; the listing carries none.
+	StudioName string
+	PageID     string // MAS page template ID for the videos listing
+	Base       string // e.g. "https://www.plumperpass.com"
 }
 
 type Scraper struct {
@@ -266,6 +268,7 @@ func toScene(cfg SiteConfig, card CardData, studioURL string, now time.Time) mod
 		ID:        card.LID,
 		SiteID:    cfg.SiteID,
 		StudioURL: studioURL,
+		Studio:    cfg.StudioName,
 		Title:     card.Title,
 		URL:       sceneURL,
 		ScrapedAt: now,

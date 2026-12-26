@@ -344,9 +344,12 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, entry listE
 		return scene, fmt.Errorf("detail %s: %w", entry.id, err)
 	}
 
+	var dateErr error
 	if entry.date != "" {
 		if t, err := time.Parse("Jan 2, 2006", entry.date); err == nil {
 			scene.Date = t.UTC()
+		} else if strings.ContainsAny(entry.date, "0123456789") {
+			dateErr = scraper.NonFatal(scraper.ParseError(detailURL, fmt.Errorf("unreadable date %q", entry.date)))
 		}
 	}
 
@@ -368,7 +371,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, entry listE
 		scene.Thumbnail = html.UnescapeString(v)
 	}
 
-	return scene, nil
+	return scene, dateErr
 }
 
 // Nubiles' WAF 302s deep pages that send Sec-Fetch-Site: none (a browser only

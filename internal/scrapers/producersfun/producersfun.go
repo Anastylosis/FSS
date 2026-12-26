@@ -192,16 +192,29 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				}
 				scene, err := s.toScene(ctx, studioURL, slug, cat.performers, now)
 				res := scraper.Scene(scene)
+				var after *scraper.SceneResult
 				if err != nil {
 					if ctx.Err() != nil {
 						return
 					}
-					res = scraper.Error(err)
+					if scraper.IsNonFatal(err) {
+						e := scraper.Error(err)
+						after = &e
+					} else {
+						res = scraper.Error(err)
+					}
 				}
 				select {
 				case out <- res:
 				case <-ctx.Done():
 					return
+				}
+				if after != nil {
+					select {
+					case out <- *after:
+					case <-ctx.Done():
+						return
+					}
 				}
 			}
 		}()
@@ -281,11 +294,14 @@ func (s *Scraper) toScene(ctx context.Context, studioURL, slug string, performer
 	if d := descRe.FindStringSubmatch(detail); d != nil {
 		scene.Description = cleanText(tagStripRe.ReplaceAllString(d[1], " "))
 	}
+	var dateErr error
 	if meta := metaRe.FindStringSubmatch(detail); meta != nil {
 		block := meta[1]
 		if d := dateRe.FindStringSubmatch(block); d != nil {
 			if t, err := time.Parse(dateLayout, parseutil.StripOrdinalSuffix(d[1])); err == nil {
 				scene.Date = t.UTC()
+			} else {
+				dateErr = scraper.NonFatal(scraper.ParseError(sceneURL, fmt.Errorf("unreadable date %q", d[1])))
 			}
 		}
 		// The same block ends with a photo count, so only a clock value counts.
@@ -311,7 +327,7 @@ func (s *Scraper) toScene(ctx context.Context, studioURL, slug string, performer
 		scene.Performers = []string{p}
 	}
 
-	return scene, nil
+	return scene, dateErr
 }
 
 func cleanText(s string) string {

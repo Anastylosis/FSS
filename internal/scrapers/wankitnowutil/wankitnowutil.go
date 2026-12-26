@@ -298,8 +298,13 @@ func toScene(sc sceneJSON, siteID, siteBase, studioURL, studio string, now time.
 	}
 }
 
+// normalizePerformer title-cases only names the feed shouts or whispers; a
+// mixed-case name is the site's own spelling ("McKenzie") and is kept.
 func normalizePerformer(name string) string {
 	words := strings.Fields(name)
+	if name != strings.ToUpper(name) && name != strings.ToLower(name) {
+		return strings.Join(words, " ")
+	}
 	for i, w := range words {
 		if len(w) > 0 {
 			words[i] = strings.ToUpper(w[:1]) + strings.ToLower(w[1:])

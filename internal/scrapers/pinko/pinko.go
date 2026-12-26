@@ -46,6 +46,10 @@ type Scraper struct {
 	matchRe *regexp.Regexp
 }
 
+// maxListingPages is far above any real catalogue; reaching it means the site
+// never ends its listing, which is reported rather than walked forever.
+const maxListingPages = 5000
+
 var _ scraper.StudioScraper = (*Scraper)(nil)
 
 // New builds a Scraper for the given site config.
@@ -128,8 +132,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 }
 
 func (s *Scraper) enqueueListing(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult, work chan<- card) {
+	prevKey := ""
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
+			return
+		}
+		if page > maxListingPages {
+			select {
+			case out <- scraper.Error(fmt.Errorf("%s: listing still going after %d pages, stopping", s.cfg.SiteID, maxListingPages)):
+			case <-ctx.Done():
+			}
 			return
 		}
 		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
@@ -157,6 +169,16 @@ func (s *Scraper) enqueueListing(ctx context.Context, opts scraper.ListOpts, out
 			scraper.Debugf(1, "%s: page %d empty, stopping", s.cfg.SiteID, page)
 			return
 		}
+		// A site that answers past its end with its last page again.
+		ids := make([]string, len(cards))
+		for i, c := range cards {
+			ids[i] = c.id
+		}
+		key := strings.Join(ids, ",")
+		if key == prevKey {
+			return
+		}
+		prevKey = key
 		sawKnown := false
 		for _, c := range cards {
 			if opts.Known(s.cfg.SiteID, c.id) {

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -426,5 +427,38 @@ func TestListScenesUnreadableDetailLeavesTheDateUnknown(t *testing.T) {
 	}
 	if errs == 0 {
 		t.Error("the detail failure must be reported, not swallowed")
+	}
+}
+
+// A site that serves its last page again, still linking a next page, must not
+// be walked forever.
+func TestRepeatedPageEndsTheWalk(t *testing.T) {
+	var base string
+	var pages atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/video/scene-") {
+			var id int
+			_, _ = fmt.Sscanf(r.URL.Path, "/video/scene-%d-", &id)
+			_, _ = fmt.Fprint(w, detailFixture(id))
+			return
+		}
+		pages.Add(1)
+		_, _ = fmt.Fprint(w, cardFixture(base, 1)+cardFixture(base, 2)+`<a href="?page=9" class="pagination__next icon-right-arr">`)
+	}))
+	defer ts.Close()
+	base = ts.URL
+
+	s := &Scraper{client: ts.Client(), base: base}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ch, err := s.ListScenes(ctx, base, scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(testutil.CollectScenes(t, ch)); got != 2 {
+		t.Errorf("got %d scenes, want 2", got)
+	}
+	if n := pages.Load(); n != 2 {
+		t.Errorf("listing requested %d times, want 2 (page 1, then the repeat)", n)
 	}
 }

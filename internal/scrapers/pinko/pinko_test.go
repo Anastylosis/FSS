@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -375,5 +376,39 @@ func TestKnownScenesRoundTrip(t *testing.T) {
 	}
 	if pages["2"] != 0 {
 		t.Error("page 2 walked after a stored card")
+	}
+}
+
+// A site that serves its last page again for every page past the end must not
+// be walked forever.
+func TestRepeatedPageEndsTheWalk(t *testing.T) {
+	card := func(id int) string {
+		return fmt.Sprintf(`<article class="card"><a href="/videotrans/%d-scene-%d.php"><img src="https://img.pinkocdn.com/image/x%d.jpg"><h3 class="card__title">Scene %d</h3></a></article>`, id, id, id, id)
+	}
+	var pages atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/new-video.php" {
+			pages.Add(1)
+			_, _ = fmt.Fprint(w, card(9001)+card(9002))
+			return
+		}
+		_, _ = fmt.Fprint(w, tgDetailFixture)
+	}))
+	defer srv.Close()
+
+	s := tgScraper()
+	s.cfg.Base = srv.URL
+	s.Client = srv.Client()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ch, err := s.ListScenes(ctx, srv.URL, scraper.ListOpts{Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(testutil.CollectScenes(t, ch)); got != 2 {
+		t.Errorf("got %d scenes, want 2", got)
+	}
+	if n := pages.Load(); n != 2 {
+		t.Errorf("listing requested %d times, want 2 (page 1, then the repeat)", n)
 	}
 }

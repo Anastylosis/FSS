@@ -21,6 +21,10 @@ import (
 
 const siteBase = "https://pea-tv.jp"
 
+// maxListingPages is far above any real catalogue; reaching it means the site
+// never ends its listing, which is reported rather than walked forever.
+const maxListingPages = 5000
+
 type Scraper struct {
 	client *http.Client
 	// base is the site root used for *fetches*, a field so offline tests can
@@ -99,8 +103,16 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}()
 	}
 
+	prevKey := ""
 	for page := 1; ; page++ {
 		if ctx.Err() != nil {
+			break
+		}
+		if page > maxListingPages {
+			select {
+			case out <- scraper.Error(fmt.Errorf("peatv: listing still going after %d pages, stopping", maxListingPages)):
+			case <-ctx.Done():
+			}
 			break
 		}
 		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
@@ -129,6 +141,13 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 			break
 		}
+
+		// A site that answers past its end with its last page again.
+		key := itemsKey(items)
+		if key == prevKey {
+			break
+		}
+		prevKey = key
 
 		if page == 1 && total > 0 {
 			scraper.Debugf(1, "peatv: %d total items", total)
@@ -190,6 +209,14 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	close(work)
 	wg.Wait()
+}
+
+func itemsKey(items []listItem) string {
+	codes := make([]string, len(items))
+	for i, it := range items {
+		codes[i] = it.code
+	}
+	return strings.Join(codes, ",")
 }
 
 func buildListingURL(base, studioURL string) string {

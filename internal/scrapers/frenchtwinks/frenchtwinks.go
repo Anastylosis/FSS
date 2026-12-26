@@ -103,6 +103,7 @@ type sitemapURL struct {
 type sitemapItem struct {
 	id, url, thumbnail string
 	date               time.Time
+	badDate            string
 	tags               []string
 }
 
@@ -160,6 +161,8 @@ func (s *Scraper) fetchSitemap(ctx context.Context) ([]sitemapItem, error) {
 		it := sitemapItem{id: m[1], url: pageURL, thumbnail: u.Video.ThumbnailV}
 		if d, err := time.Parse("2006-01-02", strings.TrimSpace(u.Video.PublishDate)); err == nil {
 			it.date = d.UTC()
+		} else if raw := strings.TrimSpace(u.Video.PublishDate); strings.ContainsAny(raw, "0123456789") {
+			it.badDate = raw
 		}
 		for _, c := range strings.Split(u.Video.Category, ",") {
 			if c = strings.TrimSpace(html.UnescapeString(c)); c != "" {
@@ -207,16 +210,29 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				}
 				scene, err := s.toScene(ctx, studioURL, it, now)
 				res := scraper.Scene(scene)
+				var after *scraper.SceneResult
 				if err != nil {
 					if ctx.Err() != nil {
 						return
 					}
-					res = scraper.Error(err)
+					if scraper.IsNonFatal(err) {
+						e := scraper.Error(err)
+						after = &e
+					} else {
+						res = scraper.Error(err)
+					}
 				}
 				select {
 				case out <- res:
 				case <-ctx.Done():
 					return
+				}
+				if after != nil {
+					select {
+					case out <- *after:
+					case <-ctx.Done():
+						return
+					}
 				}
 			}
 		}()
@@ -285,6 +301,17 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, it sitemapItem,
 	applyDetail(&scene, string(body))
 	if scene.Title == "" {
 		return models.Scene{}, scraper.ParseError(it.url, errors.New("no VideoObject title on page"))
+	}
+	if scene.Date.IsZero() {
+		raw := it.badDate
+		if vo := parseVideoObject(string(body)); vo != nil {
+			if v := strings.TrimSpace(vo.UploadDate); strings.ContainsAny(v, "0123456789") {
+				raw = v
+			}
+		}
+		if raw != "" {
+			return scene, scraper.NonFatal(scraper.ParseError(it.url, fmt.Errorf("unreadable date %q", raw)))
+		}
 	}
 	return scene, nil
 }

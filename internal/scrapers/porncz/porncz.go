@@ -203,11 +203,14 @@ func (s *Scraper) fetchDetail(ctx context.Context, item listItem, studioURL stri
 	}
 
 	var date time.Time
-	if vo.UploadDate != "" {
-		if t, err := time.Parse(time.RFC3339, vo.UploadDate); err == nil {
+	var dateErr error
+	if raw := strings.TrimSpace(vo.UploadDate); raw != "" {
+		if t, err := time.Parse(time.RFC3339, raw); err == nil {
 			date = t.UTC()
-		} else if t, err := time.Parse("2006-01-02", vo.UploadDate[:min(len(vo.UploadDate), 10)]); err == nil {
+		} else if t, err := time.Parse("2006-01-02", raw[:min(len(raw), 10)]); err == nil {
 			date = t.UTC()
+		} else if strings.ContainsAny(raw, "0123456789") {
+			dateErr = scraper.NonFatal(scraper.ParseError(sceneURL, fmt.Errorf("unreadable date %q", raw)))
 		}
 	}
 
@@ -239,7 +242,7 @@ func (s *Scraper) fetchDetail(ctx context.Context, item listItem, studioURL stri
 		Series:      strings.TrimSpace(vo.PartOfSeries),
 		Duration:    parseutil.ParseDurationISO(vo.Duration),
 		ScrapedAt:   now,
-	}, nil
+	}, dateErr
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {

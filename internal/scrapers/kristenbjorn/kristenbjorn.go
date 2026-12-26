@@ -171,16 +171,29 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				}
 				scene, err := s.toScene(ctx, studioURL, ref, now)
 				res := scraper.Scene(scene)
+				var after *scraper.SceneResult
 				if err != nil {
 					if ctx.Err() != nil {
 						return
 					}
-					res = scraper.Error(err)
+					if scraper.IsNonFatal(err) {
+						e := scraper.Error(err)
+						after = &e
+					} else {
+						res = scraper.Error(err)
+					}
 				}
 				select {
 				case out <- res:
 				case <-ctx.Done():
 					return
+				}
+				if after != nil {
+					select {
+					case out <- *after:
+					case <-ctx.Done():
+						return
+					}
 				}
 			}
 		}()
@@ -255,14 +268,19 @@ func (s *Scraper) toScene(ctx context.Context, studioURL string, ref sceneRef, n
 	// The description is HTML.
 	scene.Description = cleanText(tagStripRe.ReplaceAllString(vo.Description, " "))
 
-	if t, err := time.Parse(dateLayout, strings.TrimSpace(vo.UploadDate)); err == nil {
-		scene.Date = t.UTC()
+	var dateErr error
+	if raw := strings.TrimSpace(vo.UploadDate); raw != "" {
+		if t, err := time.Parse(dateLayout, raw); err == nil {
+			scene.Date = t.UTC()
+		} else if strings.ContainsAny(raw, "0123456789") {
+			dateErr = scraper.NonFatal(scraper.ParseError(ref.url, fmt.Errorf("unreadable date %q", raw)))
+		}
 	}
 
 	scene.Performers = titleCased(starRe, detail)
 	scene.Categories = titleCased(catRe, detail)
 
-	return scene, nil
+	return scene, dateErr
 }
 
 // parseVideoObject returns the page's VideoObject. Pages also carry a Product

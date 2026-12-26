@@ -441,3 +441,53 @@ func TestFailedDetail(t *testing.T) {
 		t.Errorf("separate errors = %d, want 1 (the untitled card)", errs)
 	}
 }
+
+func TestUnreadableRelativeDateIsReported(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/site/test"):
+			var b strings.Builder
+			b.WriteString("<html>")
+			for _, c := range []struct{ slug, date string }{
+				{"good", "2 months ago"}, {"bad", "3 decades ago"}, {"nodate", "yesterday"},
+			} {
+				fmt.Fprintf(&b, `<a class="muestra-escena" href="%s/porn-video/%s/"><h2>Scene %s</h2><span class="fecha"><span class="ico-fecha sprite"></span> %s</span></a>`,
+					ts.URL, c.slug, c.slug, c.date)
+			}
+			_, _ = fmt.Fprint(w, b.String(), "</html>")
+		case strings.HasPrefix(r.URL.Path, "/porn-video/"):
+			_, _ = fmt.Fprint(w, "<html></html>")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/site/test/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, errs := 0, 0
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.Date.IsZero() != (r.Scene.ID != "good") {
+				t.Errorf("scene %s date = %v", r.Scene.ID, r.Scene.Date)
+			}
+			if r.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", r.Scene.ID)
+			}
+		case scraper.KindError:
+			errs++
+			if scraper.Classify(r.Err) != scraper.FailureParse {
+				t.Errorf("error %v is not a parse failure", r.Err)
+			}
+		}
+	}
+	if scenes != 3 || errs != 1 {
+		t.Errorf("scenes=%d errors=%d, want 3 and 1", scenes, errs)
+	}
+}

@@ -155,8 +155,8 @@ func TestParseListingPage(t *testing.T) {
 	if !s.date.Equal(time.Date(2026, 6, 8, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("date = %v, want 2026-06-08", s.date)
 	}
-	if s.rating != 85 {
-		t.Errorf("rating = %d, want 85 (8.57 * 10 truncated)", s.rating)
+	if got := listingToScene(s, "https://tour.girlsoutwest.com", time.Now()); got.Likes != 0 {
+		t.Errorf("Likes = %d, want 0: the card's star figure is a rating, not a like count", got.Likes)
 	}
 	if s.thumb != "https://tour.girlsoutwest.com/content//contentthumbs/05/39/200539-1x.jpg" {
 		t.Errorf("thumb = %q", s.thumb)

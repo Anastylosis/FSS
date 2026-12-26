@@ -432,3 +432,48 @@ func TestDetailFailureIsReportedAlone(t *testing.T) {
 		})
 	}
 }
+
+func TestUnreadableDateIsReported(t *testing.T) {
+	detail := strings.Replace(string(readFixture(t, "detail.html")), "2017-05-24T00:00:00+00:00", "24 mai 2017", 1)
+	sitemap := strings.Replace(string(readFixture(t, "sitemap.xml")), "2017-05-24", "24 mai 2017", 1)
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/sitemap.xml" {
+			_, _ = w.Write([]byte(strings.ReplaceAll(sitemap, "https://www.french-twinks.com", srv.URL)))
+			return
+		}
+		_, _ = w.Write([]byte(detail))
+	}))
+	defer srv.Close()
+	orig := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = orig }()
+	s := New()
+	s.Client = srv.Client()
+
+	ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scenes, undated, errs := 0, 0, 0
+	for res := range ch {
+		switch res.Kind {
+		case scraper.KindScene:
+			scenes++
+			if res.Scene.Date.IsZero() {
+				undated++
+			}
+			if res.Scene.DetailMissing {
+				t.Errorf("scene %s marked DetailMissing", res.Scene.ID)
+			}
+		case scraper.KindError:
+			errs++
+			if scraper.Classify(res.Err) != scraper.FailureParse {
+				t.Errorf("error %v is not a parse failure", res.Err)
+			}
+		}
+	}
+	if scenes != 2 || undated != 1 || errs != 1 {
+		t.Errorf("scenes=%d undated=%d errors=%d, want 2, 1, 1", scenes, undated, errs)
+	}
+}

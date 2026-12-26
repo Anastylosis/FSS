@@ -1,5 +1,5 @@
 // Package ladyboyplay scrapes ladyboyplay.com, an xMember Angular SPA whose
-// public JSON API lists every video in one request.
+// public JSON API lists videos by offset, one thousand rows a request.
 // See docs/scrapers.md.
 package ladyboyplay
 
@@ -22,6 +22,8 @@ const (
 	defaultURL = "https://ladyboyplay.com"
 	// pageSize is far above the catalogue (~160); the API honours it.
 	pageSize = 1000
+	// maxPages is far above any real catalogue; reaching it is reported.
+	maxPages = 100
 )
 
 type Scraper struct {
@@ -45,9 +47,9 @@ var matchRe = lazyre.New(`^https?://(?:www\.)?ladyboyplay\.com(?:/|$)`)
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
-func (s *Scraper) ListScenes(ctx context.Context, studioURL string, _ scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, out)
+	go s.run(ctx, studioURL, opts, out)
 	return out, nil
 }
 
@@ -69,13 +71,15 @@ type performer struct {
 	Name string `json:"name"`
 }
 
-func (s *Scraper) run(ctx context.Context, studioURL string, out chan<- scraper.SceneResult) {
+func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
-	scraper.Debugf(1, "%s: fetching performers and videos in one request each", siteID)
-	var performers []performer
-	if err := s.getJSON(ctx, "/api/v1/performers", &performers); err != nil {
-		send(ctx, out, scraper.Error(err))
+	scraper.Debugf(1, "%s: fetching performers and videos, %d rows per request", siteID, pageSize)
+	performers, err := getAll(ctx, s, opts.Delay, "/api/v1/performers", func(p performer) string { return p.ID })
+	if err != nil {
+		if ctx.Err() == nil {
+			send(ctx, out, scraper.Error(err))
+		}
 		return
 	}
 	names := make(map[string]string, len(performers))
@@ -83,9 +87,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, out chan<- scraper.
 		names[p.ID] = strings.TrimSpace(p.Name)
 	}
 
-	var videos []video
-	if err := s.getJSON(ctx, "/api/v1/videos", &videos); err != nil {
-		send(ctx, out, scraper.Error(err))
+	videos, err := getAll(ctx, s, opts.Delay, "/api/v1/videos", func(v video) string { return v.ID })
+	if err != nil {
+		if ctx.Err() == nil {
+			send(ctx, out, scraper.Error(err))
+		}
 		return
 	}
 	if !send(ctx, out, scraper.Progress(len(videos))) {
@@ -114,9 +120,39 @@ func send(ctx context.Context, out chan<- scraper.SceneResult, r scraper.SceneRe
 	}
 }
 
-func (s *Scraper) getJSON(ctx context.Context, path string, v any) error {
+// getAll pages an endpoint by offset until a short page. A page that repeats
+// the previous one means the API ignores offset, so the walk ends there.
+func getAll[T any](ctx context.Context, s *Scraper, delay time.Duration, path string, id func(T) string) ([]T, error) {
+	var all []T
+	prevKey := ""
+	for page := 0; page < maxPages; page++ {
+		if !scraper.Pace(ctx, delay) {
+			return nil, ctx.Err()
+		}
+		var rows []T
+		if err := s.getJSON(ctx, path, page*pageSize, &rows); err != nil {
+			return nil, err
+		}
+		ids := make([]string, len(rows))
+		for i, r := range rows {
+			ids[i] = id(r)
+		}
+		key := strings.Join(ids, ",")
+		if page > 0 && key == prevKey {
+			return all, nil
+		}
+		prevKey = key
+		all = append(all, rows...)
+		if len(rows) < pageSize {
+			return all, nil
+		}
+	}
+	return nil, scraper.ParseError(path, fmt.Errorf("still returning full pages after %d requests", maxPages))
+}
+
+func (s *Scraper) getJSON(ctx context.Context, path string, offset int, v any) error {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{
-		URL:     fmt.Sprintf("%s%s?limit=%d&offset=0", s.base, path, pageSize),
+		URL:     fmt.Sprintf("%s%s?limit=%d&offset=%d", s.base, path, pageSize, offset),
 		Headers: map[string]string{"User-Agent": httpx.UserAgentFirefox, "Accept": "application/json"},
 	})
 	if err != nil {

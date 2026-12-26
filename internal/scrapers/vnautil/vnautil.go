@@ -302,7 +302,7 @@ func parseListingWithRe(body []byte, hrefRe *lazyre.Regexp) []ListItem {
 				raw = strings.TrimSpace(raw[:idx])
 			}
 			if raw != "" {
-				item.Performers = splitPerformers(raw)
+				item.Performers = splitPerformers(html.UnescapeString(raw))
 			}
 		}
 

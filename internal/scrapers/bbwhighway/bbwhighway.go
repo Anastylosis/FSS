@@ -66,9 +66,7 @@ func (s *Scraper) Patterns() []string {
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-	if opts.Workers <= 0 {
-		opts.Workers = 4
-	}
+	opts.Workers = scraper.WorkerCount(opts, 4)
 	out := make(chan scraper.SceneResult)
 	go s.run(ctx, studioURL, opts, out)
 	return out, nil
