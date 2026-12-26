@@ -17,6 +17,9 @@ date on later runs.
 - **Feeds your library**: pushes metadata into [Stash](https://stashapp.cc/),
   or writes `.nfo` sidecars for Kodi and Jellyfin.
 - **Stores** JSON files by default, or a SQLite database; exports CSV.
+- **Scrapes whole marketplaces**: give `fss scrape` a marketplace's main page
+  (YourVids, ManyVids, IWantClips, Clips4Sale, LoyalFans) and it scrapes every
+  creator on it after one confirmation; `fss discover` only lists them.
 
 **2090 sites** are supported, from the big networks (Aylo, Gamma/Adult Time,
 Vixen, TeamSkeet, MetArt, Score, Jules Jordan, …) to clip stores (Clips4Sale,
@@ -46,6 +49,7 @@ fss scrape <url>                       # later runs: only new scenes
 fss scrape --refresh <url>             # re-fetch everything, mark removed scenes
 fss scrape --output json,csv <url>     # also write a CSV
 fss scrape --db <url>                  # store in SQLite instead of JSON
+fss scrape <marketplace-url>            # every creator of a marketplace; asks first (--yes, --limit)
 fss discover <marketplace-url>         # list a marketplace's creators; scrapes nothing
 fss forget <url>                       # what removing a studio would delete; add --apply
 fss forget --restore --apply           # undo the last forget

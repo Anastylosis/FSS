@@ -95,6 +95,19 @@ func TestDocsNumbersMatchCode(t *testing.T) {
 			return int(d.SuggestedDelay().Milliseconds())
 		}},
 
+		// Marketplace and doctor lists, duplicates check, discover.
+		{"docs/usage.md", "discover: changes the <N>-day window", `changes the (\d+)-day window`, func() int { return days(defaultMarketWindow) }},
+		{"docs/usage.md", "--stale: refresh window (default <N> days)", `refresh window \(default (\d+) days\)`, func() int { return days(defaultMarketWindow) }},
+		{"docs/usage.md", "marketplace --full: the <N>-day window still decides", `the (\d+)-day window still decides`, func() int { return days(defaultMarketWindow) }},
+		{"docs/json-output.md", "discover: (`--stale`, default <N> days)", "`--stale`, default (\\d+) days\\)", func() int { return days(defaultMarketWindow) }},
+		{"docs/json-output.md", "repairUrls names the first <N>", "`repairUrls` names the first (\\w+)\\.", func() int { return maxRepairsListed }},
+		{"docs/json-output.md", "interrupted scrapes: the text names the first <N> studios", `names the first (\w+) studios, then`, func() int { return maxFlagsShown }},
+		{"docs/usage.md", "interrupted scrapes: names the first <N> studios", `names the first (\w+) studios and counts`, func() int { return maxFlagsShown }},
+		{"docs/usage.md", "studios stored twice: names the first <N> groups", `names the first (\w+) groups`, func() int { return maxFlagsShown }},
+		{"docs/usage.md", "duplicates: shares at least <N>% of its own scenes", `shares at least (\d+)% of its own scenes`, func() int { f := duplicateOverlap; return int(f*100 + 0.5) }},
+		{"docs/usage.md", "duplicates: each has at least <N>.", `each has at least (\d+)\.`, func() int { return minDuplicateScenes }},
+		{"docs/usage.md", "duplicates: more than <N> keys at once", `more than (\w+) keys at once`, func() int { return maxSceneFanout }},
+
 		// Detail retry window and trash sweep.
 		{"docs/usage.md", "For **<N> days after the scene's `firstSeenAt`**", `For \*\*(\d+) days after the scene's`, func() int { return days(detailRetryWindow) }},
 		{"docs/usage.md", "After <N> days the scene counts as known", `After (\d+) days the scene counts`, func() int { return days(detailRetryWindow) }},
