@@ -249,8 +249,10 @@ type listingPage struct {
 }
 
 func (s *Scraper) fetchPage(ctx context.Context, studioID, slug string, page int) (listingPage, error) {
+	// No trailing slash or query: the site answers those with a redirect to
+	// this form, which would cost a second paced request per page.
 	u := fmt.Sprintf(
-		"%s/studio/%s/%s/Cat0-AllCategories/Page%d/C4SSort-recommended/Limit%d/?onlyClips=true",
+		"%s/studio/%s/%s/Cat0-AllCategories/Page%d/C4SSort-recommended/Limit%d",
 		s.siteBase, studioID, slug, page, s.pageLimit,
 	)
 	resp, landed, err := s.get(ctx, u)
