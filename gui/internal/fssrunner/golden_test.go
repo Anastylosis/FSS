@@ -277,6 +277,13 @@ var goldenDecoders = map[string]func(t *testing.T, b []byte){
 			t.Errorf("marketplace %+v", m)
 		}
 	},
+	"scrape_marketplace_shortcut.json.golden": func(t *testing.T, b []byte) {
+		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+		m := decodeStrict[Summary](t, []byte(lines[len(lines)-1])).Result.Marketplace
+		if m == nil || m.RefreshShortcut == nil || !m.RefreshShortcut.Used || m.Unchanged == 0 {
+			t.Errorf("marketplace %+v", m)
+		}
+	},
 	"scrape.json.golden": func(t *testing.T, b []byte) {
 		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 		if len(lines) != 2 {

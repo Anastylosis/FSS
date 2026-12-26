@@ -130,10 +130,23 @@ type Marketplace struct {
 	SuggestedDelayMs int64  `json:"suggestedDelayMs"`
 	DelayMs          int64  `json:"delayMs"`
 	Database         string `json:"database"`
+	// Unchanged: past-window creators the site's video sitemap cleared.
+	Unchanged int `json:"unchanged,omitempty"`
+	// RefreshShortcut is set when the run tried to skip unchanged creators.
+	RefreshShortcut *RefreshShortcut `json:"refreshShortcut,omitempty"`
 	// Repairs: cut-off creators the run scrapes first.
 	Repairs int `json:"repairs,omitempty"`
 	// Stopped is set when the run ended before its queue was done.
 	Stopped *MarketStop `json:"stopped,omitempty"`
+}
+
+// RefreshShortcut says whether the video-sitemap shortcut was used. Reason
+// is "failed", "implausible" or "stale" when it was not.
+type RefreshShortcut struct {
+	Used     bool   `json:"used"`
+	Requests int    `json:"requests"`
+	Reason   string `json:"reason,omitempty"`
+	Detail   string `json:"detail,omitempty"`
 }
 
 // MarketStop says how far a stopped marketplace run got. Reason is
