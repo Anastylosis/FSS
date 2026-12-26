@@ -125,6 +125,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	if !send(ctx, out, scraper.Progress(len(scenes))) {
 		return
 	}
+	// Stored scenes are re-emitted: every page is fetched anyway because the ID is only on it, and the merge picks up field changes.
 	for _, sc := range scenes {
 		if !send(ctx, out, scraper.Scene(sc)) {
 			return

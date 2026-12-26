@@ -167,6 +167,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 					}
 					continue
 				}
+				// Stored scenes are re-emitted: every page is fetched anyway because the ID is only on it, and the merge picks up field changes.
 				select {
 				case out <- scraper.Scene(scene):
 				case <-ctx.Done():

@@ -143,6 +143,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, out chan<- scraper.
 	}
 
 	now := time.Now().UTC()
+	// Stored scenes are re-emitted: the response is already fetched, and the merge picks up price and field changes.
 	for _, p := range posts {
 		if !p.Public {
 			continue

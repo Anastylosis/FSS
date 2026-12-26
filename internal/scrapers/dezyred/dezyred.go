@@ -121,6 +121,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, _ scraper.ListOpts,
 		return
 	}
 
+	// Stored scenes are re-emitted: the response is already fetched, and the merge picks up price and field changes.
 	for _, g := range games {
 		scene := toScene(studioURL, g, modelNames, now)
 		select {

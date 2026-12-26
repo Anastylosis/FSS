@@ -76,6 +76,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	go func() {
 		defer close(out)
 		scraper.Debugf(1, "%s: enumerating post sitemap", siteID)
+		// The ID is the post ID on the page, so a stored scene is only dropped after its fetch.
 		wputil.RunWorkerPool(ctx, s.client, s.headers,
 			[]string{siteBase + "/post-sitemap.xml"},
 			studioURL, opts, parsePage, out)

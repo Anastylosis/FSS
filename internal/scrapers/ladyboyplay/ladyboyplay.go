@@ -93,6 +93,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, out chan<- scraper.
 	}
 
 	now := time.Now().UTC()
+	// Stored scenes are re-emitted: the response is already fetched, and the merge picks up price and field changes.
 	for _, v := range videos {
 		// Inactive rows are withdrawn; "upcoming" ones are announced, not released.
 		if v.Status != "active" || v.Type != "recent" || v.Name == "" {

@@ -97,6 +97,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, _ scraper.ListOpts,
 	scraper.Debugf(1, "%s: parsed %d clip rows (%d non-empty)", s.cfg.ID, len(rows), total)
 	s.send(ctx, out, scraper.Progress(total))
 
+	// Stored scenes are re-emitted: the response is already fetched, and the merge picks up price and field changes.
 	for idx, r := range rows {
 		filename := r[1]
 		if filename == "" {

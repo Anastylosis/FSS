@@ -54,6 +54,7 @@ func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper
 	out := make(chan scraper.SceneResult)
 	go func() {
 		defer close(out)
+		// The ID is the post ID on the page, so a stored scene is only dropped after its fetch.
 		wputil.RunWorkerPool(ctx, s.client, s.headers,
 			s.postSitemaps(ctx), studioURL, opts, parsePage, out)
 	}()

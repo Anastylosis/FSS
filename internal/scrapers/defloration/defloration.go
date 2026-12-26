@@ -91,6 +91,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	s.send(ctx, out, scraper.Progress(len(cards)))
 
 	now := time.Now().UTC()
+	// Stored scenes are re-emitted: the response is already fetched, and the merge picks up price and field changes.
 	for _, card := range cards {
 		select {
 		case <-ctx.Done():
