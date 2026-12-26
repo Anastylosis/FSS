@@ -232,7 +232,7 @@ What it does not do:
 A directory whose site says, in one place, when each creator last published
 can also implement `scraper.CreatorActivityLister` (YourVids only today, from
 its video sitemap). It is separate from `ListCreators` because it usually costs
-far more: on YourVids a dozen or more files and tens of megabytes, against two
+far more: on YourVids many large files, against a couple of
 requests for the creator list.
 
 ```go

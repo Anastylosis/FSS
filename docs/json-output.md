@@ -48,7 +48,7 @@ Branch on `code`. The `message` is for people and its wording can change.
 |---|---|---|
 | `invalid_args` | Bad flag, argument or flag combination; also an input path that does not exist (`identify`'s video directory, or a scene source of `identify`, `compare`, `stash import`, `creators suggest` and `scenes`: a missing `--json` file, `--dir` or default `out_dir`; a missing `--db` file is `error`) | Fix the invocation |
 | `config` | The config file could not be loaded; for `creators`, also an unreadable `creators.d` | Check `fss config path`, or the files in `creators.d` |
-| `unsupported_url` | No scraper handles the URL. From the MCP `scrape` tool also a marketplace's main page, with `reason` `marketplace_root` | `fss check` / `fss detect`; for `marketplace_root`, the CLI |
+| `unsupported_url` | No scraper handles the URL. From `fss discover`, a URL that is not a supported marketplace's main page. From the MCP `scrape` tool also a marketplace's main page, with `reason` `marketplace_root` | `fss check` / `fss detect`; for `marketplace_root`, the CLI |
 | `transport` | A page never arrived (network failure or any HTTP error status, 404 included). See `httpStatus`. On a whole-marketplace `scrape` stopped by its block breaker, `reason` is `blocked` | Retry later, raise `--delay` |
 | `parse` | A page arrived but could not be read; the site probably changed | Report it, retrying will not help |
 | `refused` | fss declined to save. `reason` is `zero_scenes`, `coverage_collapse`, `all_new` or `field_churn`; for a whole-marketplace `scrape` not confirmed, `not_confirmed`; for `forget`, `not_confirmed`, `insufficient_space` or `other_store` | Inspect, then `--force` if the site really changed (`forget`: see [forget](#forget)) |
@@ -151,7 +151,7 @@ With any of `--filter`, `--sort`, `--asc`, `--limit` or `--offset` the result ga
 carries the numbers the `fss scrape` marketplace warning shows, so a caller can
 build its own confirmation from it. It reads the creator list (on YourVids also
 the video sitemap, when some creator could be skipped) and the database
-(read-only, never created) and scrapes nothing.
+(never created; one written by an older fss is migrated by the read) and scrapes nothing.
 
 ```json
 {"url":"https://yourvids.com","siteId":"yourvids","creatorsFound":2360,"empty":3,"upToDate":2000,"due":357,"repairs":1,"repairUrls":["https://yourvids.com/janedoe"],"suggestedDelayMs":2000,"yourDelayMs":500,"delayMs":2000,"estimateSeconds":714,"database":"/home/me/.local/share/fss/fss.db","creators":["https://yourvids.com/janedoe","…"]}
@@ -811,6 +811,7 @@ When nothing is due the summary is `ok` with `targets` 0 and the `marketplace` o
 | `in_flight_mark` | warn | The studio's in-flight mark could not be read, written or cleared; the scrape carries on |
 | `detail_retry` | notice | An incremental run is fetching again scenes stored without their detail page (within 30 days of `firstSeenAt`) |
 | `url_fallthrough` | warn | The URL has a path the scraper does not recognise; it scraped the whole catalogue |
+| `creators_unreadable` | warn | The creator files could not be read, so storefront branding is not folded out of performer credits for this run. Not tied to a target |
 | `pacing` | notice | `--delay` spaces the whole run, not each worker (once per process) |
 | `export_refused`, `studio_record`, `run_history`, `name_ignored` | warn | A side effect of the save did not happen; the scrape itself still counts |
 | `marketplace` | warn | A whole-marketplace run is starting: the warning text mode prints before its question. Not tied to a target |
