@@ -232,3 +232,59 @@ test('the lock text drops "Update fss in Settings" when already in Settings', ()
   assert.match(removeLock(s), /Update fss in Settings/);
   assert.doesNotMatch(removeLock(s, true), /Settings/);
 });
+
+const mark = (url, status) => ({ url, input: url, status, scenes: 0, softDeleted: 0, priceSnapshots: 0, runs: 0 });
+
+test('a marker-only studio in a dry run is tidied up, sent on apply, and is not a removal', () => {
+  const c = confirmationOf(golden('forget_orphan_mark_dry_run.json.golden'), false);
+  assert.deepEqual(c.targets, ['https://orphan.example.com/cut-off']);
+  assert.equal(c.studios, 0);
+  assert.equal(c.marks, 1);
+  assert.ok(!c.nothing);
+  assert.equal(c.rows[0].label, 'Leftover marker');
+  assert.match(c.rows[0].note, /marker will be cleared/);
+  assert.equal(confirmText(c), 'No studio is removed. 1 leftover marker will be cleared.');
+  assert.ok(canConfirm({ confirmation: c, typed: '', busy: false }));
+});
+
+test('forget everything with a marker: studios and markers are counted apart', () => {
+  const c = confirmationOf(golden('forget_orphan_mark_all_dry_run.json.golden'), true);
+  assert.equal(c.studios, 2);
+  assert.equal(c.marks, 1);
+  assert.equal(c.targets.length, 3);
+  assert.equal(c.notFound, 0);
+  assert.equal(confirmText(c), 'This removes every studio in your library: 2 studios and 3 scenes. 1 leftover marker will be cleared too.');
+});
+
+test('a cleared marker is a success: not removed, not failed, not extra', () => {
+  const o = golden('forget_orphan_mark_apply.json.golden');
+  const r = removalResultOf(['https://orphan.example.com/cut-off'], o, false);
+  assert.equal(r.removed, 0);
+  assert.equal(r.cleared, 1);
+  assert.equal(r.failed, 0);
+  assert.equal(r.extra, 0);
+  assert.equal(r.notFound, 0);
+  assert.equal(r.rows[0].label, 'Marker cleared');
+  assert.equal(r.headline, 'No studio was removed. 1 leftover marker was cleared.');
+  assert.deepEqual(r.notes, []);
+  assert.equal(r.tone, 'success');
+  assert.equal(r.exportsRemoved, 0);
+});
+
+test('a mixed apply tells studios and markers apart, and a mark that was stored again is a failure', () => {
+  const urls = ['https://a.example/1', 'https://a.example/2', 'https://a.example/3', 'https://a.example/4'];
+  const o = mk([
+    studio(urls[0], 'removed'), mark(urls[1], 'mark_cleared'), mark(urls[2], 'mark_cleared'),
+    studio(urls[3], 'not_removed', 5, { error: 'stored again' })
+  ], { trashName: 't', result: { applied: true } });
+  const r = removalResultOf(urls, o, false);
+  assert.equal(r.removed, 1);
+  assert.equal(r.cleared, 2);
+  assert.equal(r.failed, 1);
+  assert.equal(r.extra, 0);
+  assert.equal(r.headline, 'Removed 1 studio from your library.');
+  assert.deepEqual(r.notes, ['2 leftover markers were cleared too.', '1 studio could not be removed.']);
+  const ok = removalResultOf(urls.slice(0, 3), mk(o.result.studios.slice(0, 3), { trashName: 't' }), true);
+  assert.equal(ok.headline, 'Your library was cleared.');
+  assert.equal(ok.failed, 0);
+});

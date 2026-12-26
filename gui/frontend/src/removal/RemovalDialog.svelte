@@ -61,7 +61,7 @@
               <Banner kind="warning">That is more than is free now. If it still does not fit, nothing is removed.</Banner>
             {/if}
           {/if}
-          <p>You can undo this for {TRASH_DAYS} days.</p>
+          {#if c.studios > 0}<p>You can undo this for {TRASH_DAYS} days.</p>{/if}
           <Checkbox
             checked={removal.files}
             disabled={removal.busy || setup.folderPrompt}
@@ -115,7 +115,7 @@
       {#if c && !c.nothing}
         <Button variant="danger" disabled={!removal.canConfirm} onclick={() => void removal.confirm()}>
           {#snippet icon()}{#if removal.busy}<Spinner size={18} />{:else}<Icon name="trash" size={18} />{/if}{/snippet}
-          {#if removal.busy}{c.all ? 'Clearing…' : 'Removing…'}{:else}{c.all ? `Clear library (${plural(c.studios, 'studio', 'studios')})` : `Remove ${plural(c.studios, 'studio', 'studios')}`}{/if}
+          {#if removal.busy}{c.all ? 'Clearing…' : 'Removing…'}{:else if c.studios === 0}Clear {plural(c.marks, 'marker', 'markers')}{:else}{c.all ? `Clear library (${plural(c.studios, 'studio', 'studios')})` : `Remove ${plural(c.studios, 'studio', 'studios')}`}{/if}
         </Button>
       {/if}
     {:else if removal.phase === 'removed'}

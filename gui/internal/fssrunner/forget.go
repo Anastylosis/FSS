@@ -15,10 +15,13 @@ const (
 	ForgetNotFound      = "not_found"
 	ForgetNotRemoved    = "not_removed"
 	ForgetPartlyRemoved = "partly_removed"
-	ForgetWouldRestore  = "would_restore"
-	ForgetRestored      = "restored"
-	ForgetSkipped       = "skipped"
-	ForgetFailed        = "failed"
+	// A studio holding only an interrupted-scrape mark: success, nothing removed.
+	ForgetWouldClearMark = "would_clear_mark"
+	ForgetMarkCleared    = "mark_cleared"
+	ForgetWouldRestore   = "would_restore"
+	ForgetRestored       = "restored"
+	ForgetSkipped        = "skipped"
+	ForgetFailed         = "failed"
 )
 
 // Reasons of a forget's "refused" error.

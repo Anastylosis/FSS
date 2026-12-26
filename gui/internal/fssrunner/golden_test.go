@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 var (
@@ -226,6 +227,38 @@ var goldenDecoders = map[string]func(t *testing.T, b []byte){
 		}
 		if r.Totals.Studios != 1 || r.Totals.Scenes != 2 || r.Totals.NotFound != 1 {
 			t.Errorf("%+v", r.Totals)
+		}
+	},
+	"forget_orphan_mark_dry_run.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[ForgetResult](t, b).Result
+		if r.Applied || len(r.Studios) != 1 || r.Studios[0].Status != ForgetWouldClearMark || r.Totals.Studios != 0 || r.Trash != "" {
+			t.Errorf("%+v", r)
+		}
+	},
+	"forget_orphan_mark_all_dry_run.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[ForgetResult](t, b).Result
+		if !r.All || len(r.Studios) != 3 || r.Studios[2].Status != ForgetWouldClearMark || r.Totals.Studios != 2 {
+			t.Errorf("%+v", r)
+		}
+	},
+	"forget_orphan_mark_apply.json.golden": func(t *testing.T, b []byte) {
+		r := decodeStrict[ForgetResult](t, b).Result
+		if !r.Applied || len(r.Studios) != 1 || r.Studios[0].Status != ForgetMarkCleared || r.Totals.Studios != 0 || r.TrashName() != "" {
+			t.Errorf("%+v", r)
+		}
+	},
+	"doctor_interrupted.json.golden": func(t *testing.T, b []byte) {
+		var checks []DoctorCheck
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&checks); err != nil {
+			t.Fatal(err)
+		}
+		if len(checks) != 1 || checks[0].Name != "interrupted scrapes" || checks[0].Status != "warn" || len(checks[0].Interrupted) != 2 {
+			t.Fatalf("%+v", checks)
+		}
+		if i := checks[0].Interrupted[1]; i.URL != "https://b.example.com/s" || !i.Since.Equal(time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC)) {
+			t.Errorf("%+v", i)
 		}
 	},
 	"forget_apply.json.golden": func(t *testing.T, b []byte) {

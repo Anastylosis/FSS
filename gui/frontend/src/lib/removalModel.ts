@@ -82,35 +82,49 @@ export const SCRAPE_BLOCKED = 'Studios are being removed or brought back. Update
 
 export const deleteTyped = (typed: string) => typed.trim() === DELETE_WORD;
 
+/** A studio holding only an unfinished-download marker: forgetting it just clears the marker. */
+const isMark = (status: string) => status === 'would_clear_mark' || status === 'mark_cleared';
+
 const label = (s: { name?: string; url: string }) => s.name?.trim() || s.url;
 
 export interface Confirmation {
   all: boolean;
   /** What fss would remove, as its dry run reported it. */
   rows: Row[];
-  /** The studios the apply call names: exactly those the dry run would remove. */
+  /** The studios the apply call names: those the dry run would remove or whose marker it would clear. */
   targets: string[];
+  /** Studios that will be removed; markers are counted apart. */
   studios: number;
+  /** Studios that hold only a leftover marker, which is cleared. */
+  marks: number;
   scenes: number;
   exports: number;
   notFound: number;
   /** The copy --all keeps of the database. */
   copyBytes: number | null;
   freeBytes: number | null;
-  /** Nothing the dry run listed is in the library: there is nothing to confirm. */
+  /** Nothing the dry run listed needs removing or clearing: there is nothing to confirm. */
   nothing: boolean;
 }
+
+const MARK_NOTE = 'Nothing is stored for it. An unfinished-download marker will be cleared.';
 
 export function confirmationOf(o: Outcome, all: boolean): Confirmation {
   const list = o.result.studios ?? [];
   const rows: Row[] = list.map((s) => s.status === 'not_found'
     ? { url: s.url, name: label({ name: s.name, url: s.input || s.url }), scenes: 0, label: 'Not in your library', tone: 'neutral', note: '' }
-    : { url: s.url, name: label(s), scenes: s.scenes, label: scenes(s.scenes), tone: 'neutral', note: '' });
-  const targets = list.filter((s) => s.status === 'would_remove').map((s) => s.url);
+    : s.status === 'would_clear_mark'
+      ? { url: s.url, name: label({ name: s.name, url: s.input || s.url }), scenes: 0, label: 'Leftover marker', tone: 'neutral', note: MARK_NOTE }
+      : { url: s.url, name: label(s), scenes: s.scenes, label: scenes(s.scenes), tone: 'neutral', note: '' });
+  const removes = list.filter((s) => s.status === 'would_remove').map((s) => s.url);
+  const marks = list.filter((s) => s.status === 'would_clear_mark').map((s) => s.url);
+  // A marker-only studio must be named too, or a call that lists URLs would leave its marker behind.
+  const targets = [...removes, ...marks];
   const db = o.result.database;
   return {
     all, rows, targets,
-    studios: targets.length,
+    studios: removes.length,
+    marks: marks.length,
     scenes: o.result.totals?.scenes ?? 0,
     exports: o.result.totals?.exports ?? 0,
     notFound: list.filter((s) => s.status === 'not_found').length,
@@ -123,7 +137,9 @@ export function confirmationOf(o: Outcome, all: boolean): Confirmation {
 /** The headline of the confirmation dialog. */
 export function confirmText(c: Confirmation): string {
   if (c.nothing) return c.all ? 'Your library is already empty. There is nothing to remove.' : 'None of these studios are in your library any more. There is nothing to remove.';
+  if (c.studios === 0) return `No studio is removed. ${plural(c.marks, 'leftover marker', 'leftover markers')} will be cleared.`;
   const what = `${studios(c.studios)} and ${scenes(c.scenes)}`;
+  if (c.marks) return `${c.all ? `This removes every studio in your library: ${what}.` : `This removes ${what} from your library.`} ${plural(c.marks, 'leftover marker', 'leftover markers')} will be cleared too.`;
   return c.all ? `This removes every studio in your library: ${what}.` : `This removes ${what} from your library.`;
 }
 
@@ -140,6 +156,8 @@ export interface RemovalResult {
   removed: number;
   notFound: number;
   failed: number;
+  /** Leftover markers cleared; not studios, so never part of `removed`. */
+  cleared: number;
   /** Removed although not in what was confirmed (the library changed in between). */
   extra: number;
   trashName: string;
@@ -161,6 +179,7 @@ export function removalResultOf(confirmed: string[], o: Outcome, all: boolean): 
     switch (s.status) {
       case 'removed': return { ...base, label: 'Removed', tone: 'success', note: '' };
       case 'not_found': return { ...base, label: 'Not in your library', tone: 'neutral', note: '' };
+      case 'mark_cleared': return { ...base, label: 'Marker cleared', tone: 'neutral', note: 'Nothing was stored for it. Its unfinished-download marker was cleared.' };
       case 'partly_removed': return { ...base, label: 'Not fully removed', tone: 'danger', note: 'Part of this studio could not be removed. A backup was made first, so Undo removal can bring it back.', detail: s.error };
       default: return { ...base, label: 'Not removed', tone: 'warning', note: 'Still in your library.' };
     }
@@ -173,22 +192,24 @@ export function removalResultOf(confirmed: string[], o: Outcome, all: boolean): 
   const confirmedSet = new Set(confirmed);
   const removed = list.filter((s) => s.status === 'removed').length;
   const notFound = rows.filter((r) => r.label === 'Not in your library').length;
-  const failed = list.filter((s) => s.status !== 'removed' && s.status !== 'not_found').length;
+  const cleared = list.filter((s) => s.status === 'mark_cleared').length;
+  const failed = list.filter((s) => s.status !== 'removed' && s.status !== 'not_found' && !isMark(s.status)).length;
   const extra = list.filter((s) => s.status === 'removed' && !confirmedSet.has(s.url)).length;
 
-  let headline = removed ? `Removed ${studios(removed)} from your library.` : 'Nothing was removed.';
+  let headline = removed ? `Removed ${studios(removed)} from your library.` : cleared ? `No studio was removed. ${plural(cleared, 'leftover marker was', 'leftover markers were')} cleared.` : 'Nothing was removed.';
   if (all && removed && !failed) headline = 'Your library was cleared.';
   const notes: string[] = [];
   if (notFound) notes.push(`${plural(notFound, 'studio was', 'studios were')} no longer in your library.`);
+  if (removed && cleared) notes.push(`${plural(cleared, 'leftover marker was', 'leftover markers were')} cleared too.`);
   if (failed) notes.push(`${plural(failed, 'studio', 'studios')} could not be removed.`);
   if (extra) notes.push(`${plural(extra, 'studio', 'studios')} added after you confirmed ${extra === 1 ? 'was' : 'were'} removed too.`);
   const db = o.result.database;
   if (db?.reclaimError) notes.push('The library file could not be made smaller. Everything else worked.');
   const details = sweptLine(o.result.swept);
   return {
-    rows, removed, notFound, failed, extra, trashName: o.trashName, headline, notes, details,
+    rows, removed, notFound, failed, cleared, extra, trashName: o.trashName, headline, notes, details,
     exportsRemoved: o.result.applied ? o.result.totals?.exports ?? 0 : 0,
-    tone: failed || o.error ? 'warning' : removed ? 'success' : 'neutral'
+    tone: failed || o.error ? 'warning' : removed || cleared ? 'success' : 'neutral'
   };
 }
 

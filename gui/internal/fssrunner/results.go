@@ -169,4 +169,16 @@ type DoctorCheck struct {
 	// Status is "ok", "warn" or "fail"; OK stays true for a warning.
 	Status string `json:"status"`
 	Detail string `json:"detail,omitempty"`
+	// Acknowledged lists history flags covered by `fss doctor --ack`.
+	Acknowledged []string `json:"acknowledged,omitempty"`
+	// Notes are findings that do not fail the check.
+	Notes []string `json:"notes,omitempty"`
+	// Interrupted is set on the "interrupted scrapes" check, one entry per marked studio.
+	Interrupted []DoctorInterrupted `json:"interrupted,omitempty"`
+}
+
+// DoctorInterrupted is a studio whose last scrape was cut off.
+type DoctorInterrupted struct {
+	URL   string    `json:"url"`
+	Since time.Time `json:"since"`
 }

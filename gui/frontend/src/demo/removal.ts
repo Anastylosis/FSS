@@ -30,7 +30,7 @@ const trashes: Trash[] = scenario === 'none' ? [] : [{
 for (const t of trashes) t.urls.forEach((u) => removed.add(u));
 
 function totals(list: ForgetStudio[]) {
-  const counted = list.filter((s) => s.status !== 'not_found' && s.status !== 'not_removed');
+  const counted = list.filter((s) => s.status !== 'not_found' && s.status !== 'not_removed' && s.status !== 'would_clear_mark' && s.status !== 'mark_cleared');
   return {
     studios: counted.length, scenes: counted.reduce((a, s) => a + s.scenes, 0), priceSnapshots: 0, runs: 0,
     exports: counted.reduce((a, s) => a + (s.exports?.length ?? 0), 0), notFound: list.filter((s) => s.status === 'not_found').length
