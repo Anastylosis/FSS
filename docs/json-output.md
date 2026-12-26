@@ -330,6 +330,8 @@ when empty) with every marked studio, whatever the cap on `detail`:
 See [usage.md](usage.md#fss-doctor). `--prune` still deletes, and the
 `vocabulary` check's `detail` says what was removed.
 
+With a database, a `studios stored twice` check in the `Database` section is always `warn` and absent when no studio is stored under two keys. Its `duplicates` array (absent when empty) lists every group, whatever the cap on `detail`: `{"reason": "identity", "urls": ["https://…/studio/123/old", "https://…/studio/123/new"]}`, or `{"reason": "scenes", "urls": […], "shared": 95}` where `shared` is the scenes two of the keys have in common (the smallest such overlap among the flagged pairs; absent for `identity`). `urls` is sorted and groups are ordered by their first URL. See [usage.md](usage.md#fss-doctor).
+
 A studio that `fss forget` removed whose JSON files in `out_dir` are the ones
 the forget left there, unchanged, does not fail `store contents`; the check's
 `notes` array (absent when empty) holds one line per such studio, also written

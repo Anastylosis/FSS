@@ -137,8 +137,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		if !send(ctx, out, scraper.Progress(1)) {
 			return
 		}
-		if sc := s.buildScene(ctx, studioURL, base, p, out); sc.ID != "" {
-			send(ctx, out, scraper.Scene(sc))
+		if sc, badDate := s.buildScene(ctx, studioURL, base, p, out); sc.ID != "" {
+			if send(ctx, out, scraper.Scene(sc)) && badDate != "" {
+				send(ctx, out, scraper.Error(unreadableDate(sc.URL, badDate)))
+			}
 		}
 		return
 	}
@@ -329,12 +331,17 @@ func (s *Scraper) fetchAll(ctx context.Context, studioURL, base string, paths []
 				if !scraper.Pace(ctx, opts.Delay) {
 					return
 				}
-				sc := s.buildScene(ctx, studioURL, base, p, out)
+				sc, badDate := s.buildScene(ctx, studioURL, base, p, out)
 				if sc.ID == "" {
 					continue
 				}
 				if !send(ctx, out, scraper.Scene(sc)) {
 					return
+				}
+				if badDate != "" {
+					if !send(ctx, out, scraper.Error(unreadableDate(sc.URL, badDate))) {
+						return
+					}
 				}
 			}
 		}()
@@ -351,19 +358,19 @@ func (s *Scraper) fetchAll(ctx context.Context, studioURL, base string, paths []
 
 // buildScene fetches one scene page. A zero-value ID means it could not be read
 // and the failure has already been reported.
-func (s *Scraper) buildScene(ctx context.Context, studioURL, base, path string, out chan<- scraper.SceneResult) models.Scene {
+func (s *Scraper) buildScene(ctx context.Context, studioURL, base, path string, out chan<- scraper.SceneResult) (models.Scene, string) {
 	sceneURL := base + path
 
 	body, err := s.fetch(ctx, sceneURL)
 	if err != nil {
 		send(ctx, out, scraper.Error(fmt.Errorf("scene %s: %w", path, err)))
-		return models.Scene{}
+		return models.Scene{}, ""
 	}
 
 	d := parseScene(string(body), s.cfg.Studio)
 	if d.title == "" {
 		send(ctx, out, scraper.Error(scraper.ParseError(sceneURL, fmt.Errorf("no scene block on the page"))))
-		return models.Scene{}
+		return models.Scene{}, ""
 	}
 
 	return models.Scene{
@@ -381,7 +388,11 @@ func (s *Scraper) buildScene(ctx context.Context, studioURL, base, path string, 
 		Duration:    d.duration,
 		Thumbnail:   d.thumb,
 		ScrapedAt:   time.Now().UTC(),
-	}
+	}, d.badDate
+}
+
+func unreadableDate(u, raw string) error {
+	return scraper.NonFatal(scraper.ParseError(u, fmt.Errorf("unreadable date %q", raw)))
 }
 
 // fetch reads a URL, transparently decompressing a gzip body. The sitemaps are
@@ -445,6 +456,7 @@ type sceneData struct {
 	director    string
 	categories  []string
 	date        time.Time
+	badDate     string
 	duration    int
 	thumb       string
 }
@@ -552,7 +564,7 @@ func parseScene(body, studio string) sceneData {
 	if year == "" {
 		year = firstSubmatch(yearParaRe, clean)
 	}
-	d.date = releaseDate(payload, year)
+	d.date, d.badDate = lookupReleaseDate(payload, year)
 	return d
 }
 
@@ -586,18 +598,26 @@ func namesStudio(title, studio string) bool {
 // what makes taking a bare literal out of a minified blob safe: a second date
 // creeping in would have to agree with the displayed year to be accepted.
 func releaseDate(payload, renderedYear string) time.Time {
+	t, _ := lookupReleaseDate(payload, renderedYear)
+	return t
+}
+
+// lookupReleaseDate also returns the accepted literal when it is not a real
+// calendar date; a literal rejected by the year cross-check is not reported.
+func lookupReleaseDate(payload, renderedYear string) (time.Time, string) {
 	m := dateLitRe.FindStringSubmatch(payload)
 	if m == nil {
-		return time.Time{}
+		return time.Time{}, ""
 	}
 	if renderedYear != "" && renderedYear != m[1] {
-		return time.Time{}
+		return time.Time{}, ""
 	}
-	t, err := time.Parse("2006-01-02", m[1]+"-"+m[2]+"-"+m[3])
+	raw := m[1] + "-" + m[2] + "-" + m[3]
+	t, err := time.Parse("2006-01-02", raw)
 	if err != nil {
-		return time.Time{}
+		return time.Time{}, raw
 	}
-	return t.UTC()
+	return t.UTC(), ""
 }
 
 // dropCompositeCredits removes a duo entity the site lists alongside its

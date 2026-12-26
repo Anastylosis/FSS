@@ -295,7 +295,7 @@ func TestUnreadableListingDateIsOneParseError(t *testing.T) {
 	ld := func(id, name, date string) string {
 		return `<script type="application/ld+json">{"@type":"MusicRecording","name":"` + name + `","url":"https://sensualpain.com/tracks.php#` + id + `","datePublished":"` + date + `"}</script>`
 	}
-	tracks := ld("1", "Good One", "2026-09-13") + ld("2", "Bad One", "sometime soon") + ld("3", "No Date", "")
+	tracks := ld("1", "Good One", "2026-09-13") + ld("2", "Bad One", "sometime 25") + ld("3", "No Date", "") + ld("4", "Soon", "TBA")
 	media := fixture(t, "media.html")
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/tracks.php" {
@@ -310,8 +310,8 @@ func TestUnreadableListingDateIsOneParseError(t *testing.T) {
 	s.client = ts.Client()
 
 	scenes, others := collect(t, s, "https://sensualpain.com", scraper.ListOpts{})
-	if len(scenes) != 3 {
-		t.Fatalf("got %d scenes, want 3", len(scenes))
+	if len(scenes) != 4 {
+		t.Fatalf("got %d scenes, want 4", len(scenes))
 	}
 	var errs []error
 	for _, r := range others {

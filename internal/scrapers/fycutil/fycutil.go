@@ -106,7 +106,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		var dateErrs map[string]error
 		for i, rel := range releases {
 			scenes[i] = s.toScene(rel, studioURL)
-			if raw, _ := rel["releasedAt"].(string); raw != "" && scenes[i].Date.IsZero() {
+			if raw, _ := rel["releasedAt"].(string); strings.ContainsAny(raw, "0123456789") && scenes[i].Date.IsZero() {
 				if dateErrs == nil {
 					dateErrs = map[string]error{}
 				}

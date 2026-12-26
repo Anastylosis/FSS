@@ -526,6 +526,13 @@ The `vocabulary` check counts entity rows nothing links to. `Save` deletes a sce
 
 A non-zero count is worth reading before pruning: a cluster of near-miss names (`Tockings`, `Triptease`, `Eductress`) is the fingerprint of a parser that briefly truncated what it wrote, long after the junction rows were corrected.
 
+**Studios stored twice.** With a database configured, doctor warns (never fails) when two or more stored studio URLs are really one studio. The check is called `studios stored twice`, sits in the `Database` section and is absent when nothing is found; the JSON-store (`out_dir` only) setup has no such check. Two signals, both read from the database alone, with no network:
+
+- **Identity.** The scraper for the site says the keys name one studio (a Clips4Sale studio stored as `/studio/123/old-name` and `/studio/123/new-name` after a rename, say). Only scrapers that can tell, which are the ones `fss scrape` of a creator listing uses to avoid this, take part.
+- **Same scenes.** Two keys on the same host (a leading `www.` and letter case ignored) whose live scenes, matched on site ID and scene ID, overlap: each side shares at least 90% of its own scenes with the other, and each has at least 5. A model page that is part of the studio's full listing, two studios on one site with different scenes, the same IDs under different site IDs, keys on different hosts, and studios under 5 scenes are not flagged; neither is a pair that overlaps by 89%. Soft-deleted scenes do not count.
+
+Each group is listed with its URLs, scene counts and last scrape date. fss never merges or deletes them itself. Decide which URL to scrape from now on, then remove the other with `fss forget <url>` (a dry run) and `fss forget <url> --apply`; the removal is undoable (see the undo under [`fss forget`](#fss-forget-studio-url-)). The text names the first ten groups and counts the rest; `--format json` lists all of them. On a large database the scene signal reads the scenes of every key that has a similar-sized partner on its host, so it can take a few seconds.
+
 The `SQLite` check also fails when a migrated database is missing one of its
 tables (`missing table(s): scrape_runs`), which a migration should have created.
 

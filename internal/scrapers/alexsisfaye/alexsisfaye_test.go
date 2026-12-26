@@ -158,3 +158,43 @@ func TestKnownScenesSkipDetailRequests(t *testing.T) {
 		t.Errorf("detail of the stored scene requested %d times, want 1 (first run only)", got)
 	}
 }
+
+func TestFailedDetailIsMarkedAndReported(t *testing.T) {
+	listing, detail := fixture(t, "listing.html"), fixture(t, "detail.html")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/videos" && r.URL.Query().Get("page") == "1":
+			_, _ = w.Write([]byte(listing))
+		case r.URL.Path == "/videos/i-m-your-free-use-booby-bitch":
+			http.Error(w, "boom", http.StatusInternalServerError)
+		case strings.HasPrefix(r.URL.Path, "/videos/"):
+			_, _ = w.Write([]byte(detail))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	s := &Scraper{client: ts.Client(), base: ts.URL}
+	ch, err := s.ListScenes(context.Background(), "https://alexsisfaye.com/videos", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, marked, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if r.Scene.DetailMissing {
+				marked++
+				if r.Err == nil || r.Scene.ID != "i-m-your-free-use-booby-bitch" {
+					t.Errorf("marked scene %q without its error (%v)", r.Scene.ID, r.Err)
+				}
+			}
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes < 2 || marked != 1 || errs != 0 {
+		t.Errorf("scenes=%d marked=%d standalone errors=%d, want >=2, 1, 0", scenes, marked, errs)
+	}
+}

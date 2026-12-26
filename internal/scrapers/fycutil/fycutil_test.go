@@ -607,7 +607,8 @@ func TestSceneValidation(t *testing.T) {
 func TestUnreadableDateIsReportedOnce(t *testing.T) {
 	page := buildNuxtData([]map[string]any{
 		{"id": float64(1), "cachedSlug": "good", "title": "Good", "releasedAt": "2025-01-01T00:00:00.000Z"},
-		{"id": float64(2), "cachedSlug": "bad", "title": "Bad", "releasedAt": "yesterday-ish"},
+		{"id": float64(2), "cachedSlug": "bad", "title": "Bad", "releasedAt": "31/02/2025"},
+		{"id": float64(4), "cachedSlug": "tba", "title": "Tba", "releasedAt": "TBA"},
 		{"id": float64(3), "cachedSlug": "none", "title": "None"},
 	}, false)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -631,8 +632,8 @@ func TestUnreadableDateIsReportedOnce(t *testing.T) {
 			errs = append(errs, res.Err)
 		}
 	}
-	if scenes != 3 {
-		t.Errorf("scenes = %d, want 3", scenes)
+	if scenes != 4 {
+		t.Errorf("scenes = %d, want 4", scenes)
 	}
 	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
 		t.Fatalf("errs = %v, want one parse failure", errs)

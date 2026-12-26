@@ -124,11 +124,22 @@ func TestAddPriceSale(t *testing.T) {
 	}
 }
 
+func TestParseDatePlaceholderIsNotBad(t *testing.T) {
+	for _, raw := range []string{"", "0000-00-00T00:00:00", "TBA"} {
+		if _, ok := parseDate(raw); !ok {
+			t.Errorf("parseDate(%q) not ok", raw)
+		}
+	}
+	if _, ok := parseDate("next week 5"); ok {
+		t.Error("date with a digit should be unreadable")
+	}
+}
+
 func TestUnreadableDateIsOneParseError(t *testing.T) {
 	products := string(fixture(t, "products.json"))
 	i := strings.LastIndex(products, `"date_gmt": "`)
 	j := i + len(`"date_gmt": "`)
-	products = products[:j] + "next week" + products[j+strings.Index(products[j:], `"`):]
+	products = products[:j] + "next week 25" + products[j+strings.Index(products[j:], `"`):]
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/wp-json/wp/v2/product":

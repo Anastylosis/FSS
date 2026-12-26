@@ -1,0 +1,24 @@
+{
+  "section": "Database",
+  "name": "studios stored twice",
+  "ok": true,
+  "status": "warn",
+  "detail": "2 studio(s) stored under more than one URL; fss never merges or deletes them\n    the same studio: https://ident.example.com/studio/123/new-name (2 scenes, last scraped 2026-12-04); https://ident.example.com/studio/123/old-name (3 scenes, last scraped 2026-12-01)\n    the same scenes, at least 95 shared: https://scenes.example.com/a (100 scenes, last scraped 2026-12-01); https://scenes.example.com/a2 (95 scenes, last scraped 2026-12-01)\n    keep the URL to scrape from now on; preview removing the other with `fss forget \u003curl\u003e`, then add --apply",
+  "duplicates": [
+    {
+      "reason": "identity",
+      "urls": [
+        "https://ident.example.com/studio/123/new-name",
+        "https://ident.example.com/studio/123/old-name"
+      ]
+    },
+    {
+      "reason": "scenes",
+      "urls": [
+        "https://scenes.example.com/a",
+        "https://scenes.example.com/a2"
+      ],
+      "shared": 95
+    }
+  ]
+}

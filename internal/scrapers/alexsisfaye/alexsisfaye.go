@@ -125,7 +125,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				unknown = append(unknown, s.baseScene(c, studioURL, now))
 			}
 		}
-		s.enrich(ctx, unknown, opts, out)
+		failed := s.enrich(ctx, unknown, opts)
 		scenes := make([]models.Scene, 0, len(fresh))
 		for _, c := range fresh {
 			if opts.Known(siteID, c.slug) {
@@ -135,7 +135,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				unknown = unknown[1:]
 			}
 		}
-		return scraper.PageResult{Scenes: scenes}, nil
+		return scraper.PageResult{Scenes: scenes, DetailErrors: failed}, nil
 	})
 }
 
@@ -196,12 +196,13 @@ func (s *Scraper) baseScene(c card, studioURL string, now time.Time) models.Scen
 }
 
 // enrich fetches each scene's detail page for the synopsis.
-func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scraper.ListOpts) map[string]error {
 	if len(scenes) == 0 {
-		return
+		return nil
 	}
 	workers := scraper.WorkerCount(opts, detailWorkers)
 	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(scenes), workers)
+	errs := make([]error, len(scenes))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, workers)
 	for i := range scenes {
@@ -219,9 +220,8 @@ func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scrape
 			}
 			body, err := s.fetch(ctx, scenes[i].URL)
 			if err != nil {
-				select {
-				case out <- scraper.Error(err):
-				case <-ctx.Done():
+				if ctx.Err() == nil {
+					errs[i] = fmt.Errorf("detail %s: %w", scenes[i].URL, err)
 				}
 				return
 			}
@@ -231,6 +231,16 @@ func (s *Scraper) enrich(ctx context.Context, scenes []models.Scene, opts scrape
 		}(i)
 	}
 	wg.Wait()
+	var failed map[string]error
+	for i, err := range errs {
+		if err != nil {
+			if failed == nil {
+				failed = map[string]error{}
+			}
+			failed[scenes[i].ID] = err
+		}
+	}
+	return failed
 }
 
 func (s *Scraper) fetch(ctx context.Context, pageURL string) (string, error) {

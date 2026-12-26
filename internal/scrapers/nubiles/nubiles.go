@@ -322,11 +322,6 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, entry listE
 	base := baseURL(studioURL)
 	detailURL := base + entry.url
 
-	body, err := s.fetchHTML(ctx, detailURL)
-	if err != nil {
-		return models.Scene{}, fmt.Errorf("detail %s: %w", entry.id, err)
-	}
-
 	now := time.Now().UTC()
 	scene := models.Scene{
 		ID:         entry.id,
@@ -339,6 +334,14 @@ func (s *Scraper) fetchDetail(ctx context.Context, studioURL string, entry listE
 		Performers: entry.performers,
 		Studio:     entry.subSite,
 		ScrapedAt:  now,
+	}
+
+	body, err := s.fetchHTML(ctx, detailURL)
+	if err != nil {
+		if scene.Title == "" {
+			scene = models.Scene{} // no ID: Crawl sends the error alone
+		}
+		return scene, fmt.Errorf("detail %s: %w", entry.id, err)
 	}
 
 	if entry.date != "" {

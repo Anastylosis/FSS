@@ -412,3 +412,40 @@ func TestKnownScenesRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedDetailKeepsTitledSceneMarked(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/video/gallery":
+			_, _ = fmt.Fprint(w, listingHTML)
+		case strings.Contains(r.URL.Path, "/12345/"):
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			_, _ = fmt.Fprint(w, detailHTML)
+		}
+	}))
+	defer ts.Close()
+
+	s := &Scraper{client: ts.Client()}
+	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{Workers: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var marked, complete, errs int
+	for res := range ch {
+		switch res.Kind {
+		case scraper.KindScene:
+			switch {
+			case res.Scene.ID == "12345" && res.Scene.DetailMissing && res.Scene.Title != "" && res.Err != nil:
+				marked++
+			case !res.Scene.DetailMissing:
+				complete++
+			}
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if marked != 1 || complete != 1 || errs != 0 {
+		t.Errorf("marked=%d complete=%d separate errors=%d, want 1, 1, 0", marked, complete, errs)
+	}
+}

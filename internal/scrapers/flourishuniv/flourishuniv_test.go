@@ -383,3 +383,48 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("detail requested for known scene %s", known)
 	}
 }
+
+func TestFailedDetailMarksScene(t *testing.T) {
+	card := func(title, slug string) string {
+		return `<div class="episode-card"><div class="ep-thumb"><img src="/t.jpg" alt=""/><div class="ep-num">E1</div></div>
+		<div class="ep-body"><h3>` + title + `</h3><div class="ep-desc"><p>D.</p></div>
+		<div class="ep-actions"><a href="DETAIL_URL/trailers/` + slug + `.html" class="btn btn-primary">Watch Now</a></div></div></div>`
+	}
+	listing := card("Ep Bad", "Bad") + card("Ep Good", "Good")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/episodes"):
+			_, _ = fmt.Fprint(w, strings.ReplaceAll(listing, "DETAIL_URL", "http://"+r.Host))
+		case strings.Contains(r.URL.Path, "/Good.html"):
+			_, _ = fmt.Fprint(w, `<p>Added: March 15, 2025<br/>Runtime: 30:00<br/></p>`)
+		default:
+			http.Error(w, "boom", http.StatusInternalServerError)
+		}
+	}))
+	defer ts.Close()
+
+	s := New()
+	s.base = ts.URL
+	ch, err := s.ListScenes(context.Background(), ts.URL+"/episodes/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scenes, errs int
+	for r := range ch {
+		switch r.Kind {
+		case scraper.KindScene:
+			scenes++
+			if (r.Scene.ID == "Bad") != r.Scene.DetailMissing {
+				t.Errorf("%s: DetailMissing=%v", r.Scene.ID, r.Scene.DetailMissing)
+			}
+			if (r.Scene.ID == "Bad") != (r.Err != nil) {
+				t.Errorf("%s: Err=%v", r.Scene.ID, r.Err)
+			}
+		case scraper.KindError:
+			errs++
+		}
+	}
+	if scenes != 2 || errs != 0 {
+		t.Errorf("scenes=%d separate errors=%d, want 2 scenes (one carrying the error) and no separate error", scenes, errs)
+	}
+}

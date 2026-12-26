@@ -53,6 +53,9 @@ type doctorCheck struct {
 	// Interrupted lists every studio of the "interrupted scrapes" check;
 	// Detail names only the first few.
 	Interrupted []doctorInterrupted `json:"interrupted,omitempty"`
+	// Duplicates lists every group of the "studios stored twice" check;
+	// Detail names only the first few.
+	Duplicates []doctorDuplicate `json:"duplicates,omitempty"`
 }
 
 // doctorInterrupted is one studio whose last scrape was cut off.
@@ -305,6 +308,8 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 		}
 		return "pruned " + describeCounts(removed), true
 	})
+	// Shown only when a studio is stored twice.
+	duplicatesCheck(c, checkS, func(d []doctorDuplicate) { checks[len(checks)-1].Duplicates = d })
 	checkS("output directory", func() (string, string) {
 		dir := "."
 		if c != nil && c.OutDir != "" {
