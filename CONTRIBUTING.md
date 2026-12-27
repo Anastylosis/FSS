@@ -358,20 +358,6 @@ example (`internal/scrapers/yourvids/directory.go`).
   `TestDirectoryEmitsURLsItsScraperAccepts` (in `internal/scrapers/all`) fails for a
   directory without one, and checks every URL it yields against the scraper's own
   `MatchesURL`.
-- **Offering the refresh shortcut is a separate, deliberate step.** A directory may also
-  implement the internal `creatoractivity.Lister` (`internal/creatoractivity`; the one
-  implementation is `internal/scrapers/yourvids/activity.go`) when the site publishes, in one
-  place, each video's creator and publication date. It is not public API: it has one
-  consumer, `fss scrape`/`fss discover --refresh-shortcut`. Gather the evidence first and
-  write it down in the probe notes: that the source is regenerated (and how often: two
-  copies a day or more apart), that its dates are publication dates in a known time zone,
-  that for several creators its video set equals what the scraper collects, and what share
-  of entries name no creator, overall and among the newest. Then add the site's ID to
-  `TestCreatorActivityListers` (`internal/scrapers/all`), which lists every implementation,
-  add a replay fixture of the source, and make every followed file that holds no entry an
-  error. Return an error for anything incomplete (only the request count is valid with
-  it); leave a creator with an unreadable date out of `Newest`. The skip rule (margin,
-  ceiling, sanity checks) lives in `cmd/refresh_shortcut.go` and is shared by every site.
 
 ### 5. Build the Scene
 

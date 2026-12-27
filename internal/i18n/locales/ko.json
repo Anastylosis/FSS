@@ -84,7 +84,6 @@
   "make each file authoritative: delete stored scenes it does not contain": "각 파일을 기준으로 삼아, 파일에 없는 저장된 장면을 삭제합니다",
   "max parallel fetchers (0 = use config/default)": "동시 요청 최대 개수 (0 = 설정/기본값 사용)",
   "milliseconds between page requests (default 500 from config; 0 = no delay)": "페이지 요청 사이의 밀리초 (설정 기본값 500, 0 = 지연 없음)",
-  "only scrape studios not scraped within this window, e.g. 12h, 7d, 2w (needs --db)": "이 기간 안에 수집하지 않은 studio만 수집합니다, 예: 12h, 7d, 2w (--db 필요)",
   "only update these fields (title,details,date,urls,tags,performers,studio,cover); default: all": "이 필드만 갱신합니다 (title,details,date,urls,tags,performers,studio,cover). 기본값: 전부",
   "only use scenes featuring these performers (repeatable: any match)": "이 출연자가 나오는 장면만 사용합니다 (반복 가능: 하나라도 일치하면)",
   "only use scenes from these studios — a studio URL, a studio name, or a per-scene studio/sub-brand name (repeatable: any match)": "이 studio의 장면만 사용합니다 — studio URL, studio 이름, 또는 장면별 studio/서브 브랜드 이름 (반복 가능: 하나라도 일치하면)",

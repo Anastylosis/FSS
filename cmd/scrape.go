@@ -65,12 +65,11 @@ func init() {
 	scrapeCmd.Flags().String("studio", "", "replace the studio on every scene this run scrapes")
 	scrapeCmd.Flags().StringArray("creator", nil, "scrape every storefront defined for this creator in creators.d (repeatable)")
 	scrapeCmd.Flags().Bool("all-creators", false, "scrape every storefront of every creator in creators.d")
-	scrapeCmd.Flags().String("stale", "", "only scrape studios not scraped within this window, e.g. 12h, 7d, 2w (needs --db)")
+	scrapeCmd.Flags().String("stale", "", "only scrape studios not scraped within this window, e.g. 12h, 7d, 2w (needs --db; with a marketplace's main page it sets the refresh window, default 30d, and needs no --db)")
 	scrapeCmd.Flags().String("creators-dir", "", "directory of creator YAML files (default: config creators_dir, else ~/.config/fss/creators.d)")
 	scrapeCmd.Flags().String("targets-from", "", "also scrape the studio URLs listed in this file, one per line (blank lines and lines starting with # are ignored)")
 	scrapeCmd.Flags().Bool("yes", false, "answer yes to the question a marketplace's main page asks before scraping every creator on it (not implied by --force)")
 	scrapeCmd.Flags().Int("limit", 0, "with a marketplace's main page, scrape at most this many of the creators due")
-	scrapeCmd.Flags().Bool("refresh-shortcut", false, "with a marketplace's main page, skip creators past the window whose newest video in the site's video sitemap predates their last scrape (YourVids; see docs/usage.md)")
 	addFormatFlag(scrapeCmd)
 	scrapeCmd.Flags().Bool("progress", false, "with --format json, also stream start, total, progress and warning lines (see docs/json-output.md)")
 	scrapeCmd.Flags().Bool("cancel-on-stdin-eof", false, "stop the run as Ctrl-C does when stdin closes or reads a line \"stop\"; never prompts")
@@ -97,7 +96,6 @@ type scrapeOpts struct {
 	progress                               bool
 	yes                                    bool
 	limit                                  *int             // nil: --limit absent
-	shortcut                               bool             // --refresh-shortcut
 	now                                    func() time.Time // progress rate limiter's clock; nil is time.Now
 	stderr                                 io.Writer
 	emit                                   func(typ string, ok bool, result any, je *jsonError)
@@ -148,7 +146,6 @@ func scrapeOptsFrom(cmd *cobra.Command, args []string) scrapeOpts {
 		n, _ := f.GetInt("limit")
 		o.limit = &n
 	}
-	o.shortcut, _ = f.GetBool("refresh-shortcut")
 	if on, _ := f.GetBool("cancel-on-stdin-eof"); on {
 		o.cancelIn = os.Stdin
 	}

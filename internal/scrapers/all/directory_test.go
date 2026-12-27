@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Anastylosis/FSS/internal/creatoractivity"
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -176,19 +175,5 @@ func TestDirectoryStudioIdentity(t *testing.T) {
 				t.Error("the fixture yielded no creators")
 			}
 		})
-	}
-}
-
-// Which directories offer an activity source for the refresh shortcut. Adding
-// one is a deliberate act: it needs the evidence CONTRIBUTING.md § 4g asks for.
-func TestCreatorActivityListers(t *testing.T) {
-	var got []string
-	for _, d := range directories(t) {
-		if _, ok := d.(creatoractivity.Lister); ok {
-			got = append(got, d.ID())
-		}
-	}
-	if want := []string{"yourvids"}; strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("creatoractivity.Lister implemented by %v, want %v", got, want)
 	}
 }
