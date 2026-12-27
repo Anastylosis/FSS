@@ -1,0 +1,18 @@
+{
+ "site": {
+  "url": "https://lyndaleigh.com",
+  "name": "Lynda Leigh"
+ },
+ "date": "April 2020",
+ "items": [
+  {
+   "id": "919",
+   "title": "blog 40",
+   "alias": "blog-40",
+   "link": "/tour/latest-updates/item/919-blog-40.html",
+   "catid": "8",
+   "introtext": "<!-- VIDEO UPDATE -->\r\n<!-- Lynda Leigh Video Blog Tour Update\r\n--------------------------------------- -->\r\n<div class=\"uk-thumbnail uk-overlay uk-responsive-width uk-align-center\" \r\n     style=\"background-image: url(artwork/update.png);  width: 275px; border: 1px solid pink; background: rgba(0, 0, 0, .3);\">\r\n <img class=\"uk-responsive-width uk-align-center\"  src=\"artwork/video-update.png\" alt=\"Lynda Leigh Video Update\" /> \r\n     <img class=\"uk-responsive-width uk-align-center\"  \r\n            src=\"images/blogs/40-lynda-blog.jpg\" \r\n            alt=\"Lynda Leigh Video Update\"  /> \r\n          <div class=\"uk-thumbnail-caption\"> \r\n               \r\n                        <!-- -------------TITLE------------- -->\r\n                        <h2>  Personal Blog   </h2>\r\n                        <!-- -------------VIDEOS------------- -->\r\n     <p> <span style=\"font-size:15pt\">DURATION:  </span>  4m 39sec<br />\r\n                  <span style=\"font-size:15pt\">ADDED:  </span> 17-APR-20<br>\r\n             <!-- <span style=\"font-size:15pt\">Category:   </span>Homemade</p> -->\r\n                        <!-- ------------------------------------ -->\r\n                        <!-- -------------DESC--TEXT------------- -->\r\n<p> <span style=\"font-size: 14pt; line-height: 22px;\">\r\n\r\nLynda has recorded a personal Video Blog for her members.  </span> </p>\r\n\r\n\r\n\r\n\r\n      <div class=\"uk-overlay-area\">\r\n        <div class=\"uk-overlay-area-content\">\r\n          <h1>\r\n            Members Only\r\n          </h1>\r\n          <p>\r\n            Sorry, only available for members.\r\n          </p> \r\n          \r\n          <a class=\"uk-button\" href=\"index.php/join-now.html\">JOIN NOW</a>\r\n           \r\n           </div>\r\n             </div></div></div>",
+   "created": "2020-04-17 18:51:35"
+  }
+ ]
+}

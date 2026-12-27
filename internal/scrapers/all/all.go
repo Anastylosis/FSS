@@ -315,6 +315,7 @@ import (
 	_ "github.com/Anastylosis/FSS/internal/scrapers/lukespov"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/lustery"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/lustreality"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/lyndaleigh"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/malibumedia"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/mamacitaz"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/manipulativemedia"
