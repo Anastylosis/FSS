@@ -334,6 +334,8 @@ import (
 	_ "github.com/Anastylosis/FSS/internal/scrapers/maycontaingirl"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/meanawolf"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/meanworld"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/melaniehicksfetish"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/melaniehicksxxx"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/meninosonline"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/mentalpass"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/mercury"

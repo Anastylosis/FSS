@@ -33,6 +33,7 @@ import (
 	"html"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -373,6 +374,7 @@ type listItem struct {
 	date        string
 	description string
 	tags        []string
+	duration    int
 }
 
 var (
@@ -382,7 +384,7 @@ var (
 	cardTitleRe  = lazyre.New(`(?s)<h4>\s*<a[^>]*>(.*?)</a>`)
 	plainTitleRe = lazyre.New(`(?s)<h4>\s*([^<]+?)\s*</h4>`)
 	modelsRe     = lazyre.New(`(?s)<span class="tour_update_models">(.*?)</span>`)
-	dateRe       = lazyre.New(`<span(?: class="availdate")?>\s*(\d{2}/\d{2}/\d{4})\s*</span>`)
+	dateRe       = lazyre.New(`<span(?: class="(?:availdate|update_date)")?>\s*(?:<!--\s*)?(\d{2}/\d{2}/\d{4})\s*(?:-->\s*)?</span>`)
 	// The card offers the same still at four widths; 4x first, then down.
 	thumbRes = []*regexp.Regexp{
 		regexp.MustCompile(`src0_4x="([^"]+)"`),
@@ -401,12 +403,14 @@ var (
 	// segment collapsed a whole catalogue onto one id.
 	setDirRe = lazyre.New(`content/(.+?)/[^/"]*\.(?:jpe?g|png|webp|gif)`)
 
-	availDateRe = lazyre.New(`(?s)<span class="availdate">\s*(\d{2}/\d{2}/\d{4})`)
-	descRe      = lazyre.New(`(?s)<span class="latest_update_description">(.*?)</span>`)
-	tagBlockRe  = lazyre.New(`(?s)<span class="update_tags">(.*?)</span>`)
-	trailerRe   = lazyre.New(`tload\('([^']+\.mp4)'\)`)
-	anchorRe    = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
-	tagStripRe  = lazyre.New(`<[^>]*>`)
+	availDateRe  = lazyre.New(`(?s)<span class="(?:availdate|update_date)">\s*(?:<!--\s*)?(\d{2}/\d{2}/\d{4})`)
+	descRe       = lazyre.New(`(?s)<span class="latest_update_description">(.*?)</span>`)
+	tagBlockRe   = lazyre.New(`(?s)<span class="(?:tour_)?update_tags">(.*?)</span>`)
+	trailerRe    = lazyre.New(`tload\('([^']+\.mp4)'\)`)
+	ownTrailerRe = lazyre.New(`<a\s+href="([^"]+)"[^>]*\btload\('([^']+\.mp4)'\)`)
+	runtimeRe    = lazyre.New(`(\d+)(?:&nbsp;|\s)+min(?:&nbsp;|\s)+of(?:&nbsp;|\s)+video`)
+	anchorRe     = lazyre.New(`(?s)<a[^>]*>(.*?)</a>`)
+	tagStripRe   = lazyre.New(`<[^>]*>`)
 	// popularRe marks the "Most Popular Updates" strip some tours append
 	// below the pager. It repeats the same cards on every page, so cards
 	// after it are not part of the listing.
@@ -494,14 +498,33 @@ func enrichFromDetail(body []byte, item *listItem) {
 	if m := tagBlockRe.FindSubmatch(body); m != nil {
 		item.tags = anchorNames(m[1])
 	}
-	if m := trailerRe.FindSubmatch(body); m != nil {
-		item.preview = html.UnescapeString(string(m[1]))
+	item.preview = ownTrailer(body, item.url)
+	if m := runtimeRe.FindSubmatch(body); m != nil {
+		if n, err := strconv.Atoi(string(m[1])); err == nil {
+			item.duration = n * 60
+		}
 	}
 	if item.date == "" {
 		if m := availDateRe.FindSubmatch(body); m != nil {
 			item.date = string(m[1])
 		}
 	}
+}
+
+// ownTrailer prefers the trailer on the anchor linking to the scene itself:
+// some tours keep a commented-out slider of other scenes' trailers above it.
+func ownTrailer(body []byte, sceneURL string) string {
+	if sceneURL != "" {
+		for _, m := range ownTrailerRe.FindAllSubmatch(body, -1) {
+			if html.UnescapeString(string(m[1])) == sceneURL {
+				return html.UnescapeString(string(m[2]))
+			}
+		}
+	}
+	if m := trailerRe.FindSubmatch(body); m != nil {
+		return html.UnescapeString(string(m[1]))
+	}
+	return ""
 }
 
 func anchorNames(block []byte) []string {
@@ -548,6 +571,7 @@ func (s *Scraper) toScene(item listItem, studioURL string, now time.Time) models
 		Performers:  item.performers,
 		Tags:        item.tags,
 		Studio:      cfg.StudioName,
+		Duration:    item.duration,
 		ScrapedAt:   now,
 	}
 	if d, err := parseutil.TryParseDate(item.date, "01/02/2006"); err == nil {
