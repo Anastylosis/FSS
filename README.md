@@ -18,7 +18,7 @@ date on later runs.
   or writes `.nfo` sidecars for Kodi and Jellyfin.
 - **Stores** JSON files by default, or a SQLite database; exports CSV.
 - **Scrapes whole marketplaces**: give `fss scrape` a marketplace's main page
-  (YourVids, ManyVids, IWantClips, Clips4Sale, LoyalFans) and it scrapes every
+  (YourVids, ManyVids, IWantClips, Clips4Sale, LoyalFans, fanseven) and it scrapes every
   creator on it after one confirmation; `fss discover` only lists them.
 
 **2092 sites** are supported, from the big networks (Aylo, Gamma/Adult Time,

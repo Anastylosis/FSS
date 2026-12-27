@@ -1,0 +1,6 @@
+# fss exchange v1
+method: GET
+url: https://fanseven.com/sitemaps/creators-0.xml
+status: 200
+response-header: Content-Type: application/xml
+body-file: creators-0.xml
