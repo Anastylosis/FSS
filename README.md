@@ -21,7 +21,7 @@ date on later runs.
   (YourVids, ManyVids, IWantClips, Clips4Sale, LoyalFans, fanseven) and it scrapes every
   creator on it after one confirmation; `fss discover` only lists them.
 
-**2095 sites** are supported, from the big networks (Aylo, Gamma/Adult Time,
+**2096 sites** are supported, from the big networks (Aylo, Gamma/Adult Time,
 Vixen, TeamSkeet, MetArt, Score, Jules Jordan, …) to clip stores (Clips4Sale,
 ManyVids, IWantClips, …) and hundreds of independent sites —
 [by platform →](docs/scrapers.md) · [A–Z domain list →](docs/sites.md)
