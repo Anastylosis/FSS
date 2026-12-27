@@ -61,9 +61,29 @@ func (coveTarget) Noun() string { return "videos" }
 
 func (t coveTarget) SceneURL(id string) string { return t.base + "/video/" + id }
 
+// errCoveToken marks a 401/403 on the authenticated probe.
+var errCoveToken = errors.New("the API token is missing or invalid")
+
 func (t coveTarget) Ping(ctx context.Context) error {
-	_, err := t.c.Status(ctx)
+	_, err := t.Probe(ctx)
 	return err
+}
+
+// Probe reads the anonymous status, then makes one authenticated call: Status
+// answers without a token, so on its own it cannot prove the token works.
+func (t coveTarget) Probe(ctx context.Context) (*cove.Status, error) {
+	st, err := t.c.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := t.c.FindVideos(ctx, cove.VideoFilter{}, 1, 1); err != nil {
+		var he *cove.HTTPError
+		if errors.As(err, &he) && (he.StatusCode == 401 || he.StatusCode == 403) {
+			return st, fmt.Errorf("%w (HTTP %d); set cove.api_token, FSS_COVE_API_TOKEN or --api-token", errCoveToken, he.StatusCode)
+		}
+		return st, err
+	}
+	return st, nil
 }
 
 // DefiniteRefusal: a 4xx, a 404 or 409 however it arrived, or a call the

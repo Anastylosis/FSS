@@ -449,8 +449,9 @@ func TestCoveImportFiltersByName(t *testing.T) {
 		t.Fatalf("err=%v stats=%+v", err, res.Stats)
 	}
 	body := f.bodiesOf("POST /api/videos/find")
-	if !strings.Contains(body[0], `"performersCriterion":{"value":[`+strconv.Itoa(pid)+`]`) {
-		t.Errorf("find body = %s", body[0])
+	// body[0] is the connect probe.
+	if !strings.Contains(body[len(body)-1], `"performersCriterion":{"value":[`+strconv.Itoa(pid)+`]`) {
+		t.Errorf("find body = %s", body[len(body)-1])
 	}
 }
 

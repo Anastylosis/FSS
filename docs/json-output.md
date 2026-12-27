@@ -440,6 +440,22 @@ Failures: an unreachable Stash is `error.code: "stash_unreachable"`; a bad
 code `error`), or is interrupted, the exit code is non-zero, `ok` is `false`,
 and `result` is still filled in; each scene keeps its own `status`.
 
+## cove import
+
+`fss cove import --format json` has the same envelope and rules as
+[`stash import`](#stash-import), with these differences.
+
+- `command` is `"cove import"`, and each entry of `scenes` carries
+  `coveVideoId` where Stash has `stashSceneId`. Cove ids are integers written
+  as strings.
+- `stats` adds `coverKept`: matched videos whose cover was left alone because
+  Cove already had one and `--cover-replace` was not given.
+- `changelogPath` names `fss-cove-changelog.json`, which records every applied
+  video.
+- An unreachable Cove is `error.code: "cove_unreachable"`. A missing or
+  rejected API token is `config`. A token without permission to read file paths
+  is a plain `error`.
+
 ## identify
 
 `fss identify <video-dir> --format json` prints one envelope on stdout and never

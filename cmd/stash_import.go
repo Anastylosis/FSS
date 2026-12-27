@@ -760,7 +760,11 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 	target := d.target
 
 	if err := target.Ping(ctx); err != nil {
-		return nil, withCode(d.unreachable, fmt.Errorf("connecting to %s: %w", strings.ToLower(target.Label()), err))
+		code := d.unreachable
+		if errors.Is(err, errCoveToken) {
+			code = codeConfig // the server answered; the token is the problem
+		}
+		return nil, withCode(code, fmt.Errorf("connecting to %s: %w", strings.ToLower(target.Label()), err))
 	}
 	_, _ = fmt.Fprintln(w, "Connected to "+target.Label())
 

@@ -1,0 +1,104 @@
+# Cove Integration
+
+FSS can push scraped metadata into a [Cove](https://yourcove.net/) server, matching videos by filename against FSS JSON output. `fss cove` mirrors `fss stash`: the same matching, merging and dry-run-first workflow, so read [stash.md](stash.md) for the parts not repeated here (matching strategy, cross-site merging, scene sources and filters, cover fetching rules, failure handling).
+
+Tested against Cove 1.8.0. `fss doctor` warns when your server reports another version; that is only a warning.
+
+## Workflow
+
+1. Scrape studios as usual: `fss scrape <url>`
+2. Add the videos to Cove (outside FSS)
+3. List unmatched videos: `fss cove unmatched`
+4. Import metadata: `fss cove import --dir ./data` (dry-run first, then `--apply`)
+5. Undo with `fss cove revert <video-id> --apply` if needed
+
+## Connecting to Cove
+
+By default FSS connects to `http://localhost:5073`. Override with `--url` or the `cove.url` config key.
+
+Give the API token (made in Cove's settings) via:
+- `--api-token` flag
+- `FSS_COVE_API_TOKEN` environment variable
+- `cove.api_token` config key
+
+Precedence: flag > env var > config. Prefer the environment variable: a flag shows up in shell history and process listings.
+
+Cove's status endpoint answers without a token, so on connect FSS makes one authenticated read before it prints `Connected to Cove`. A missing or rejected token stops there with an error saying the token is missing or invalid (the token itself is never printed). In JSON mode that is `error.code: "config"`; an unreachable server is `cove_unreachable`.
+
+FSS does not follow a redirect from Cove to a different host or port, so the token is never sent elsewhere.
+
+**The token needs permission to read file paths.** Cove blanks file paths for a token without it, and matching by filename would then find nothing. FSS stops with an error saying so instead of reporting zero matches.
+
+## CLI flags
+
+Every `fss cove` subcommand takes `--url` and `--api-token`, and the global `-d` debug flag.
+
+### `fss cove unmatched`
+
+Lists Cove videos that have no remote ID (no link to a metadata server such as StashDB).
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--performer` | string | _(none)_ | Filter by performer name |
+| `--studio` | string | _(none)_ | Filter by studio name |
+| `--filter` | string | _(none)_ | Filter by substring in file path |
+| `--top` | int | `10` | Limit number of results; 0 = all |
+
+### `fss cove import`
+
+Matches FSS JSON scenes against Cove videos by filename and pushes metadata. **Dry-run by default**; pass `--apply` to write. `--format json` gives a machine-readable result, see [json-output.md](json-output.md#cove-import).
+
+The scene-source flags (`--dir`, `--json`, `--db`, `--from-studio`, `--include-deleted`, `--from-performer`, `--from-creator`, `--creators-dir`) are the same as for `fss stash import`.
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--tag` | string | `fss_import` | Import marker tag applied to every matched video |
+| `--resolution-tags` | bool | from config | Add resolution tags (`4K Available`, `Full HD Available`, `HD Available`) |
+| `--organized` | bool | `false` | Set the organized flag on imported videos |
+| `--include-remote` | bool | `false` | Also process videos that already have a remote ID |
+| `--remote-tag` | string | `fss_remote_override` | Tag applied to modified videos that have a remote ID |
+| `--cover` | bool | `false` | Set the cover from the FSS thumbnail (implied by `cover` in `--fields`) |
+| `--cover-allow-private` | bool | `false` | Allow cover URLs that resolve to private/loopback IPs |
+| `--cover-replace` | bool | `false` | Replace a cover already uploaded to Cove |
+| `--fields` | []string | _(all)_ | Only update these fields: `title`,`details`,`date`,`urls`,`tags`,`performers`,`studio`,`cover`,`organized` |
+| `--apply` | bool | `false` | Actually write changes to Cove |
+| `--performer` | string | _(none)_ | Filter Cove videos by performer name |
+| `--studio` | string | _(none)_ | Filter Cove videos by studio name |
+| `--filter` | string | _(none)_ | Filter Cove videos by substring in file path |
+| `--top` | int | `0` | Limit number of Cove videos to process; 0 = all |
+
+### `fss cove revert`
+
+Undoes an import from the changelog. Dry-run by default.
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--dir` | string | config `out_dir` | Directory containing `fss-cove-changelog.json` |
+| `--apply` | bool | `false` | Actually write changes |
+| `--all` | bool | `false` | Revert every changelog entry for each video; default is the most recent |
+| `--force` | bool | `false` | Revert even if the video's files no longer include the recorded filename |
+| `--fields` | []string | _(all revertible)_ | Restrict to `title`,`details`,`date`,`urls`,`tags`,`performers`,`studio`,`organized` |
+
+## How Cove differs from Stash
+
+**Remote IDs.** Cove calls the links to a metadata server (Stash's stash_ids) "remote IDs". A video with any remote ID is skipped unless you pass `--include-remote`; one changed anyway gets the `cove.remote_tag` tag (default `fss_remote_override`).
+
+**URL lists are not atomic.** Cove adds and removes tags and performers in one call, but a video's URL list can only be replaced whole. FSS re-reads the video immediately before writing, replaces the list, then reads it back. A URL you add in Cove in the gap between that read and the write is lost; the window is short but real.
+
+**Every applied video is journaled.** `fss-cove-changelog.json` (in the `--dir` directory or `out_dir`) records each video an `--apply` changes, not only those with a remote ID as on Stash, and stores the full previous `details`. So `fss cove revert` restores details, which `fss stash revert` cannot. The file format, batching and locking follow the Stash changelog (see [stash.md](stash.md#stashdb-override-tracking)); an entry is keyed by `cove_video_id`.
+
+**Covers are kept.** An uploaded cover is never replaced unless you pass `--cover-replace`, because Cove deletes the old one for good. A skipped cover counts as `coverKept` in the stats. Revert cannot restore a cover.
+
+**Names.** Cove treats names as unique without regard to case; a create that loses a race is resolved by adopting the entity that now exists.
+
+**Revert behaviour.** The same-video filename check, per-ID verification and the `reverted_at` stamp work as for Stash; see [stash.md](stash.md#reverting-an-import). Title, date, details and studio are cleared with Cove's clear-field call when they had no value before the import.
+
+## Doctor and MCP
+
+`fss doctor` has a Cove section. An unreachable default Cove is a warning; it fails when the config file sets `cove:`, when Cove has authentication on and no token is configured, or when the token is rejected. A version other than the tested one is a warning.
+
+The MCP server exposes `cove_import_preview`, a read-only dry run against the Cove in your config; see [mcp.md](mcp.md).
+
+## Integration tests
+
+`make smoke-cove` runs read-only tests against a live Cove (`FSS_COVE_URL`, `FSS_COVE_API_TOKEN`). `FSS_COVE_IT_WRITE=1` also writes, but only to a loopback server, and reverts.

@@ -41,7 +41,7 @@ args = ["mcp"]
 ### Reading scenes from the database
 
 A setup that keeps its scenes only in SQLite (`db:` set, no JSON studio files)
-sees nothing from `find_scenes`, `compare_creator` and `stash_import_preview`,
+sees nothing from `find_scenes`, `compare_creator`, `stash_import_preview` and `cove_import_preview`,
 because they read the JSON files in `out_dir`. Register the server with `--db`
 to point them at the database instead:
 
@@ -86,6 +86,7 @@ and by version. Check the client's own documentation.
 | `doctor` | Runs the self-checks, each `ok`, `warn` or `fail`. Repairs nothing | yes | yes |
 | `version` | Reports the installed version and whether a newer release exists. Never installs | yes | yes |
 | `stash_import_preview` | Dry run of a Stash import. Reads from Stash and writes nothing | yes | yes |
+| `cove_import_preview` | Dry run of a Cove import. Reads from Cove and writes nothing | yes | yes |
 | `identify_preview` | Dry run of `fss identify` over a library named in `mcp.identify_dirs`. Writes nothing. Offered only when a library is configured | yes | no |
 | `scrape` | Scrapes URLs or creators and saves new and changed scenes | no | yes |
 
@@ -106,7 +107,7 @@ come from the same source as the other scene tools.
 
 ### What the client cannot choose
 
-No tool accepts a directory, a database path, a Stash URL or a Stash API key.
+No tool accepts a directory, a database path, a Stash or Cove URL, or a Stash API key or Cove API token.
 The operator's configuration decides all of them:
 
 - `identify_preview` takes the name of a library, never a path. The names and
@@ -118,13 +119,16 @@ The operator's configuration decides all of them:
   learns where that directory is and what is in it. A directory that is missing (an unmounted share, say)
   returns an `invalid_args` error naming the library and the path.
 
-- `find_scenes`, `compare_creator` and `stash_import_preview` read the JSON
+- `find_scenes`, `compare_creator`, `stash_import_preview` and
+  `cove_import_preview` read the JSON
   files in `out_dir`, as the CLI does without `--db`, or the database when the
   operator started the server with `fss mcp --db`. A configured `db:` only
   says where `scrape` writes. `list_studios` reads the configured database and
   needs `db:` in the config.
 - `stash_import_preview` talks only to the Stash in the config, with the API key
   from `FSS_STASH_API_KEY` or the config. A client cannot point it elsewhere.
+  `cove_import_preview` does the same with the Cove in the config and
+  `FSS_COVE_API_TOKEN`.
 - `scrape` writes to the configured output directory and database. It refuses to
   run when no database is configured and `out_dir` is relative or unset, because
   it would write wherever the client started the server. Set `out_dir` to an
@@ -188,7 +192,7 @@ not read-only will ask first.
 ### What it will not do
 
 - No `--apply`, `--poster`, `--full`, `--refresh`, `--force`, `--prune` or `--update`. No tool
-  deletes data, overwrites a stored studio or writes to Stash.
+  deletes data, overwrites a stored studio or writes to Stash or Cove.
 - `scrape` is incremental only. It adds new scenes and updates existing ones.
   Use the CLI for a full or refresh scrape.
 - `scrape` refuses a marketplace's main page (such as `https://yourvids.com`),
@@ -218,6 +222,7 @@ Each tool returns the `result` object that the matching command prints with
 | `doctor` | [doctor](json-output.md#doctor) |
 | `version` | [version](json-output.md#version) |
 | `stash_import_preview` | [stash import](json-output.md#stash-import) |
+| `cove_import_preview` | [cove import](json-output.md#cove-import) |
 | `identify_preview` | [identify](json-output.md#identify) plus `library` (the name used) and `omitted` (files left out by `top`) |
 | `scrape` | `summary` and `targets`, the same fields as the [scrape](json-output.md#scrape) summary and target lines |
 

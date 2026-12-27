@@ -249,7 +249,40 @@ func TestCoveClientRetries(t *testing.T) {
 	if err := newCoveTargetFor(nil, coveOpts{url: srv.URL}).Ping(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := attempts.Load(); got != 2 {
-		t.Errorf("attempts = %d, want 2", got)
+	// The 502, the retried status, then the authenticated probe.
+	if got := attempts.Load(); got != 3 {
+		t.Errorf("attempts = %d, want 3", got)
+	}
+}
+
+// Status is anonymous, so a bad token must fail on the authenticated probe.
+func TestCoveTargetPingProvesTheToken(t *testing.T) {
+	f := newFakeCove(t)
+	f.token = coveTestToken
+	for _, tok := range []string{"", "wrong-" + coveTestToken} {
+		err := newCoveTarget(cove.NewClient(f.srv.URL, cove.WithAPIToken(tok)), f.srv.URL).Ping(context.Background())
+		if !errors.Is(err, errCoveToken) {
+			t.Fatalf("token %q: err = %v", tok, err)
+		}
+		if !strings.Contains(err.Error(), "401") || (tok != "" && strings.Contains(err.Error(), tok)) {
+			t.Errorf("err = %v", err)
+		}
+	}
+	if err := f.target().Ping(context.Background()); err != nil {
+		t.Errorf("good token: %v", err)
+	}
+}
+
+func TestCoveImportBadTokenIsNotConnected(t *testing.T) {
+	_, c, o := coveFixture(t, nil)
+	c.Cove.APIToken = "wrong"
+	var res *coveImportResultJSON
+	var err error
+	out := captureStdout(t, func() { res, err = coveImportCore(context.Background(), c, o) })
+	if res != nil || !errors.Is(err, errCoveToken) || strings.Contains(out, "Connected") {
+		t.Errorf("res=%v err=%v out=%q", res, err, out)
+	}
+	if toJSONError(err).Code != codeConfig {
+		t.Error("a rejected token is a config problem, not an unreachable server")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,9 @@ func doctorRun(t *testing.T, yamlBody string, args ...string) (string, error) {
 	home := t.TempDir()
 	if yamlBody != "" && !strings.Contains(yamlBody, "stash:") {
 		yamlBody += "stash:\n  url: \"\"\n"
+	}
+	if yamlBody != "" && !strings.Contains(yamlBody, "cove:") {
+		yamlBody += "cove:\n  url: \"\"\n"
 	}
 	t.Cleanup(xdg.Reload)
 	t.Setenv("XDG_CONFIG_HOME", home)
@@ -351,4 +355,77 @@ func TestDoctorOutDirWithDatabase(t *testing.T) {
 	if ck := outDirCheck(t, &config.Config{DB: db, OutDir: ro}); ck.Status != statusFail {
 		t.Errorf("unwritable: %s, want fail", ck.Status)
 	}
+}
+
+func coveConfigFrom(t *testing.T, yml string) *config.Config {
+	t.Helper()
+	c, err := config.Parse([]byte(yml), "test.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestDoctorKnowsTheDefaultCoveURL(t *testing.T) {
+	if c := config.Defaults(); c.Cove.URL != defaultCoveURL {
+		t.Fatalf("config default Cove URL is %q, doctor assumes %q", c.Cove.URL, defaultCoveURL)
+	}
+	c := coveConfigFrom(t, "cove:\n  tag: x\n")
+	if !coveIsBuiltInDefault(c, coveOpts{}, c.Cove.URL) {
+		t.Error("a config without a url is the built-in default")
+	}
+	c = coveConfigFrom(t, "cove:\n  api_token: k\n")
+	if coveIsBuiltInDefault(c, coveOpts{}, c.Cove.URL) {
+		t.Error("a configured token says the operator uses Cove")
+	}
+}
+
+func TestCoveCheck(t *testing.T) {
+	ctx := context.Background()
+	dead := httptest.NewServer(http.NotFoundHandler())
+	dead.Close()
+
+	f := newFakeCove(t)
+	f.token = coveTestToken
+	cfgFor := func(url, token string) *config.Config {
+		return coveConfigFrom(t, "cove:\n  url: "+url+"\n  api_token: \""+token+"\"\n")
+	}
+	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"version":"0.0.1","authEnabled":false}`)
+	}))
+	t.Cleanup(old.Close)
+
+	cases := []struct {
+		name string
+		c    *config.Config
+		want string
+		text string
+	}{
+		{"configured but unreachable", cfgFor(dead.URL, ""), statusFail, "not reachable"},
+		{"auth on, no token", cfgFor(f.srv.URL, ""), statusFail, "no API token"},
+		{"token rejected", cfgFor(f.srv.URL, "wrong"), statusFail, "rejected"},
+		{"token good", cfgFor(f.srv.URL, coveTestToken), statusOK, ""},
+		{"other version", cfgFor(old.URL, ""), statusWarn, "0.0.1"},
+		{"url blank", coveConfigFrom(t, "cove:\n  url: \"\"\n"), statusOK, "not configured"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			detail, got := coveCheck(ctx, tc.c, coveOpts{})
+			if got != tc.want || !strings.Contains(detail, tc.text) {
+				t.Errorf("status=%q detail=%q, want %q containing %q", got, detail, tc.want, tc.text)
+			}
+			if strings.Contains(detail, coveTestToken) || strings.Contains(detail, "wrong") {
+				t.Errorf("detail leaks the token: %q", detail)
+			}
+		})
+	}
+}
+
+func TestDoctorConfiguredCoveFailureStaysAFailure(t *testing.T) {
+	out, err := doctorRun(t, "out_dir: "+t.TempDir()+"\ncove:\n  url: http://127.0.0.1:1\n", "--format", "json")
+	if err == nil || exitCodeOf(err) != ExitFailure {
+		t.Fatalf("err = %v", err)
+	}
+	m, _ := doctorStatuses(t, out)
+	wantStatus(t, m, "cove connection", statusFail)
 }
