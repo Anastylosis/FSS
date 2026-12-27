@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"path/filepath"
+
 	"github.com/Anastylosis/FSS/match"
 )
 
@@ -124,7 +126,7 @@ func (r *importRun) result() *importResultJSON {
 		}
 	}
 	if r.clw.wrote {
-		res.ChangelogPath = changelogFile(r.clw.dir)
+		res.ChangelogPath = filepath.Join(r.clw.dir, r.clw.name)
 	}
 	return res
 }

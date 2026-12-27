@@ -44,7 +44,7 @@ func truncateEach(values []string, limit int) []string {
 // A name is absent from the map until checkX is called for it.
 type entityLookup struct {
 	ctx    context.Context
-	client *stash.Client
+	target pushTarget
 
 	tags       map[string]bool
 	performers map[string]bool
@@ -71,15 +71,15 @@ func (l *entityLookup) rollbackCreated(mark int) {
 		var err error
 		switch e.kind {
 		case "tag":
-			err = l.client.DeleteTag(l.ctx, e.id)
+			err = l.target.DeleteTag(l.ctx, e.id)
 			delete(l.tags, e.name)
 			delete(l.tagIDs, e.name)
 		case "performer":
-			err = l.client.DeletePerformer(l.ctx, e.id)
+			err = l.target.DeletePerformer(l.ctx, e.id)
 			delete(l.performers, e.name)
 			delete(l.perfIDs, e.name)
 		case "studio":
-			err = l.client.DeleteStudio(l.ctx, e.id)
+			err = l.target.DeleteStudio(l.ctx, e.id)
 			delete(l.studios, e.name)
 			delete(l.studioIDs, e.name)
 		}
@@ -90,10 +90,15 @@ func (l *entityLookup) rollbackCreated(mark int) {
 	l.created = l.created[:mark]
 }
 
+// newEntityLookup is newTargetLookup for a Stash client.
 func newEntityLookup(ctx context.Context, c *stash.Client) *entityLookup {
+	return newTargetLookup(ctx, newStashTarget(c, ""))
+}
+
+func newTargetLookup(ctx context.Context, t pushTarget) *entityLookup {
 	return &entityLookup{
 		ctx:        ctx,
-		client:     c,
+		target:     t,
 		tags:       map[string]bool{},
 		performers: map[string]bool{},
 		studios:    map[string]bool{},
@@ -107,9 +112,9 @@ func (l *entityLookup) findTag(name string) (string, bool, error) {
 	if found, seen := l.tags[name]; seen {
 		return l.tagIDs[name], found, nil
 	}
-	id, found, err := l.client.FindTag(l.ctx, name)
+	id, found, err := l.target.FindTag(l.ctx, name)
 	if err == nil && !found {
-		id, found, err = l.client.FindTagByAlias(l.ctx, name)
+		id, found, err = l.target.FindTagByAlias(l.ctx, name)
 	}
 	if err != nil {
 		return "", false, err
@@ -122,7 +127,7 @@ func (l *entityLookup) findPerformer(name string) (string, bool, error) {
 	if found, seen := l.performers[name]; seen {
 		return l.perfIDs[name], found, nil
 	}
-	id, found, err := l.client.FindPerformer(l.ctx, name)
+	id, found, err := l.target.FindPerformer(l.ctx, name)
 	if err != nil {
 		return "", false, err
 	}
@@ -134,7 +139,7 @@ func (l *entityLookup) findStudio(name string) (string, bool, error) {
 	if found, seen := l.studios[name]; seen {
 		return l.studioIDs[name], found, nil
 	}
-	id, found, err := l.client.FindStudio(l.ctx, name)
+	id, found, err := l.target.FindStudio(l.ctx, name)
 	if err != nil {
 		return "", false, err
 	}
@@ -146,7 +151,7 @@ func (l *entityLookup) ensureTag(name string) (string, error) {
 	if id, found, err := l.findTag(name); err != nil || found {
 		return id, err
 	}
-	id, err := l.client.CreateTag(l.ctx, name)
+	id, err := l.target.CreateTag(l.ctx, name)
 	if err == nil {
 		l.tags[name], l.tagIDs[name] = true, id
 		l.created = append(l.created, createdEntity{"tag", id, name})
@@ -158,7 +163,7 @@ func (l *entityLookup) ensurePerformer(name string) (string, error) {
 	if id, found, err := l.findPerformer(name); err != nil || found {
 		return id, err
 	}
-	id, err := l.client.CreatePerformer(l.ctx, name)
+	id, err := l.target.CreatePerformer(l.ctx, name)
 	if err == nil {
 		l.performers[name], l.perfIDs[name] = true, id
 		l.created = append(l.created, createdEntity{"performer", id, name})
@@ -170,7 +175,7 @@ func (l *entityLookup) ensureStudio(name string) (string, error) {
 	if id, found, err := l.findStudio(name); err != nil || found {
 		return id, err
 	}
-	id, err := l.client.CreateStudio(l.ctx, name)
+	id, err := l.target.CreateStudio(l.ctx, name)
 	if err == nil {
 		l.studios[name], l.studioIDs[name] = true, id
 		l.created = append(l.created, createdEntity{"studio", id, name})

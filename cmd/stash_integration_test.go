@@ -53,9 +53,9 @@ func liveStash(t *testing.T) *stash.Client {
 	return c
 }
 
-func liveScenes(t *testing.T, c *stash.Client, o importOpts) []stash.Scene {
+func liveScenes(t *testing.T, c *stash.Client, o importOpts) []targetScene {
 	t.Helper()
-	scenes, err := queryStashScenes(context.Background(), c, o, io.Discard)
+	scenes, err := queryStashScenes(context.Background(), tgt(c), o, io.Discard)
 	if err != nil {
 		t.Fatalf("queryStashScenes: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestLiveQueryStashScenesUnmatchedOnly(t *testing.T) {
 
 	scenes := liveScenes(t, c, importOpts{top: 20})
 	for _, s := range scenes {
-		if len(s.StashIDs) > 0 {
+		if s.HasExternalID {
 			t.Errorf("scene %s has stash_ids but came back from the unmatched query", s.ID)
 		}
 	}
@@ -135,7 +135,7 @@ func TestLiveQueryStashScenesRejectsUnknownFilterTargets(t *testing.T) {
 		{performer: "fss_nonexistent_42xyz"},
 		{studio: "fss_nonexistent_42xyz"},
 	} {
-		if _, err := queryStashScenes(ctx, c, o, io.Discard); err == nil {
+		if _, err := queryStashScenes(ctx, tgt(c), o, io.Discard); err == nil {
 			t.Errorf("queryStashScenes(%+v) succeeded, want a not-found error", o)
 		}
 	}
@@ -202,7 +202,7 @@ func TestLiveResolveExistingIDsDropsUnknownNames(t *testing.T) {
 	}
 
 	if tagName != "" {
-		ids, err := resolveExistingTagIDs(ctx, c, []string{tagName, "fss_deleted_since_import_42xyz"})
+		ids, err := resolveExistingTagIDs(ctx, tgt(c), []string{tagName, "fss_deleted_since_import_42xyz"})
 		if err != nil {
 			t.Fatalf("resolveExistingTagIDs: %v", err)
 		}
@@ -212,7 +212,7 @@ func TestLiveResolveExistingIDsDropsUnknownNames(t *testing.T) {
 	}
 
 	if perfName != "" {
-		ids, err := resolveExistingPerfIDs(ctx, c, []string{perfName, "FSS Deleted Since Import 42xyz"})
+		ids, err := resolveExistingPerfIDs(ctx, tgt(c), []string{perfName, "FSS Deleted Since Import 42xyz"})
 		if err != nil {
 			t.Fatalf("resolveExistingPerfIDs: %v", err)
 		}

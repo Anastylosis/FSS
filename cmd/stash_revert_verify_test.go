@@ -61,7 +61,7 @@ func TestVerifyRevert_keepsOnlyIDsStillNamedAsRecorded(t *testing.T) {
 	}
 	in.scene.StudioID = &studio
 
-	notReverted, gone, err := verifyRevert(context.Background(), c, &in)
+	notReverted, gone, err := verifyRevert(context.Background(), tgt(c), &in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestVerifyRevert_keepsOnlyIDsStillNamedAsRecorded(t *testing.T) {
 func TestVerifyRevert_legacyNamesAreLeftToTheNameLookup(t *testing.T) {
 	s, c := idStash(t, nil, nil, nil, nil)
 	in := revertInput{removeTagNames: []string{"A"}, removePerfNames: []string{"P"}, studioName: "Old"}
-	if notReverted, _, err := verifyRevert(context.Background(), c, &in); err != nil || len(notReverted) != 0 {
+	if notReverted, _, err := verifyRevert(context.Background(), tgt(c), &in); err != nil || len(notReverted) != 0 {
 		t.Fatalf("notReverted=%v err=%v", notReverted, err)
 	}
 	if len(s.reqs) != 0 || !reflect.DeepEqual(in.removeTagNames, []string{"A"}) || in.studioName != "Old" {
@@ -106,9 +106,9 @@ func tagEntry(file string) changelogEntry {
 func revertOnce(t *testing.T, c *stash.Client, dir string, e changelogEntry, apply bool) (applied, failed, matched int, out string) {
 	t.Helper()
 	writeChangelog(t, changelogFile(dir), []changelogEntry{e})
-	entries, _ := loadChangelog(dir)
+	entries, _ := loadChangelog(changelogFile(dir))
 	out = captureStdout(t, func() {
-		applied, failed, matched, _ = revertScene(context.Background(), c, newEntityLookup(context.Background(), c), dir, "42", entries, nil, apply, false)
+		applied, failed, matched, _ = revertScene(context.Background(), tgt(c), newEntityLookup(context.Background(), c), changelogFile(dir), "42", entries, nil, apply, false)
 	})
 	return applied, failed, matched, out
 }
@@ -135,7 +135,7 @@ func TestRevertScene_reusedIDIsNotRemovedAndEntryStaysUnstamped(t *testing.T) {
 	if applied != 1 || failed != 1 || !strings.Contains(out, "not reverted: tag 10") {
 		t.Errorf("applied=%d failed=%d out=%q", applied, failed, out)
 	}
-	if got, _ := loadChangelog(dir); got[0].RevertedAt != nil {
+	if got, _ := loadChangelog(changelogFile(dir)); got[0].RevertedAt != nil {
 		t.Error("entry stamped reverted although its tag was left on the scene")
 	}
 }
@@ -147,7 +147,7 @@ func TestRevertScene_verifiedIDIsRemoved(t *testing.T) {
 	if ids := removedTagIDs(s); !reflect.DeepEqual(ids, []any{"10"}) || applied != 1 || failed != 0 {
 		t.Errorf("removed=%v applied=%d failed=%d", ids, applied, failed)
 	}
-	if got, _ := loadChangelog(dir); got[0].RevertedAt == nil {
+	if got, _ := loadChangelog(changelogFile(dir)); got[0].RevertedAt == nil {
 		t.Error("fully reverted entry not stamped")
 	}
 }

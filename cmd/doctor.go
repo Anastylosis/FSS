@@ -517,7 +517,7 @@ func stashCheck(ctx context.Context, c *config.Config, o stashOpts) (string, str
 	}
 	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if err := stashClientFor(c, o).Ping(pctx); err != nil {
+	if err := newStashTargetFor(c, o).Ping(pctx); err != nil {
 		// The built-in default answers only for operators who run Stash.
 		if stashIsBuiltInDefault(c, o, u) {
 			return u + " — not reachable (the default; set stash.url if you use Stash)", statusWarn

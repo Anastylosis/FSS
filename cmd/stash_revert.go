@@ -8,15 +8,12 @@ import (
 	"io/fs"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
-
-	stash "github.com/Anastylosis/stash-go"
 )
 
 var stashRevertCmd = &cobra.Command{
@@ -73,27 +70,36 @@ func runStashRevert(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	entries, err := loadChangelog(dir)
+	path := changelogFile(dir)
+	entries, err := loadChangelog(path)
 	if err != nil {
 		return err
 	}
 	if len(entries) == 0 {
-		return fmt.Errorf("changelog at %s is empty", filepath.Join(dir, "fss-stashbox-changelog.json"))
+		return fmt.Errorf("changelog at %s is empty", path)
 	}
 
-	client := newStashClient(cmd)
-	if err := client.Ping(ctx); err != nil {
-		return fmt.Errorf("connecting to stash: %w", err)
+	target := newStashTarget(newStashClient(cmd), stashURL(cmd))
+	return revertOnTarget(ctx, target, path, entries, args, allowed, apply, all, force)
+}
+
+// revertOnTarget reverts the given scenes' changelog entries on target,
+// printing the plan and outcome to stdout.
+func revertOnTarget(ctx context.Context, target pushTarget, path string, entries []changelogEntry,
+	sceneIDs []string, allowed map[string]bool, apply, all, force bool,
+) error {
+	if err := target.Ping(ctx); err != nil {
+		return fmt.Errorf("connecting to %s: %w", strings.ToLower(target.Label()), err)
 	}
-	fmt.Println("Connected to Stash")
+	fmt.Println("Connected to " + target.Label())
 
 	if !apply {
 		fmt.Print("\n--- DRY RUN (pass --apply to write changes) ---\n\n")
 	}
 
-	lookup := newEntityLookup(ctx, client)
+	lookup := newTargetLookup(ctx, target)
 	var anyApplied, anyMatched, anyFailed int
-	for _, sceneID := range args {
+	for _, sceneID := range sceneIDs {
 		matches := entriesForScene(entries, sceneID)
 		if len(matches) == 0 {
 			fmt.Fprintf(os.Stderr, "warning: no changelog entries for scene %s\n", sceneID)
@@ -101,7 +107,7 @@ func runStashRevert(cmd *cobra.Command, args []string) error {
 		}
 		ordered := revertOrder(matches, all)
 
-		applied, failed, matched, err := revertScene(ctx, client, lookup, dir, sceneID, ordered, allowed, apply, force)
+		applied, failed, matched, err := revertScene(ctx, target, lookup, path, sceneID, ordered, allowed, apply, force)
 		if err != nil {
 			return err
 		}
@@ -126,15 +132,15 @@ func runStashRevert(cmd *cobra.Command, args []string) error {
 // applied, how many failed or were skipped for a filename mismatch, and how
 // many entries are still to be reverted. A scene that cannot be fetched is an
 // error; one that no longer exists is skipped.
-func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup, dir, sceneID string,
+func revertScene(ctx context.Context, target pushTarget, lookup *entityLookup, clPath, sceneID string,
 	ordered []changelogEntry, allowed map[string]bool, apply, force bool,
 ) (applied, failed, matched int, err error) {
-	current, found, err := client.FindScene(ctx, sceneID)
+	current, found, err := target.GetScene(ctx, sceneID)
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("fetching scene %s: %w", sceneID, err)
 	}
 	if !found {
-		fmt.Fprintf(os.Stderr, "warning: scene %s not found in Stash, skipping\n", sceneID)
+		fmt.Fprintf(os.Stderr, "warning: scene %s not found in %s, skipping\n", sceneID, target.Label())
 		return 0, 0, 0, nil
 	}
 
@@ -146,14 +152,14 @@ func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup
 			fmt.Printf("  already reverted at %s, skipping\n", entry.RevertedAt.Format("2006-01-02T15:04:05Z"))
 			continue
 		}
-		if !force && !filenameMatches(entry.Filename, *current) {
+		if !force && !filenameMatches(entry.Filename, current) {
 			fmt.Printf("  skipped: the changelog recorded %q but scene %s now has %s (pass --force to revert anyway)\n",
-				entry.Filename, sceneID, quoteList(sceneBasenames(*current)))
+				entry.Filename, sceneID, quoteList(sceneBasenames(current)))
 			failed++
 			continue
 		}
 		matched++
-		input, plan, skipped := computeRevert(entry, *current, allowed)
+		input, plan, skipped := computeRevert(entry, current, allowed)
 		if len(plan) == 0 && len(skipped) == 0 {
 			fmt.Println("  nothing to revert")
 			continue
@@ -169,7 +175,7 @@ func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup
 			continue
 		}
 
-		notReverted, gone, err := verifyRevert(ctx, client, &input)
+		notReverted, gone, err := verifyRevert(ctx, target, &input)
 		for _, s := range gone {
 			fmt.Printf("  note: %s\n", s)
 		}
@@ -177,7 +183,7 @@ func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup
 			fmt.Printf("  not reverted: %s\n", s)
 		}
 		if err == nil {
-			err = applyRevert(ctx, lookup, input, *current)
+			err = applyRevert(ctx, lookup, input, current)
 		}
 		if err != nil {
 			// Later entries compose on top of this one, so reverting them
@@ -192,12 +198,12 @@ func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup
 			// Left unstamped: part of the entry is still on the scene.
 			failed++
 		} else if allowed == nil {
-			if err := markReverted(dir, entry); err != nil {
+			if err := markReverted(clPath, entry); err != nil {
 				fmt.Fprintf(os.Stderr, "warning: scene %s was reverted but the changelog entry could not be marked: %v (a second revert would apply it again)\n", sceneID, err)
 			}
 		}
 
-		refreshed, ok, err := client.FindScene(ctx, sceneID)
+		refreshed, ok, err := target.GetScene(ctx, sceneID)
 		if err != nil || !ok {
 			if i < len(ordered)-1 {
 				fmt.Fprintf(os.Stderr, "error: re-fetching scene %s after reverting: %v — not reverting its older entries against stale state\n", sceneID, err)
@@ -211,7 +217,7 @@ func revertScene(ctx context.Context, client *stash.Client, lookup *entityLookup
 }
 
 // sceneBasenames lists the basename of every file the scene has.
-func sceneBasenames(s stash.Scene) []string {
+func sceneBasenames(s targetScene) []string {
 	var out []string
 	for _, f := range s.Files {
 		name := f.Basename
@@ -230,7 +236,7 @@ func sceneBasenames(s stash.Scene) []string {
 
 // filenameMatches reports whether the scene still has the file the entry was
 // recorded for. An entry with no recorded filename cannot be checked.
-func filenameMatches(recorded string, s stash.Scene) bool {
+func filenameMatches(recorded string, s targetScene) bool {
 	if recorded == "" {
 		return true
 	}
@@ -255,8 +261,7 @@ func quoteList(ss []string) string {
 
 // markReverted stamps the entry in the changelog file. It edits the raw JSON,
 // so fields this build does not know about survive.
-func markReverted(dir string, e changelogEntry) error {
-	path := changelogFile(dir)
+func markReverted(path string, e changelogEntry) error {
 	changelogMu.Lock()
 	defer changelogMu.Unlock()
 	unlock, err := lockChangelog(path + ".lock")
@@ -333,11 +338,10 @@ func parseRevertFields(fields []string) (map[string]bool, error) {
 	return out, nil
 }
 
-// loadChangelog returns the changelog entries from the given directory, or an
+// loadChangelog returns the changelog entries from the file at path, or an
 // error if the file is missing/unreadable. An empty slice is returned for an
 // empty file.
-func loadChangelog(dir string) ([]changelogEntry, error) {
-	path := filepath.Join(dir, "fss-stashbox-changelog.json")
+func loadChangelog(path string) ([]changelogEntry, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("no changelog at %s — was --include-stashbox ever used here?", path)
@@ -392,7 +396,7 @@ func entriesForScene(entries []changelogEntry, sceneID string) []changelogEntry 
 // revertInput packages the scene update plus the name-keyed deletion lists
 // that need ID resolution before the update can be issued.
 type revertInput struct {
-	scene           stash.SceneUpdate
+	scene           sceneUpdate
 	removeTagNames  []string
 	removePerfNames []string
 	removeTagIDs    []string
@@ -406,8 +410,8 @@ type revertInput struct {
 // computeRevert builds the scene update for a single changelog entry.
 // Returns the input, a human-readable plan (one line per field), and a list
 // of skipped fields (with reason) that the caller should print as warnings.
-func computeRevert(entry changelogEntry, current stash.Scene, allowed map[string]bool) (revertInput, []string, []string) {
-	in := revertInput{scene: stash.SceneUpdate{ID: current.ID}}
+func computeRevert(entry changelogEntry, current targetScene, allowed map[string]bool) (revertInput, []string, []string) {
+	in := revertInput{scene: sceneUpdate{ID: current.ID}}
 	var plan, skipped []string
 
 	allow := func(field string) bool {
@@ -553,7 +557,11 @@ func subtractIDs(from, remove []string) []string {
 // its database, and a rebuilt or mirrored Stash reuses IDs for other entities.
 // It returns a line for each one left alone, and one for each recorded tag or
 // performer that no longer exists, which has nothing left to remove.
-func verifyRevert(ctx context.Context, c *stash.Client, in *revertInput) (notReverted, gone []string, err error) {
+func verifyRevert(ctx context.Context, t pushTarget, in *revertInput) (notReverted, gone []string, err error) {
+	label := t.Label()
+	byID := func(get func(context.Context, string) (string, []string, bool, error)) func(string) (string, []string, bool, error) {
+		return func(id string) (string, []string, bool, error) { return get(ctx, id) }
+	}
 	check := func(kind string, ids, names []string, find func(string) (string, []string, bool, error)) ([]string, error) {
 		var keep []string
 		for _, id := range ids {
@@ -563,54 +571,42 @@ func verifyRevert(ctx context.Context, c *stash.Client, in *revertInput) (notRev
 			}
 			switch {
 			case !found:
-				gone = append(gone, fmt.Sprintf("%s %s (recorded as %s) no longer exists in Stash; nothing to remove", kind, id, quoteNames(names)))
+				gone = append(gone, fmt.Sprintf("%s %s (recorded as %s) no longer exists in %s; nothing to remove", kind, id, quoteNames(names), label))
 			case namedAs(names, name, aliases):
 				keep = append(keep, id)
 			default:
-				notReverted = append(notReverted, fmt.Sprintf("%s %s is now %q in Stash, not %s as recorded; left on the scene",
-					kind, id, name, quoteNames(names)))
+				notReverted = append(notReverted, fmt.Sprintf("%s %s is now %q in %s, not %s as recorded; left on the scene",
+					kind, id, name, label, quoteNames(names)))
 			}
 		}
 		return keep, nil
 	}
 	if len(in.removeTagIDs) > 0 {
-		if in.removeTagIDs, err = check("tag", in.removeTagIDs, in.removeTagNames, func(id string) (string, []string, bool, error) {
-			t, found, err := c.FindTagByID(ctx, id)
-			if err != nil || !found {
-				return "", nil, found, err
-			}
-			return t.Name, t.Aliases, true, nil
-		}); err != nil {
+		if in.removeTagIDs, err = check("tag", in.removeTagIDs, in.removeTagNames, byID(t.GetTag)); err != nil {
 			return notReverted, gone, err
 		}
 		// Never fall back to the names: they may now name other tags.
 		in.removeTagNames = nil
 	}
 	if len(in.removePerfIDs) > 0 {
-		if in.removePerfIDs, err = check("performer", in.removePerfIDs, in.removePerfNames, func(id string) (string, []string, bool, error) {
-			p, found, err := c.FindPerformerByID(ctx, id)
-			if err != nil || !found {
-				return "", nil, found, err
-			}
-			return p.Name, p.Aliases, true, nil
-		}); err != nil {
+		if in.removePerfIDs, err = check("performer", in.removePerfIDs, in.removePerfNames, byID(t.GetPerformer)); err != nil {
 			return notReverted, gone, err
 		}
 		in.removePerfNames = nil
 	}
 	if in.scene.StudioID != nil {
 		id := *in.scene.StudioID
-		s, found, err := c.FindStudioByID(ctx, id)
+		name, aliases, found, err := t.GetStudio(ctx, id)
 		if err != nil {
 			return notReverted, gone, err
 		}
 		switch {
 		case !found:
 			in.scene.StudioID = nil
-			notReverted = append(notReverted, fmt.Sprintf("studio %s (%q) no longer exists in Stash; studio left as is", id, in.studioFromName))
-		case !namedAs([]string{in.studioFromName}, s.Name, s.Aliases):
+			notReverted = append(notReverted, fmt.Sprintf("studio %s (%q) no longer exists in %s; studio left as is", id, in.studioFromName, label))
+		case !namedAs([]string{in.studioFromName}, name, aliases):
 			in.scene.StudioID = nil
-			notReverted = append(notReverted, fmt.Sprintf("studio %s is now %q in Stash, not %q as recorded; studio left as is", id, s.Name, in.studioFromName))
+			notReverted = append(notReverted, fmt.Sprintf("studio %s is now %q in %s, not %q as recorded; studio left as is", id, name, label, in.studioFromName))
 		}
 	}
 	return notReverted, gone, nil
@@ -646,7 +642,7 @@ func quoteNames(names []string) string {
 // emptied fields through ClearSceneFields, and URLs, tags and performers
 // through the bulk REMOVE mutations, which leave anything else on the scene
 // alone and so need no fresh read of it.
-func applyRevert(ctx context.Context, l *entityLookup, in revertInput, current stash.Scene) error {
+func applyRevert(ctx context.Context, l *entityLookup, in revertInput, current targetScene) error {
 	tagIDs := in.removeTagIDs
 	if len(tagIDs) == 0 && len(in.removeTagNames) > 0 {
 		ids, err := lookupIDs(in.removeTagNames, l.findTag)
@@ -669,32 +665,32 @@ func applyRevert(ctx context.Context, l *entityLookup, in revertInput, current s
 			return err
 		}
 		if !found {
-			fmt.Fprintf(os.Stderr, "warning: studio %q no longer exists in Stash, leaving the current studio\n", in.studioName)
+			fmt.Fprintf(os.Stderr, "warning: studio %q no longer exists in %s, leaving the current studio\n", in.studioName, l.target.Label())
 		} else {
 			in.scene.StudioID = &id
 		}
 	}
 
 	if sceneUpdateHasChanges(in.scene) {
-		if err := l.client.UpdateScene(ctx, in.scene); err != nil {
+		if err := l.target.UpdateScene(ctx, in.scene); err != nil {
 			return err
 		}
 	}
 	if len(in.clearFields) > 0 {
-		if err := l.client.ClearSceneFields(ctx, current.ID, in.clearFields...); err != nil {
+		if err := l.target.ClearSceneFields(ctx, current.ID, in.clearFields...); err != nil {
 			return err
 		}
 	}
-	if err := l.client.RemoveSceneURLs(ctx, in.removeURLs, current.ID); err != nil {
+	if err := l.target.RemoveSceneURLs(ctx, in.removeURLs, current.ID); err != nil {
 		return err
 	}
-	if err := l.client.RemoveSceneTags(ctx, tagIDs, current.ID); err != nil {
+	if err := l.target.RemoveSceneTags(ctx, tagIDs, current.ID); err != nil {
 		return err
 	}
-	return l.client.RemoveScenePerformers(ctx, perfIDs, current.ID)
+	return l.target.RemoveScenePerformers(ctx, perfIDs, current.ID)
 }
 
-func sceneUpdateHasChanges(u stash.SceneUpdate) bool {
+func sceneUpdateHasChanges(u sceneUpdate) bool {
 	return u.Title != nil || u.Date != nil || u.StudioID != nil || u.Organized != nil
 }
 
@@ -714,10 +710,10 @@ func lookupIDs(names []string, find func(string) (string, bool, error)) ([]strin
 
 // resolveExistingTagIDs returns the Stash IDs for tags whose names (or
 // aliases) are in the list. Names with no matching tag are dropped.
-func resolveExistingTagIDs(ctx context.Context, client *stash.Client, names []string) ([]string, error) {
-	return lookupIDs(names, newEntityLookup(ctx, client).findTag)
+func resolveExistingTagIDs(ctx context.Context, t pushTarget, names []string) ([]string, error) {
+	return lookupIDs(names, newTargetLookup(ctx, t).findTag)
 }
 
-func resolveExistingPerfIDs(ctx context.Context, client *stash.Client, names []string) ([]string, error) {
-	return lookupIDs(names, newEntityLookup(ctx, client).findPerformer)
+func resolveExistingPerfIDs(ctx context.Context, t pushTarget, names []string) ([]string, error) {
+	return lookupIDs(names, newTargetLookup(ctx, t).findPerformer)
 }
