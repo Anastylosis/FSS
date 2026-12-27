@@ -394,6 +394,7 @@ import (
 	_ "github.com/Anastylosis/FSS/internal/scrapers/pervypass"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/peterfever"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/peterskingdom"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/petgirls"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/philflash"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/pinko"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/pinkyxxx"
