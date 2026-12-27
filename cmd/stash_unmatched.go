@@ -49,15 +49,16 @@ func runStashUnmatched(cmd *cobra.Command, _ []string) error {
 // listUnmatched prints the target's scenes matching filter, the first top of
 // them or all when top is 0.
 func listUnmatched(ctx context.Context, target pushTarget, filter sceneFilter, top int) error {
-	label := target.Label()
+	label, noun := target.Label(), target.Noun()
+	one := singular(target)
 	if err := target.Ping(ctx); err != nil {
 		return fmt.Errorf("connecting to %s: %w", strings.ToLower(label), err)
 	}
 	fmt.Println("Connected to " + label)
 
-	fmt.Print("Querying unmatched scenes...")
+	fmt.Printf("Querying unmatched %s...", noun)
 	scenes, total, err := target.ListScenes(ctx, filter, top, func(fetched, count int) {
-		fmt.Printf("\rQuerying unmatched scenes... %d / %d", fetched, count)
+		fmt.Printf("\rQuerying unmatched %s... %d / %d", noun, fetched, count)
 	})
 	fmt.Println()
 	if err != nil {
@@ -65,7 +66,7 @@ func listUnmatched(ctx context.Context, target pushTarget, filter sceneFilter, t
 	}
 
 	if len(scenes) == 0 {
-		fmt.Println("No unmatched scenes found.")
+		fmt.Printf("No unmatched %s found.\n", noun)
 		return nil
 	}
 
@@ -83,9 +84,9 @@ func listUnmatched(ctx context.Context, target pushTarget, filter sceneFilter, t
 	_ = w.Flush()
 
 	if top > 0 && total > len(scenes) {
-		fmt.Printf("\nShowing %d of %d unmatched scene(s) (use --top 0 for all)\n", len(scenes), total)
+		fmt.Printf("\nShowing %d of %d unmatched %s(s) (use --top 0 for all)\n", len(scenes), total, one)
 	} else {
-		fmt.Printf("\n%d unmatched scene(s)\n", total)
+		fmt.Printf("\n%d unmatched %s(s)\n", total, one)
 	}
 	return nil
 }

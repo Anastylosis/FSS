@@ -110,7 +110,11 @@ smoke-one: ## Run smoke for one scraper. Usage: make smoke-one SCRAPER=manyvids
 
 .PHONY: smoke-stash
 smoke-stash: ## Run Stash integration tests. Set FSS_STASH_URL / FSS_STASH_API_KEY if needed.
-	$(GO) test -tags=integration -timeout=$(SMOKE_TIMEOUT) -run TestLive -v ./cmd/...
+	$(GO) test -tags=integration -timeout=$(SMOKE_TIMEOUT) -run TestLive -skip TestLiveCove -v ./cmd/...
+
+.PHONY: smoke-cove
+smoke-cove: ## Run Cove integration tests (read-only). FSS_COVE_URL / FSS_COVE_API_TOKEN; FSS_COVE_IT_WRITE=1 writes to a loopback rig and reverts.
+	$(GO) test -tags=integration -timeout=$(SMOKE_TIMEOUT) -run TestLiveCove -v ./cmd/...
 
 .PHONY: vet
 vet: ## go vet on all packages (including integration-tagged).

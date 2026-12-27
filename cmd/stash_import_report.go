@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,11 +18,11 @@ import (
 // printMergeConflicts reports scalar fields where the contributing sites
 // disagreed, so a dry run shows what the merge chose *against* rather than
 // presenting one site's value as if it were uncontested.
-func printMergeConflicts(w io.Writer, merged match.MergedScene) {
+func printMergeConflicts(w io.Writer, merged match.MergedScene, label string) {
 	for _, c := range mergeConflicts(merged) {
 		kept := c.Kept
 		if kept == "" {
-			kept = "the existing Stash value"
+			kept = "the existing " + label + " value"
 		}
 		_, _ = fmt.Fprintf(w, "    ~ %s: kept %s, dropped %s\n",
 			c.Field, kept, strings.Join(truncateEach(c.Dropped, 40), "; "))
@@ -152,6 +153,10 @@ func (l *entityLookup) ensureTag(name string) (string, error) {
 		return id, err
 	}
 	id, err := l.target.CreateTag(l.ctx, name)
+	if errors.Is(err, errEntityExists) {
+		l.tags[name], l.tagIDs[name] = true, id
+		return id, nil
+	}
 	if err == nil {
 		l.tags[name], l.tagIDs[name] = true, id
 		l.created = append(l.created, createdEntity{"tag", id, name})
@@ -164,6 +169,10 @@ func (l *entityLookup) ensurePerformer(name string) (string, error) {
 		return id, err
 	}
 	id, err := l.target.CreatePerformer(l.ctx, name)
+	if errors.Is(err, errEntityExists) {
+		l.performers[name], l.perfIDs[name] = true, id
+		return id, nil
+	}
 	if err == nil {
 		l.performers[name], l.perfIDs[name] = true, id
 		l.created = append(l.created, createdEntity{"performer", id, name})
@@ -176,6 +185,10 @@ func (l *entityLookup) ensureStudio(name string) (string, error) {
 		return id, err
 	}
 	id, err := l.target.CreateStudio(l.ctx, name)
+	if errors.Is(err, errEntityExists) {
+		l.studios[name], l.studioIDs[name] = true, id
+		return id, nil
+	}
 	if err == nil {
 		l.studios[name], l.studioIDs[name] = true, id
 		l.created = append(l.created, createdEntity{"studio", id, name})
@@ -253,7 +266,10 @@ func wouldCreateNames(m map[string]bool) []string {
 // printFailureSummary writes a grouped, scene-by-scene report of all per-scene
 // failures collected during apply mode. No-op if there are no failures.
 // Output goes to stderr so it stays out of the way when piping.
-func printFailureSummary(failures []importFailure) {
+func printFailureSummary(failures []importFailure) { printFailureSummaryFor("scene", failures) }
+
+// printFailureSummaryFor names each scene by noun ("scene", "video").
+func printFailureSummaryFor(noun string, failures []importFailure) {
 	if len(failures) == 0 {
 		return
 	}
@@ -268,10 +284,10 @@ func printFailureSummary(failures []importFailure) {
 	}
 
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintf(os.Stderr, "Failures (%d operations across %d scenes):\n", len(failures), len(bySceneID))
+	fmt.Fprintf(os.Stderr, "Failures (%d operations across %d %ss):\n", len(failures), len(bySceneID), noun)
 	for _, id := range sceneOrder {
 		fs := bySceneID[id]
-		fmt.Fprintf(os.Stderr, "  scene %s (%s):\n", id, fs[0].Filename)
+		fmt.Fprintf(os.Stderr, "  %s %s (%s):\n", noun, id, fs[0].Filename)
 		for _, f := range fs {
 			if f.Name != "" {
 				fmt.Fprintf(os.Stderr, "    - %s %q: %v\n", f.Op, f.Name, f.Err)

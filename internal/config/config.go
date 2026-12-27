@@ -54,6 +54,7 @@ type Config struct {
 	CreatorsDir string           `yaml:"creators_dir"`
 	Stash       StashConfig      `yaml:"stash"`
 	Stashbox    []StashboxConfig `yaml:"stashbox"`
+	Cove        CoveConfig       `yaml:"cove"`
 	// Language selects the help-text language, e.g. "ko". Empty means English.
 	// Overridden by FSS_LANG and --lang. An unrecognised value falls back to
 	// English rather than failing, so a config written for a newer fss still
@@ -65,11 +66,17 @@ type Config struct {
 	// stashSet records that the file set stash.url or stash.api_key, which
 	// Stash.URL alone cannot show because it is defaulted.
 	stashSet bool
+	// coveSet is stashSet for cove.url and cove.api_token.
+	coveSet bool
 }
 
 // StashSetInFile reports whether the config file itself sets stash.url or
 // stash.api_key, as opposed to Stash.URL holding the built-in default.
 func (c *Config) StashSetInFile() bool { return c != nil && c.stashSet }
+
+// CoveSetInFile reports whether the config file itself sets cove.url or
+// cove.api_token.
+func (c *Config) CoveSetInFile() bool { return c != nil && c.coveSet }
 
 // MCPConfig holds the settings of the MCP server.
 type MCPConfig struct {
@@ -110,6 +117,16 @@ type StashConfig struct {
 	ResolutionTags bool   `yaml:"resolution_tags"`
 }
 
+// CoveConfig configures `fss cove`. RemoteTag marks videos already linked to a
+// metadata server (Cove's remote ids) that an import changed anyway.
+type CoveConfig struct {
+	URL            string `yaml:"url"`
+	APIToken       string `yaml:"api_token"`
+	Tag            string `yaml:"tag"`
+	RemoteTag      string `yaml:"remote_tag"`
+	ResolutionTags bool   `yaml:"resolution_tags"`
+}
+
 func defaults() *Config {
 	return &Config{
 		Workers: 0,
@@ -120,6 +137,12 @@ func defaults() *Config {
 			URL:            "http://localhost:9999",
 			Tag:            "fss_import",
 			StashboxTag:    "fss_stashbox_override",
+			ResolutionTags: true,
+		},
+		Cove: CoveConfig{
+			URL:            "http://localhost:5073",
+			Tag:            "fss_import",
+			RemoteTag:      "fss_remote_override",
 			ResolutionTags: true,
 		},
 	}
@@ -290,9 +313,14 @@ func decode(raw []byte, path string, warn bool) (*Config, error) {
 			URL    *string `yaml:"url"`
 			APIKey *string `yaml:"api_key"`
 		} `yaml:"stash"`
+		Cove struct {
+			URL      *string `yaml:"url"`
+			APIToken *string `yaml:"api_token"`
+		} `yaml:"cove"`
 	}
 	if yaml.Unmarshal(raw, &probe) == nil {
 		cfg.stashSet = probe.Stash.URL != nil || probe.Stash.APIKey != nil
+		cfg.coveSet = probe.Cove.URL != nil || probe.Cove.APIToken != nil
 	}
 	if warn {
 		warnUnknownConfigKeys(raw, path)

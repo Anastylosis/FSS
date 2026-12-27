@@ -85,6 +85,8 @@ func newStashTarget(c *stash.Client, base string) stashTarget {
 
 func (stashTarget) Label() string { return "Stash" }
 
+func (stashTarget) Noun() string { return "scenes" }
+
 func (t stashTarget) SceneURL(id string) string { return t.base + "/scenes/" + id }
 
 func (t stashTarget) Ping(ctx context.Context) error { return t.c.Ping(ctx) }

@@ -1,3 +1,5 @@
+github.com/Anastylosis/cove-go v0.1.0 h1:g4jm28txYc0xof4dNoFYGWcVJjviNawpNDd7prLXkwM=
+github.com/Anastylosis/cove-go v0.1.0/go.mod h1:Jna2jOmfJDF1NJXIdYmcfjUMDDy2vvPzpwSQQPjbBnk=
 github.com/Anastylosis/stash-go v0.11.0 h1:eJDWyvOsySg9WdSapl9b8nmpQN2CsyIKv+hGBWFrDwo=
 github.com/Anastylosis/stash-go v0.11.0/go.mod h1:tRUVKaZav6YB9IakMH34N9/F7Dzks1KW80d4d793k64=
 github.com/adrg/xdg v0.5.3 h1:xRnxJXne7+oWDatRhR1JLnvuccuIeCoBu2rtuLqQB78=

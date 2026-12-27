@@ -1,6 +1,10 @@
 package cmd
 
-import "context"
+import (
+	"context"
+	"errors"
+	"strings"
+)
 
 // targetScene is the view of a scene the import and revert logic reads,
 // independent of the server it came from.
@@ -17,6 +21,9 @@ type targetScene struct {
 	Files      []targetFile
 	// HasExternalID is true when the scene is linked to a stash-box.
 	HasExternalID bool
+	// HasCover is true when the server holds an uploaded cover that a new
+	// upload would destroy. Stash keeps no such distinction and leaves it false.
+	HasCover bool
 }
 
 type targetEntity struct {
@@ -77,6 +84,8 @@ type sceneFilter struct {
 // pushTarget is a server fss pushes scene metadata into.
 type pushTarget interface {
 	Label() string
+	// Noun is what the server calls a scene, plural: "scenes", "videos".
+	Noun() string
 	SceneURL(id string) string
 	Ping(ctx context.Context) error
 	// DefiniteRefusal is true when the server answered and said no, so the
@@ -101,6 +110,8 @@ type pushTarget interface {
 	FindTagByAlias(ctx context.Context, alias string) (string, bool, error)
 	FindPerformer(ctx context.Context, name string) (string, bool, error)
 	FindStudio(ctx context.Context, name string) (string, bool, error)
+	// Create* may return an existing entity's id with errEntityExists when the
+	// name was taken by the time it was created; that entity is not the run's.
 	CreateTag(ctx context.Context, name string) (string, error)
 	CreatePerformer(ctx context.Context, name string) (string, error)
 	CreateStudio(ctx context.Context, name string) (string, error)
@@ -118,3 +129,24 @@ type unknownFilterNameError struct{ err error }
 
 func (e *unknownFilterNameError) Error() string { return e.err.Error() }
 func (e *unknownFilterNameError) Unwrap() error { return e.err }
+
+// errEntityExists comes back from a Create* call, with the id, when someone
+// else created the entity first.
+var errEntityExists = errors.New("created meanwhile by someone else")
+
+// coverPendingError is an UpdateScene failure in the scalar update when a
+// cover was to follow: the cover was not uploaded, whatever the update did.
+type coverPendingError struct{ err error }
+
+func (e *coverPendingError) Error() string { return e.err.Error() }
+func (e *coverPendingError) Unwrap() error { return e.err }
+
+// coverUploadError is an UpdateScene failure confined to the cover: the
+// scalar fields were written.
+type coverUploadError struct{ err error }
+
+func (e *coverUploadError) Error() string { return e.err.Error() }
+func (e *coverUploadError) Unwrap() error { return e.err }
+
+// singular is a target's Noun for one: "scene", "video".
+func singular(t pushTarget) string { return strings.TrimSuffix(t.Noun(), "s") }

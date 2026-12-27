@@ -41,10 +41,16 @@ func stashURL(cmd *cobra.Command) string {
 var remoteStashOnce sync.Once
 
 func warnIfRemoteStash(rawURL string) {
+	warnIfRemote(&remoteStashOnce, "stash", "API key", rawURL)
+}
+
+// warnIfRemote warns, once per once, that the credential is about to be sent
+// to a non-local address.
+func warnIfRemote(once *sync.Once, kind, secret, rawURL string) {
 	if rawURL == "" {
 		return
 	}
-	remoteStashOnce.Do(func() {
+	once.Do(func() {
 		u, err := url.Parse(rawURL)
 		if err != nil {
 			return
@@ -55,7 +61,7 @@ func warnIfRemoteStash(rawURL string) {
 		}
 		if ip := net.ParseIP(host); ip != nil {
 			if !isLocalOrPrivate(ip) {
-				fmt.Fprintf(os.Stderr, "[warn] stash URL %q points to a non-local address; API key will be sent there\n", rawURL)
+				fmt.Fprintf(os.Stderr, "[warn] %s URL %q points to a non-local address; %s will be sent there\n", kind, rawURL, secret)
 			}
 			return
 		}
@@ -65,7 +71,7 @@ func warnIfRemoteStash(rawURL string) {
 		}
 		for _, ip := range ips {
 			if !isLocalOrPrivate(ip) {
-				fmt.Fprintf(os.Stderr, "[warn] stash URL %q resolves to non-local IP %s; API key will be sent there\n", rawURL, ip)
+				fmt.Fprintf(os.Stderr, "[warn] %s URL %q resolves to non-local IP %s; %s will be sent there\n", kind, rawURL, ip, secret)
 				return
 			}
 		}

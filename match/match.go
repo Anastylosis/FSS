@@ -372,13 +372,19 @@ func LoadJSONFilesReport(paths []string) ([]models.Scene, []SkippedFile, error) 
 	return all, skipped, nil
 }
 
-const changelogName = "fss-stashbox-changelog"
+// changelogNames are the stash- and cove-import changelogs.
+var changelogNames = []string{"fss-stashbox-changelog", "fss-cove-changelog"}
 
-// isChangelogFile matches the stash-import changelog and its corrupt backups,
-// which live in out_dir beside the studio files but are not studio files.
+// isChangelogFile matches an import changelog and its corrupt backups, which
+// live in out_dir beside the studio files but are not studio files.
 func isChangelogFile(name string) bool {
 	name = strings.ToLower(name)
-	return name == changelogName+".json" || strings.HasPrefix(name, changelogName+".corrupt-")
+	for _, n := range changelogNames {
+		if name == n+".json" || strings.HasPrefix(name, n+".corrupt-") {
+			return true
+		}
+	}
+	return false
 }
 
 // LoadJSONDir reads all *.json files in a directory, except the stash-import

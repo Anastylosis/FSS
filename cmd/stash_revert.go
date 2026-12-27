@@ -102,7 +102,7 @@ func revertOnTarget(ctx context.Context, target pushTarget, path string, entries
 	for _, sceneID := range sceneIDs {
 		matches := entriesForScene(entries, sceneID)
 		if len(matches) == 0 {
-			fmt.Fprintf(os.Stderr, "warning: no changelog entries for scene %s\n", sceneID)
+			fmt.Fprintf(os.Stderr, "warning: no changelog entries for %s %s\n", singular(target), sceneID)
 			continue
 		}
 		ordered := revertOrder(matches, all)
@@ -135,26 +135,27 @@ func revertOnTarget(ctx context.Context, target pushTarget, path string, entries
 func revertScene(ctx context.Context, target pushTarget, lookup *entityLookup, clPath, sceneID string,
 	ordered []changelogEntry, allowed map[string]bool, apply, force bool,
 ) (applied, failed, matched int, err error) {
+	one := singular(target)
 	current, found, err := target.GetScene(ctx, sceneID)
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("fetching scene %s: %w", sceneID, err)
 	}
 	if !found {
-		fmt.Fprintf(os.Stderr, "warning: scene %s not found in %s, skipping\n", sceneID, target.Label())
+		fmt.Fprintf(os.Stderr, "warning: %s %s not found in %s, skipping\n", one, sceneID, target.Label())
 		return 0, 0, 0, nil
 	}
 
 	// revertOrder applies the entries newest-first. Each entry is computed
 	// against the current (possibly already partially reverted) state.
 	for i, entry := range ordered {
-		fmt.Printf("scene %s (%s) [entry %s]:\n", sceneID, entry.Filename, entry.Timestamp.Format("2006-01-02T15:04:05Z"))
+		fmt.Printf("%s %s (%s) [entry %s]:\n", one, sceneID, entry.Filename, entry.Timestamp.Format("2006-01-02T15:04:05Z"))
 		if entry.RevertedAt != nil {
 			fmt.Printf("  already reverted at %s, skipping\n", entry.RevertedAt.Format("2006-01-02T15:04:05Z"))
 			continue
 		}
 		if !force && !filenameMatches(entry.Filename, current) {
-			fmt.Printf("  skipped: the changelog recorded %q but scene %s now has %s (pass --force to revert anyway)\n",
-				entry.Filename, sceneID, quoteList(sceneBasenames(current)))
+			fmt.Printf("  skipped: the changelog recorded %q but %s %s now has %s (pass --force to revert anyway)\n",
+				entry.Filename, one, sceneID, quoteList(sceneBasenames(current)))
 			failed++
 			continue
 		}
@@ -189,7 +190,7 @@ func revertScene(ctx context.Context, target pushTarget, lookup *entityLookup, c
 			// Later entries compose on top of this one, so reverting them
 			// against stale state would undo the wrong thing. Other scenes are
 			// independent.
-			fmt.Fprintf(os.Stderr, "error reverting scene %s: %v\n", sceneID, err)
+			fmt.Fprintf(os.Stderr, "error reverting %s %s: %v\n", one, sceneID, err)
 			failed++
 			break
 		}
@@ -199,14 +200,14 @@ func revertScene(ctx context.Context, target pushTarget, lookup *entityLookup, c
 			failed++
 		} else if allowed == nil {
 			if err := markReverted(clPath, entry); err != nil {
-				fmt.Fprintf(os.Stderr, "warning: scene %s was reverted but the changelog entry could not be marked: %v (a second revert would apply it again)\n", sceneID, err)
+				fmt.Fprintf(os.Stderr, "warning: %s %s was reverted but the changelog entry could not be marked: %v (a second revert would apply it again)\n", one, sceneID, err)
 			}
 		}
 
 		refreshed, ok, err := target.GetScene(ctx, sceneID)
 		if err != nil || !ok {
 			if i < len(ordered)-1 {
-				fmt.Fprintf(os.Stderr, "error: re-fetching scene %s after reverting: %v — not reverting its older entries against stale state\n", sceneID, err)
+				fmt.Fprintf(os.Stderr, "error: re-fetching %s %s after reverting: %v — not reverting its older entries against stale state\n", one, sceneID, err)
 				failed++
 			}
 			break
@@ -308,17 +309,29 @@ func markReverted(path string, e changelogEntry) error {
 	return writeFileAtomic(path, out, 0o600)
 }
 
+// sceneKey is the entry's scene id, under whichever key its file uses.
+func (e changelogEntry) sceneKey() string {
+	if e.StashSceneID != "" {
+		return e.StashSceneID
+	}
+	return e.CoveVideoID
+}
+
 func rawIsEntry(raw json.RawMessage, e changelogEntry) bool {
 	var got changelogEntry
 	if json.Unmarshal(raw, &got) != nil {
 		return false
 	}
-	return got.StashSceneID == e.StashSceneID && got.Timestamp.Equal(e.Timestamp) && got.Filename == e.Filename
+	return got.sceneKey() == e.sceneKey() && got.Timestamp.Equal(e.Timestamp) && got.Filename == e.Filename
 }
 
 // parseRevertFields validates the --fields list against the revertable set.
 // Returns nil to mean "all revertable fields".
 func parseRevertFields(fields []string) (map[string]bool, error) {
+	return parseRevertFieldsIn(fields, revertableFields)
+}
+
+func parseRevertFieldsIn(fields []string, revertableFields map[string]bool) (map[string]bool, error) {
 	if len(fields) == 0 {
 		return nil, nil
 	}
@@ -358,6 +371,7 @@ func loadChangelog(path string) ([]changelogEntry, error) {
 	}
 	for i := range entries {
 		entries[i].index = i
+		entries[i].StashSceneID = entries[i].sceneKey()
 	}
 	return entries, nil
 }
@@ -504,7 +518,21 @@ func computeRevert(entry changelogEntry, current targetScene, allowed map[string
 			plan = append(plan, "organized: true → false")
 
 		case "details":
-			skipped = append(skipped, "details: only a 60-char preview was recorded; can't restore original")
+			if diff.FromFull == nil {
+				skipped = append(skipped, "details: only a 60-char preview was recorded; can't restore original")
+				continue
+			}
+			if !allow(field) {
+				continue
+			}
+			from := *diff.FromFull
+			if from == "" {
+				in.clearFields = append(in.clearFields, "details")
+				plan = append(plan, fmt.Sprintf("details: %q → (empty)", truncate(current.Details, 60)))
+				continue
+			}
+			in.scene.Details = &from
+			plan = append(plan, fmt.Sprintf("details: %q → %q", truncate(current.Details, 60), truncate(from, 60)))
 
 		case "cover":
 			skipped = append(skipped, "cover: original URL was never recorded; can't restore")
@@ -691,7 +719,7 @@ func applyRevert(ctx context.Context, l *entityLookup, in revertInput, current t
 }
 
 func sceneUpdateHasChanges(u sceneUpdate) bool {
-	return u.Title != nil || u.Date != nil || u.StudioID != nil || u.Organized != nil
+	return u.Title != nil || u.Details != nil || u.Date != nil || u.StudioID != nil || u.Organized != nil
 }
 
 func lookupIDs(names []string, find func(string) (string, bool, error)) ([]string, error) {

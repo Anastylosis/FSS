@@ -15,6 +15,7 @@ type importResultJSON struct {
 	WouldCreate   *importWouldCreateJSON `json:"wouldCreate,omitempty"`
 	Failures      []importFailureJSON    `json:"failures"`
 	ChangelogPath string                 `json:"changelogPath,omitempty"`
+	CoverKept     int                    `json:"-"` // Cove JSON only
 }
 
 type importStatsJSON struct {
@@ -36,6 +37,7 @@ type importSceneJSON struct {
 	Candidates   int                        `json:"candidates,omitempty"`
 	Changes      map[string]importFieldJSON `json:"changes,omitempty"`
 	Conflicts    []importConflictJSON       `json:"conflicts,omitempty"`
+	CoverKept    bool                       `json:"-"` // Cove JSON only
 }
 
 type importFieldJSON struct {
@@ -107,8 +109,9 @@ func (r *importRun) result() *importResultJSON {
 			Skipped: r.stats.skipped, Ambiguous: r.stats.ambiguous, UpToDate: r.stats.upToDate,
 			Partial: r.stats.partial, Failed: r.stats.failed,
 		},
-		Scenes:   r.records,
-		Failures: make([]importFailureJSON, 0, len(r.failures)),
+		Scenes:    r.records,
+		CoverKept: r.stats.coverKept,
+		Failures:  make([]importFailureJSON, 0, len(r.failures)),
 	}
 	if res.Scenes == nil {
 		res.Scenes = []importSceneJSON{}
