@@ -534,11 +534,20 @@ func (rs *restorer) trashedScenes(key store.StudioKey, e trashStudio) ([]models.
 // restoreFiles restores a studio into the flat store: its files, then its
 // runs and acknowledgement. restoring.log marks the studio first, so a restore
 // killed part-way is redone by the next one; leftover decides whether a redo
-// is safe. A failure removes only the files this restore created.
+// is safe. The in-flight mark is set before the files, so a kill after them
+// cannot lose it. A failure removes only the files this restore created.
 func (rs *restorer) restoreFiles(key store.StudioKey, e trashStudio) (restoreOutcome, error) {
 	var out restoreOutcome
 	if err := markRestoring(rs.dir, e.URL, forgetNow()); err != nil {
 		return out, fmt.Errorf("recording the restore in the trash folder: %w", err)
+	}
+	// A mark made since the forget is cleared; the trashed one is put back.
+	if err := rs.flat.ClearInFlight(key); err != nil {
+		out.warning = fmt.Sprintf("restored, but its in-flight mark could not be cleared: %v", err)
+	} else if e.InFlight != nil {
+		if _, err := rs.flat.MarkInFlight(key, *e.InFlight); err != nil {
+			out.warning = fmt.Sprintf("restored, but its in-flight mark could not be set again: %v", err)
+		}
 	}
 	created, kept, err := rs.putBackFiles(e)
 	if err == nil {
@@ -548,9 +557,11 @@ func (rs *restorer) restoreFiles(key store.StudioKey, e trashStudio) (restoreOut
 		}
 	}
 	if err != nil {
-		// With no file of the studio left, it is absent again and the mark can
-		// go; files a killed restore wrote stay, and so does the mark.
+		// With no file of the studio left, it is absent again: the restore
+		// mark and the in-flight mark go. Files a killed restore wrote stay,
+		// and so do both marks.
 		if rs.undo(created) == nil && !kept {
+			_ = rs.flat.ClearInFlight(key)
 			_ = markRestored(rs.dir, e.URL)
 		}
 		if errors.Is(err, errFilePresent) {
@@ -559,14 +570,6 @@ func (rs *restorer) restoreFiles(key store.StudioKey, e trashStudio) (restoreOut
 		return restoreOutcome{}, err
 	}
 	rs.restoreAck(key, e)
-	// A mark made since the forget is cleared; the trashed one is put back.
-	if err := rs.flat.ClearInFlight(key); err != nil {
-		out.warning = fmt.Sprintf("restored, but its in-flight mark could not be cleared: %v", err)
-	} else if e.InFlight != nil {
-		if _, err := rs.flat.MarkInFlight(key, *e.InFlight); err != nil {
-			out.warning = fmt.Sprintf("restored, but its in-flight mark could not be set again: %v", err)
-		}
-	}
 	out.scenes = e.Scenes
 	if err := markRestored(rs.dir, e.URL); err != nil {
 		out.warning = fmt.Sprintf("restored, but %s could not be updated: %v", trashRestoringName, err)

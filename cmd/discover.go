@@ -52,7 +52,7 @@ func init() {
 	f.Bool("count", false, "print only the number of creators")
 	f.Bool("due", false, "only the creators a marketplace scrape would scrape now, in its order (reads the database)")
 	f.String("stale", "", "with --due, the window within which a creator counts as up to date, e.g. 12h, 7d, 2w (default 30d)")
-	f.Bool("no-refresh-shortcut", false, "with --due, keep the creators past the window that the site's video sitemap shows as unchanged (YourVids)")
+	f.Bool("refresh-shortcut", false, "with --due, leave out the creators past the window that the site's video sitemap shows as unchanged (YourVids)")
 	f.String("db", "", "path to SQLite database for --due (no value = the configured db, or the default location)")
 	f.Lookup("db").NoOptDefVal = "default"
 	f.Int("delay", 0, "milliseconds between requests while listing (default from config)")
@@ -64,7 +64,7 @@ type discoverOpts struct {
 	url        string
 	count, due bool
 	stale      string
-	noShortcut bool
+	shortcut   bool
 	db         *string
 	delayMS    *int
 	siteDelays []string
@@ -112,7 +112,7 @@ func discoverOptsFrom(cmd *cobra.Command, args []string) discoverOpts {
 	o.count, _ = f.GetBool("count")
 	o.due, _ = f.GetBool("due")
 	o.stale, _ = f.GetString("stale")
-	o.noShortcut, _ = f.GetBool("no-refresh-shortcut")
+	o.shortcut, _ = f.GetBool("refresh-shortcut")
 	o.db = sourceOptsFrom(cmd).db
 	if f.Changed("delay") {
 		d, _ := f.GetInt("delay")
@@ -147,13 +147,13 @@ func discoverCore(ctx context.Context, c *config.Config, o discoverOpts) (discov
 	if o.stale != "" && !needDB {
 		return res, withCode(codeInvalidArgs, errors.New("--stale applies to --due"))
 	}
-	if o.noShortcut && !needDB {
-		return res, withCode(codeInvalidArgs, errors.New("--no-refresh-shortcut applies to --due"))
+	if o.shortcut && !needDB {
+		return res, withCode(codeInvalidArgs, errors.New("--refresh-shortcut applies to --due"))
 	}
 	if needDB && o.db != nil && *o.db == "" {
 		return res, withCode(codeInvalidArgs, errors.New(`--db="" names no database; a marketplace's due creators are read from one`))
 	}
-	m := &marketplace{root: root, dir: dir, window: defaultMarketWindow, progress: o.progress, noShortcut: o.noShortcut}
+	m := &marketplace{root: root, dir: dir, window: defaultMarketWindow, progress: o.progress, shortcut: o.shortcut}
 	if o.stale != "" {
 		if m.window, err = parseStaleDuration(o.stale); err != nil {
 			return res, withCode(codeInvalidArgs, err)

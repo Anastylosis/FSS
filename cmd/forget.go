@@ -585,8 +585,10 @@ func (s *forgetSession) orphanMarks(res *forgetResult) ([]int, error) {
 // clearMarks clears the marks of the studios at idx under each studio's lock.
 // A studio stored again since the preview keeps its mark: the scrape that
 // stored it may be the cut-off one, and without the mark its next run would
-// stop early at the stored scenes.
+// stop early at the stored scenes. It is not_removed, so the run fails once
+// every other mark is cleared.
 func (s *forgetSession) clearMarks(ctx context.Context, res *forgetResult, idx []int) error {
+	var kept error
 	for _, i := range idx {
 		st := &res.Studios[i]
 		key := store.KeyFor(st.URL)
@@ -614,11 +616,14 @@ func (s *forgetSession) clearMarks(ctx context.Context, res *forgetResult, idx [
 		}
 		if present {
 			st.Status, st.Error = forgetNotRemoved, "stored again since the preview; its interrupted-scrape mark was kept"
+			if kept == nil {
+				kept = fmt.Errorf("%s was stored again since the preview, so it was not forgotten and its interrupted-scrape mark was kept", st.URL)
+			}
 			continue
 		}
 		st.Status = forgetMarkCleared
 	}
-	return nil
+	return kept
 }
 
 func (s *forgetSession) close() {

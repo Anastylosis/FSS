@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/creatoractivity"
 	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -31,6 +32,8 @@ type actSource struct {
 	undated  []string
 	entries  int
 	unattr   int
+	recent   int // dated within the ceiling; default every creator listed
+	recentUn int // of those, naming no creator
 	requests int
 	err      error
 	cancelAt bool // cancel the run during the read
@@ -45,31 +48,34 @@ func init() { scraper.Register(mdActSc) }
 
 func (d *mdActDir) ID() string { return "mktact" }
 
-func (d *mdActDir) ListCreatorActivity(ctx context.Context, _ scraper.DirectoryOpts) (scraper.CreatorActivity, error) {
+func (d *mdActDir) ListCreatorActivity(ctx context.Context, _ creatoractivity.Opts) (creatoractivity.Activity, int, error) {
 	s, src := d.cur.Load(), d.src.Load()
 	src.mu.Lock()
 	src.reads++
 	src.mu.Unlock()
-	act := scraper.CreatorActivity{Newest: map[string]time.Time{}, Entries: src.entries, Unattributed: src.unattr}
+	none := creatoractivity.Activity{}
+	n := 0
 	for i := 0; i < src.requests; i++ {
 		if !s.pace(ctx) {
-			return act, ctx.Err()
+			return none, n, ctx.Err()
 		}
 		if err := get(s.root() + "/videos"); err != nil {
-			return act, err
+			return none, n, err
 		}
-		act.Requests++
+		n++
 	}
 	if src.cancelAt {
 		s.mu.Lock()
 		cancel := s.cancel
 		s.mu.Unlock()
 		cancel()
-		return act, ctx.Err()
+		return none, n, ctx.Err()
 	}
 	if src.err != nil {
-		return act, src.err
+		return none, n, src.err
 	}
+	act := creatoractivity.Activity{Newest: map[string]time.Time{}, Entries: src.entries, Unattributed: src.unattr,
+		Recent: src.recent, RecentUnattributed: src.recentUn}
 	now := time.Now().UTC()
 	for slug, age := range src.newest {
 		act.Newest[s.root()+"/c/"+slug] = now.Add(-age)
@@ -80,7 +86,10 @@ func (d *mdActDir) ListCreatorActivity(ctx context.Context, _ scraper.DirectoryO
 	if act.Entries == 0 {
 		act.Entries = len(src.newest) + len(src.undated)
 	}
-	return act, nil
+	if act.Recent == 0 {
+		act.Recent = len(src.newest)
+	}
+	return act, n, nil
 }
 
 func (src *actSource) readCount() int {
@@ -139,13 +148,13 @@ func stampCreators(t *testing.T, s *mdSite, ages map[string]time.Duration, marke
 	return db
 }
 
-func dueOf(t *testing.T, s *mdSite, db string, noShortcut bool) (dueQueue, []string, error) {
+func dueOf(t *testing.T, s *mdSite, db string, shortcut bool) (dueQueue, []string, error) {
 	t.Helper()
 	d, err := scraper.DirectoryForURL(s.root())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &marketplace{root: s.root(), dir: d, dbPath: db, window: defaultMarketWindow, noShortcut: noShortcut}
+	m := &marketplace{root: s.root(), dir: d, dbPath: db, window: defaultMarketWindow, shortcut: shortcut}
 	m.resolveDelay(false, siteSettings{})
 	var ts []scrapeTarget
 	for _, c := range s.creators {
@@ -204,7 +213,7 @@ func ruleSource() *actSource {
 func TestRefreshShortcutRule(t *testing.T) {
 	src := ruleSource()
 	s, db := ruleSite(t, src)
-	dq, due, err := dueOf(t, s, db, false)
+	dq, due, err := dueOf(t, s, db, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,10 +232,10 @@ func TestRefreshShortcutRule(t *testing.T) {
 		t.Errorf("unchanged + up to date + due = %d, want %d", got, len(ruleCreators))
 	}
 
-	// The flag: no read, every past-window creator due.
-	dq, due, err = dueOf(t, s, db, true)
+	// Without the flag: no read, every past-window creator due.
+	dq, due, err = dueOf(t, s, db, false)
 	if err != nil || dq.shortcut != nil || dq.unchanged != 0 || len(due) != 9 || src.readCount() != 1 {
-		t.Errorf("--no-refresh-shortcut: %+v, due %v, reads %d, %v", dq.shortcut, due, src.readCount(), err)
+		t.Errorf("without --refresh-shortcut: %+v, due %v, reads %d, %v", dq.shortcut, due, src.readCount(), err)
 	}
 }
 
@@ -243,6 +252,7 @@ func TestRefreshShortcutFallsBack(t *testing.T) {
 			a.newest = map[string]time.Duration{"new": day, "idle": 60 * day}
 		}},
 		{"too many unattributed", shortcutImplausible, func(a *actSource) { a.entries, a.unattr = 100, 11 }},
+		{"recent entries name no creator", shortcutUnattributed, func(a *actSource) { a.recent, a.recentUn = 1000, 11 }},
 		{"stale", shortcutStale, func(a *actSource) {
 			for k := range a.newest {
 				a.newest[k] += 4 * day
@@ -259,7 +269,7 @@ func TestRefreshShortcutFallsBack(t *testing.T) {
 			src := ruleSource()
 			tc.set(src)
 			s, db := ruleSite(t, src)
-			dq, due, err := dueOf(t, s, db, false)
+			dq, due, err := dueOf(t, s, db, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -278,7 +288,7 @@ func TestRefreshShortcutReadsOnlyWhenItCouldSkip(t *testing.T) {
 	src := ruleSource()
 	s := useActMarketplace(t, src, "new", "fresh", "marked", "ceiling")
 	db := stampCreators(t, s, map[string]time.Duration{"fresh": time.Hour, "marked": 40 * day, "ceiling": 100 * day}, "marked")
-	dq, due, err := dueOf(t, s, db, false)
+	dq, due, err := dueOf(t, s, db, true)
 	if err != nil || dq.shortcut != nil || len(due) != 3 {
 		t.Fatalf("%+v, due %v: %v", dq.shortcut, due, err)
 	}
@@ -286,7 +296,7 @@ func TestRefreshShortcutReadsOnlyWhenItCouldSkip(t *testing.T) {
 		t.Errorf("read %d times, %d requests", src.readCount(), s.count("/videos"))
 	}
 	// No database: everyone is due and nothing is read.
-	if _, _, err := dueOf(t, s, filepath.Join(t.TempDir(), "none.db"), false); err != nil || src.readCount() != 0 {
+	if _, _, err := dueOf(t, s, filepath.Join(t.TempDir(), "none.db"), true); err != nil || src.readCount() != 0 {
 		t.Errorf("no database: reads %d, %v", src.readCount(), err)
 	}
 }
@@ -295,7 +305,7 @@ func TestRefreshShortcutInterrupted(t *testing.T) {
 	src := ruleSource()
 	src.cancelAt = true
 	s, db := ruleSite(t, src)
-	if _, _, err := dueOf(t, s, db, false); exitCodeOf(err) != ExitInterrupted {
+	if _, _, err := dueOf(t, s, db, true); exitCodeOf(err) != ExitInterrupted {
 		t.Fatalf("exit %d: %v", exitCodeOf(err), err)
 	}
 }
@@ -308,7 +318,7 @@ func TestRefreshShortcutDiscoverAndScrapeAgree(t *testing.T) {
 	s, db := ruleSite(t, src)
 	s.suggested, s.paced = 5*time.Millisecond, true
 
-	out, _, err := discoverRun(t, s.root(), "--due", "--format", "json", "--db="+db)
+	out, _, err := discoverRun(t, s.root(), "--due", "--refresh-shortcut", "--format", "json", "--db="+db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,19 +337,19 @@ func TestRefreshShortcutDiscoverAndScrapeAgree(t *testing.T) {
 	}
 	listed := slugs(s, strings.Join(*d.Creators, "\n"))
 
-	_, errOut, err := discoverRun(t, s.root(), "--due", "--db="+db)
+	_, errOut, err := discoverRun(t, s.root(), "--due", "--refresh-shortcut", "--db="+db)
 	if err != nil || !strings.Contains(errOut, "7 of 10 creators due; 2 unchanged per the site's video sitemap (3 requests), not listed") {
 		t.Errorf("discover text stderr %q: %v", errOut, err)
 	}
-	if _, _, err := discoverRun(t, s.root(), "--no-refresh-shortcut"); err == nil || toJSONError(err).Code != codeInvalidArgs {
-		t.Errorf("--no-refresh-shortcut without --due: %v", err)
+	if _, _, err := discoverRun(t, s.root(), "--refresh-shortcut"); err == nil || toJSONError(err).Code != codeInvalidArgs {
+		t.Errorf("--refresh-shortcut without --due: %v", err)
 	}
 
 	s.mu.Lock()
 	s.pacers = nil
 	s.mu.Unlock()
 	dir := filepath.Dir(db)
-	r := mdRun(t, s, dir, true, "yes\n", func(o *scrapeOpts) { o.db = &db })
+	r := mdRun(t, s, dir, true, "yes\n", func(o *scrapeOpts) { o.db, o.shortcut = &db, true })
 	if r.err != nil {
 		t.Fatal(r.err)
 	}
@@ -357,7 +367,9 @@ func TestRefreshShortcutDiscoverAndScrapeAgree(t *testing.T) {
 	for _, want := range []string{
 		"creators found:   10 (7 to scrape, 1 already up to date, 2 unchanged)",
 		"refresh shortcut: the site's video sitemap (3 requests) lists no video newer than the last",
-		"scrape for 2 creators past the window; they are skipped. --no-refresh-shortcut visits them.",
+		"scrape for 2 creators past the window; they are skipped.",
+		"With --refresh-shortcut a creator whose new video the site lists without naming them",
+		"is not visited until its last scrape is 90 days old.",
 	} {
 		if !strings.Contains(r.stderr, want) {
 			t.Errorf("warning lacks %q:\n%s", want, r.stderr)
@@ -378,7 +390,7 @@ func TestRefreshShortcutWarningWhenNotUsed(t *testing.T) {
 	src := ruleSource()
 	src.err = errors.New("sitemap-videos-4.xml: unexpected EOF")
 	s, db := ruleSite(t, src)
-	r := mdRun(t, s, filepath.Dir(db), true, "yes\n", func(o *scrapeOpts) { o.db = &db })
+	r := mdRun(t, s, filepath.Dir(db), true, "yes\n", func(o *scrapeOpts) { o.db, o.shortcut = &db, true })
 	if r.err != nil {
 		t.Fatal(r.err)
 	}
@@ -398,7 +410,7 @@ func TestRefreshShortcutNothingToDo(t *testing.T) {
 	src := &actSource{newest: map[string]time.Duration{"a": 60 * day, "b": day}}
 	s := useActMarketplace(t, src, "a", "b")
 	db := stampCreators(t, s, map[string]time.Duration{"a": 40 * day, "b": time.Hour})
-	r := mdRun(t, s, filepath.Dir(db), true, "", func(o *scrapeOpts) { o.db = &db })
+	r := mdRun(t, s, filepath.Dir(db), true, "", func(o *scrapeOpts) { o.db, o.shortcut = &db, true })
 	if r.err != nil {
 		t.Fatal(r.err)
 	}
@@ -406,14 +418,51 @@ func TestRefreshShortcutNothingToDo(t *testing.T) {
 		strings.Contains(r.stderr, "Type yes") || s.sceneHits() != 0 {
 		t.Errorf("stderr:\n%s", r.stderr)
 	}
-	r = mdRun(t, s, filepath.Dir(db), true, "yes\n", func(o *scrapeOpts) { o.db, o.noShortcut = &db, true })
-	if r.err != nil || s.count("/c/a") != 1 || strings.Contains(r.stderr, "refresh shortcut") {
-		t.Errorf("--no-refresh-shortcut: %v, hits %v\n%s", r.err, s.hits, r.stderr)
+	r = mdRun(t, s, filepath.Dir(db), true, "yes\n", func(o *scrapeOpts) { o.db = &db })
+	if r.err != nil || s.count("/c/a") != 1 || strings.Contains(r.stderr, "refresh shortcut") || s.count("/videos") != 3 {
+		t.Errorf("without --refresh-shortcut: %v, hits %v\n%s", r.err, s.hits, r.stderr)
 	}
 }
 
-func TestNoRefreshShortcutNeedsAMarketplace(t *testing.T) {
-	_, err := marketplaceFor(scrapeOpts{noShortcut: true}, []scrapeTarget{{url: "https://example.com/a"}})
+// The shortcut is opt-in: without the flag the sitemap is never requested and
+// every creator past the window is due, on scrape and discover alike.
+func TestRefreshShortcutIsOptIn(t *testing.T) {
+	isolateConfig(t)
+	src := ruleSource()
+	s, db := ruleSite(t, src)
+	out, _, err := discoverRun(t, s.root(), "--due", "--format", "json", "--db="+db)
+	if err != nil || strings.Contains(out, "refreshShortcut") || strings.Contains(out, `"unchanged"`) {
+		t.Errorf("discover: %v\n%s", err, out)
+	}
+	r := mdRun(t, s, filepath.Dir(db), true, "yes\n", func(o *scrapeOpts) { o.db = &db })
+	if r.err != nil || r.sum.Marketplace.RefreshShortcut != nil || r.sum.Marketplace.Due != 9 || strings.Contains(r.stderr, "refresh shortcut") {
+		t.Errorf("scrape: %v, %+v\n%s", r.err, r.sum.Marketplace, r.stderr)
+	}
+	if src.readCount() != 0 || s.count("/videos") != 0 {
+		t.Errorf("read %d times, %d requests", src.readCount(), s.count("/videos"))
+	}
+}
+
+// One recent unattributed entry per hundred dated ones is the most the
+// shortcut accepts.
+func TestRefreshShortcutUnattributedBoundary(t *testing.T) {
+	src := ruleSource()
+	src.recent, src.recentUn = 1000, 10
+	s, db := ruleSite(t, src)
+	dq, _, err := dueOf(t, s, db, true)
+	if err != nil || dq.shortcut == nil || !dq.shortcut.Used {
+		t.Errorf("at 1%%: %+v, %v", dq.shortcut, err)
+	}
+	src.recentUn = 11
+	dq, _, err = dueOf(t, s, db, true)
+	if err != nil || dq.shortcut == nil || dq.shortcut.Used || dq.shortcut.Reason != shortcutUnattributed ||
+		dq.shortcut.Detail != "11 of the 1,000 entries dated within the last 90 days name no creator, more than 1%" {
+		t.Errorf("over 1%%: %+v, %v", dq.shortcut, err)
+	}
+}
+
+func TestRefreshShortcutNeedsAMarketplace(t *testing.T) {
+	_, err := marketplaceFor(scrapeOpts{shortcut: true}, []scrapeTarget{{url: "https://example.com/a"}})
 	if err == nil || toJSONError(err).Code != codeInvalidArgs {
 		t.Errorf("err = %v", err)
 	}
@@ -431,7 +480,7 @@ func TestGoldenDiscoverShortcut(t *testing.T) {
 		src := ruleSource()
 		src.err = tc.err
 		s, db := ruleSite(t, src)
-		out, _, err := discoverRun(t, s.root(), "--due", "--format", "json", "--db="+db)
+		out, _, err := discoverRun(t, s.root(), "--due", "--refresh-shortcut", "--format", "json", "--db="+db)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -439,12 +488,12 @@ func TestGoldenDiscoverShortcut(t *testing.T) {
 	}
 }
 
-// The help text names the flag on both commands.
-func TestNoRefreshShortcutFlagExists(t *testing.T) {
+// The help text names the flag on both commands; the old opt-out is gone.
+func TestRefreshShortcutFlagExists(t *testing.T) {
 	for _, c := range []string{"scrape", "discover"} {
 		cmd, _, err := rootCmd.Find([]string{c})
-		if err != nil || cmd.Flags().Lookup("no-refresh-shortcut") == nil {
-			t.Errorf("%s: no --no-refresh-shortcut (%v)", c, err)
+		if err != nil || cmd.Flags().Lookup("refresh-shortcut") == nil || cmd.Flags().Lookup("no-refresh-shortcut") != nil {
+			t.Errorf("%s: flags wrong (%v)", c, err)
 		}
 	}
 }
@@ -454,7 +503,7 @@ func TestGoldenScrapeMarketplaceShortcut(t *testing.T) {
 	s, db := ruleSite(t, ruleSource())
 	dir := filepath.Dir(db)
 	norm := func(x string) string { return reHostPort.ReplaceAllString(normalizeOut(x, dir), "<HOST>") }
-	args := []string{"scrape", s.root(), "--yes", "--limit", "1", "--delay", "2000", "--creators-dir", t.TempDir(), "--out-dir", dir, "--db=" + db}
+	args := []string{"scrape", s.root(), "--yes", "--refresh-shortcut", "--limit", "1", "--delay", "2000", "--creators-dir", t.TempDir(), "--out-dir", dir, "--db=" + db}
 	out, _, err := runMarketGolden(t, append(args, "--format", "json")...)
 	if err != nil {
 		t.Fatal(err)

@@ -349,11 +349,15 @@ process, before its first append, so a run over many targets rewrites it once
 rather than once per target; between trims a studio can briefly hold a few more
 than 50.
 
-**A marketplace run orders its queue by it.** Among the creators never
-scraped completely, those with a recorded run that was not `interrupted` come
-after those never tried, oldest attempt first (`SQLite.LastRunStarts`, one
-query over the latest run per studio), so a creator that always fails never
-holds the head of the queue. See [usage.md](usage.md#whole-marketplace-scrapes).
+**A marketplace run orders its queue by it.** Creators never scraped
+completely with a recorded run that was not `interrupted` come after those never
+tried and after the stale ones, oldest attempt first, and a creator cut off
+mid-scrape whose latest run (its repair) failed or came back partial goes last
+(`SQLite.LastRuns`, one query over each studio's latest run and latest
+non-interrupted run), so a creator that always fails never holds the head of
+the queue. The block breaker reads the same history: a creator whose previous
+non-interrupted run was `failed` or `partial` does not count towards it. See
+[usage.md](usage.md#whole-marketplace-scrapes).
 
 **A failed write never fails the scrape.** The record is a side effect: if it
 cannot be written, the run prints `warning: could not record the run in the

@@ -244,9 +244,10 @@ func TestRunLogLineFormat(t *testing.T) {
 	}
 }
 
-// LastRunStarts reads each studio's latest run that did not end with the
-// skipped status, in one query, keyed by stored studio URL.
-func TestSQLiteLastRunStarts(t *testing.T) {
+// LastRuns reads, in one query and keyed by stored studio URL, each studio's
+// latest run that did not end with the skipped status, and the status of its
+// latest run of any kind.
+func TestSQLiteLastRuns(t *testing.T) {
 	s := newTestDB(t)
 	at := func(m int) time.Time { return time.Date(2026, 12, 1, 0, m, 0, 0, time.UTC) }
 	for _, r := range []struct {
@@ -255,8 +256,8 @@ func TestSQLiteLastRunStarts(t *testing.T) {
 		status string
 	}{
 		{"https://a.example/s", 1, "failed"},
-		{"https://a.example/s", 5, "failed"},
-		{"https://b.example/s", 2, "failed"},
+		{"https://a.example/s", 5, "saved"},
+		{"https://b.example/s", 2, "partial"},
 		{"https://b.example/s", 9, "interrupted"},
 		{"https://c.example/s", 3, "interrupted"},
 	} {
@@ -266,11 +267,15 @@ func TestSQLiteLastRunStarts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := s.LastRunStarts("interrupted")
+	got, err := s.LastRuns("interrupted")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]time.Time{"https://a.example/s": at(5), "https://b.example/s": at(2)}
+	want := map[string]LastRun{
+		"https://a.example/s": {Started: at(5), Status: "saved", Latest: "saved"},
+		"https://b.example/s": {Started: at(2), Status: "partial", Latest: "interrupted"},
+		"https://c.example/s": {Latest: "interrupted"},
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

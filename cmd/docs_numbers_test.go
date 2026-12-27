@@ -69,6 +69,9 @@ func TestDocsNumbersMatchCode(t *testing.T) {
 		{"docs/usage.md", "fewer than **<N>%** of the listed creators", `fewer than \*\*(\d+)%\*\* of the listed`, func() int { return int(shortcutMinShare * 100) }},
 		{"docs/usage.md", "more than **<N>%** of its entries", `more than \*\*(\d+)%\*\* of its entries`, func() int { return int(shortcutMaxUnattributed * 100) }},
 		{"docs/usage.md", "more than **<N> days** old", `more than \*\*(\d+) days\*\* old`, func() int { return int(shortcutFreshWithin / (24 * time.Hour)) }},
+		{"docs/usage.md", "dated within the last <N> days, more than", `dated within the last (\d+) days, more than`, func() int { return int(shortcutCeiling / (24 * time.Hour)) }},
+		{"docs/usage.md", "more than **<N>%** name no creator", `more than \*\*(\d+)%\*\* name no creator`, func() int { return int(shortcutMaxRecentUnattributed * 100) }},
+		{"docs/json-output.md", "dated within the last <N> days name no creator", `dated within the last (\d+) days name no creator`, func() int { return int(shortcutCeiling / (24 * time.Hour)) }},
 		// Save guards.
 		{"docs/usage.md", "re-sees **less than <N>%**", `re-sees \*\*less than (\d+)%\*\*`, func() int { return int(coverageCollapseRatio * 100) }},
 		{"docs/usage.md", "| Fewer than <N> stored scenes |", `\| Fewer than (\d+) stored scenes \|`, func() int { return minStoredForCoverageCheck }},

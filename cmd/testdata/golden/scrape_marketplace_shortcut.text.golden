@@ -10,7 +10,9 @@ Reading the video sitemap of http://<HOST> to skip creators with nothing new ...
 [warn] http://<HOST> is the whole mktact marketplace, not one studio.
        creators found:   10 (6 to scrape, 2 already up to date, 2 unchanged); --limit 1 scrapes the first 1
        refresh shortcut: the site's video sitemap (3 requests) lists no video newer than the last
-                         scrape for 2 creators past the window; they are skipped. --no-refresh-shortcut visits them.
+                         scrape for 2 creators past the window; they are skipped.
+                         With --refresh-shortcut a creator whose new video the site lists without naming them
+                         is not visited until its last scrape is 90 days old.
        suggested delay:  2000 ms between requests (yours: 2000 ms, set with --delay; the run will use 2000 ms)
        estimated time:   at least 2s, realistically several times that
                          (a floor of one request per creator; more on some sites)

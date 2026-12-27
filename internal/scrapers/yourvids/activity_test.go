@@ -9,16 +9,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/creatoractivity"
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
-	"github.com/Anastylosis/FSS/scraper"
 )
 
-func readActivity(t *testing.T, s *Scraper) (scraper.CreatorActivity, error) {
+var _ creatoractivity.Lister = (*Scraper)(nil)
+
+// recentSince is the RecentSince the tests read with.
+var recentSince = utc("2026-11-15T00:00:00Z")
+
+func readActivity(t *testing.T, s *Scraper) (creatoractivity.Activity, int, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return s.ListCreatorActivity(ctx, scraper.DirectoryOpts{})
+	return s.ListCreatorActivity(ctx, creatoractivity.Opts{RecentSince: recentSince})
 }
 
 func utc(s string) time.Time {
@@ -35,7 +40,7 @@ func utc(s string) time.Time {
 // request not recorded, so the creator and boutique files are not read.
 func TestCreatorActivityFromLiveSitemaps(t *testing.T) {
 	rt := httpx.ReplayFixtures(t, "testdata/activity")
-	act, err := readActivity(t, New())
+	act, requests, err := readActivity(t, New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,8 +58,13 @@ func TestCreatorActivityFromLiveSitemaps(t *testing.T) {
 			t.Errorf("%s: newest %v, want %v", c, got, at)
 		}
 	}
-	if act.Requests != 4 || act.Entries != 8 || act.Unattributed != 1 || len(act.Undated) != 0 {
-		t.Errorf("requests %d, entries %d, unattributed %d, undated %v", act.Requests, act.Entries, act.Unattributed, act.Undated)
+	if requests != 4 || act.Entries != 8 || act.Unattributed != 1 || len(act.Undated) != 0 {
+		t.Errorf("requests %d, entries %d, unattributed %d, undated %v", requests, act.Entries, act.Unattributed, act.Undated)
+	}
+	// The bare entry has no publication date: its <lastmod> (2026-11-08) dates it.
+	act, _, err = New().ListCreatorActivity(context.Background(), creatoractivity.Opts{RecentSince: utc("2026-11-01T00:00:00Z")})
+	if err != nil || act.Recent != 5 || act.RecentUnattributed != 1 {
+		t.Errorf("recent %d, recent unattributed %d: %v", act.Recent, act.RecentUnattributed, err)
 	}
 	rt.AssertAllUsed()
 }
@@ -113,7 +123,7 @@ func TestCreatorActivityDates(t *testing.T) {
 		),
 		"/sitemap-videos-1.xml": videoFile(videoEntry("g2", "{base}/creators/gamma", "2026-12-02T10:00:00Z")),
 	})
-	act, err := readActivity(t, s)
+	act, requests, err := readActivity(t, s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,8 +133,14 @@ func TestCreatorActivityDates(t *testing.T) {
 	if want := []string{"https://yourvids.com/creators/beta", "https://yourvids.com/creators/gamma"}; !slices.Equal(act.Undated, want) {
 		t.Errorf("undated = %v, want %v", act.Undated, want)
 	}
-	if act.Entries != 9 || act.Unattributed != 3 || act.Requests != 3 {
-		t.Errorf("entries %d, unattributed %d, requests %d", act.Entries, act.Unattributed, act.Requests)
+	if act.Entries != 9 || act.Unattributed != 3 || requests != 3 {
+		t.Errorf("entries %d, unattributed %d, requests %d", act.Entries, act.Unattributed, requests)
+	}
+	// Dated after recentSince: a1, b1, d1, e1, g2 by publication date, and
+	// b2, c1 and bare by <lastmod>, having none readable; d1 (another host), e1
+	// and bare name no creator.
+	if act.Recent != 8 || act.RecentUnattributed != 3 {
+		t.Errorf("recent %d, recent unattributed %d", act.Recent, act.RecentUnattributed)
 	}
 }
 
@@ -146,8 +162,13 @@ func TestCreatorActivityIncomplete(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := activitySite(t, files)
-			if act, err := readActivity(t, s); err == nil {
+			act, requests, err := readActivity(t, s)
+			if err == nil {
 				t.Errorf("no error; got %+v", act)
+			}
+			// Only the request count is valid with an error.
+			if requests < 1 || act.Entries != 0 || act.Newest != nil {
+				t.Errorf("with the error: requests %d, activity %+v", requests, act)
 			}
 		})
 	}
@@ -156,7 +177,7 @@ func TestCreatorActivityIncomplete(t *testing.T) {
 			"/sitemap-creators.xml": `<urlset><url><loc>{base}/creators/cattie</loc></url></urlset>`})
 		s := New()
 		s.apiBase = srv.URL
-		if _, err := readActivity(t, s); err == nil || !strings.Contains(err.Error(), "no sitemap-videos file") {
+		if _, _, err := readActivity(t, s); err == nil || !strings.Contains(err.Error(), "no sitemap-videos file") {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -166,7 +187,7 @@ func TestCreatorActivityStopsOnCancel(t *testing.T) {
 	httpx.ReplayFixtures(t, "testdata/activity")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := New().ListCreatorActivity(ctx, scraper.DirectoryOpts{}); err != context.Canceled { //nolint:errorlint // returned as is
+	if _, _, err := New().ListCreatorActivity(ctx, creatoractivity.Opts{}); err != context.Canceled { //nolint:errorlint // returned as is
 		t.Errorf("err = %v", err)
 	}
 }
@@ -185,8 +206,8 @@ func TestCreatorActivityTakesOneSlotPerRequest(t *testing.T) {
 	defer ts.Close()
 	s := &Scraper{client: ts.Client(), apiBase: ts.URL}
 	testutil.AssertOneSlotPerRequest(t, 150*time.Millisecond, &hits, func(ctx context.Context) {
-		if act, err := s.ListCreatorActivity(ctx, scraper.DirectoryOpts{Delay: 150 * time.Millisecond}); err != nil || act.Requests != 3 {
-			t.Errorf("requests %d: %v", act.Requests, err)
+		if _, requests, err := s.ListCreatorActivity(ctx, creatoractivity.Opts{Delay: 150 * time.Millisecond}); err != nil || requests != 3 {
+			t.Errorf("requests %d: %v", requests, err)
 		}
 	})
 }

@@ -6,14 +6,16 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/creatoractivity"
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/output"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
-// The refresh shortcut: a creator past the window whose newest video in the
-// site's activity source (YourVids' video sitemap) predates its last scrape is
-// skipped as unchanged. See docs/usage.md § Whole-marketplace scrapes.
+// The refresh shortcut (opt-in, --refresh-shortcut): a creator past the window
+// whose newest video in the site's activity source (YourVids' video sitemap)
+// predates its last scrape is skipped as unchanged. See docs/usage.md §
+// Whole-marketplace scrapes.
 const (
 	// shortcutMargin: the newest video must predate the stamp by this much. It
 	// covers a video published while its creator was being scraped (the stamp
@@ -30,6 +32,10 @@ const (
 	shortcutMinShare = 0.8
 	// shortcutMaxUnattributed is the largest share of entries naming no creator.
 	shortcutMaxUnattributed = 0.1
+	// shortcutMaxRecentUnattributed is the largest share of the entries dated
+	// within the ceiling that may name no creator: each could be a skipped
+	// creator's new video.
+	shortcutMaxRecentUnattributed = 0.01
 )
 
 // Reasons the shortcut was not used, pinned in JSON.
@@ -37,10 +43,12 @@ const (
 	shortcutFailed      = "failed"
 	shortcutImplausible = "implausible"
 	shortcutStale       = "stale"
+	// shortcutUnattributed: too many recent videos name no creator.
+	shortcutUnattributed = "unattributed"
 )
 
 // refreshShortcut is the JSON account of a shortcut that was tried; absent
-// when it was not (no creator it could skip, the flag, a site without one).
+// when it was not (no flag, no creator it could skip, a site without one).
 type refreshShortcut struct {
 	Used     bool   `json:"used"`
 	Requests int    `json:"requests"`
@@ -70,9 +78,8 @@ func (m *marketplace) identityOf(u string) string {
 func (m *marketplace) shortcutCandidates(creators []scrapeTarget, q queueState, now time.Time) map[string]time.Time {
 	out := map[string]time.Time{}
 	for _, t := range creators {
-		key := output.CanonicalStudioURL(t.url)
-		when, ok := q.last[key]
-		if !ok || q.marked[key] {
+		when, ok, marked, _ := q.creator(t.url)
+		if !ok || marked {
 			continue
 		}
 		if age := now.Sub(when); age >= m.window && age < shortcutCeiling {
@@ -86,8 +93,8 @@ func (m *marketplace) shortcutCandidates(creators []scrapeTarget, q queueState, 
 // skipped, and returns the identities it clears. A source that failed or
 // looks wrong clears nobody; only an interrupt is an error.
 func (m *marketplace) unchangedCreators(ctx context.Context, creators []scrapeTarget, q queueState, now time.Time) (map[string]bool, *refreshShortcut, error) {
-	lister, ok := m.dir.(scraper.CreatorActivityLister)
-	if !ok || m.noShortcut {
+	lister, ok := m.dir.(creatoractivity.Lister)
+	if !ok || !m.shortcut {
 		return nil, nil, nil
 	}
 	cands := m.shortcutCandidates(creators, q, now)
@@ -97,11 +104,12 @@ func (m *marketplace) unchangedCreators(ctx context.Context, creators []scrapeTa
 	if m.progress != nil {
 		_, _ = fmt.Fprintf(m.progress, "Reading the video sitemap of %s to skip creators with nothing new ...\n", m.root)
 	}
-	act, err := lister.ListCreatorActivity(scraper.WithPacer(ctx, m.pacer), scraper.DirectoryOpts{Delay: m.delay})
+	act, requests, err := lister.ListCreatorActivity(scraper.WithPacer(ctx, m.pacer),
+		creatoractivity.Opts{Delay: m.delay, RecentSince: now.Add(-shortcutCeiling)})
 	if ctx.Err() != nil {
 		return nil, nil, &exitError{code: ExitInterrupted, err: errors.New("interrupted while reading the video sitemap; nothing was scraped")}
 	}
-	sc := &refreshShortcut{Requests: act.Requests}
+	sc := &refreshShortcut{Requests: requests}
 	if err != nil {
 		sc.Reason, sc.Detail = shortcutFailed, httpx.RedactError(err).Error()
 		return nil, sc, nil
@@ -145,6 +153,10 @@ func (m *marketplace) unchangedCreators(ctx context.Context, creators []scrapeTa
 		sc.Reason = shortcutStale
 		sc.Detail = fmt.Sprintf("its newest video is from %s, more than %s ago, so it is no longer being updated",
 			latest.Format("2006-01-02"), humanAge(shortcutFreshWithin))
+	case float64(act.RecentUnattributed) > shortcutMaxRecentUnattributed*float64(act.Recent):
+		sc.Reason = shortcutUnattributed
+		sc.Detail = fmt.Sprintf("%s of the %s entries dated within the last %d days name no creator, more than %d%%",
+			groupDigits(act.RecentUnattributed), groupDigits(act.Recent), int(shortcutCeiling/(24*time.Hour)), int(shortcutMaxRecentUnattributed*100))
 	}
 	if sc.Reason != "" {
 		return nil, sc, nil
@@ -169,8 +181,10 @@ func shortcutLine(sc *refreshShortcut, unchanged int) string {
 			"                         past the window; all of them are visited.\n", sc.Requests)
 	case sc.Used:
 		return fmt.Sprintf("       refresh shortcut: the site's video sitemap (%d requests) lists no video newer than the last\n"+
-			"                         scrape for %s past the window; they are skipped. --no-refresh-shortcut visits them.\n",
-			sc.Requests, groupDigits(unchanged)+" "+nounFor(unchanged, "creator"))
+			"                         scrape for %s past the window; they are skipped.\n"+
+			"                         With --refresh-shortcut a creator whose new video the site lists without naming them\n"+
+			"                         is not visited until its last scrape is %d days old.\n",
+			sc.Requests, groupDigits(unchanged)+" "+nounFor(unchanged, "creator"), int(shortcutCeiling/(24*time.Hour)))
 	}
 	return fmt.Sprintf("       refresh shortcut: not used (%s): %s;\n"+
 		"                         every creator past the window is due.\n", sc.Reason, sc.Detail)

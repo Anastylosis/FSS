@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/creatoractivity"
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -183,11 +184,11 @@ func TestDirectoryStudioIdentity(t *testing.T) {
 func TestCreatorActivityListers(t *testing.T) {
 	var got []string
 	for _, d := range directories(t) {
-		if _, ok := d.(scraper.CreatorActivityLister); ok {
+		if _, ok := d.(creatoractivity.Lister); ok {
 			got = append(got, d.ID())
 		}
 	}
 	if want := []string{"yourvids"}; strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("CreatorActivityLister implemented by %v, want %v", got, want)
+		t.Errorf("creatoractivity.Lister implemented by %v, want %v", got, want)
 	}
 }

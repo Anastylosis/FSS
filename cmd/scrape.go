@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -69,7 +70,7 @@ func init() {
 	scrapeCmd.Flags().String("targets-from", "", "also scrape the studio URLs listed in this file, one per line (blank lines and lines starting with # are ignored)")
 	scrapeCmd.Flags().Bool("yes", false, "answer yes to the question a marketplace's main page asks before scraping every creator on it (not implied by --force)")
 	scrapeCmd.Flags().Int("limit", 0, "with a marketplace's main page, scrape at most this many of the creators due")
-	scrapeCmd.Flags().Bool("no-refresh-shortcut", false, "with a marketplace's main page, visit every creator past the window even where the site's video sitemap lists nothing new (YourVids)")
+	scrapeCmd.Flags().Bool("refresh-shortcut", false, "with a marketplace's main page, skip creators past the window whose newest video in the site's video sitemap predates their last scrape (YourVids; see docs/usage.md)")
 	addFormatFlag(scrapeCmd)
 	scrapeCmd.Flags().Bool("progress", false, "with --format json, also stream start, total, progress and warning lines (see docs/json-output.md)")
 	scrapeCmd.Flags().Bool("cancel-on-stdin-eof", false, "stop the run as Ctrl-C does when stdin closes or reads a line \"stop\"; never prompts")
@@ -96,7 +97,7 @@ type scrapeOpts struct {
 	progress                               bool
 	yes                                    bool
 	limit                                  *int             // nil: --limit absent
-	noShortcut                             bool             // --no-refresh-shortcut
+	shortcut                               bool             // --refresh-shortcut
 	now                                    func() time.Time // progress rate limiter's clock; nil is time.Now
 	stderr                                 io.Writer
 	emit                                   func(typ string, ok bool, result any, je *jsonError)
@@ -147,7 +148,7 @@ func scrapeOptsFrom(cmd *cobra.Command, args []string) scrapeOpts {
 		n, _ := f.GetInt("limit")
 		o.limit = &n
 	}
-	o.noShortcut, _ = f.GetBool("no-refresh-shortcut")
+	o.shortcut, _ = f.GetBool("refresh-shortcut")
 	if on, _ := f.GetBool("cancel-on-stdin-eof"); on {
 		o.cancelIn = os.Stdin
 	}
@@ -440,8 +441,8 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 		pacers: map[string]*sitePacer{}}
 	if mk != nil {
 		// The listing used this pacer, so the first creator waits for it too.
-		run.pacers[mk.dir.ID()] = &sitePacer{p: mk.pacer, delay: mk.delay}
-		run.market = &marketRun{res: rep.sum.Marketplace}
+		run.pacers[paceKey(mk.root, mk.dir.ID())] = &sitePacer{p: mk.pacer, delay: mk.delay}
+		run.market = &marketRun{res: rep.sum.Marketplace, chronic: mk.chronic}
 	}
 	return run.all(ctx, st, targets, rep)
 }
@@ -555,8 +556,8 @@ type scrapeRun struct {
 	skipExport bool
 	market     *marketRun // nil unless the run came from a marketplace's main page
 	pos        string     // "[n / total] " before a marketplace target's header
-	// pacers holds each site's schedule across the run's targets; nil gives
-	// every target a fresh one.
+	// pacers holds each host's schedule across the run's targets (paceKey);
+	// nil gives every target a fresh one.
 	pacers map[string]*sitePacer
 }
 
@@ -566,19 +567,30 @@ type sitePacer struct {
 	delay time.Duration
 }
 
-// paceSite puts the run's pacer for a site on ctx, so a target's first request
-// waits for the previous target's last on that site; the run's first request
-// to each site goes at once. A target with another delay gets a pacer of its
+// paceKey names the schedule a target's requests share: its host, lower-cased
+// and without a leading www., since many scraper IDs can share one host.
+// fallback (the scraper ID) is used when the URL has no host.
+func paceKey(rawURL, fallback string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" {
+		return fallback
+	}
+	return strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+}
+
+// paceSite puts the run's pacer for a host on ctx, so a target's first request
+// waits for the previous target's last on that host; the run's first request
+// to each host goes at once. A target with another delay gets a pacer of its
 // own once the previous one's next slot has come.
-func (r scrapeRun) paceSite(ctx context.Context, siteID string, delay time.Duration) context.Context {
+func (r scrapeRun) paceSite(ctx context.Context, key string, delay time.Duration) context.Context {
 	if r.pacers == nil {
 		return ctx
 	}
-	sp := r.pacers[siteID]
+	sp := r.pacers[key]
 	switch {
 	case sp == nil:
 		sp = &sitePacer{p: scraper.NewPacer(delay), delay: delay}
-		r.pacers[siteID] = sp
+		r.pacers[key] = sp
 	case sp.delay != delay:
 		sp.p.Wait(ctx)
 		sp.p, sp.delay = scraper.NewPacer(delay), delay
@@ -645,7 +657,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	delay := resolveTargetDelay(tgt, sc.ID(), sites)
 	scraper.Debugf(1, "scraper: %s, delay: %v, workers: %d (0 = scraper default)", sc.ID(), delay, workers)
 	noticePacingIsRunWide(ctx, out, delay, workers)
-	ctx = r.paceSite(ctx, sc.ID(), delay)
+	ctx = r.paceSite(ctx, paceKey(studioURL, sc.ID()), delay)
 
 	lang, err := scraper.ResolveLanguage(sc, resolveTargetLanguage(tgt, sc.ID(), sites))
 	if err != nil {

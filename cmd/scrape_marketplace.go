@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/output"
 	"github.com/Anastylosis/FSS/scraper"
@@ -35,9 +36,9 @@ type marketplace struct {
 	window time.Duration
 	limit  int // 0: no limit
 	yes    bool
-	// noShortcut visits every creator past the window, whatever the site's
-	// activity source says (--no-refresh-shortcut).
-	noShortcut bool
+	// shortcut skips creators the site's activity source shows as unchanged
+	// (--refresh-shortcut).
+	shortcut bool
 
 	dbPath       string
 	dbDefaulted  bool   // no database configured or named: the default location
@@ -50,6 +51,9 @@ type marketplace struct {
 	progress                   io.Writer      // text-mode stderr for listing progress; nil for none
 
 	repairs []scrapeTarget // queued creators an earlier run cut off; the queue's head
+	// chronic holds the queued creators whose last run already ended
+	// incomplete: a refusal from them is no evidence of a new block.
+	chronic map[string]bool
 }
 
 const maxRepairsListed = 10
@@ -104,6 +108,7 @@ const (
 // have none.
 type marketRun struct {
 	res         *marketplaceResult
+	chronic     map[string]bool // marketplace.chronic
 	finished    int
 	blocked     int // consecutive creators that failed as blocked
 	tripped     bool
@@ -136,6 +141,8 @@ func isBlockedStatus(err error) bool {
 // step accounts for one finished target and reports whether the breaker
 // tripped. A creator that ended incomplete, failed or partial, with every
 // lost page a 403 or 429 counts as blocked: a ban may let page 1 through.
+// Only a change is evidence: a creator whose last run before this one already
+// ended incomplete (a private or banned profile) neither counts nor resets.
 // Anything else resets the count.
 func (mr *marketRun) step(i int, tgt scrapeTarget, oc *targetOutcome, status string) bool {
 	switch {
@@ -144,9 +151,12 @@ func (mr *marketRun) step(i int, tgt scrapeTarget, oc *targetOutcome, status str
 	case oc.haveCov && oc.inFlight:
 		mr.cutOff, mr.cutOffIndex = tgt.url, i+1
 	}
-	if (status == statusFailed || status == statusPartial) && oc.haveCov && oc.cov.blocked {
+	refused := endedIncomplete(status) && oc.haveCov && oc.cov.blocked
+	switch {
+	case refused && mr.chronic[output.CanonicalStudioURL(tgt.url)]:
+	case refused:
 		mr.blocked++
-	} else {
+	default:
 		mr.blocked = 0
 	}
 	mr.tripped = mr.blocked >= blockBreakerAfter
@@ -165,7 +175,8 @@ func (mr *marketRun) stop(rep *scrapeReporter) {
 	var b strings.Builder
 	switch {
 	case mr.tripped:
-		_, _ = fmt.Fprintf(&b, "\n[warn] stopped: the last %d creators in a row were refused with HTTP 403 or 429, so %s is probably blocking this run.\n", s.Blocked, mr.res.SiteID)
+		_, _ = fmt.Fprintf(&b, "\n[warn] stopped: %d creators in a row were refused with HTTP 403 or 429, so %s is probably blocking this run\n", s.Blocked, mr.res.SiteID)
+		b.WriteString("       (a creator refused on its previous run too, such as a private profile, is not counted).\n")
 		b.WriteString("       Carrying on against a ban only deepens it.\n")
 		_, _ = fmt.Fprintf(&b, "       %s; the %d refused creators were not marked as scraped and will be retried.\n", fin, s.Blocked)
 		b.WriteString("       Wait some hours, then run the same command again to continue; a longer --delay may help.\n")
@@ -188,8 +199,8 @@ func marketplaceFor(o scrapeOpts, targets []scrapeTarget) (*marketplace, error) 
 		if o.limit != nil {
 			return nil, withCode(codeInvalidArgs, errors.New("--limit applies only to a marketplace's main page (e.g. `fss scrape https://yourvids.com --limit 100`)"))
 		}
-		if o.noShortcut {
-			return nil, withCode(codeInvalidArgs, errors.New("--no-refresh-shortcut applies only to a marketplace's main page"))
+		if o.shortcut {
+			return nil, withCode(codeInvalidArgs, errors.New("--refresh-shortcut applies only to a marketplace's main page"))
 		}
 		return nil, nil
 	}
@@ -205,7 +216,7 @@ func marketplaceFor(o scrapeOpts, targets []scrapeTarget) (*marketplace, error) 
 	case o.performers != nil || o.studio != nil:
 		return nil, withCode(codeInvalidArgs, errors.New("--performer and --studio would relabel every creator on the marketplace and cannot be used with its main page"))
 	}
-	m := &marketplace{root: targets[0].url, dir: targets[0].market, window: defaultMarketWindow, yes: o.yes, noShortcut: o.noShortcut, exportDBFlag: "--db"}
+	m := &marketplace{root: targets[0].url, dir: targets[0].market, window: defaultMarketWindow, yes: o.yes, shortcut: o.shortcut, exportDBFlag: "--db"}
 	if o.limit != nil {
 		m.limit = *o.limit
 	}
@@ -317,17 +328,24 @@ func (m *marketplace) listCreators(ctx context.Context) (urls []string, empty in
 // queueState is what the database says about the studios a marketplace run
 // orders: keyed by canonical studio URL.
 type queueState struct {
-	last      map[string]time.Time // last complete scrape
-	attempted map[string]time.Time // start of the last run that was not interrupted
-	marked    map[string]bool      // cut off mid-scrape
-	studios   []models.Studio
+	last    map[string]time.Time     // last complete scrape
+	runs    map[string]store.LastRun // last run and last attempt; interrupts are no attempt
+	marked  map[string]bool          // cut off mid-scrape
+	studios []models.Studio
+	rows    map[string]bool // canonical URLs with a studio row
+
+	// For a creator with no studio row, its runs and mark under another
+	// spelling, keyed by identity; nil without an identifier.
+	idf        studioIdentifier
+	runsByID   map[string]store.LastRun
+	markedByID map[string]bool
 }
 
-// readQueueState reads the studios, their marks and their last attempts in
-// one open, without creating or locking the database, so a run that is
-// declined leaves nothing behind. A missing database is an empty state.
-func readQueueState(dbPath string) (queueState, error) {
-	var q queueState
+// readQueueState reads the studios, their marks and their last runs in one
+// open, without creating or locking the database, so a run that is declined
+// leaves nothing behind. A missing database is an empty state. idf may be nil.
+func readQueueState(dbPath string, idf studioIdentifier) (queueState, error) {
+	q := queueState{idf: idf}
 	if _, err := os.Stat(dbPath); errors.Is(err, fs.ErrNotExist) {
 		return q, nil
 	}
@@ -340,9 +358,12 @@ func readQueueState(dbPath string) (queueState, error) {
 		return q, err
 	}
 	q.last = make(map[string]time.Time, len(q.studios))
+	q.rows = make(map[string]bool, len(q.studios))
 	for _, s := range q.studios {
+		key := output.CanonicalStudioURL(s.URL)
+		q.rows[key] = true
 		if s.LastScrapedAt != nil {
-			q.last[output.CanonicalStudioURL(s.URL)] = *s.LastScrapedAt
+			q.last[key] = *s.LastScrapedAt
 		}
 	}
 	marks, err := db.InFlightStudios()
@@ -354,23 +375,60 @@ func readQueueState(dbPath string) (queueState, error) {
 		q.marked[output.CanonicalStudioURL(mk.StudioURL)] = true
 	}
 	// An interrupt says nothing about the creator, so it is no attempt.
-	runs, err := db.LastRunStarts(statusInterrupted)
+	runs, err := db.LastRuns(statusInterrupted)
 	if err != nil {
 		return q, err
 	}
-	q.attempted = make(map[string]time.Time, len(runs))
-	for u, at := range runs {
-		q.attempted[output.CanonicalStudioURL(u)] = at
+	q.runs = make(map[string]store.LastRun, len(runs))
+	for u, r := range runs {
+		q.runs[output.CanonicalStudioURL(u)] = r
+	}
+	if idf != nil {
+		q.runsByID, q.markedByID = map[string]store.LastRun{}, map[string]bool{}
+		for u, r := range q.runs {
+			id := idf.StudioIdentity(u)
+			if prev, seen := q.runsByID[id]; id != "" && (!seen || r.Started.After(prev.Started)) {
+				q.runsByID[id] = r
+			}
+		}
+		for u := range q.marked {
+			if id := idf.StudioIdentity(u); id != "" {
+				q.markedByID[id] = true
+			}
+		}
 	}
 	return q, nil
 }
 
+// creator is what the state says about one listed creator. A creator with
+// no studio row is matched by identity too, so an always-failing creator
+// keeps its history when the listing respells it.
+func (q queueState) creator(u string) (stamp time.Time, stamped, marked bool, run store.LastRun) {
+	key := output.CanonicalStudioURL(u)
+	stamp, stamped = q.last[key]
+	marked, run = q.marked[key], q.runs[key]
+	if q.idf == nil || q.rows[key] {
+		return stamp, stamped, marked, run
+	}
+	if id := q.idf.StudioIdentity(u); id != "" {
+		marked = marked || q.markedByID[id]
+		if r, ok := q.runsByID[id]; ok && (run.Latest == "" || r.Started.After(run.Started)) {
+			run = r
+		}
+	}
+	return stamp, stamped, marked, run
+}
+
+// endedIncomplete reports a run status that lost something.
+func endedIncomplete(status string) bool { return status == statusFailed || status == statusPartial }
+
 // marketQueue orders the creators due: those cut off mid-scrape first (always
 // due, whatever their stamp), then those never scraped and never tried, then
-// those never scraped whose last attempt failed, oldest attempt first, then
-// the rest oldest first; otherwise the listing's order holds. A creator that
-// always fails so never holds the head of the queue. Creators scraped within
-// the window are left out. The first repairs entries are the cut-off ones.
+// the stale ones oldest first, then those never scraped whose last attempt
+// failed, oldest attempt first, then those cut off whose repair has since
+// failed again; otherwise the listing's order holds. A creator that always
+// fails so never holds the head of the queue. Creators scraped within the
+// window are left out. The first repairs entries are the cut-off ones.
 func marketQueue(creators []scrapeTarget, q queueState, window time.Duration, now time.Time) (due []scrapeTarget, upToDate, repairs int) {
 	type entry struct {
 		t     scrapeTarget
@@ -379,22 +437,21 @@ func marketQueue(creators []scrapeTarget, q queueState, window time.Duration, no
 	}
 	var es []entry
 	for _, t := range creators {
-		key := output.CanonicalStudioURL(t.url)
-		when, ok := q.last[key]
+		when, ok, marked, run := q.creator(t.url)
 		switch {
-		case q.marked[key]:
+		case marked && endedIncomplete(run.Latest):
+			es = append(es, entry{t: t, group: 4})
+		case marked:
 			es = append(es, entry{t: t, group: 0})
 			repairs++
+		case !ok && run.Status != "":
+			es = append(es, entry{t: t, group: 3, when: run.Started})
 		case !ok:
-			if tried, ok := q.attempted[key]; ok {
-				es = append(es, entry{t: t, group: 2, when: tried})
-			} else {
-				es = append(es, entry{t: t, group: 1})
-			}
+			es = append(es, entry{t: t, group: 1})
 		case now.Sub(when) < window:
 			upToDate++
 		default:
-			es = append(es, entry{t: t, group: 3, when: when})
+			es = append(es, entry{t: t, group: 2, when: when})
 		}
 	}
 	sort.SliceStable(es, func(i, j int) bool {
@@ -443,11 +500,12 @@ func (m *marketplace) preferredURL(u string) string {
 // the refresh shortcut clears are left out of the queue and counted apart.
 func (m *marketplace) dueFrom(ctx context.Context, creators []scrapeTarget) (dueQueue, error) {
 	var dq dueQueue
-	q, err := readQueueState(m.dbPath)
+	idf, _ := m.dir.(studioIdentifier)
+	q, err := readQueueState(m.dbPath, idf)
 	if err != nil {
 		return dq, err
 	}
-	if idf, ok := m.dir.(studioIdentifier); ok {
+	if idf != nil {
 		creators = adoptStoredSpellings(creators, idf, storedSpellings(q.studios, idf))
 	}
 	now := time.Now().UTC()
@@ -468,6 +526,12 @@ func (m *marketplace) dueFrom(ctx context.Context, creators []scrapeTarget) (due
 		creators = kept
 	}
 	dq.due, dq.upToDate, dq.repairs = marketQueue(creators, q, m.window, now)
+	m.chronic = map[string]bool{}
+	for _, t := range dq.due {
+		if _, _, _, run := q.creator(t.url); endedIncomplete(run.Status) {
+			m.chronic[output.CanonicalStudioURL(t.url)] = true
+		}
+	}
 	return dq, nil
 }
 
@@ -498,7 +562,7 @@ func (m *marketplace) expand(ctx context.Context, rep *scrapeReporter) ([]scrape
 	switch {
 	case len(queue) == 0 && res.Unchanged > 0:
 		_, _ = fmt.Fprintf(rep.stderr, "%s: nothing to do: of %s creators, %s were scraped within the last %s and %s have no video newer than\n"+
-			"their last scrape in the site's video sitemap (--no-refresh-shortcut visits those).\n",
+			"their last scrape in the site's video sitemap (without --refresh-shortcut they are visited).\n",
 			m.root, groupDigits(res.CreatorsFound-empty), groupDigits(upToDate), humanAge(m.window), groupDigits(res.Unchanged))
 		rep.summary(nil)
 		return nil, nil

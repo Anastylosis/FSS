@@ -170,12 +170,12 @@
   "version for this command": "version for this command",
   "with --all --apply: skip typing DELETE (required with --format json or without a terminal)": "with --all --apply: skip typing DELETE (required with --format json or without a terminal)",
   "with --canary, stop after this many scenes": "with --canary, stop after this many scenes",
-  "with --due, keep the creators past the window that the site's video sitemap shows as unchanged (YourVids)": "with --due, keep the creators past the window that the site's video sitemap shows as unchanged (YourVids)",
+  "with --due, leave out the creators past the window that the site's video sitemap shows as unchanged (YourVids)": "with --due, leave out the creators past the window that the site's video sitemap shows as unchanged (YourVids)",
   "with --due, the window within which a creator counts as up to date, e.g. 12h, 7d, 2w (default 30d)": "with --due, the window within which a creator counts as up to date, e.g. 12h, 7d, 2w (default 30d)",
   "with --format json, also stream start, total, progress and warning lines (see docs/json-output.md)": "with --format json, also stream start, total, progress and warning lines (see docs/json-output.md)",
   "with --update, install the latest release even if this build is newer": "with --update, install the latest release even if this build is newer",
   "with --write, overwrite creator files that already exist": "with --write, overwrite creator files that already exist",
   "with a marketplace's main page, scrape at most this many of the creators due": "with a marketplace's main page, scrape at most this many of the creators due",
-  "with a marketplace's main page, visit every creator past the window even where the site's video sitemap lists nothing new (YourVids)": "with a marketplace's main page, visit every creator past the window even where the site's video sitemap lists nothing new (YourVids)",
+  "with a marketplace's main page, skip creators past the window whose newest video in the site's video sitemap predates their last scrape (YourVids; see docs/usage.md)": "with a marketplace's main page, skip creators past the window whose newest video in the site's video sitemap predates their last scrape (YourVids; see docs/usage.md)",
   "write the proposals into the creators directory instead of printing them": "write the proposals into the creators directory instead of printing them"
 }
