@@ -1,6 +1,6 @@
 # Covered Sites — All Domains
 
-2090 scrapers covering 2205 distinct domains. Auto-generated from the scraper registry by `TestSitesMdInSync` — do not hand-edit; instead update the scraper's `Patterns()` and re-run `go test ./internal/scrapers/all/...`. The `stashbox` scraper is omitted here because its covered hosts are config-driven; see [`scrapers.md`](scrapers.md).
+2091 scrapers covering 2206 distinct domains. Auto-generated from the scraper registry by `TestSitesMdInSync` — do not hand-edit; instead update the scraper's `Patterns()` and re-run `go test ./internal/scrapers/all/...`. The `stashbox` scraper is omitted here because its covered hosts are config-driven; see [`scrapers.md`](scrapers.md).
 
 Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scraper ID(s)** column lists every scraper that claims URLs on that domain — most domains have one entry, but table-driven networks (`adultprime`, `tmw`, `nextdoorstudios`, etc.) host many sub-studios on a single root domain. See [`scrapers.md`](scrapers.md) for what each ID covers.
 
@@ -672,6 +672,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | familytherapyxxx.com | `familytherapy` |
 | familyxxx.com | `familyxxx` |
 | fancentro.com | `fancentro` |
+| fanseven.com | `fanseven` |
 | fantasyhd.com | `fantasyhd` |
 | fantasymassage.com | `fantasymassage` |
 | fantasypov.com | `fantasypov` |

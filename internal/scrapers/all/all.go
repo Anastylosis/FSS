@@ -172,6 +172,7 @@ import (
 	_ "github.com/Anastylosis/FSS/internal/scrapers/famegirls"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/familytherapy"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/fancentro"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/fanseven"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/faphouse"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/femdomempire"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/femjoy"
