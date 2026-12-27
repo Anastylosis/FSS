@@ -340,14 +340,24 @@ func (s *Scraper) FetchDetail(ctx context.Context, pageURL string) (SceneDetail,
 // SplitKeywords separates a comma-delimited keyword string into performers
 // and tags using the provided known-performers map.
 func SplitKeywords(keywords string, known map[string]bool) (performers, tags []string) {
+	seen := map[string]bool{}
 	for _, kw := range strings.Split(keywords, ", ") {
 		kw = strings.TrimSpace(kw)
 		if kw == "" {
 			continue
 		}
-		if known[strings.ToLower(kw)] {
+		isPerformer := known[strings.ToLower(kw)]
+		if isPerformer {
 			// Keywords double as handles; "Zlatexa_" is a name, not a new performer.
-			performers = append(performers, strings.Trim(kw, "_"))
+			kw = strings.Trim(kw, "_")
+		}
+		k := strings.ToLower(kw)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		if isPerformer {
+			performers = append(performers, kw)
 		} else {
 			tags = append(tags, kw)
 		}
