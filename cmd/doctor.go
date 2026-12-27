@@ -26,7 +26,7 @@ import (
 
 var doctorCmd = &cobra.Command{
 	Use:   "doctor",
-	Short: "Check environment health: config, database, Stash, tools",
+	Short: "Check environment health: config, database, Stash, Cove, tools",
 	RunE:  runDoctor,
 }
 
