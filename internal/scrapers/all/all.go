@@ -104,6 +104,7 @@ import (
 	_ "github.com/Anastylosis/FSS/internal/scrapers/classmedia"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/claudiamarie"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/clips4sale"
+	_ "github.com/Anastylosis/FSS/internal/scrapers/clipscom"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/closeup18"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/clubdom"
 	_ "github.com/Anastylosis/FSS/internal/scrapers/clubfilly"
