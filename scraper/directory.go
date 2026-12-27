@@ -61,40 +61,6 @@ type CreatorResult struct {
 	Err error
 }
 
-// CreatorActivityLister is implemented by a CreatorDirectory whose site
-// publishes, in one place for the whole site, when each creator last published
-// a video. It is optional and separate from ListCreators because reading it
-// usually costs far more than the creator list. A caller may use it to leave
-// out creators with nothing newer than their last scrape. See docs/library.md
-// § Whole-marketplace discovery.
-type CreatorActivityLister interface {
-	CreatorDirectory
-
-	// ListCreatorActivity reads the site's whole activity source and returns
-	// once it is complete. Any error means the result is incomplete and must
-	// not be used; a source that names no creator is an error. Every request
-	// takes one slot of the Pacer on ctx when there is one; otherwise requests
-	// after the first are spaced by opts.Delay.
-	ListCreatorActivity(ctx context.Context, opts DirectoryOpts) (CreatorActivity, error)
-}
-
-// CreatorActivity is what a CreatorActivityLister read.
-type CreatorActivity struct {
-	// Newest maps a creator URL, in the form ListCreators sends, to the
-	// publication time (UTC) of the newest video the source lists for that
-	// creator. A creator absent from it is unknown, not idle: the source may
-	// list some videos without naming their creator.
-	Newest map[string]time.Time
-	// Undated lists the creators left out of Newest because one of their
-	// entries had a missing or unreadable date.
-	Undated []string
-	// Requests is how many requests the read made.
-	Requests int
-	// Entries counts the video entries read; Unattributed counts those that
-	// name no creator.
-	Entries, Unattributed int
-}
-
 // DirectoryForURL returns the registered scraper whose MatchesRootURL accepts
 // url, or an error if none does. Like ForURL, the first match in registration
 // order wins. It makes no request.

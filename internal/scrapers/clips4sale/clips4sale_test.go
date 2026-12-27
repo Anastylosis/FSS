@@ -652,7 +652,7 @@ func TestMatchesURLAcceptsSlugsThatDoNotStartWithALetter(t *testing.T) {
 		"https://www.clips4sale.com/studio/930/930-gothfemmefatale",
 		"https://www.clips4sale.com/studio/255713/18%2BandMILFs",
 		"https://clips4sale.com/studio/76787/76787-mistress-aleana-s-queendom/",
-		"https://www.clips4sale.com/studio/76787/76787-mistress-aleana-s-queendom/Cat0-AllCategories/Page2/C4SSort-recommended/Limit24/",
+		"https://www.clips4sale.com/studio/76787/76787-mistress-aleana-s-queendom/Cat0-AllCategories/Page2/C4SSort-recommended/Limit24",
 		"https://www.clips4sale.com/studio/76787/76787-mistress-aleana-s-queendom?onlyClips=true",
 	} {
 		if !s.MatchesURL(u) {
@@ -699,7 +699,7 @@ func TestStudioIdentityIgnoresSlugHostAndTrailingPath(t *testing.T) {
 		"http://clips4sale.com/studio/159363",
 		"https://www.clips4sale.com/studio/159363/",
 		"https://www.clips4sale.com/studio/159363/renamed-since",
-		"https://www.clips4sale.com/studio/159363/miss-whip/Cat0-AllCategories/Page1/C4SSort-recommended/Limit24/",
+		"https://www.clips4sale.com/studio/159363/miss-whip/Cat0-AllCategories/Page1/C4SSort-recommended/Limit24",
 		// The directory reads IDs as numbers, so a zero-padded one is the same studio.
 		"https://www.clips4sale.com/studio/0159363/miss-whip",
 		"https://www.clips4sale.com/studio/00159363",
@@ -829,9 +829,9 @@ func TestRenamedStudioFollowsTheNewSlug(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	want := []string{"/studio/27897/old-name/Cat0-AllCategories/Page1/C4SSort-recommended/Limit24/", "/studio/27897/bettie-bondage",
-		"/studio/27897/bettie-bondage/Cat0-AllCategories/Page1/C4SSort-recommended/Limit24/",
-		"/studio/27897/bettie-bondage/Cat0-AllCategories/Page2/C4SSort-recommended/Limit24/"}
+	want := []string{"/studio/27897/old-name/Cat0-AllCategories/Page1/C4SSort-recommended/Limit24", "/studio/27897/bettie-bondage",
+		"/studio/27897/bettie-bondage/Cat0-AllCategories/Page1/C4SSort-recommended/Limit24",
+		"/studio/27897/bettie-bondage/Cat0-AllCategories/Page2/C4SSort-recommended/Limit24"}
 	if !slices.Equal(paths, want) {
 		t.Errorf("requests = %v, want %v", paths, want)
 	}

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/models"
+	"github.com/Anastylosis/FSS/output"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -33,21 +35,31 @@ func mdSlugs(root string, ts []scrapeTarget) []string {
 }
 
 // Cut-off creators first (whatever their stamp), then never scraped and never
-// tried, then never scraped but tried, oldest attempt first, then oldest
-// first; listing order within a group; recent ones left out.
+// tried, then the stale ones oldest first, then never scraped but tried,
+// oldest attempt first, then cut-off ones whose repair has already failed;
+// listing order within a group; recent ones left out.
 func TestMarketQueueOrder(t *testing.T) {
 	root := "https://m.example"
 	now := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
 	days := func(n int) time.Time { return now.Add(-time.Duration(n) * 24 * time.Hour) }
 	last := map[string]time.Time{}
-	for slug, at := range map[string]time.Time{"a": days(50), "d": days(40), "e": days(1), "f": days(2), "h": days(60), "i": days(40)} {
+	for slug, at := range map[string]time.Time{"a": days(50), "d": days(40), "e": days(1), "f": days(2), "h": days(60), "i": days(40), "m": days(70)} {
 		last[root+"/c/"+slug] = at
 	}
-	marked := map[string]bool{root + "/c/e": true, root + "/c/b": true, root + "/c/other": true}
-	attempted := map[string]time.Time{root + "/c/g": days(3), root + "/c/j": days(1), root + "/c/k": days(9), root + "/c/b": days(1)}
-	q := queueState{last: last, marked: marked, attempted: attempted}
-	due, upToDate, repairs := marketQueue(mdTargets(root, "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"), q, 30*24*time.Hour, now)
-	want := []string{"b", "e", "c", "k", "g", "j", "h", "a", "d", "i"}
+	marked := map[string]bool{root + "/c/e": true, root + "/c/b": true, root + "/c/other": true, root + "/c/m": true, root + "/c/n": true}
+	runs := map[string]store.LastRun{
+		root + "/c/g": {Started: days(3), Status: statusFailed, Latest: statusFailed},
+		root + "/c/j": {Started: days(1), Status: statusPartial, Latest: statusPartial},
+		root + "/c/k": {Started: days(9), Status: statusFailed, Latest: statusFailed},
+		// b failed once, then was cut off: its repair has not run yet.
+		root + "/c/b": {Started: days(1), Status: statusFailed, Latest: statusInterrupted},
+		// m and n were repaired and the repair failed again.
+		root + "/c/m": {Started: days(1), Status: statusFailed, Latest: statusFailed},
+		root + "/c/n": {Started: days(2), Status: statusPartial, Latest: statusPartial},
+	}
+	q := queueState{last: last, marked: marked, runs: runs}
+	due, upToDate, repairs := marketQueue(mdTargets(root, "n", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "m"), q, 30*24*time.Hour, now)
+	want := []string{"b", "e", "c", "h", "a", "d", "i", "k", "g", "j", "n", "m"}
 	if got := mdSlugs(root, due); !reflect.DeepEqual(got, want) {
 		t.Errorf("order = %v, want %v", got, want)
 	}
@@ -305,7 +317,8 @@ func TestMarketplaceBlockBreaker(t *testing.T) {
 				t.Errorf("error = %+v", je)
 			}
 			for _, w := range []string{
-				"[warn] stopped: the last 3 creators in a row were refused with HTTP 403 or 429, so mktdir is probably blocking this run.",
+				"[warn] stopped: 3 creators in a row were refused with HTTP 403 or 429, so mktdir is probably blocking this run\n" +
+					"       (a creator refused on its previous run too, such as a private profile, is not counted).\n",
 				"Carrying on against a ban only deepens it.",
 				"3 of 5 creators finished, 2 remain; the 3 refused creators were not marked as scraped and will be retried.",
 				"run the same command again to continue",
@@ -462,5 +475,138 @@ func TestMarketplaceLimitPastFailingCreators(t *testing.T) {
 	mdRun(t, s, dir, true, "", limit)
 	if !reflect.DeepEqual(s.order, []string{"x", "y"}) {
 		t.Errorf("run 3 scraped %v, want the failing ones again", s.order)
+	}
+}
+
+// staleAll makes every stamped creator due again.
+func staleAll(o *scrapeOpts) { mdJSON(o); o.stale = "1ns" }
+
+// The reviewer's case: creators that are always refused (a private or banned
+// profile) must not trip the breaker on every later run, nor keep the stale
+// creators behind them from being refreshed.
+func TestMarketplaceChronicRefusalsDoNotTrip(t *testing.T) {
+	isolateConfig(t)
+	all := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}
+	s := useMarketplace(t, all...)
+	s.fail = map[string]error{"b": err403, "e": err403, "h": err403}
+	dir := t.TempDir()
+	r := mdRun(t, s, dir, true, "", mdJSON)
+	if !reflect.DeepEqual(s.order, all) || r.summary(t).Marketplace.Stopped != nil {
+		t.Fatalf("run 1 scraped %v, stopped %+v", s.order, r.summary(t).Marketplace.Stopped)
+	}
+	for run := 2; run <= 4; run++ {
+		s.order = nil
+		r = mdRun(t, s, dir, true, "", staleAll)
+		if stop := r.summary(t).Marketplace.Stopped; stop != nil {
+			t.Fatalf("run %d stopped %+v after %v", run, stop, s.order)
+		}
+		want := []string{"a", "c", "d", "f", "g", "i", "j", "b", "e", "h"}
+		if !reflect.DeepEqual(s.order, want) {
+			t.Errorf("run %d scraped %v, want %v", run, s.order, want)
+		}
+	}
+	// fss discover --due lists the same order.
+	out, _, err := discoverRun(t, s.root(), "--due", "--stale", "1ns", "--db="+filepath.Join(dir, "m.db"))
+	if want := []string{"a", "c", "d", "f", "g", "i", "j", "b", "e", "h"}; err != nil || !reflect.DeepEqual(slugs(s, out), want) {
+		t.Errorf("discover --due: %v, %v", slugs(s, out), err)
+	}
+}
+
+// A creator that worked last time and is refused now is evidence of a ban.
+func TestMarketplaceBreakerCountsCreatorsThatWorkedBefore(t *testing.T) {
+	s := useMarketplace(t, "a", "b", "c", "d", "e")
+	dir := t.TempDir()
+	if r := mdRun(t, s, dir, true, "", mdJSON); r.err != nil {
+		t.Fatal(r.err)
+	}
+	s.order, s.fail = nil, map[string]error{"a": err403, "b": err429, "c": err403}
+	r := mdRun(t, s, dir, true, "", staleAll)
+	want := &marketStop{Reason: stopBlocked, Finished: 3, Remaining: 2, Blocked: 3}
+	if got := r.summary(t).Marketplace.Stopped; !reflect.DeepEqual(got, want) || !reflect.DeepEqual(s.order, []string{"a", "b", "c"}) {
+		t.Errorf("stopped %+v after %v", got, s.order)
+	}
+}
+
+// A cut-off creator whose repair is refused every time goes to the end of the
+// queue instead of holding its head; one that failed before it was cut off
+// keeps the head until it has been repaired once.
+func TestMarketplaceBrokenRepairDoesNotHoldTheHead(t *testing.T) {
+	t.Run("repair refused", func(t *testing.T) {
+		s := useMarketplace(t, "a", "b", "c", "d", "e")
+		s.cutAt = "a"
+		dir := t.TempDir()
+		mdRun(t, s, dir, true, "", mdJSON)
+		s.cutAt, s.order, s.fail = "", nil, map[string]error{"a": err403}
+		mdRun(t, s, dir, true, "", mdJSON)
+		if !reflect.DeepEqual(s.order, []string{"a", "b", "c", "d", "e"}) {
+			t.Fatalf("run 2 scraped %v, want the repair first", s.order)
+		}
+		s.order = nil
+		r := mdRun(t, s, dir, true, "", staleAll)
+		if !reflect.DeepEqual(s.order, []string{"b", "c", "d", "e", "a"}) {
+			t.Errorf("run 3 scraped %v, want the broken repair last", s.order)
+		}
+		if m := r.summary(t).Marketplace; m.Repairs != 0 || m.Stopped != nil {
+			t.Errorf("summary %+v", m)
+		}
+	})
+	t.Run("failed, then cut off", func(t *testing.T) {
+		s := useMarketplace(t, "x", "y")
+		s.fail = map[string]error{"x": err403}
+		dir := t.TempDir()
+		mdRun(t, s, dir, true, "", mdJSON)
+		s.fail, s.order, s.cutAt = map[string]error{}, nil, "x"
+		mdRun(t, s, dir, true, "", staleAll)
+		if !reflect.DeepEqual(s.order, []string{"y", "x"}) {
+			t.Fatalf("run 2 scraped %v", s.order)
+		}
+		s.order, s.cutAt = nil, ""
+		r := mdRun(t, s, dir, true, "", staleAll)
+		if !reflect.DeepEqual(s.order, []string{"x", "y"}) || r.summary(t).Marketplace.Repairs != 1 {
+			t.Errorf("run 3 scraped %v, want the cut-off creator first", s.order)
+		}
+	})
+}
+
+// A creator that always fails has no studio row; listed under a new spelling,
+// its attempts and its mark are still found through its identity.
+func TestMarketplaceAttemptsFollowTheIdentity(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "m.db")
+	st, err := store.NewSQLite(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := "https://www.clips4sale.com/studio/"
+	run := store.RunRecord{SiteID: "clips4sale", Mode: "incremental", StartedAt: time.Now().UTC().Add(-time.Hour), Status: statusFailed}
+	if err := st.RecordRun(store.KeyFor(c+"111/old-name"), run); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.MarkInFlight(store.KeyFor(c+"222/old-slug"), time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().UTC().Add(-60 * 24 * time.Hour)
+	if err := st.UpsertStudio(store.KeyFor(c+"444/kept"), models.Studio{URL: c + "444/kept", SiteID: "clips4sale", AddedAt: old, LastScrapedAt: &old}); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	d, err := scraper.DirectoryForURL("https://www.clips4sale.com/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &marketplace{dir: d, dbPath: db, window: 30 * 24 * time.Hour}
+	ts := []scrapeTarget{{url: c + "111/new-name"}, {url: c + "222/new-slug"}, {url: c + "333/never"}, {url: c + "444/kept"}}
+	dq, err := m.dueFrom(context.Background(), ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, t := range dq.due {
+		got = append(got, strings.TrimPrefix(t.url, c))
+	}
+	if want := []string{"222/new-slug", "333/never", "444/kept", "111/new-name"}; !reflect.DeepEqual(got, want) || dq.repairs != 1 {
+		t.Errorf("due %v (repairs %d), want %v", got, dq.repairs, want)
+	}
+	if !m.chronic[output.CanonicalStudioURL(c+"111/new-name")] {
+		t.Errorf("the failing creator's last run is not seen under its new spelling: %v", m.chronic)
 	}
 }

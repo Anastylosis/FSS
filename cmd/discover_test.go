@@ -113,7 +113,7 @@ func TestDiscoverDueMatchesMarketQueue(t *testing.T) {
 	}
 
 	creators := []scrapeTarget{{url: s.root() + "/c/a"}, {url: s.root() + "/c/b"}, {url: s.root() + "/c/c"}, {url: s.root() + "/c/d"}}
-	q, err := readQueueState(db)
+	q, err := readQueueState(db, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

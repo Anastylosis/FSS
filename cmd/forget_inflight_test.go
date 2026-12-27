@@ -365,8 +365,9 @@ func TestForgetAllKeepsTheMarkOfAStudioStoredAgain(t *testing.T) {
 			o := ifForgetOpts(e)
 			o.all, o.apply, o.yes = true, true, true
 			res, err := forgetCore(context.Background(), nil, o)
-			if err != nil {
-				t.Fatal(err)
+			// not_removed means a non-zero exit, here as everywhere.
+			if err == nil || exitCodeOf(err) != ExitFailure || toJSONError(err).Code != codeError {
+				t.Errorf("exit %d: %v", exitCodeOf(err), err)
 			}
 			if !ifMarked(t, e, again) {
 				t.Error("the mark of a studio stored again was cleared")
@@ -381,5 +382,39 @@ func TestForgetAllKeepsTheMarkOfAStudioStoredAgain(t *testing.T) {
 				t.Error("the stored studio survived")
 			}
 		})
+	}
+}
+
+// forget <url> --apply on a studio holding only a mark, stored again before
+// the clear, keeps the mark and fails like any studio not removed.
+func TestForgetMarkOnlyStoredAgainFails(t *testing.T) {
+	forgetEnv(t)
+	dir, flat := flatStore(t)
+	key := store.KeyFor(targetURL)
+	if _, err := flat.MarkInFlight(key, forgetClock); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := flat.Lock(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		res forgetResult
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		res, err := forgetCore(context.Background(), nil, forgetOpts{urls: []string{targetURL}, db: noDB(), outDir: dir, apply: true})
+		done <- result{res, err}
+	}()
+	time.Sleep(300 * time.Millisecond)
+	writeInventoryFile(t, dir, "again.json", targetURL, 1)
+	_ = lock.Close()
+	r := <-done
+	if r.err == nil || exitCodeOf(r.err) != ExitFailure || len(r.res.Studios) != 1 || r.res.Studios[0].Status != forgetNotRemoved || r.res.Studios[0].Error == "" {
+		t.Errorf("exit %d, %+v: %v", exitCodeOf(r.err), r.res.Studios, r.err)
+	}
+	if m, _ := flat.InFlight(key); !m {
+		t.Error("the mark was cleared")
 	}
 }

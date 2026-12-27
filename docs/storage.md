@@ -299,7 +299,8 @@ clears the mark under the studio lock and writes no trash, since there is
 nothing to restore. `--all` does the same for every such mark, also when they
 are all the store holds. A studio stored again between the preview and the
 clear keeps its mark: the scrape that stored it may be the cut-off one, and
-without the mark its next run would stop early at the stored scenes.
+without the mark its next run would stop early at the stored scenes. It is
+reported as not removed, and the command exits 1.
 
 ### Migration 11 adds `price_history.currency`
 
@@ -688,9 +689,13 @@ hard links (FAT, some network shares, a non-NTFS Windows volume) the file is
 created exclusively (`O_EXCL`) and copied instead, with the same result. The
 studio's acknowledgement is put back only if none exists, checked and written
 under the acknowledgement file's lock, so one made during the restore stays. The
-in-flight mark goes last: a mark made since the forget is cleared, and the
-trashed one is set again when the entry carried one, so a restore that failed
-leaves no mark on an absent studio. A studio file with zero scenes comes back too.
+in-flight mark goes first, right after the `restoring` line and before any file:
+a mark made since the forget is cleared, and the trashed one is set again when
+the entry carried one. A restore killed after its files are back therefore
+leaves the studio marked, and a scrape run before the next restore is still a
+repair. A restore that fails and removes what it wrote clears the mark with its
+line, so it leaves no mark on an absent studio. A studio file with zero scenes
+comes back too.
 
 The manifest carries what restore needs to be safe. `removed.log` in the trash
 folder gets one line per studio, durably, just before its delete begins (a

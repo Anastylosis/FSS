@@ -42,11 +42,15 @@ var (
 	paceLogs  = &paceLog{}
 	paceFakeA = &paceFake{id: "pacefakea", prefix: "https://pace-a.example/", log: paceLogs}
 	paceFakeB = &paceFake{id: "pacefakeb", prefix: "https://pace-b.example/", log: paceLogs}
+	// paceFakeC is another scraper on paceFakeA's host, as the adultprime-*
+	// rows share adultprime.com.
+	paceFakeC = &paceFake{id: "pacefakec", prefix: "https://www.PACE-A.example/c/", log: paceLogs}
 )
 
 func init() {
 	scraper.Register(paceFakeA)
 	scraper.Register(paceFakeB)
+	scraper.Register(paceFakeC)
 }
 
 func (f *paceFake) ID() string                { return f.id }
@@ -115,5 +119,27 @@ func TestOrdinaryRunPacingAcrossTargetDelays(t *testing.T) {
 	}
 	if gap := paceLogs.at[a3].Sub(paceLogs.at[a2]); gap < slow*9/10 {
 		t.Errorf("a3 went out %v after a2, want at least a2's %v", gap, slow)
+	}
+}
+
+// The schedule belongs to the host, not the scraper: two scrapers on one host
+// share it (case and a leading www. aside), two hosts do not.
+func TestOrdinaryRunPacesEachHostAcrossScrapers(t *testing.T) {
+	const delay = 200 * time.Millisecond
+	paceLogs.reset()
+	a1, c1, b1 := paceFakeA.prefix+"one", paceFakeC.prefix+"one", paceFakeB.prefix+"one"
+	o, _ := pkgbOpts(t, t.TempDir(), a1, c1, b1)
+	ms := int(delay / time.Millisecond)
+	o.delayMS = &ms
+	if _, err := scrapeCore(context.Background(), pkgbCfg(), o); err != nil {
+		t.Fatal(err)
+	}
+	paceLogs.mu.Lock()
+	defer paceLogs.mu.Unlock()
+	if gap := paceLogs.at[c1].Sub(paceLogs.at[a1]); gap < delay*9/10 {
+		t.Errorf("%s went out %v after %s on the same host, want at least %v", c1, gap, a1, delay)
+	}
+	if pa, pc, pb := paceLogs.pacers[a1], paceLogs.pacers[c1], paceLogs.pacers[b1]; pa == nil || pa != pc || pb == nil || pb == pa {
+		t.Errorf("pacers a1 %p, c1 %p, b1 %p: want one per host", pa, pc, pb)
 	}
 }

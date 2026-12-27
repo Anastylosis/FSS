@@ -53,7 +53,7 @@ func TestMarketplaceAdoptsTheStoredSpelling(t *testing.T) {
 func TestMarketplacePreferredURLMatchesTheRegistry(t *testing.T) {
 	for _, s := range scraper.All() {
 		dir, ok := s.(scraper.CreatorDirectory)
-		if !ok || dir.ID() == mdSc.ID() || dir.ID() == mdActSc.ID() {
+		if !ok || dir.ID() == mdSc.ID() {
 			continue
 		}
 		t.Run(dir.ID(), func(t *testing.T) {

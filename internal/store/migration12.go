@@ -110,27 +110,42 @@ func (s *SQLite) StudioRuns(key StudioKey) ([]RunRecord, error) {
 	return s.queryRuns(`WHERE studio_url = ?`, key.url)
 }
 
-// LastRunStarts returns when each studio's latest run whose status is not
-// skipStatus started, keyed by stored studio URL, in one query: a whole
-// marketplace's queue is ordered by it without reading every run.
-func (s *SQLite) LastRunStarts(skipStatus string) (map[string]time.Time, error) {
-	rows, err := s.db.Query(`SELECT r.studio_url, r.started_at FROM scrape_runs r
-		JOIN (SELECT MAX(id) AS id FROM scrape_runs WHERE status <> ? GROUP BY studio_url) l ON r.id = l.id`, skipStatus)
+// LastRun is what LastRuns reads for one studio.
+type LastRun struct {
+	// Started and Status are the latest run whose status is not the skipped
+	// one; both are zero when there is none.
+	Started time.Time
+	Status  string
+	// Latest is the status of the latest run of any status.
+	Latest string
+}
+
+// LastRuns returns each studio's LastRun, keyed by stored studio URL, in one
+// query: a whole marketplace's queue is ordered by it without reading every
+// run.
+func (s *SQLite) LastRuns(skipStatus string) (map[string]LastRun, error) {
+	rows, err := s.db.Query(`SELECT l.studio_url, r.started_at, r.status, a.status FROM
+		(SELECT studio_url, MAX(id) AS any_id, MAX(CASE WHEN status <> ? THEN id END) AS id FROM scrape_runs GROUP BY studio_url) l
+		JOIN scrape_runs a ON a.id = l.any_id
+		LEFT JOIN scrape_runs r ON r.id = l.id`, skipStatus)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[string]time.Time{}
+	out := map[string]LastRun{}
 	for rows.Next() {
-		var u, started string
-		if err := rows.Scan(&u, &started); err != nil {
+		var u, latest string
+		var started, status sql.NullString
+		if err := rows.Scan(&u, &started, &status, &latest); err != nil {
 			return nil, err
 		}
-		t, err := parseStr(started)
-		if err != nil {
-			return nil, fmt.Errorf("parsing started_at: %w", err)
+		lr := LastRun{Status: status.String, Latest: latest}
+		if started.Valid {
+			if lr.Started, err = parseStr(started.String); err != nil {
+				return nil, fmt.Errorf("parsing started_at: %w", err)
+			}
 		}
-		out[u] = t
+		out[u] = lr
 	}
 	return out, rows.Err()
 }

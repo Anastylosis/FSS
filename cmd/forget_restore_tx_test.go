@@ -661,3 +661,83 @@ func TestForgetFlatRedoReplacesAnEmptyPlaceholder(t *testing.T) {
 		t.Errorf("after the redo: %v, want %v", got, want)
 	}
 }
+
+// flatForgottenMarked is a flat studio of two files, cut off mid-scrape
+// (marked), then forgotten.
+func flatForgottenMarked(t *testing.T) (string, *store.Flat) {
+	t.Helper()
+	dir, flat := flatStore(t)
+	key := store.KeyFor(targetURL)
+	if err := flat.Save(key, targetScenes()); err != nil {
+		t.Fatal(err)
+	}
+	writeInventoryFile(t, dir, "variant.json", targetURL, 1)
+	if _, err := flat.MarkInFlight(key, forgetClock); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := forgetCore(context.Background(), nil, forgetOpts{urls: []string{targetURL}, db: noDB(), outDir: dir, apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := flat.InFlight(key); m {
+		t.Fatal("setup: the forget left the mark")
+	}
+	return dir, flat
+}
+
+// A flat restore killed once its files are back, before it finished, leaves
+// the studio marked: an ordinary scrape in between is then still a repair.
+func TestForgetFlatRestoreKilledKeepsTheMark(t *testing.T) {
+	for _, point := range []string{"before the files", "after the files"} {
+		t.Run(point, func(t *testing.T) {
+			forgetEnv(t)
+			dir, flat := flatForgottenMarked(t)
+			kill := func() { panic("killed") }
+			if point == "after the files" {
+				restoreTestHook = func(p, _ string) {
+					if p == "files" {
+						kill()
+					}
+				}
+			} else {
+				beforeRestoreWrite = func(string) { kill() }
+			}
+			t.Cleanup(func() { restoreTestHook, beforeRestoreWrite = nil, nil })
+			func() {
+				defer func() { _ = recover() }()
+				_, _ = doRestore(t, forgetOpts{db: noDB(), outDir: dir})
+			}()
+			restoreTestHook, beforeRestoreWrite = nil, nil
+			if m, err := flat.InFlight(store.KeyFor(targetURL)); err != nil || !m {
+				t.Errorf("killed %s: marked %v, %v", point, m, err)
+			}
+		})
+	}
+}
+
+// A flat restore that fails and removes what it wrote leaves no mark on the
+// studio it could not bring back.
+func TestForgetFlatRestoreFailureLeavesNoMark(t *testing.T) {
+	root := forgetEnv(t)
+	dir, flat := flatForgottenMarked(t)
+	studios := filepath.Join(root, trashName, trashStudiosDir)
+	beforeRestoreWrite = func(dst string) {
+		// The second file's trashed copy goes missing mid-restore.
+		entries, _ := os.ReadDir(studios)
+		for _, e := range entries {
+			if e.Name() != filepath.Base(dst) {
+				_ = os.Remove(filepath.Join(studios, e.Name()))
+			}
+		}
+	}
+	t.Cleanup(func() { beforeRestoreWrite = nil })
+	res, err := doRestore(t, forgetOpts{db: noDB(), outDir: dir})
+	if err == nil || res.Restore.Studios[0].Status != forgetFailed {
+		t.Fatalf("%+v, %v", res.Restore.Studios, err)
+	}
+	if m, err := flat.InFlight(store.KeyFor(targetURL)); err != nil || m {
+		t.Errorf("marked %v, %v", m, err)
+	}
+	if got := readFiles(t, dir); len(got) != 0 {
+		t.Errorf("files left: %v", got)
+	}
+}

@@ -149,8 +149,7 @@ With any of `--filter`, `--sort`, `--asc`, `--limit` or `--offset` the result ga
 
 `fss discover <root-url> --format json` lists a marketplace's creators and
 carries the numbers the `fss scrape` marketplace warning shows, so a caller can
-build its own confirmation from it. It reads the creator list (on YourVids also
-the video sitemap, when some creator could be skipped) and the database
+build its own confirmation from it. It reads the creator list and the database
 (never created; one written by an older fss is migrated by the read) and scrapes nothing.
 
 ```json
@@ -162,9 +161,6 @@ the video sitemap, when some creator could be skipped) and the database
   (`--stale`, default 30 days); with no database file everything is due.
   `repairs` is how many due creators an earlier run cut off (they come first);
   `repairUrls` names the first ten. Both are left out when 0 / none.
-- `unchanged` and `refreshShortcut` are as in the scrape's `marketplace`
-  object ([below](#scrape)); with them, `creatorsFound` is `empty` +
-  `upToDate` + `unchanged` + `due`.
 - `delayMs` is what a run would use and the listing used; `yourDelayMs` is the
   configured delay for the site, `suggestedDelayMs` the scraper's suggestion and
   `delaySetBy` (`--delay` or `--site-delay/site_delays`) is present only when
@@ -558,7 +554,8 @@ not removed. `mode` is `forget` or `restore`.
   no trash for it and no count in the totals, and the exit code is 0. Such a
   studio is not `not_found`, and with `--all` it appears in `studios` too. If
   the studio was stored again before the clear it is `not_removed` with an
-  `error`, and its mark is kept.
+  `error`, its mark is kept, and, as for any `not_removed`, the command fails
+  (`ok: false`, exit 1, error code `error`) once every other mark is cleared.
 - `files` lists a flat store's studio files; `exports` the files `--files`
   removes (also listed in a dry run). `input` is absent for `--all`.
 - `trash` is set only when something was removed. `swept` names trash folders
@@ -750,9 +747,7 @@ Targets dropped by `--stale` are not reported as lines.
 | `creatorsFound` | Distinct creators in the site's list |
 | `empty` | Of those, creators the site itself says have nothing to sell; not scraped. Absent when none |
 | `upToDate` | Creators whose last complete scrape is within the refresh window (30 days, or `--stale`); not scraped. A creator whose last scrape was cut off is never counted here |
-| `due` | `creatorsFound` minus `empty`, `upToDate` and `unchanged` |
-| `unchanged` | Creators past the window that the refresh shortcut skipped: the site's video sitemap lists no video for them newer than their last scrape (usage.md § Whole-marketplace scrapes, Refreshing). YourVids only. Absent when none |
-| `refreshShortcut` | Present when the shortcut was tried, which is only when some creator could be skipped and `--no-refresh-shortcut` was not given. `used` (bool), `requests` (made reading the sitemap), and when not used `reason` (`failed`: a file could not be read completely; `implausible`: too few creators named, too many entries without a creator, or no readable date; `stale`: the newest video on the site is too old) with `detail`, a human-readable explanation. When not used, `unchanged` is absent and every creator past the window is due |
+| `due` | `creatorsFound` minus `empty` and `upToDate` |
 | `limit` | `--limit`, absent without it |
 | `queued` | Creators this run starts: `due`, or `limit` when that is smaller. One target line each |
 | `suggestedDelayMs` | The scraper's suggested delay between requests |
@@ -761,7 +756,7 @@ Targets dropped by `--stale` are not reported as lines.
 | `repairs` | Of `queued`, creators an earlier run cut off mid-scrape; they run first (usage.md § Whole-marketplace scrapes, Order). Absent when none |
 | `stopped` | Set when the run ended before its queue was done; absent when every queued creator ran. An object: `reason` (`interrupted`, or `blocked` when the block breaker stopped the run), `finished` (creators whose scrape ran to its end, whatever its status), `remaining` (creators not finished: never started, or the one cut off), `cutOff` (the URL of the creator cut off mid-scrape and left partly stored, re-scraped in full first next time; absent when none was), `blocked` (with `reason` `blocked`, the creators in a row that tripped it). `finished + remaining` is always `queued` |
 
-**A marketplace run that stops early** writes no `skipped` line per creator not reached: there could be tens of thousands. The summary's `marketplace.stopped` counts them once, so `targets` is the number of target lines written, not `queued`. After an interrupt the summary error is `interrupted` and the exit code 3, as for any run. The block breaker stops the run after 3 creators in a row ended incomplete (failed, or partial after saving some scenes) with HTTP 403 or 429 on every lost page; its summary has `ok` false, exit code 1 and error `{"code":"transport","reason":"blocked"}`, and those creators are not stamped as scraped, so the next run retries them. With `--progress` either stop also writes a `warning` line with code `marketplace_stopped`.
+**A marketplace run that stops early** writes no `skipped` line per creator not reached: there could be tens of thousands. The summary's `marketplace.stopped` counts them once, so `targets` is the number of target lines written, not `queued`. After an interrupt the summary error is `interrupted` and the exit code 3, as for any run. The block breaker stops the run after 3 creators in a row ended incomplete (failed, or partial after saving some scenes) with HTTP 403 or 429 on every lost page; a creator whose previous recorded run already ended failed or partial neither counts nor resets the count; its summary has `ok` false, exit code 1 and error `{"code":"transport","reason":"blocked"}`, and those creators are not stamped as scraped, so the next run retries them. With `--progress` either stop also writes a `warning` line with code `marketplace_stopped`.
 
 ```json
 {"formatVersion":1,"command":"scrape","type":"summary","ok":false,"result":{"targets":3,"saved":0,"failed":3,"refused":0,"skipped":0,"interrupted":false,"marketplace":{"url":"https://yourvids.com","siteId":"yourvids","creatorsFound":5,"upToDate":0,"due":5,"queued":5,"suggestedDelayMs":2000,"delayMs":2000,"database":"/data/fss.db","stopped":{"reason":"blocked","finished":3,"remaining":2,"blocked":3}}},"error":{"code":"transport","message":"stopped after 3 creators in a row were refused with HTTP 403 or 429; run the same command again later to continue","reason":"blocked"}}

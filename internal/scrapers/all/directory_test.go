@@ -177,17 +177,3 @@ func TestDirectoryStudioIdentity(t *testing.T) {
 		})
 	}
 }
-
-// Which directories offer an activity source for the refresh shortcut. Adding
-// one is a deliberate act: it needs the evidence CONTRIBUTING.md § 4g asks for.
-func TestCreatorActivityListers(t *testing.T) {
-	var got []string
-	for _, d := range directories(t) {
-		if _, ok := d.(scraper.CreatorActivityLister); ok {
-			got = append(got, d.ID())
-		}
-	}
-	if want := []string{"yourvids"}; strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("CreatorActivityLister implemented by %v, want %v", got, want)
-	}
-}
