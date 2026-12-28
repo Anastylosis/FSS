@@ -34,16 +34,16 @@ func TestParseListing(t *testing.T) {
 		t.Fatalf("got %d cards, want 2", len(items))
 	}
 	first := items[0]
-	if first.id == "" || !strings.Contains(first.url, "-"+first.id+".html") {
+	if first.id != "447" || !strings.HasSuffix(first.url, "-s-village-447") {
 		t.Errorf("id/url = %q/%q", first.id, first.url)
 	}
-	if first.title == "" {
-		t.Error("title missing")
+	if want := "Blake Jones interviews as sexy Santa Helper in Mr. Johnson's Risque Santa's Village"; first.title != want {
+		t.Errorf("title = %q, want %q", first.title, want)
 	}
-	if first.duration == 0 {
-		t.Error("duration missing")
+	if first.duration != 1*3600+16*60+48 {
+		t.Errorf("duration = %d", first.duration)
 	}
-	if first.date == "" {
+	if first.date != "Dec 20, 2026" {
 		t.Errorf("date = %q", first.date)
 	}
 	// The CDN URLs are protocol-relative.
@@ -64,8 +64,8 @@ func TestMaxPage(t *testing.T) {
 func TestEnrichFromDetail(t *testing.T) {
 	item := listItem{}
 	enrichFromDetail(readFixture(t, "detail.html"), &item)
-	if item.description == "" {
-		t.Error("description missing")
+	if !strings.HasSuffix(item.description, "deep into her belly with joy.") {
+		t.Errorf("description = %q, want the untruncated one", item.description)
 	}
 	if len(item.performers) == 0 {
 		t.Error("performers missing")
@@ -123,6 +123,11 @@ func TestToSceneParsesOrdinalDate(t *testing.T) {
 		t.Errorf("SiteID/Studio = %q/%q", sc.SiteID, sc.Studio)
 	}
 
+	item.date = "Dec 20, 2026"
+	if got := toScene(item, "https://xxxjobinterviews.com/", time.Now().UTC()); got.Date.Format("2006-01-02") != "2026-12-20" {
+		t.Errorf("Date = %v", got.Date)
+	}
+
 	item.date = "not a date"
 	if got := toScene(item, "https://xxxjobinterviews.com/", time.Now().UTC()); !got.Date.IsZero() {
 		t.Errorf("Date = %v, want zero", got.Date)
@@ -145,7 +150,9 @@ func TestListScenes(t *testing.T) {
 		case strings.HasPrefix(r.URL.Path, "/video/"):
 			_, _ = w.Write(readFixture(t, "detail.html"))
 		case r.URL.Path == "/videos/":
-			_, _ = w.Write(serveFixture(t, "listing_page1.html", srv.URL))
+			// Without the pager, which promises 20 pages: this site has one.
+			page, _, _ := strings.Cut(string(serveFixture(t, "listing_page1.html", srv.URL)), `<ul class="pagination`)
+			_, _ = w.Write([]byte(page))
 		default:
 			_, _ = w.Write([]byte(`<html><body></body></html>`))
 		}
@@ -178,6 +185,54 @@ func TestListScenes(t *testing.T) {
 		if sc.Date.IsZero() || sc.Duration == 0 {
 			t.Errorf("card fields missing on %s: %+v", sc.ID, sc)
 		}
+	}
+}
+
+// The fixture's pager promises 20 pages, so an empty one before that is a
+// broken listing; past the last page it is the end.
+func TestEmptyListingPages(t *testing.T) {
+	listing := string(readFixture(t, "listing_page1.html"))
+	cases := []struct {
+		name, page1 string
+		wantErr     bool
+	}{
+		{"empty first page", "<html></html>", true},
+		{"empty page inside the pager", listing, true},
+		{"past the last page", strings.Split(listing, `<ul class="pagination`)[0], false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasPrefix(r.URL.Path, "/video/"):
+					_, _ = w.Write(readFixture(t, "detail.html"))
+				case r.URL.Path == "/videos/":
+					_, _ = w.Write([]byte(strings.ReplaceAll(c.page1, defaultURL, srv.URL)))
+				default:
+					_, _ = w.Write([]byte("<html></html>"))
+				}
+			}))
+			defer srv.Close()
+			s := New()
+			s.base = srv.URL
+			ch, _ := s.ListScenes(context.Background(), "https://xxxjobinterviews.com/", scraper.ListOpts{})
+			var errs []error
+			for res := range ch {
+				if res.Kind == scraper.KindError {
+					errs = append(errs, res.Err)
+				}
+			}
+			if !c.wantErr {
+				if len(errs) != 0 {
+					t.Fatalf("errors: %v", errs)
+				}
+				return
+			}
+			if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+				t.Fatalf("errs = %v, want one parse error", errs)
+			}
+		})
 	}
 }
 

@@ -1,20 +1,18 @@
 // Package xxxjobinterviews scrapes xxxjobinterviews.com, a MechBunny tour
 // (`mjedge.net` CDN, `/templates/{site}/` assets).
 //
-// Listing at `/videos/` and `/videos/page/{N}`, six cards a page:
+// Listing at `/videos/` and `/videos/page/{N}`, twelve cards a page:
 //
-//	<div class="thumbnail-card">
-//	  <a href="https://xxxjobinterviews.com/video/brandi-swan-…-427.html">
-//	    <img src="//c7467abd8e.mjedge.net/thumbs/…-7.jpg" alt="Brandi Swan returns…"></a>
-//	  <div class="description"><a href="…">Brandi Swan returns…</a></div>
-//	  <span> 1:16:03 </span> … <span> August 22nd, 2026 </span>
+//	<div class="thumb position-relative">
+//	  <a href="https://xxxjobinterviews.com/video/brandi-swan-…-427"><img src="//…-7.jpg?v=0">…</a>
+//	  <div class="details …"><h2 …><a href="…">Brandi Swan returns…</a></h2>
+//	  … <use xlink:href="#svg-clock"></use></svg> 1:16:03
+//	  … <use xlink:href="#svg-calendar"></use></svg> Aug 22, 2026
 //	</div>
 //
 // The card gives the title, runtime, date and thumbnail; the detail page adds
-// the cast (`/pornstars/{slug}-{id}.html` links), the trailer mp4 and — only
-// in its meta tags — the description and keyword list. **The date carries an
-// English ordinal** ("August 22nd, 2026"), which `parseutil.StripOrdinalSuffix`
-// removes before parsing.
+// the cast (`/model/{slug}-{id}` links), the trailer mp4 and, in its meta tags,
+// the description and keyword list.
 package xxxjobinterviews
 
 import (
@@ -88,7 +86,10 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 		parsed := parseListing(body)
 		if len(parsed) == 0 {
-			return scraper.PageResult{}, nil
+			if page <= lastPage {
+				return scraper.PageResult{}, scraper.ParseError(pageURL, fmt.Errorf("no scene cards on page %d of %d", page, lastPage))
+			}
+			return scraper.PageResult{ExpectScenes: true}, nil
 		}
 
 		total := 0
@@ -199,20 +200,20 @@ type listItem struct {
 }
 
 var (
-	cardStartRe = lazyre.New(`<div class="thumbnail-card">`)
-	cardLinkRe  = lazyre.New(`href="([^"]*/video/[a-z0-9-]+-(\d+)\.html)"`)
-	cardTitleRe = lazyre.New(`(?s)<div class="description"><a[^>]*>(.*?)</a>`)
+	cardStartRe = lazyre.New(`<div class="thumb position-relative">`)
+	cardLinkRe  = lazyre.New(`href="([^"]*/video/[a-z0-9-]+-(\d+)(?:\.html)?)"`)
+	cardTitleRe = lazyre.New(`(?s)<h2[^>]*>\s*<a[^>]*>(.*?)</a>`)
 	cardThumbRe = lazyre.New(`<img src="([^"]+)"`)
-	durationRe  = lazyre.New(`<span>\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*</span>`)
-	// The date carries an English ordinal: "August 22nd, 2026".
-	dateRe    = lazyre.New(`<span>\s*([A-Z][a-z]+ \d{1,2}(?:st|nd|rd|th), \d{4})\s*</span>`)
-	pageNumRe = lazyre.New(`href="page/(\d+)"`)
+	durationRe  = lazyre.New(`#svg-clock"></use></svg>\s*(\d{1,2}:\d{2}(?::\d{2})?)`)
+	dateRe      = lazyre.New(`#svg-calendar"></use></svg>\s*([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	pageNumRe   = lazyre.New(`href="page/(\d+)"`)
 
-	detailPerfRe = lazyre.New(`href="[^"]*/pornstars/([a-z0-9-]+)-\d+\.html"`)
+	detailPerfRe = lazyre.New(`href="[^"]*/model/([a-z0-9-]+)-\d+(?:\.html)?"`)
 	detailPrevRe = lazyre.New(`<source src="([^"]+\.mp4)"`)
-	metaDescRe   = lazyre.New(`<meta name="description" content="([^"]*)"`)
-	metaKeysRe   = lazyre.New(`<meta name="keywords" content="([^"]*)"`)
-	tagStripRe   = lazyre.New(`<[^>]*>`)
+	// The plain description meta is cut short with "..."; the og one is whole.
+	metaDescRe = lazyre.New(`<meta property="og:description" content="([^"]*)"`)
+	metaKeysRe = lazyre.New(`<meta name="keywords" content="([^"]*)"`)
+	tagStripRe = lazyre.New(`<[^>]*>`)
 )
 
 func parseListing(body []byte) []listItem {
@@ -251,8 +252,6 @@ func parseListing(body []byte) []listItem {
 }
 
 func enrichFromDetail(body []byte, item *listItem) {
-	// The description and keyword list live only in the meta tags; the body
-	// repeats the title where a description would go.
 	if m := metaDescRe.FindSubmatch(body); m != nil {
 		item.description = cleanText(string(m[1]))
 	}
@@ -353,7 +352,7 @@ func toScene(item listItem, studioURL string, now time.Time) models.Scene {
 		Duration:    item.duration,
 		ScrapedAt:   now,
 	}
-	if d, err := parseutil.TryParseDate(parseutil.StripOrdinalSuffix(item.date), "January 2, 2006"); err == nil {
+	if d, err := parseutil.TryParseDate(parseutil.StripOrdinalSuffix(item.date), "Jan 2, 2006", "January 2, 2006"); err == nil {
 		sc.Date = d
 	}
 	return sc
