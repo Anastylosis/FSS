@@ -23,3 +23,7 @@ func TestLiveScrapeGenre(t *testing.T) {
 func TestLiveScrapeDate(t *testing.T) {
 	testutil.RunLiveScrape(t, New(), "https://www.aroma-p.com/works/list/date/20260922/", 3)
 }
+
+func TestLiveScrapeResultPage(t *testing.T) {
+	testutil.RunLiveScrape(t, New(), "https://www.aroma-p.com/result?label=AROMA-J", 3)
+}

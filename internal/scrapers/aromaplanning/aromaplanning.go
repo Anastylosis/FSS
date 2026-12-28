@@ -3,15 +3,17 @@
 package aromaplanning
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -23,37 +25,15 @@ import (
 const (
 	siteID     = "aromaplanning"
 	studioName = "Aroma Planning"
-	// detailWorkers caps the per-page detail pool; a date page lists a handful
-	// of titles and every field but the title lives on the detail page.
-	detailWorkers = 4
-	// datesPerPage batches the day pages of a whole-site walk: most days list
-	// one to three titles, so fetching them one at a time leaves the detail
-	// pool idle.
-	datesPerPage = 12
+	// catalogPath is the CSV every page of the site renders itself from.
+	catalogPath = "/read-csv-all.php"
 )
 
 var (
-	matchRe = lazyre.New(`^https?://(?:www\.)?aroma-p\.com(?:/|$)`)
-	// filterRe selects a paginated label or genre listing.
-	filterRe = lazyre.New(`/works/list/(label|genre)/(\d+)(?:/|$)`)
-	dateRe   = lazyre.New(`/works/list/date/(\d{8})/`)
-
-	searchDateRe = lazyre.New(`href="/works/list/date/(\d{8})/"`)
-	itemSplitRe  = lazyre.New(`<li class="c-list-works-item`)
-	itemLinkRe   = lazyre.New(`class="ttl-works" href="/works/detail/([^/"]+)/">(.*?)</a>`)
-	itemThumbRe  = lazyre.New(`class="img-works-package" src="([^"]+)"`)
-	nextRe       = lazyre.New(`<link rel="next"`)
-
-	dlRe        = lazyre.New(`(?s)<dl class="lst-works-data">\s*<dt class="ttl-works-data">(.*?)</dt>\s*<dd class="item-works-data">(.*?)</dd>\s*</dl>`)
-	castRe      = lazyre.New(`(?s)<li class="item-works-cast">(.*?)</li>`)
-	tagRe       = lazyre.New(`(?s)<a class="btn-inner"[^>]*>(.*?)</a>`)
-	minutesRe   = lazyre.New(`(\d+)\s*分`)
-	titleRe     = lazyre.New(`(?s)<p class="ttl-main-works-package">(.*?)</p>`)
-	synopsisRe  = lazyre.New(`(?s)<p class="tx-works-info">(.*?)</p>`)
-	posterRe    = lazyre.New(`<meta property="og:image" content="([^"]+)"`)
-	sampleRe    = lazyre.New(`data-movie-path="([^"]+)"`)
-	codeSplitRe = lazyre.New(`^([a-z]+)(\d+)$`)
-	tagStripRe  = lazyre.New(`<[^>]+>`)
+	matchRe     = lazyre.New(`^https?://(?:www\.)?aroma-p\.com(?:/|$)`)
+	oldFilterRe = lazyre.New(`^/works/list/(label|genre)/(\d+)(?:/|$)`)
+	oldDateRe   = lazyre.New(`^/works/list/date/(\d{8})(?:/|$)`)
+	listSplitRe = lazyre.New(`[,、\s]+`)
 )
 
 // Scraper implements scraper.StudioScraper for aroma-p.com.
@@ -76,6 +56,11 @@ func (s *Scraper) ID() string { return siteID }
 func (s *Scraper) Patterns() []string {
 	return []string{
 		"aroma-p.com",
+		"aroma-p.com/result?label={name}",
+		"aroma-p.com/result?genre={name}",
+		"aroma-p.com/result?series={name}",
+		"aroma-p.com/result?actress={name}",
+		"aroma-p.com/result?release={date}",
 		"aroma-p.com/works/list/label/{id}/",
 		"aroma-p.com/works/list/genre/{id}/",
 		"aroma-p.com/works/list/date/{YYYYMMDD}/",
@@ -85,360 +70,230 @@ func (s *Scraper) Patterns() []string {
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
 
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+	f, err := resolveFilter(studioURL)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", siteID, err)
+	}
 	out := make(chan scraper.SceneResult)
-	go s.run(ctx, studioURL, opts, out)
+	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, f, opts, out) })
 	return out, nil
 }
 
-// item is one listing entry; it carries no cast, runtime or synopsis.
-type item struct {
-	slug  string
-	title string
-	thumb string
-	date  time.Time
+// filter is what a URL selects; the zero value is the whole catalogue.
+type filter struct {
+	field string // CSV column
+	value string
 }
 
-// target is what an operator URL selects: a single day, a paginated label or
-// genre, or (the zero value) the whole catalogue walked day by day.
-type target struct {
-	kind string
-	id   string
-	date string
-}
-
-func resolveTarget(studioURL string) target {
+func resolveFilter(studioURL string) (filter, error) {
 	u, err := url.Parse(studioURL)
 	if err != nil {
-		return target{}
+		return filter{}, err
 	}
-	if m := dateRe.FindStringSubmatch(u.Path); m != nil {
-		return target{kind: "date", date: m[1]}
+	if m := oldDateRe.FindStringSubmatch(u.Path); m != nil {
+		d, err := time.Parse("20060102", m[1])
+		if err != nil {
+			return filter{}, err
+		}
+		return filter{"release", d.Format("2006/1/2")}, nil
 	}
-	if m := filterRe.FindStringSubmatch(u.Path); m != nil {
-		return target{kind: m[1], id: m[2]}
+	if m := oldFilterRe.FindStringSubmatch(u.Path); m != nil {
+		names := oldLabels
+		if m[1] == "genre" {
+			names = oldGenres
+		}
+		id, _ := strconv.Atoi(m[2])
+		if name := names[id]; name != "" {
+			return filter{m[1], name}, nil
+		}
+		return filter{}, fmt.Errorf("the site no longer numbers its %ss and %s is not a known old ID; use %s instead",
+			m[1], m[2], "https://www.aroma-p.com/result?"+m[1]+"={name}")
 	}
-	return target{}
+	if p := strings.TrimSuffix(u.Path, "/"); p == "/result" || p == "/result.html" {
+		q := u.Query()
+		for _, field := range []string{"label", "genre", "series", "actress", "release"} {
+			if v := strings.TrimSpace(q.Get(field)); v != "" {
+				return filter{field, v}, nil
+			}
+		}
+		return filter{}, fmt.Errorf("%q is not a label, genre, series, actress or release listing", studioURL)
+	}
+	return filter{}, nil
 }
 
-func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	defer close(out)
-
-	t := resolveTarget(studioURL)
-	scraper.Debugf(1, "%s: target %+v", siteID, t)
-
-	now := time.Now().UTC()
-	seen := map[string]bool{}
-	var dates []string
-
-	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
-		var (
-			items []item
-			last  bool
-			err   error
-		)
-		switch t.kind {
-		case "date":
-			items, _, err = s.fetchListing(ctx, fmt.Sprintf("%s/works/list/date/%s/", s.base, t.date), parseDay(t.date))
-			last = true
-		case "label", "genre":
-			pageURL := fmt.Sprintf("%s/works/list/%s/%s/", s.base, t.kind, t.id)
-			if page > 1 {
-				pageURL = fmt.Sprintf("%s%d/", pageURL, page)
-			}
-			var body string
-			items, body, err = s.fetchListing(ctx, pageURL, time.Time{})
-			last = !nextRe.MatchString(body)
-			if err == nil && page == 1 && len(items) == 0 {
-				err = scraper.ParseError(pageURL, fmt.Errorf("no titles on the first page"))
-			}
-		default:
-			if page == 1 {
-				dates, err = s.fetchDates(ctx)
-				if err != nil {
-					return scraper.PageResult{}, err
-				}
-			}
-			lo := (page - 1) * datesPerPage
-			if lo >= len(dates) {
-				return scraper.PageResult{Done: true}, nil
-			}
-			hi := min(lo+datesPerPage, len(dates))
-			items, err = s.fetchDays(ctx, dates[lo:hi], opts)
-			last = hi == len(dates)
+// matches follows the site's own result page: labels and series compare whole,
+// genre and cast by entry, and a release value may be a month or a day.
+func (f filter) matches(p product) bool {
+	switch f.field {
+	case "":
+		return true
+	case "label":
+		return strings.EqualFold(p.label, f.value)
+	case "series":
+		return strings.EqualFold(p.series, f.value)
+	case "genre":
+		return containsFold(p.genre, f.value)
+	case "actress":
+		return containsFold(p.actress, f.value)
+	case "release":
+		if d, err := time.Parse("2006/1/2", f.value); err == nil {
+			return p.release.Equal(d)
 		}
+		m, err := time.Parse("2006/1", f.value)
+		return err == nil && p.release.Year() == m.Year() && p.release.Month() == m.Month()
+	}
+	return false
+}
+
+func containsFold(list, want string) bool {
+	return slices.ContainsFunc(splitList(list), func(v string) bool { return strings.EqualFold(v, want) })
+}
+
+func (s *Scraper) run(ctx context.Context, studioURL string, f filter, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	scraper.Debugf(1, "%s: filter %+v", siteID, f)
+	now := time.Now().UTC()
+	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, _ int) (scraper.PageResult, error) {
+		body, err := s.fetch(ctx, s.base+catalogPath)
 		if err != nil {
 			return scraper.PageResult{}, err
 		}
-
+		products, err := parseCatalog(body)
+		if err != nil {
+			return scraper.PageResult{}, scraper.ParseError(s.base+catalogPath, err)
+		}
 		var scenes []models.Scene
-		for _, it := range items {
-			id := catalogueID(it.slug)
-			if seen[id] {
-				continue
-			}
-			seen[id] = true
-			scenes = append(scenes, s.baseScene(it, id, studioURL, now))
-		}
-		var fresh []*models.Scene
-		for i := range scenes {
-			if !opts.Known(siteID, scenes[i].ID) {
-				fresh = append(fresh, &scenes[i])
+		dateErrs := map[string]error{}
+		for _, p := range products {
+			if f.matches(p) {
+				sc := s.toScene(p, studioURL, now)
+				scenes = append(scenes, sc)
+				if p.dateErr != nil {
+					dateErrs[p.id] = scraper.NonFatal(scraper.ParseError(sc.URL, p.dateErr))
+				}
 			}
 		}
-		s.enrich(ctx, fresh, opts, out)
-		return scraper.PageResult{Scenes: scenes, Done: last, Continue: t.kind == ""}, nil
+		if len(scenes) == 0 {
+			return scraper.PageResult{}, scraper.ParseError(s.base+catalogPath, fmt.Errorf("no title has %s %q", f.field, f.value))
+		}
+		return scraper.PageResult{Scenes: scenes, DetailErrors: dateErrs, Total: len(scenes), Done: true}, nil
 	})
 }
 
-func (s *Scraper) fetchDates(ctx context.Context) ([]string, error) {
-	body, err := s.fetch(ctx, s.base+"/search/")
+type product struct {
+	id, title, synopsis, director string
+	label, series, genre, actress string
+	release                       time.Time
+	dateErr                       error
+	minutes                       int
+}
+
+// parseCatalog reads the catalogue CSV, newest release first.
+func parseCatalog(body []byte) ([]product, error) {
+	r := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(body, []byte("\ufeff"))))
+	r.FieldsPerRecord = -1
+	r.LazyQuotes = true
+	rows, err := r.ReadAll()
 	if err != nil {
 		return nil, err
 	}
-	dates := parseDates(body)
-	if len(dates) == 0 {
-		return nil, scraper.ParseError(s.base+"/search/", fmt.Errorf("no release dates found"))
+	if len(rows) == 0 {
+		return nil, errors.New("empty catalogue")
 	}
-	scraper.Debugf(1, "%s: %d release dates", siteID, len(dates))
-	return dates, nil
-}
-
-// fetchListing reads one listing page; date is the release date every title
-// on it shares, when the page is a single day.
-func (s *Scraper) fetchListing(ctx context.Context, pageURL string, date time.Time) ([]item, string, error) {
-	body, err := s.fetch(ctx, pageURL)
-	if err != nil {
-		return nil, "", err
+	col := map[string]int{}
+	for i, name := range rows[0] {
+		col[strings.TrimSpace(name)] = i
 	}
-	items := parseListing(body)
-	for i := range items {
-		items[i].date = date
-	}
-	return items, body, nil
-}
-
-// fetchDays reads several day pages concurrently and returns their titles in
-// the order the days were given, so the walk stays newest-first.
-func (s *Scraper) fetchDays(ctx context.Context, days []string, opts scraper.ListOpts) ([]item, error) {
-	results := make([][]item, len(days))
-	errs := make([]error, len(days))
-	sem := make(chan struct{}, scraper.WorkerCount(opts, detailWorkers))
-	var wg sync.WaitGroup
-	for i, d := range days {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				errs[i] = ctx.Err()
-				return
-			}
-			if !scraper.Pace(ctx, opts.Delay) {
-				errs[i] = ctx.Err()
-				return
-			}
-			results[i], _, errs[i] = s.fetchListing(ctx, fmt.Sprintf("%s/works/list/date/%s/", s.base, d), parseDay(d))
-		}()
-	}
-	wg.Wait()
-	var all []item
-	for i := range days {
-		if errs[i] != nil {
-			return nil, errs[i]
+	for _, name := range []string{"id", "post_title", "release", "label", "genre", "series", "actress", "time"} {
+		if _, ok := col[name]; !ok {
+			return nil, fmt.Errorf("catalogue has no %q column", name)
 		}
-		all = append(all, results[i]...)
 	}
-	return all, nil
-}
 
-// parseDates lists the release dates linked from /search/, newest first.
-func parseDates(body string) []string {
+	var products []product
 	seen := map[string]bool{}
-	var dates []string
-	for _, m := range searchDateRe.FindAllStringSubmatch(body, -1) {
-		if !seen[m[1]] {
-			seen[m[1]] = true
-			dates = append(dates, m[1])
+	for _, row := range rows[1:] {
+		get := func(name string) string {
+			if i, ok := col[name]; ok && i < len(row) {
+				return cleanText(row[i])
+			}
+			return ""
 		}
-	}
-	sort.Sort(sort.Reverse(sort.StringSlice(dates)))
-	return dates
-}
-
-// parseListing reads a listing page's title cards.
-func parseListing(body string) []item {
-	parts := itemSplitRe.Split(body, -1)
-	var items []item
-	for _, blk := range parts[1:] {
-		link := itemLinkRe.FindStringSubmatch(blk)
-		if link == nil {
+		p := product{
+			id:       strings.ToUpper(get("id")),
+			title:    get("post_title"),
+			synopsis: get("post_content"),
+			director: get("director"),
+			label:    get("label"),
+			series:   get("series"),
+			genre:    get("genre"),
+			actress:  get("actress"),
+		}
+		if p.id == "" || p.title == "" || seen[p.id] {
 			continue
 		}
-		it := item{slug: link[1], title: cleanText(link[2])}
-		if th := itemThumbRe.FindStringSubmatch(blk); th != nil {
-			it.thumb = html.UnescapeString(th[1])
-		}
-		items = append(items, it)
-	}
-	return items
-}
-
-// catalogueID turns a URL slug (aarm367) into the catalogue number the label
-// prints on the package (AARM-367).
-func catalogueID(slug string) string {
-	if m := codeSplitRe.FindStringSubmatch(slug); m != nil {
-		return strings.ToUpper(m[1]) + "-" + m[2]
-	}
-	return strings.ToUpper(slug)
-}
-
-func parseDay(d string) time.Time {
-	t, err := time.Parse("20060102", d)
-	if err != nil {
-		return time.Time{}
-	}
-	return t
-}
-
-func (s *Scraper) baseScene(it item, id, studioURL string, now time.Time) models.Scene {
-	return models.Scene{
-		ID:        id,
-		SiteID:    siteID,
-		StudioURL: studioURL,
-		Studio:    studioName,
-		Title:     it.title,
-		URL:       s.base + "/works/detail/" + it.slug + "/",
-		Date:      it.date,
-		Thumbnail: s.abs(it.thumb),
-		ScrapedAt: now,
-	}
-}
-
-func (s *Scraper) abs(ref string) string {
-	if strings.HasPrefix(ref, "/") {
-		return s.base + ref
-	}
-	return ref
-}
-
-// enrich fetches each scene's detail page for cast, runtime, tags and synopsis.
-func (s *Scraper) enrich(ctx context.Context, scenes []*models.Scene, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	if len(scenes) == 0 {
-		return
-	}
-	workers := scraper.WorkerCount(opts, detailWorkers)
-	scraper.Debugf(1, "%s: fetching %d details with %d workers", siteID, len(scenes), workers)
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, workers)
-	for _, sc := range scenes {
-		wg.Add(1)
-		go func(sc *models.Scene) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				return
-			}
-			if !scraper.Pace(ctx, opts.Delay) {
-				return
-			}
-			body, err := s.fetch(ctx, sc.URL)
-			if err != nil {
-				select {
-				case out <- scraper.Error(err):
-				case <-ctx.Done():
-				}
-				return
-			}
-			applyDetail(sc, body)
-		}(sc)
-	}
-	wg.Wait()
-}
-
-// applyDetail folds a detail page into a scene built from its listing card.
-// Rows are matched by their Japanese label, not by position.
-func applyDetail(sc *models.Scene, body string) {
-	if m := titleRe.FindStringSubmatch(body); m != nil {
-		if t := cleanText(m[1]); t != "" {
-			sc.Title = t
-		}
-	}
-	if m := synopsisRe.FindStringSubmatch(body); m != nil {
-		sc.Description = cleanText(m[1])
-	}
-	if m := posterRe.FindStringSubmatch(body); m != nil {
-		sc.Thumbnail = html.UnescapeString(m[1])
-	}
-	if m := sampleRe.FindStringSubmatch(body); m != nil {
-		sc.Preview = html.UnescapeString(m[1])
-	}
-	// The related-titles rail repeats the row markup further down, so only
-	// the first row of each label counts.
-	got := map[string]bool{}
-	for _, row := range dlRe.FindAllStringSubmatch(body, -1) {
-		label := cleanText(row[1])
-		if got[label] {
-			continue
-		}
-		got[label] = true
-		val := row[2]
-		switch label {
-		case "出演者":
-			for _, m := range castRe.FindAllStringSubmatch(val, -1) {
-				if n := cleanText(m[1]); n != "" {
-					sc.Performers = append(sc.Performers, n)
-				}
-			}
-		case "監督":
-			sc.Director = cleanText(val)
-		case "ジャンル":
-			for _, m := range tagRe.FindAllStringSubmatch(val, -1) {
-				if n := cleanText(m[1]); n != "" {
-					sc.Tags = append(sc.Tags, n)
-				}
-			}
-		case "レーベル":
-			for _, m := range tagRe.FindAllStringSubmatch(val, -1) {
-				if n := cleanText(m[1]); n != "" {
-					sc.Categories = append(sc.Categories, n)
-				}
-			}
-		case "発売日":
-			if m := dateRe.FindStringSubmatch(val); m != nil {
-				if d := parseDay(m[1]); !d.IsZero() {
-					sc.Date = d
-				}
-			}
-		case "収録時間":
-			if m := minutesRe.FindStringSubmatch(val); m != nil {
-				if n, err := strconv.Atoi(m[1]); err == nil {
-					sc.Duration = n * 60
-				}
+		seen[p.id] = true
+		if day := get("release"); day != "" {
+			if p.release, err = time.Parse("2006/1/2", day); err != nil {
+				p.dateErr = fmt.Errorf("unreadable release date %q", day)
 			}
 		}
+		p.minutes, _ = strconv.Atoi(get("time"))
+		products = append(products, p)
 	}
+	if len(products) == 0 {
+		return nil, errors.New("catalogue has no titles")
+	}
+	slices.SortStableFunc(products, func(a, b product) int { return b.release.Compare(a.release) })
+	return products, nil
 }
 
-func (s *Scraper) fetch(ctx context.Context, pageURL string) (string, error) {
+func (s *Scraper) toScene(p product, studioURL string, now time.Time) models.Scene {
+	slug := strings.ToLower(strings.ReplaceAll(p.id, "-", ""))
+	sc := models.Scene{
+		ID:          p.id,
+		SiteID:      siteID,
+		StudioURL:   studioURL,
+		Studio:      studioName,
+		Title:       p.title,
+		URL:         s.base + "/detail?id=" + url.QueryEscape(p.id),
+		Date:        p.release,
+		Description: p.synopsis,
+		Thumbnail:   fmt.Sprintf("%s/images/%s/%s-pm.jpg", s.base, slug, slug),
+		Performers:  splitList(p.actress),
+		Tags:        splitList(p.genre),
+		Director:    p.director,
+		Series:      p.series,
+		Duration:    p.minutes * 60,
+		ScrapedAt:   now,
+	}
+	if p.label != "" {
+		sc.Categories = []string{p.label}
+	}
+	return sc
+}
+
+func (s *Scraper) fetch(ctx context.Context, pageURL string) ([]byte, error) {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{
 		URL:     pageURL,
 		Headers: httpx.BrowserHeaders(httpx.UserAgentFirefox),
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := httpx.ReadBody(resp.Body)
-	if err != nil {
-		return "", err
+	return httpx.ReadBody(resp.Body)
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, v := range listSplitRe.Split(s, -1) {
+		if v != "" {
+			out = append(out, v)
+		}
 	}
-	return string(body), nil
+	return out
 }
 
 func cleanText(s string) string {
-	return strings.Join(strings.Fields(html.UnescapeString(tagStripRe.ReplaceAllString(s, " "))), " ")
+	return strings.Join(strings.Fields(html.UnescapeString(s)), " ")
 }

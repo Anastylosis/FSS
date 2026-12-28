@@ -2,26 +2,23 @@ package aromaplanning
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
-func fixture(t *testing.T, name string) string {
+func fixture(t *testing.T) []byte {
 	t.Helper()
-	b, err := os.ReadFile("testdata/" + name)
+	b, err := os.ReadFile("testdata/products.csv")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	return b
 }
 
 func TestMatchesURL(t *testing.T) {
@@ -30,7 +27,7 @@ func TestMatchesURL(t *testing.T) {
 		"https://www.aroma-p.com/",
 		"https://aroma-p.com",
 		"http://www.aroma-p.com/works/list/label/1/",
-		"https://www.aroma-p.com/works/list/date/20260922/",
+		"https://www.aroma-p.com/result?label=AROMA-J",
 	} {
 		if !s.MatchesURL(u) {
 			t.Errorf("MatchesURL(%q) = false", u)
@@ -47,259 +44,144 @@ func TestMatchesURL(t *testing.T) {
 	}
 }
 
-func TestResolveTarget(t *testing.T) {
-	cases := map[string]target{
-		"https://www.aroma-p.com/":                          {},
-		"https://www.aroma-p.com/works/list/label/2/":       {kind: "label", id: "2"},
-		"https://www.aroma-p.com/works/list/genre/23/3/":    {kind: "genre", id: "23"},
-		"https://www.aroma-p.com/works/list/date/20260922/": {kind: "date", date: "20260922"},
+func TestResolveFilter(t *testing.T) {
+	cases := map[string]filter{
+		"https://www.aroma-p.com/":                                         {},
+		"https://www.aroma-p.com/works/list/label/2/":                      {"label", "アロマG-18"},
+		"https://www.aroma-p.com/works/list/genre/23/3/":                   {"genre", "乳首責め"},
+		"https://www.aroma-p.com/works/list/date/20260922/":                {"release", "2026/9/22"},
+		"https://www.aroma-p.com/result?label=%E3%82%A2%E3%83%AD%E3%83%9E": {"label", "アロマ"},
+		"https://www.aroma-p.com/result?release=2026/9":                    {"release", "2026/9"},
 	}
 	for u, want := range cases {
-		if got := resolveTarget(u); got != want {
-			t.Errorf("resolveTarget(%q) = %+v, want %+v", u, got, want)
+		if got, err := resolveFilter(u); err != nil || got != want {
+			t.Errorf("resolveFilter(%q) = %+v, %v, want %+v", u, got, err, want)
+		}
+	}
+	for _, u := range []string{
+		"https://www.aroma-p.com/works/list/label/10/",
+		"https://www.aroma-p.com/result?keyword=x",
+		"https://www.aroma-p.com/result",
+	} {
+		if _, err := New().ListScenes(context.Background(), u, scraper.ListOpts{}); err == nil {
+			t.Errorf("ListScenes(%q) accepted a URL it cannot filter by", u)
 		}
 	}
 }
 
-func TestCatalogueID(t *testing.T) {
-	for in, want := range map[string]string{"aarm367": "AARM-367", "armg001": "ARMG-001", "odd-slug": "ODD-SLUG"} {
-		if got := catalogueID(in); got != want {
-			t.Errorf("catalogueID(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestParseDates(t *testing.T) {
-	body := `<a href="/works/list/date/20080119/">x</a><a href="/works/list/date/20260922/">y</a><a href="/works/list/date/20080119/">dup</a>`
-	got := parseDates(body)
-	if len(got) != 2 || got[0] != "20260922" || got[1] != "20080119" {
-		t.Errorf("parseDates = %v", got)
-	}
-}
-
-func TestParseListing(t *testing.T) {
-	items := parseListing(fixture(t, "date.html"))
-	if len(items) != 2 {
-		t.Fatalf("got %d items", len(items))
-	}
-	if items[0].slug != "aarm367" || items[0].title != "唾液エンドレスのじゅるじゅる乳首舐め×トルネード寸止めオイル手コキ6" {
-		t.Errorf("item 0 = %+v", items[0])
-	}
-	if items[0].thumb != "/contents/works/aarm/aarm367/aarm367-pm.jpg" {
-		t.Errorf("thumb = %q", items[0].thumb)
-	}
-	if items[1].slug != "aarm368" || items[1].title != "オフィスでおしゃぶり" {
-		t.Errorf("item 1 = %+v", items[1])
-	}
-}
-
-func TestApplyDetail(t *testing.T) {
-	s := New()
-	sc := s.baseScene(item{slug: "aarm367", title: "x"}, "AARM-367", "u", time.Now())
-	applyDetail(&sc, fixture(t, "detail_aarm367.html"))
-
-	if sc.Title != "唾液エンドレスのじゅるじゅる乳首舐め×トルネード寸止めオイル手コキ6" {
-		t.Errorf("title = %q", sc.Title)
-	}
-	if got := strings.Join(sc.Performers, ","); got != "もなみ鈴,二宮もも,菜月ひかる,辻井ほのか,花衣つばき,依本しおり" {
-		t.Errorf("performers = %q", got)
-	}
-	if sc.Director != "角脇しげお" {
-		t.Errorf("director = %q", sc.Director)
-	}
-	if got := strings.Join(sc.Tags, ","); got != "乳首責め,手コキ,寸止め" {
-		t.Errorf("tags = %q", got)
-	}
-	if got := strings.Join(sc.Categories, ","); got != "アロマ" {
-		t.Errorf("categories = %q", got)
-	}
-	if sc.Duration != 7200 {
-		t.Errorf("duration = %d", sc.Duration)
-	}
-	if sc.Date.Format("2006-01-02") != "2026-09-22" {
-		t.Errorf("date = %v", sc.Date)
-	}
-	if !strings.HasPrefix(sc.Description, "唾液たっぷりの乳首舐めに") {
-		t.Errorf("description = %q", sc.Description)
-	}
-	if sc.Thumbnail != "https://www.aroma-p.com/contents/works/aarm/aarm367/aarm367-pm.jpg" {
-		t.Errorf("thumbnail = %q", sc.Thumbnail)
-	}
-	if !strings.HasSuffix(sc.Preview, "aarm00367_dm_w.mp4") {
-		t.Errorf("preview = %q", sc.Preview)
-	}
-}
-
-const searchPage = `<html><body>
-<a href="/works/list/date/20080119/">1/19</a>
-<a href="/works/list/date/20260922/">9/22</a>
-</body></html>`
-
-const oldPage = `<div class="wrap-lst-work"><ul class="lst-works">
-<li class="c-list-works-item "><div class="wrap-works-item">
-<a class="bx-works-package" href="/works/detail/armg001/"><img class="img-works-package" src="/contents/works/armg/armg001/armg001-pm.jpg" alt="Old"></a>
-<div class="wrap-ttl-works"><a class="ttl-works" href="/works/detail/armg001/">Old Title</a></div></div></li></ul></div>`
-
-func newScraper(t *testing.T) *Scraper {
+func newScraper(t *testing.T, body []byte) *Scraper {
 	t.Helper()
-	date := fixture(t, "date.html")
-	detail := fixture(t, "detail_aarm367.html")
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/search/":
-			_, _ = fmt.Fprint(w, searchPage)
-		case "/works/list/date/20260922/":
-			_, _ = fmt.Fprint(w, date)
-		case "/works/list/date/20080119/":
-			_, _ = fmt.Fprint(w, oldPage)
-		case "/works/list/label/1/":
-			_, _ = fmt.Fprint(w, date+`<link rel="next" href="/works/list/label/1/2/">`)
-		case "/works/list/label/1/2/":
-			_, _ = fmt.Fprint(w, oldPage)
-		case "/works/detail/aarm367/", "/works/detail/aarm368/", "/works/detail/armg001/":
-			slug := strings.Split(strings.Trim(r.URL.Path, "/"), "/")[2]
-			_, _ = fmt.Fprint(w, strings.ReplaceAll(detail, "aarm367", slug))
-		default:
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != catalogPath {
 			http.NotFound(w, r)
+			return
 		}
-	})
-	srv := httptest.NewServer(mux)
+		_, _ = w.Write(body)
+	}))
 	t.Cleanup(srv.Close)
-
 	s := New()
 	s.base = srv.URL
 	s.client = srv.Client()
 	return s
 }
 
-type collected struct {
-	ids     []string
-	scenes  []scraper.SceneResult
-	errs    []string
-	stopped bool
-}
-
-func collect(t *testing.T, s *Scraper, url string, opts scraper.ListOpts) collected {
+func list(t *testing.T, s *Scraper, u string, opts scraper.ListOpts) (ids string, scenes []scraper.SceneResult, errs []error, stopped bool) {
 	t.Helper()
-	ch, err := s.ListScenes(context.Background(), url, opts)
+	ch, err := s.ListScenes(context.Background(), u, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var c collected
+	var got []string
 	for r := range ch {
 		switch r.Kind {
 		case scraper.KindScene:
-			c.scenes = append(c.scenes, r)
-			c.ids = append(c.ids, r.Scene.ID)
+			scenes = append(scenes, r)
+			got = append(got, r.Scene.ID)
 		case scraper.KindError:
-			c.errs = append(c.errs, r.Err.Error())
+			errs = append(errs, r.Err)
 		case scraper.KindStoppedEarly:
-			c.stopped = true
+			stopped = true
 		}
 	}
-	return c
+	return strings.Join(got, ","), scenes, errs, stopped
 }
 
 func TestListScenesWholeCatalogue(t *testing.T) {
-	s := newScraper(t)
-	c := collect(t, s, "https://www.aroma-p.com/", scraper.ListOpts{})
-	if len(c.errs) != 0 {
-		t.Fatalf("errors: %v", c.errs)
+	s := newScraper(t, fixture(t))
+	ids, scenes, errs, _ := list(t, s, "https://www.aroma-p.com/", scraper.ListOpts{})
+	if len(errs) != 0 || ids != "AARM-367,AARM-368,ARMG-001" {
+		t.Fatalf("ids = %s errs = %v", ids, errs)
 	}
-	if got := strings.Join(c.ids, ","); got != "AARM-367,AARM-368,ARMG-001" {
-		t.Fatalf("ids = %s", got)
-	}
-	first := c.scenes[0].Scene
-	if first.SiteID != siteID || first.StudioURL != "https://www.aroma-p.com/" || first.Studio != studioName {
-		t.Errorf("first = %+v", first)
-	}
-	if first.URL != s.base+"/works/detail/aarm367/" {
-		t.Errorf("url = %q", first.URL)
-	}
-	if len(first.Performers) != 6 || first.Date.Format("2006-01-02") != "2026-09-22" {
-		t.Errorf("first fields = %+v", first)
-	}
-	if last := c.scenes[2].Scene; last.Title != "唾液エンドレスのじゅるじゅる乳首舐め×トルネード寸止めオイル手コキ6" {
-		t.Errorf("detail title should win over card title, got %q", last.Title)
-	}
-}
-
-func TestListScenesKnownIDsStopsAfterThePageOfDays(t *testing.T) {
-	s := newScraper(t)
-	c := collect(t, s, "https://www.aroma-p.com/", scraper.ListOpts{KnownIDs: map[string]bool{"AARM-367": true}})
-	if got := strings.Join(c.ids, ","); got != "AARM-368,ARMG-001" || !c.stopped {
-		t.Errorf("ids = %s stopped = %v", got, c.stopped)
-	}
-}
-
-func TestListScenesDateMode(t *testing.T) {
-	s := newScraper(t)
-	url := "https://www.aroma-p.com/works/list/date/20260922/"
-	c := collect(t, s, url, scraper.ListOpts{})
-	if len(c.errs) != 0 || len(c.scenes) != 2 {
-		t.Fatalf("scenes = %d errs = %v", len(c.scenes), c.errs)
-	}
-	if sc := c.scenes[1].Scene; sc.ID != "AARM-368" || sc.StudioURL != url {
+	sc := scenes[0].Scene
+	if sc.SiteID != siteID || sc.Studio != studioName || sc.StudioURL != "https://www.aroma-p.com/" {
 		t.Errorf("scene = %+v", sc)
 	}
-}
-
-func TestListScenesLabelPagination(t *testing.T) {
-	s := newScraper(t)
-	c := collect(t, s, "https://www.aroma-p.com/works/list/label/1/", scraper.ListOpts{})
-	if len(c.errs) != 0 {
-		t.Fatalf("errors: %v", c.errs)
+	if sc.Title != "唾液エンドレスのじゅるじゅる乳首舐め×トルネード寸止めオイル手コキ6" ||
+		!strings.HasPrefix(sc.Description, "唾液たっぷりの乳首舐めに") {
+		t.Errorf("title/description = %q %q", sc.Title, sc.Description)
 	}
-	if got := strings.Join(c.ids, ","); got != "AARM-367,AARM-368,ARMG-001" {
-		t.Errorf("ids = %s", got)
+	if got := strings.Join(sc.Performers, ","); got != "もなみ鈴,二宮もも,菜月ひかる,辻井ほのか,花衣つばき,依本しおり" {
+		t.Errorf("performers = %q", got)
 	}
-}
-
-func TestListScenesNoDatesIsParseError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprint(w, "<html></html>")
-	}))
-	defer srv.Close()
-	s := New()
-	s.base = srv.URL
-	s.client = srv.Client()
-
-	c := collect(t, s, "https://www.aroma-p.com/", scraper.ListOpts{})
-	if len(c.scenes) != 0 || len(c.errs) != 1 {
-		t.Errorf("scenes = %d errs = %v", len(c.scenes), c.errs)
+	if got := strings.Join(sc.Tags, ","); got != "乳首責め,手コキ,寸止め,ローション・オイル,唾液,アクメ・オーガズム" {
+		t.Errorf("tags = %q", got)
+	}
+	if sc.Director != "角脇しげお" || strings.Join(sc.Categories, ",") != "アロマ" ||
+		sc.Duration != 7200 || sc.Date.Format("2006-01-02") != "2026-09-22" {
+		t.Errorf("scene = %+v", sc)
+	}
+	if sc.URL != s.base+"/detail?id=AARM-367" || sc.Thumbnail != s.base+"/images/aarm367/aarm367-pm.jpg" {
+		t.Errorf("url/thumbnail = %q %q", sc.URL, sc.Thumbnail)
 	}
 }
 
-type detailCounter struct {
-	rt http.RoundTripper
-	mu sync.Mutex
-	n  int
+func TestListScenesFilters(t *testing.T) {
+	s := newScraper(t, fixture(t))
+	for u, want := range map[string]string{
+		"https://www.aroma-p.com/works/list/date/20260922/":   "AARM-367,AARM-368",
+		"https://www.aroma-p.com/works/list/label/2/":         "ARMG-001",
+		"https://www.aroma-p.com/works/list/genre/23/":        "AARM-367",
+		"https://www.aroma-p.com/result?release=2008/1":       "ARMG-001",
+		"https://www.aroma-p.com/result?genre=OL":             "AARM-368",
+		"https://www.aroma-p.com/result?actress=もなみ鈴":         "AARM-367",
+		"https://www.aroma-p.com/result?series=VIVA!制服JKの尻ずり": "ARMG-001",
+	} {
+		if ids, _, errs, _ := list(t, s, u, scraper.ListOpts{}); ids != want || len(errs) != 0 {
+			t.Errorf("%s: ids = %s errs = %v, want %s", u, ids, errs, want)
+		}
+	}
 }
 
-func (d *detailCounter) RoundTrip(r *http.Request) (*http.Response, error) {
-	if strings.HasPrefix(r.URL.Path, "/works/detail/") {
-		d.mu.Lock()
-		d.n++
-		d.mu.Unlock()
+func TestUnreadableCatalogueIsParseError(t *testing.T) {
+	header, _, _ := strings.Cut(string(fixture(t)), "\n")
+	for name, body := range map[string]string{
+		"html":    "<html></html>",
+		"empty":   "",
+		"no rows": header + "\n",
+	} {
+		s := newScraper(t, []byte(body))
+		_, scenes, errs, _ := list(t, s, "https://www.aroma-p.com/", scraper.ListOpts{})
+		if len(scenes) != 0 || len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+			t.Errorf("%s: scenes = %d errs = %v", name, len(scenes), errs)
+		}
 	}
-	return d.rt.RoundTrip(r)
+	s := newScraper(t, fixture(t))
+	if _, _, errs, _ := list(t, s, "https://www.aroma-p.com/result?label=nope", scraper.ListOpts{}); len(errs) != 1 {
+		t.Errorf("unknown label: errs = %v", errs)
+	}
 }
 
 func TestKnownRoundTrip(t *testing.T) {
-	s := newScraper(t)
-	dc := &detailCounter{rt: s.client.Transport}
-	s.client = &http.Client{Transport: dc}
-	url := s.base + "/works/list/label/1/"
-	first := testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-		return s.ListScenes(context.Background(), url, o)
+	s := newScraper(t, fixture(t))
+	testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
+		return s.ListScenes(context.Background(), "https://www.aroma-p.com/", o)
 	}, scraper.ListOpts{})
-	// Run 1 fetches all three details, run 2 none, run 3 only AARM-368: the
-	// walk ends after page 1, so page 2's ARMG-001 is never requested.
-	dc.mu.Lock()
-	defer dc.mu.Unlock()
-	if want := len(first) + 1; dc.n != want {
-		t.Errorf("detail requests = %d, want %d", dc.n, want)
+}
+
+func TestUnreadableDateIsReportedBesideTheScene(t *testing.T) {
+	body := strings.Replace(string(fixture(t)), "2008/1/19", "someday", 1)
+	ids, scenes, errs, _ := list(t, newScraper(t, []byte(body)), "https://www.aroma-p.com/works/list/label/2/", scraper.ListOpts{})
+	if ids != "ARMG-001" || scenes[0].Scene.DetailMissing || len(errs) != 1 || !scraper.IsNonFatal(errs[0]) {
+		t.Errorf("ids = %s errs = %v", ids, errs)
 	}
 }
