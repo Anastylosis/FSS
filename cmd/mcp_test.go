@@ -131,6 +131,7 @@ func TestMCPListsTools(t *testing.T) {
 	openWorld := map[string]bool{
 		"check_url": false, "list_scrapers": false, "list_studios": false,
 		"find_scenes": false, "compare_creator": false, "doctor": true, "version": true, "stash_import_preview": true,
+		"cove_import_preview": true,
 	}
 	got := map[string]*mcp.Tool{}
 	for _, tool := range res.Tools {
@@ -322,13 +323,27 @@ func TestMCPStashImportPreview(t *testing.T) {
 	}
 }
 
+func TestMCPCoveImportPreview(t *testing.T) {
+	f := newMCPFixture(t)
+	cv := newFakeCove(t)
+	cv.token = coveTestToken
+	cv.addVideo(7, "Alpha Scene.mp4", nil)
+	f.cfg.Cove = config.CoveConfig{URL: cv.srv.URL, APIToken: coveTestToken, Tag: "fss-imported"}
+
+	var res coveImportResultJSON
+	f.callOK(t, "cove_import_preview", map[string]any{"from_studio": []string{mcpStore}}, &res)
+	if res.Apply || res.Stats.Total != 1 || len(res.Scenes) != 1 || res.Scenes[0].Status != "wouldUpdate" {
+		t.Errorf("preview = %+v", res)
+	}
+}
+
 func TestMCPNoClientChosenPathsOrStash(t *testing.T) {
 	f := newMCPFixture(t)
 	res, err := f.session.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	banned := []string{"dir", "db", "stash_url", "stash_api_key"}
+	banned := []string{"dir", "db", "stash_url", "stash_api_key", "cove_url", "cove_api_token"}
 	checked := 0
 	for _, tool := range res.Tools {
 		b, _ := json.Marshal(tool.InputSchema)
@@ -344,11 +359,11 @@ func TestMCPNoClientChosenPathsOrStash(t *testing.T) {
 			}
 		}
 		switch tool.Name {
-		case "list_studios", "find_scenes", "compare_creator", "stash_import_preview":
+		case "list_studios", "find_scenes", "compare_creator", "stash_import_preview", "cove_import_preview":
 			checked++
 		}
 	}
-	if checked != 4 {
+	if checked != 5 {
 		t.Errorf("checked %d tools", checked)
 	}
 }
@@ -391,6 +406,8 @@ func TestMCPReadToolsDoNotCreateMissingDB(t *testing.T) {
 	f.cfg.DB = &missing
 	srv := stashJSONServer(t, `[]`)
 	f.cfg.Stash = config.StashConfig{URL: srv.URL}
+	cv := newFakeCove(t)
+	f.cfg.Cove = config.CoveConfig{URL: cv.srv.URL}
 	before := snapshotTree(t, root)
 	res := f.call(t, "list_studios", nil)
 	var jerr struct{ Message string }
@@ -398,7 +415,7 @@ func TestMCPReadToolsDoNotCreateMissingDB(t *testing.T) {
 	if !res.IsError || !strings.Contains(jerr.Message, missing) || !strings.Contains(jerr.Message, "no database exists yet") {
 		t.Errorf("list_studios: want missing-db error, got %s", textOf(res))
 	}
-	for _, tool := range []string{"find_scenes", "compare_creator", "stash_import_preview"} {
+	for _, tool := range []string{"find_scenes", "compare_creator", "stash_import_preview", "cove_import_preview"} {
 		if res := f.call(t, tool, nil); res.IsError {
 			t.Errorf("%s reads the JSON files and should not care about the db, got %s", tool, textOf(res))
 		}
@@ -438,6 +455,7 @@ func TestMCPListStudiosNeedsConfiguredDB(t *testing.T) {
 func TestMCPErrorsAreToolResultsWithCode(t *testing.T) {
 	f := newMCPFixture(t)
 	f.cfg.Stash = config.StashConfig{URL: "http://127.0.0.1:1"}
+	f.cfg.Cove = config.CoveConfig{URL: "http://127.0.0.1:1"}
 	for _, tc := range []struct {
 		tool string
 		args map[string]any
@@ -446,6 +464,7 @@ func TestMCPErrorsAreToolResultsWithCode(t *testing.T) {
 		{"list_scrapers", map[string]any{"match": "  "}, codeInvalidArgs},
 		{"find_scenes", map[string]any{"sort": "bogus"}, codeInvalidArgs},
 		{"stash_import_preview", map[string]any{}, codeStashUnreachable},
+		{"cove_import_preview", map[string]any{}, codeCoveUnreachable},
 	} {
 		res := f.call(t, tc.tool, tc.args)
 		if !res.IsError {
@@ -489,6 +508,7 @@ func TestMCPSessionWritesNothingToStdout(t *testing.T) {
 		f.call(t, "doctor", nil)
 		f.call(t, "version", nil)
 		f.call(t, "stash_import_preview", nil)
+		f.call(t, "cove_import_preview", nil)
 		f.call(t, "find_scenes", map[string]any{"sort": "bogus"})
 	})
 	if out != "" {

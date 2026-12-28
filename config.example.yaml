@@ -110,6 +110,27 @@ stash:
   # matched scenes based on the highest resolution found across FSS sources.
   resolution_tags: true
 
+# Cove integration settings (used by `fss cove` subcommands).
+cove:
+  # URL of your Cove server (its root, not an /api path).
+  url: "http://localhost:5073"
+
+  # API token for Cove authentication (made in Cove's settings).
+  # Prefer the FSS_COVE_API_TOKEN environment variable over putting secrets here.
+  api_token: ""
+
+  # Tag applied to every video updated by `fss cove import`.
+  # Created automatically in Cove if it doesn't exist.
+  tag: "fss_import"
+
+  # Tag applied when `--include-remote` changes videos already linked to a
+  # metadata server such as StashDB (Cove's remote ids).
+  remote_tag: "fss_remote_override"
+
+  # Add resolution tags (4K Available, Full HD Available, HD Available) to
+  # matched videos based on the highest resolution found across FSS sources.
+  resolution_tags: true
+
 # MCP server (`fss mcp`). Every tool is offered unless listed here.
 # Valid names: check_url, detect_platform, list_scrapers, list_studios,
 # find_scenes, compare_creator, doctor, version, stash_import_preview, scrape,

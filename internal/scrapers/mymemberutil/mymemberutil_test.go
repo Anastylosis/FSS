@@ -650,3 +650,13 @@ func TestRunPageOfOnlyKnownScenesEndsWalk(t *testing.T) {
 		t.Errorf("fetched %d pages, want 1", fetched)
 	}
 }
+
+func TestSplitKeywordsDropsRepeats(t *testing.T) {
+	performers, tags := SplitKeywords("Alice Test, alice test, Foursomes, MILF, Foursomes", testPerformers)
+	if len(performers) != 1 || performers[0] != "Alice Test" {
+		t.Errorf("performers = %v", performers)
+	}
+	if len(tags) != 2 || tags[0] != "Foursomes" || tags[1] != "MILF" {
+		t.Errorf("tags = %v", tags)
+	}
+}

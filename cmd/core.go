@@ -6,12 +6,10 @@ import (
 	"io/fs"
 	"os"
 
-	stash "github.com/Anastylosis/stash-go"
 	"github.com/spf13/cobra"
 
 	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/creators"
-	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
 )
@@ -31,13 +29,6 @@ type sourceOpts struct {
 	includeDeleted bool
 }
 
-// keyOnCommandLine marks a key typed as --api-key, the only case worth the
-// shell-history warning; an MCP client passes it over the protocol.
-type stashOpts struct {
-	url, apiKey      string
-	keyOnCommandLine bool
-}
-
 // sourceOptsFrom copies flag values without validating them. Lookup guards let
 // it run on commands that define only some of the flags.
 func sourceOptsFrom(cmd *cobra.Command) sourceOpts {
@@ -55,14 +46,6 @@ func sourceOptsFrom(cmd *cobra.Command) sourceOpts {
 		o.creatorsDir = f.Value.String()
 	}
 	o.includeDeleted, _ = cmd.Flags().GetBool("include-deleted")
-	return o
-}
-
-func stashOptsFrom(cmd *cobra.Command) stashOpts {
-	var o stashOpts
-	o.url, _ = cmd.Flags().GetString("url")
-	o.apiKey, _ = cmd.Flags().GetString("api-key")
-	o.keyOnCommandLine = o.apiKey != ""
 	return o
 }
 
@@ -225,41 +208,4 @@ func loadScenesUncoded(c *config.Config, o sourceOpts) ([]models.Scene, sceneSou
 		return nil, src, err
 	}
 	return out, src, nil
-}
-
-func stashURLFor(c *config.Config, o stashOpts) string {
-	u := o.url
-	if u == "" && c != nil {
-		u = c.Stash.URL
-	}
-	warnIfRemoteStash(u)
-	return u
-}
-
-func stashAPIKeyFor(c *config.Config, o stashOpts) string {
-	if o.apiKey != "" {
-		if !o.keyOnCommandLine {
-			return o.apiKey
-		}
-		apiKeyFlagOnce.Do(func() {
-			fmt.Fprintln(os.Stderr, "[warn] --api-key is visible in shell history and process listings; prefer FSS_STASH_API_KEY env var or stash.api_key in config.yaml")
-		})
-		return o.apiKey
-	}
-	if env := os.Getenv("FSS_STASH_API_KEY"); env != "" {
-		return env
-	}
-	if c == nil {
-		return ""
-	}
-	return c.Stash.APIKey
-}
-
-// stashClientFor builds the client on fss's pooled, retrying transport rather
-// than the library's plain default.
-func stashClientFor(c *config.Config, o stashOpts) *stash.Client {
-	return stash.NewClient(stashURLFor(c, o),
-		stash.WithAPIKey(stashAPIKeyFor(c, o)),
-		stash.WithHTTPClient(httpx.NewGraphQLRetryClient(stashRequestTimeout)),
-	)
 }

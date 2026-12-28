@@ -1,6 +1,6 @@
 # Covered Sites — All Domains
 
-2089 scrapers covering 2204 distinct domains. Auto-generated from the scraper registry by `TestSitesMdInSync` — do not hand-edit; instead update the scraper's `Patterns()` and re-run `go test ./internal/scrapers/all/...`. The `stashbox` scraper is omitted here because its covered hosts are config-driven; see [`scrapers.md`](scrapers.md).
+2097 scrapers covering 2212 distinct domains. Auto-generated from the scraper registry by `TestSitesMdInSync` — do not hand-edit; instead update the scraper's `Patterns()` and re-run `go test ./internal/scrapers/all/...`. The `stashbox` scraper is omitted here because its covered hosts are config-driven; see [`scrapers.md`](scrapers.md).
 
 Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scraper ID(s)** column lists every scraper that claims URLs on that domain — most domains have one entry, but table-driven networks (`adultprime`, `tmw`, `nextdoorstudios`, etc.) host many sub-studios on a single root domain. See [`scrapers.md`](scrapers.md) for what each ID covers.
 
@@ -392,6 +392,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | citebeur.com | `citebeur` |
 | clairprod.com | `clairprod` |
 | claudiamarie.com | `claudiamarie` |
+| clips.com | `clipscom` |
 | clips4sale.com | `clips4sale` |
 | clubamberrayne.com | `clubamberrayne` |
 | clubbdsm.com | `clubbdsm` |
@@ -672,6 +673,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | familytherapyxxx.com | `familytherapy` |
 | familyxxx.com | `familyxxx` |
 | fancentro.com | `fancentro` |
+| fanseven.com | `fanseven` |
 | fantasyhd.com | `fantasyhd` |
 | fantasymassage.com | `fantasymassage` |
 | fantasypov.com | `fantasypov` |
@@ -883,6 +885,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | heteroflexible.com | `heteroflexible` |
 | heyzo.com | `heyzo` |
 | hhh-av.com | `hhhgroup` |
+| hidden.com | `hidden` |
 | highperformancemen.com | `highperformancemen` |
 | hijabhookup.com | `hijabhookup` |
 | himeros.tv | `himeros` |
@@ -1044,6 +1047,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | krisskiss.com | `krisskiss` |
 | krissy4u.com | `krissy4u` |
 | kristenbjorn.com | `kristenbjorn` |
+| kylakeys.com | `kylakeys` |
 | laceystarr.com | `laceystarr` |
 | lady-sonia.com | `ladysonia` |
 | ladyboy-ladyboy.com | `ladyboyladyboy` |
@@ -1121,6 +1125,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | lustery.com | `lustery` |
 | lustreality.com | `lustreality` |
 | lustygrandmas.21sextreme.com | `lustygrandmas` |
+| lyndaleigh.com | `lyndaleigh` |
 | madlifes.com | `fakings` |
 | madonna-av.com | `madonna` |
 | madsexparty.com | `tainster` |
@@ -1165,6 +1170,8 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | megasite.meanworld.com | `meanworld` |
 | megatitsminka.com | `megatitsminka` |
 | meidenvanholland.nl | `meidenvanholland` |
+| melaniehicksfetish.com | `melaniehicksfetish` |
+| melaniehicksxxx.com | `melaniehicksxxx` |
 | melenamariarya.com | `melenamariarya` |
 | melina-may.com | `melinamay` |
 | melissad.co.uk | `melissadebling` |
@@ -1438,6 +1445,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | pervz.com | `pervz` |
 | peterfever.com | `peterfever` |
 | peterskingdom.com | `peterskingdom` |
+| petgirls.com | `petgirls` |
 | petiteballerinasfucked.com | `nubiles` |
 | petited.com | `petited` |
 | petitehdporn.com | `nubiles` |

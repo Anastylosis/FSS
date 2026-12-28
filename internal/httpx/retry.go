@@ -37,6 +37,14 @@ func NewRetryClient(timeout time.Duration) *http.Client {
 	}
 }
 
+// NewRetryClientFor is NewRetryClient for one named server: a refused
+// cross-host redirect tells the operator to check that server's URL.
+func NewRetryClientFor(timeout time.Duration, server string) *http.Client {
+	c := NewRetryClient(timeout)
+	c.CheckRedirect = sameHostRedirectFor(server)
+	return c
+}
+
 // NewGraphQLRetryClient is NewRetryClient for a GraphQL endpoint: a POST whose
 // body is a query is replayed like a GET, one containing "mutation" is not.
 func NewGraphQLRetryClient(timeout time.Duration) *http.Client {
@@ -55,14 +63,20 @@ func NewGraphQLRetryClient(timeout time.Duration) *http.Client {
 // as Stash's ApiKey, which net/http would forward, never leave the host. A
 // same-host path redirect and an http to https upgrade are allowed.
 func sameHostRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) >= 10 {
-		return errors.New("stopped after 10 redirects")
+	return sameHostRedirectFor("Stash")(req, via)
+}
+
+func sameHostRedirectFor(server string) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		first := via[0].URL
+		if req.URL.Hostname() != first.Hostname() || !samePort(first, req.URL) {
+			return fmt.Errorf("refusing redirect to another host (%s); check the %s URL", req.URL.Host, server)
+		}
+		return nil
 	}
-	first := via[0].URL
-	if req.URL.Hostname() != first.Hostname() || !samePort(first, req.URL) {
-		return fmt.Errorf("refusing redirect to another host (%s); check the Stash URL", req.URL.Host)
-	}
-	return nil
 }
 
 func samePort(from, to *url.URL) bool {

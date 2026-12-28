@@ -60,3 +60,13 @@ func unlockFile(f *os.File) error {
 	}
 	return nil
 }
+
+// releaseRemoving lets go first, then deletes: Windows refuses to delete a
+// file any handle holds open without FILE_SHARE_DELETE, this one's included.
+// The same refusal makes the delete safe: while another fss has the file open
+// waiting for it, the delete fails and that fss deletes it on its own release.
+func releaseRemoving(f *os.File, path string) error {
+	err := errors.Join(unlockFile(f), f.Close())
+	_ = os.Remove(path)
+	return err
+}

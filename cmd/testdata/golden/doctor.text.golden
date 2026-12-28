@@ -13,6 +13,9 @@ Database:
 Stash:
   stash connection <volatile>
 
+Cove:
+  cove connection <volatile>
+
 Tools:
   ffprobe <volatile>
 

@@ -136,7 +136,7 @@ func TestComputeRevert_titleAndDate(t *testing.T) {
 	}
 	current := stash.Scene{ID: "42", Title: "Imported", Date: "2024-06-01"}
 
-	in, plan, skipped := computeRevert(entry, current, nil)
+	in, plan, skipped := computeRevert(entry, ts(current), nil)
 
 	if in.scene.Title == nil || *in.scene.Title != "Original" {
 		t.Errorf("title not reverted: %+v", in.scene.Title)
@@ -165,7 +165,7 @@ func TestComputeRevert_urlsRemovesAdded(t *testing.T) {
 		URLs: []string{"https://manyvids.com/foo", "https://c4s.com/bar", "https://user-added.example/x"},
 	}
 
-	in, _, _ := computeRevert(entry, current, nil)
+	in, _, _ := computeRevert(entry, ts(current), nil)
 
 	want := []string{"https://manyvids.com/foo", "https://c4s.com/bar"}
 	if !reflect.DeepEqual(in.removeURLs, want) {
@@ -189,7 +189,7 @@ func TestComputeRevert_tagsAndPerfsAreNamesNotIDs(t *testing.T) {
 	}
 	current := stash.Scene{ID: "42"}
 
-	in, plan, _ := computeRevert(entry, current, nil)
+	in, plan, _ := computeRevert(entry, ts(current), nil)
 
 	if len(in.scene.TagIDs) != 0 || len(in.scene.PerformerIDs) != 0 {
 		t.Errorf("computeRevert must not set IDs (needs the Stash client): %+v", in.scene)
@@ -217,7 +217,7 @@ func TestComputeRevert_skipsDetailsAndCover(t *testing.T) {
 	}
 	current := stash.Scene{ID: "42"}
 
-	in, _, skipped := computeRevert(entry, current, nil)
+	in, _, skipped := computeRevert(entry, ts(current), nil)
 
 	if in.scene.Details != nil || in.scene.CoverImage != nil {
 		t.Errorf("must not attempt to revert details/cover: %+v", in.scene)
@@ -244,7 +244,7 @@ func TestComputeRevert_fieldsFilterRespected(t *testing.T) {
 
 	// Only allow tags.
 	allowed := map[string]bool{"tags": true}
-	in, plan, _ := computeRevert(entry, current, allowed)
+	in, plan, _ := computeRevert(entry, ts(current), allowed)
 
 	if in.scene.Title != nil {
 		t.Error("title should not be reverted when not in allowed fields")
@@ -271,7 +271,7 @@ func TestComputeRevert_emptyAddedIsNoop(t *testing.T) {
 			"performers": {},
 		},
 	}
-	in, plan, _ := computeRevert(entry, stash.Scene{ID: "42"}, nil)
+	in, plan, _ := computeRevert(entry, ts(stash.Scene{ID: "42"}), nil)
 
 	if in.scene.URLs != nil || in.removeTagNames != nil || in.removePerfNames != nil {
 		t.Errorf("empty Added lists should be no-op: %+v", in)
@@ -282,7 +282,7 @@ func TestComputeRevert_emptyAddedIsNoop(t *testing.T) {
 }
 
 func TestLoadChangelog_missingFileError(t *testing.T) {
-	_, err := loadChangelog(t.TempDir())
+	_, err := loadChangelog(changelogFile(t.TempDir()))
 	if err == nil {
 		t.Error("expected error when changelog is missing")
 	}
@@ -296,7 +296,7 @@ func TestLoadChangelog_emptyFileReturnsEmpty(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "fss-stashbox-changelog.json"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := loadChangelog(dir)
+	got, err := loadChangelog(changelogFile(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestLoadChangelog_roundTrip(t *testing.T) {
 	}
 	writeChangelog(t, filepath.Join(dir, "fss-stashbox-changelog.json"), want)
 
-	got, err := loadChangelog(dir)
+	got, err := loadChangelog(changelogFile(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +385,7 @@ func TestResolveExistingTagIDsDropsUnknownNames(t *testing.T) {
 	f := newFakeStash(t)
 	f.existingTags = map[string]string{"FSS": "t9"}
 
-	ids, err := resolveExistingTagIDs(context.Background(), f.client(), []string{"FSS", "deleted-since-import"})
+	ids, err := resolveExistingTagIDs(context.Background(), tgt(f.client()), []string{"FSS", "deleted-since-import"})
 	if err != nil {
 		t.Fatalf("resolveExistingTagIDs: %v", err)
 	}
@@ -398,7 +398,7 @@ func TestResolveExistingPerfIDsDropsUnknownNames(t *testing.T) {
 	f := newFakeStash(t)
 	f.existingPerf = map[string]string{"Someone": "p9"}
 
-	ids, err := resolveExistingPerfIDs(context.Background(), f.client(), []string{"Someone", "gone"})
+	ids, err := resolveExistingPerfIDs(context.Background(), tgt(f.client()), []string{"Someone", "gone"})
 	if err != nil {
 		t.Fatalf("resolveExistingPerfIDs: %v", err)
 	}
@@ -436,7 +436,7 @@ func TestRevertScene_skipsAndCountsAFilenameMismatch(t *testing.T) {
 
 	var applied, failed int
 	out := captureStdout(t, func() {
-		applied, failed, _, _ = revertScene(context.Background(), client, newEntityLookup(context.Background(), client), dir, "42", []changelogEntry{e}, nil, true, false)
+		applied, failed, _, _ = revertScene(context.Background(), tgt(client), newEntityLookup(context.Background(), client), changelogFile(dir), "42", []changelogEntry{e}, nil, true, false)
 	})
 	if applied != 0 || failed != 1 {
 		t.Errorf("applied=%d failed=%d, want 0 and 1", applied, failed)
@@ -447,7 +447,7 @@ func TestRevertScene_skipsAndCountsAFilenameMismatch(t *testing.T) {
 	if !strings.Contains(out, "skipped") || !strings.Contains(out, "--force") {
 		t.Errorf("output = %q", out)
 	}
-	got, _ := loadChangelog(dir)
+	got, _ := loadChangelog(changelogFile(dir))
 	if got[0].RevertedAt != nil {
 		t.Error("a skipped entry was marked reverted")
 	}
@@ -461,7 +461,7 @@ func TestRevertScene_forceOverridesTheFilenameCheck(t *testing.T) {
 
 	var applied, failed int
 	captureStdout(t, func() {
-		applied, failed, _, _ = revertScene(context.Background(), client, newEntityLookup(context.Background(), client), dir, "42", []changelogEntry{e}, nil, true, true)
+		applied, failed, _, _ = revertScene(context.Background(), tgt(client), newEntityLookup(context.Background(), client), changelogFile(dir), "42", []changelogEntry{e}, nil, true, true)
 	})
 	if applied != 1 || failed != 0 || len(s.with("sceneUpdate")) != 1 {
 		t.Errorf("applied=%d failed=%d updates=%d", applied, failed, len(s.with("sceneUpdate")))
@@ -473,13 +473,13 @@ func TestRevertScene_marksEntryAndSecondRevertSkipsIt(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	writeChangelog(t, changelogFile(dir), []changelogEntry{titleEntry("a.mp4", at), titleEntry("a.mp4", at.Add(time.Hour))})
-	entries, _ := loadChangelog(dir)
+	entries, _ := loadChangelog(changelogFile(dir))
 
 	run := func(allowed map[string]bool) (int, int) {
-		entries, _ = loadChangelog(dir)
+		entries, _ = loadChangelog(changelogFile(dir))
 		var applied, matched int
 		captureStdout(t, func() {
-			applied, _, matched, _ = revertScene(context.Background(), client, newEntityLookup(context.Background(), client), dir, "42", revertOrder(entries, true), allowed, true, false)
+			applied, _, matched, _ = revertScene(context.Background(), tgt(client), newEntityLookup(context.Background(), client), changelogFile(dir), "42", revertOrder(entries, true), allowed, true, false)
 		})
 		return applied, matched
 	}
@@ -487,13 +487,13 @@ func TestRevertScene_marksEntryAndSecondRevertSkipsIt(t *testing.T) {
 	if applied, _ := run(map[string]bool{"title": true}); applied != 2 {
 		t.Fatalf("applied = %d, want 2", applied)
 	}
-	if entries, _ = loadChangelog(dir); entries[0].RevertedAt != nil || entries[1].RevertedAt != nil {
+	if entries, _ = loadChangelog(changelogFile(dir)); entries[0].RevertedAt != nil || entries[1].RevertedAt != nil {
 		t.Fatal("a --fields revert must not mark entries: the rest of the entry is still unreverted")
 	}
 	if applied, _ := run(nil); applied != 2 {
 		t.Fatalf("applied = %d, want 2", applied)
 	}
-	entries, _ = loadChangelog(dir)
+	entries, _ = loadChangelog(changelogFile(dir))
 	if entries[0].RevertedAt == nil || entries[1].RevertedAt == nil {
 		t.Fatalf("entries not marked: %+v", entries)
 	}
@@ -517,14 +517,14 @@ func TestChangelogRewritesPreserveUnknownFields(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := appendChangelog(dir, []changelogEntry{titleEntry("b.mp4", time.Now())}); err != nil {
+	if err := appendChangelog(dir, stashChangelogName, []changelogEntry{titleEntry("b.mp4", time.Now())}); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := loadChangelog(dir)
+	entries, err := loadChangelog(changelogFile(dir))
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("entries=%d err=%v", len(entries), err)
 	}
-	if err := markReverted(dir, entries[0]); err != nil {
+	if err := markReverted(changelogFile(dir), entries[0]); err != nil {
 		t.Fatal(err)
 	}
 
@@ -534,7 +534,7 @@ func TestChangelogRewritesPreserveUnknownFields(t *testing.T) {
 			t.Errorf("rewritten changelog lost %s:\n%s", want, data)
 		}
 	}
-	entries, _ = loadChangelog(dir)
+	entries, _ = loadChangelog(changelogFile(dir))
 	if entries[0].RevertedAt == nil || entries[1].RevertedAt != nil {
 		t.Errorf("marker on the wrong entry: %+v", entries)
 	}

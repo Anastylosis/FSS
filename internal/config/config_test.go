@@ -498,3 +498,34 @@ func TestCheckIdentifyDirs(t *testing.T) {
 		}
 	}
 }
+
+func TestCoveConfig(t *testing.T) {
+	d := Defaults()
+	if d.Cove.URL != "http://localhost:5073" || d.Cove.Tag != "fss_import" ||
+		d.Cove.RemoteTag != "fss_remote_override" || !d.Cove.ResolutionTags || d.Cove.APIToken != "" {
+		t.Errorf("defaults = %+v", d.Cove)
+	}
+	if d.CoveSetInFile() {
+		t.Error("defaults report cove set in file")
+	}
+
+	cfg, err := Parse([]byte("cove:\n  url: \"http://cove.lan:5073\"\n  api_token: \"tok\"\n  remote_tag: \"r\"\n  resolution_tags: false\n"), "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Cove.URL != "http://cove.lan:5073" || cfg.Cove.APIToken != "tok" || cfg.Cove.RemoteTag != "r" ||
+		cfg.Cove.Tag != "fss_import" || cfg.Cove.ResolutionTags {
+		t.Errorf("parsed = %+v", cfg.Cove)
+	}
+	if !cfg.CoveSetInFile() || cfg.StashSetInFile() {
+		t.Errorf("CoveSetInFile=%v StashSetInFile=%v", cfg.CoveSetInFile(), cfg.StashSetInFile())
+	}
+
+	cfg, err = Parse([]byte("cove:\n  tag: \"t\"\n"), "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CoveSetInFile() {
+		t.Error("cove.tag alone counts as setting the server")
+	}
+}

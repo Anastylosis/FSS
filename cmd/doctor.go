@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	cove "github.com/Anastylosis/cove-go"
 	"github.com/spf13/cobra"
 
 	"github.com/Anastylosis/FSS/internal/config"
@@ -25,7 +26,7 @@ import (
 
 var doctorCmd = &cobra.Command{
 	Use:   "doctor",
-	Short: "Check environment health: config, database, Stash, tools",
+	Short: "Check environment health: config, database, Stash, Cove, tools",
 	RunE:  runDoctor,
 }
 
@@ -74,6 +75,7 @@ type doctorOpts struct {
 	prune bool
 	ack   []string // studio URLs to acknowledge instead of running the checks
 	stash stashOpts
+	cove  coveOpts
 	w     io.Writer // streamed text; io.Discard when only the result matters
 }
 
@@ -93,7 +95,7 @@ func (r doctorResult) hasWarnings() bool {
 }
 
 func doctorOptsFrom(cmd *cobra.Command) doctorOpts {
-	o := doctorOpts{stash: stashOptsFrom(cmd), w: io.Discard}
+	o := doctorOpts{stash: stashOptsFrom(cmd), cove: coveOptsFrom(cmd), w: io.Discard}
 	o.prune, _ = cmd.Flags().GetBool("prune")
 	o.ack, _ = cmd.Flags().GetStringSlice("ack")
 	return o
@@ -358,6 +360,9 @@ func doctorCore(ctx context.Context, c *config.Config, o doctorOpts) doctorResul
 	section("Stash")
 	checkS("stash connection", func() (string, string) { return stashCheck(ctx, c, o.stash) })
 
+	section("Cove")
+	checkS("cove connection", func() (string, string) { return coveCheck(ctx, c, o.cove) })
+
 	section("Tools")
 	check("ffprobe", func() (string, bool) {
 		path, err := exec.LookPath("ffprobe")
@@ -517,12 +522,49 @@ func stashCheck(ctx context.Context, c *config.Config, o stashOpts) (string, str
 	}
 	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if err := stashClientFor(c, o).Ping(pctx); err != nil {
+	if err := newStashTargetFor(c, o).Ping(pctx); err != nil {
 		// The built-in default answers only for operators who run Stash.
 		if stashIsBuiltInDefault(c, o, u) {
 			return u + " — not reachable (the default; set stash.url if you use Stash)", statusWarn
 		}
 		return u + " — not reachable", statusFail
+	}
+	return u, statusOK
+}
+
+// defaultCoveURL mirrors the config default, set even when the operator has no
+// Cove.
+const defaultCoveURL = "http://localhost:5073"
+
+func coveIsBuiltInDefault(c *config.Config, o coveOpts, u string) bool {
+	return o.url == "" && u == defaultCoveURL && !c.CoveSetInFile()
+}
+
+// coveCheck proves the token as well as the server: Status answers without
+// one, so Probe adds an authenticated call. The token is never printed.
+func coveCheck(ctx context.Context, c *config.Config, o coveOpts) (string, string) {
+	u := coveURLFor(c, o)
+	if u == "" {
+		return "not configured", statusOK
+	}
+	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	st, err := newCoveTargetFor(c, o).Probe(pctx)
+	if st == nil {
+		if coveIsBuiltInDefault(c, o, u) {
+			return u + " — not reachable (the default; set cove.url if you use Cove)", statusWarn
+		}
+		return u + " — not reachable", statusFail
+	}
+	switch {
+	case st.AuthEnabled && coveAPITokenFor(c, o) == "":
+		return u + " — authentication is on and no API token is set (cove.api_token or FSS_COVE_API_TOKEN)", statusFail
+	case errors.Is(err, errCoveToken):
+		return u + " — the API token was rejected", statusFail
+	case err != nil:
+		return u + " — " + err.Error(), statusFail
+	case st.Version != cove.TestedCoveVersion:
+		return fmt.Sprintf("%s — Cove %s; fss is tested against %s", u, st.Version, cove.TestedCoveVersion), statusWarn
 	}
 	return u, statusOK
 }

@@ -210,10 +210,7 @@ func (s *SQLite) Lock(key StudioKey) (io.Closer, error) {
 // LockContext is Lock with a cancellable wait.
 func (s *SQLite) LockContext(ctx context.Context, key StudioKey) (io.Closer, error) {
 	studioURL := key.url
-	if err := os.MkdirAll(s.lockDir, 0o700); err != nil {
-		return nil, fmt.Errorf("creating lock dir: %w", err)
-	}
-	return lockFileCtx(ctx, filepath.Join(s.lockDir, Slugify(studioURL)+".lock"), studioURL)
+	return lockStudioFile(ctx, s.lockDir, studioURL)
 }
 
 // ---- schema ----

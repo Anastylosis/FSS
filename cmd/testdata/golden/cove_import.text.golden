@@ -1,0 +1,22 @@
+Connected to Cove
+Loading FSS scenes... from <DIRA>
+Loaded 1 FSS scenes
+Querying Cove videos...Querying Cove videos... 1 / 1
+Found 1 Cove videos to process
+
+--- DRY RUN (pass --apply to write changes) ---
+
+  EXACT      Some Title.mp4                                      →  "Some Title" (example)
+           http://<HOST>/video/7
+    performers: +[Jane]
+    tags: +[Tag One fss-imported]
+    title:  → Some Title
+    urls: +[https://example.com/1]
+
+
+Would create on apply:
+  + tag       "Tag One"
+  + tag       "fss-imported"
+  + performer "Jane"
+
+Dry-run: 1 would match, 0 already up-to-date, 0 skipped, 0 ambiguous

@@ -75,7 +75,7 @@ func TestBuildChanges_caseInsensitiveNamesAreNotAdditions(t *testing.T) {
 		Studio:     &stash.Studio{ID: "3", Name: "Acme"},
 	}
 	merged := match.MergedScene{Performers: []string{"jane  eyre"}, Studio: "ACME"}
-	changes := buildChanges(ss, merged, nil, []string{"joi"}, false, false)
+	changes := buildChanges(ts(ss), merged, nil, []string{"joi"}, false, false)
 	if len(changes) != 0 {
 		t.Fatalf("case/space-only differences produced changes: %+v", changes)
 	}
@@ -83,7 +83,7 @@ func TestBuildChanges_caseInsensitiveNamesAreNotAdditions(t *testing.T) {
 
 func TestBuildChanges_studioRecordsPreviousID(t *testing.T) {
 	ss := stash.Scene{Studio: &stash.Studio{ID: "9", Name: "Old"}}
-	changes := buildChanges(ss, match.MergedScene{Studio: "New"}, nil, nil, false, false)
+	changes := buildChanges(ts(ss), match.MergedScene{Studio: "New"}, nil, nil, false, false)
 	if got := changes["studio"]; got.FromID != "9" || got.From != "Old" {
 		t.Fatalf("studio diff = %+v", got)
 	}
@@ -91,7 +91,7 @@ func TestBuildChanges_studioRecordsPreviousID(t *testing.T) {
 
 func TestDiffScene_tagAndCategoryWithSameNameListedOnce(t *testing.T) {
 	merged := match.MergedScene{Tags: []string{"Anal"}, Categories: []string{"anal", "Teen"}}
-	changes, allTags, _ := diffScene(stash.Scene{}, merged, importOpts{tagName: "FSS"})
+	changes, allTags, _ := diffScene(ts(stash.Scene{}), merged, importOpts{tagName: "FSS"})
 	if got := changes["tags"].Added; !reflect.DeepEqual(got, []string{"Anal", "Teen", "FSS"}) {
 		t.Fatalf("added = %v (allTags %v)", got, allTags)
 	}
@@ -108,11 +108,11 @@ func TestStashFilename(t *testing.T) {
 		{"unix path without basename", stash.File{Path: "/v/x.mp4"}, "x.mp4"},
 	}
 	for _, tc := range tests {
-		if got := stashFilename(stash.Scene{Files: []stash.File{tc.file}}); got != tc.want {
+		if got := stashFilename(ts(stash.Scene{Files: []stash.File{tc.file}})); got != tc.want {
 			t.Errorf("%s: got %q want %q", tc.name, got, tc.want)
 		}
 	}
-	if stashFilename(stash.Scene{}) != "" {
+	if stashFilename(ts(stash.Scene{})) != "" {
 		t.Error("scene without files should have no filename")
 	}
 }
@@ -133,7 +133,7 @@ func TestDropAlreadyPresent_aliasResolvedTagIsNotAnAddition(t *testing.T) {
 	})
 	ss := stash.Scene{Tags: []stash.Tag{{ID: "7", Name: "Femdom"}}}
 	changes := map[string]changelogFieldDiff{"tags": {Added: []string{"Female Domination"}}}
-	got := dropAlreadyPresent(changes, ss, newEntityLookup(context.Background(), s.client()))
+	got := dropAlreadyPresent(changes, ts(ss), newEntityLookup(context.Background(), s.client()))
 	if len(got) != 0 {
 		t.Fatalf("alias-only difference still counted: %+v", got)
 	}
@@ -193,7 +193,7 @@ func TestComputeRevert_studioAndOrganized(t *testing.T) {
 		"studio":    {From: "Old", To: "New", FromID: "9"},
 		"organized": {From: false, To: true},
 	}}
-	in, plan, skipped := computeRevert(entry, stash.Scene{ID: "1"}, nil)
+	in, plan, skipped := computeRevert(entry, ts(stash.Scene{ID: "1"}), nil)
 	if in.scene.StudioID == nil || *in.scene.StudioID != "9" {
 		t.Errorf("studio id not restored: %+v", in.scene)
 	}
@@ -205,7 +205,7 @@ func TestComputeRevert_studioAndOrganized(t *testing.T) {
 	}
 
 	none := changelogEntry{Changes: map[string]changelogFieldDiff{"studio": {To: "New"}}}
-	in, _, skipped = computeRevert(none, stash.Scene{ID: "1"}, nil)
+	in, _, skipped = computeRevert(none, ts(stash.Scene{ID: "1"}), nil)
 	if len(skipped) != 0 || !reflect.DeepEqual(in.clearFields, []string{"studio_id"}) {
 		t.Errorf("studio with no previous value must be cleared, skipped=%v clear=%v", skipped, in.clearFields)
 	}
@@ -218,7 +218,7 @@ func TestComputeRevert_emptiedListsAndScalarsAreCleared(t *testing.T) {
 		"date":  {To: "2026-01-01"},
 	}}
 	cur := stash.Scene{ID: "1", Title: "T", Date: "2026-01-01", URLs: []string{"https://a"}}
-	in, _, _ := computeRevert(entry, cur, nil)
+	in, _, _ := computeRevert(entry, ts(cur), nil)
 	if in.scene.URLs != nil || in.scene.Title != nil || in.scene.Date != nil {
 		t.Errorf("empty values must not go through the update: %+v", in.scene)
 	}
@@ -241,7 +241,7 @@ func TestApplyRevert_removesByRecordedIDAndClearsEmptied(t *testing.T) {
 		clearFields:   []string{"title"},
 	}
 	l := newEntityLookup(context.Background(), s.client())
-	if err := applyRevert(context.Background(), l, in, stash.Scene{ID: "42"}); err != nil {
+	if err := applyRevert(context.Background(), l, in, ts(stash.Scene{ID: "42"})); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(s.with("bulkSceneUpdate")); n != 3 {
@@ -280,8 +280,8 @@ func TestApplyRevert_neverSendsAnEmptyListToUpdateScene(t *testing.T) {
 		"title":      {From: "Old", To: "New"},
 	}}
 	cur := stash.Scene{ID: "42", URLs: []string{"https://a"}, Tags: []stash.Tag{{ID: "10"}}, Performers: []stash.Performer{{ID: "20"}}}
-	in, _, _ := computeRevert(entry, cur, nil)
-	if err := applyRevert(context.Background(), newEntityLookup(context.Background(), s.client()), in, cur); err != nil {
+	in, _, _ := computeRevert(entry, ts(cur), nil)
+	if err := applyRevert(context.Background(), newEntityLookup(context.Background(), s.client()), in, ts(cur)); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range s.with("sceneUpdate") {
@@ -297,7 +297,7 @@ func TestApplyRevert_neverSendsAnEmptyListToUpdateScene(t *testing.T) {
 func TestApplyRevert_clearingStudioSendsNull(t *testing.T) {
 	s := newRecStash(t, nil)
 	in := revertInput{clearFields: []string{"studio_id"}}
-	if err := applyRevert(context.Background(), newEntityLookup(context.Background(), s.client()), in, stash.Scene{ID: "42"}); err != nil {
+	if err := applyRevert(context.Background(), newEntityLookup(context.Background(), s.client()), in, ts(stash.Scene{ID: "42"})); err != nil {
 		t.Fatal(err)
 	}
 	reqs := s.with("sceneUpdate")
@@ -347,7 +347,7 @@ func TestRevertScene_failedRefetchStopsOlderEntries(t *testing.T) {
 	writeChangelog(t, filepath.Join(dir, "fss-stashbox-changelog.json"), entries)
 	var applied, failed int
 	stderr := captureStderr(t, func() {
-		applied, failed, _, _ = revertScene(context.Background(), client, newEntityLookup(context.Background(), client), dir, "42", entries, nil, true, false)
+		applied, failed, _, _ = revertScene(context.Background(), tgt(client), newEntityLookup(context.Background(), client), changelogFile(dir), "42", entries, nil, true, false)
 	})
 	if applied != 1 || failed != 1 {
 		t.Errorf("applied=%d failed=%d, want 1 and 1", applied, failed)
@@ -372,7 +372,7 @@ func TestApplyRevert_legacyNamesResolveThroughAlias(t *testing.T) {
 	})
 	l := newEntityLookup(context.Background(), s.client())
 	in := revertInput{removeTagNames: []string{"Female Domination"}}
-	if err := applyRevert(context.Background(), l, in, stash.Scene{ID: "42"}); err != nil {
+	if err := applyRevert(context.Background(), l, in, ts(stash.Scene{ID: "42"})); err != nil {
 		t.Fatal(err)
 	}
 	reqs := s.with("bulkSceneUpdate")
@@ -392,13 +392,13 @@ func TestAppendChangelog_createsDirAtomicallyAndSurvivesConcurrentWriters(t *tes
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := appendChangelog(dir, []changelogEntry{{StashSceneID: fmt.Sprint(i)}}); err != nil {
+			if err := appendChangelog(dir, stashChangelogName, []changelogEntry{{StashSceneID: fmt.Sprint(i)}}); err != nil {
 				t.Error(err)
 			}
 		}()
 	}
 	wg.Wait()
-	entries, err := loadChangelog(dir)
+	entries, err := loadChangelog(changelogFile(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,25 +416,25 @@ func TestAppendChangelog_failureIsAnError(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := appendChangelog(filepath.Join(file, "sub"), []changelogEntry{{}}); err == nil {
+	if err := appendChangelog(filepath.Join(file, "sub"), stashChangelogName, []changelogEntry{{}}); err == nil {
 		t.Fatal("expected an error when the directory cannot be created")
 	}
 }
 
 func TestChangelogWriter_flushesInBatches(t *testing.T) {
 	dir := t.TempDir()
-	w := &changelogWriter{dir: dir}
+	w := &changelogWriter{dir: dir, name: stashChangelogName}
 	for i := 0; i < changelogFlushEvery; i++ {
 		w.add(changelogEntry{StashSceneID: fmt.Sprint(i)})
 	}
-	if e, _ := loadChangelog(dir); len(e) != changelogFlushEvery {
+	if e, _ := loadChangelog(changelogFile(dir)); len(e) != changelogFlushEvery {
 		t.Fatalf("batch not written before the end of the run: %d", len(e))
 	}
 	w.add(changelogEntry{StashSceneID: "last"})
 	if err := w.flush(); err != nil {
 		t.Fatal(err)
 	}
-	if e, _ := loadChangelog(dir); len(e) != changelogFlushEvery+1 {
+	if e, _ := loadChangelog(changelogFile(dir)); len(e) != changelogFlushEvery+1 {
 		t.Fatalf("final flush lost entries: %d", len(e))
 	}
 }

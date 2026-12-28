@@ -136,7 +136,7 @@ func (f *Flat) LockContext(ctx context.Context, key StudioKey) (io.Closer, error
 	if err := os.MkdirAll(f.dir, 0o755); err != nil {
 		return nil, fmt.Errorf("creating output dir for lock: %w", err)
 	}
-	path := filepath.Join(f.dir, Slugify(studioURL)+".lock")
+	path := studioLockPath(f.dir, studioURL)
 
 	for {
 		f.mu.Lock()
@@ -171,7 +171,7 @@ func (f *Flat) acquire(ctx context.Context, path, label string) (io.Closer, erro
 	f.held[path] = r
 	f.mu.Unlock()
 
-	inner, err := lockFileCtx(ctx, path, label)
+	inner, err := lockStudioFile(ctx, f.dir, label)
 
 	f.mu.Lock()
 	if err != nil {

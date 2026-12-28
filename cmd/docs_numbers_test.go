@@ -77,8 +77,15 @@ func TestDocsNumbersMatchCode(t *testing.T) {
 		{"docs/usage.md", "If <N> creators in a row end incomplete", `If (\d+) creators in a row end incomplete`, func() int { return blockBreakerAfter }},
 		{"docs/json-output.md", "stops the run after <N> creators in a row", `stops the run after (\d+) creators in a row`, func() int { return blockBreakerAfter }},
 		{"docs/usage.md", "(`repaired first:`, the first <N> by URL", "\\(`repaired first:`, the first (\\w+) by URL", func() int { return maxRepairsListed }},
-		{"docs/usage.md", "(<N> ms for YourVids)", `\((\d+) ms for YourVids\)`, func() int {
+		{"docs/usage.md", "(<N> ms for YourVids", `\((\d+) ms for YourVids[,)]`, func() int {
 			d, err := scraper.DirectoryForURL("https://yourvids.com")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return int(d.SuggestedDelay().Milliseconds())
+		}},
+		{"docs/usage.md", "<N> ms for fanseven)", `(\d+) ms for fanseven\)`, func() int {
+			d, err := scraper.DirectoryForURL("https://fanseven.com")
 			if err != nil {
 				t.Fatal(err)
 			}

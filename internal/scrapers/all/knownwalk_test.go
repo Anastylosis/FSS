@@ -27,7 +27,7 @@ func init() {
 	// The response is already fetched when a stored scene could be dropped, so
 	// dropping saves no request and would lose price and field updates.
 	for _, p := range []string{"a1c", "danishfemdom", "defloration", "dezyred", "fetishkitsch", "ladyboyplay",
-		"mooduniverse", "nerdpervert", "nvg", "realitystudioutil", "stylerotica"} {
+		"mooduniverse", "nerdpervert", "nvg", "petgirls", "realitystudioutil", "stylerotica"} {
 		knownWalkAllowed[p] = "single response with no detail requests: stored scenes are re-emitted, which saves nothing to skip and keeps price and field updates"
 	}
 	for _, p := range []string{"lustreality", "sinnistar"} {

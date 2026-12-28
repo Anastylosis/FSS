@@ -173,7 +173,7 @@ nothing and do not.
 ### Whole-marketplace discovery
 
 A few scrapers cover a marketplace, a site where many creators each sell from
-their own page (YourVids, IWantClips, ManyVids, Clips4Sale and LoyalFans today). Such a scraper can implement the opt-in
+their own page (YourVids, IWantClips, ManyVids, Clips4Sale, LoyalFans and fanseven today). Such a scraper can implement the opt-in
 `scraper.CreatorDirectory` to list every creator on the site from the site's
 root URL. `scraper.DirectoryForURL` finds it, without a request:
 

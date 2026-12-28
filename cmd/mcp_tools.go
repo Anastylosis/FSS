@@ -32,7 +32,7 @@ func readOnlyAnnotations(title string, openWorld bool) *mcp.ToolAnnotations {
 // mcpToolNames is every tool the server can register.
 var mcpToolNames = []string{
 	"check_url", "detect_platform", "list_scrapers", "list_studios", "find_scenes",
-	"compare_creator", "doctor", "version", "stash_import_preview", "scrape",
+	"compare_creator", "doctor", "version", "stash_import_preview", "cove_import_preview", "scrape",
 	identifyPreviewTool,
 }
 
@@ -161,7 +161,14 @@ type stashPreviewInput struct {
 	Top    int      `json:"top,omitempty" jsonschema:"limit the number of Stash scenes examined"`
 }
 
-// registerReadTools adds the tools that never write: the store, Stash and the
+type covePreviewInput struct {
+	sceneSourceInput
+	Fields []string `json:"fields,omitempty" jsonschema:"limit the preview to these fields, for example title, date, performers, tags"`
+	Filter string   `json:"filter,omitempty" jsonschema:"only consider Cove files whose path contains this text"`
+	Top    int      `json:"top,omitempty" jsonschema:"limit the number of Cove videos examined"`
+}
+
+// registerReadTools adds the tools that never write: the store, Stash, Cove and the
 // config are only read, and the network is touched only where annotated.
 func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 	mcp.AddTool(s, &mcp.Tool{
@@ -299,6 +306,28 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 		})
 		if err != nil {
 			return nil, importResultJSON{}, mcpToolError(err)
+		}
+		return nil, *res, nil
+	}))
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "cove_import_preview",
+		Description: "Dry-run matching scraped scenes to files in a Cove server and show what an import would change. It only reads from Cove and writes nothing; use it before telling the user to run the import themselves.",
+		Annotations: readOnlyAnnotations("Preview Cove import", true),
+	}, guard("cove_import_preview", func(ctx context.Context, _ *mcp.CallToolRequest, in covePreviewInput) (*mcp.CallToolResult, coveImportResultJSON, error) {
+		src, err := in.opts(c, sceneDB)
+		if err != nil {
+			return nil, coveImportResultJSON{}, mcpToolError(err)
+		}
+		res, err := coveImportCore(ctx, c, coveImportOpts{imp: stashImportOpts{
+			src:    src,
+			apply:  false,
+			fields: in.Fields,
+			filter: in.Filter,
+			top:    in.Top,
+			quiet:  true,
+		}})
+		if err != nil {
+			return nil, coveImportResultJSON{}, mcpToolError(err)
 		}
 		return nil, *res, nil
 	}))

@@ -27,7 +27,7 @@ func TestAppendChangelog_freshStart(t *testing.T) {
 		{StashSceneID: "1", Timestamp: time.Now().UTC(), Filename: "a.mp4", MatchedTo: "Title A"},
 	}
 
-	if err := appendChangelog(dir, entries); err != nil {
+	if err := appendChangelog(dir, stashChangelogName, entries); err != nil {
 		t.Fatalf("appendChangelog: %v", err)
 	}
 
@@ -45,7 +45,7 @@ func TestAppendChangelog_appendsToExisting(t *testing.T) {
 	writeChangelog(t, path, first)
 
 	second := []changelogEntry{{StashSceneID: "2", Filename: "b.mp4"}}
-	if err := appendChangelog(dir, second); err != nil {
+	if err := appendChangelog(dir, stashChangelogName, second); err != nil {
 		t.Fatalf("appendChangelog: %v", err)
 	}
 
@@ -64,7 +64,7 @@ func TestAppendChangelog_corruptFileBacksUp(t *testing.T) {
 	}
 
 	entries := []changelogEntry{{StashSceneID: "new", Filename: "c.mp4"}}
-	if err := appendChangelog(dir, entries); err != nil {
+	if err := appendChangelog(dir, stashChangelogName, entries); err != nil {
 		t.Fatalf("appendChangelog: %v", err)
 	}
 
@@ -99,7 +99,7 @@ func TestAppendChangelog_emptyFileTreatedAsCorrupt(t *testing.T) {
 	}
 
 	entries := []changelogEntry{{StashSceneID: "x"}}
-	if err := appendChangelog(dir, entries); err != nil {
+	if err := appendChangelog(dir, stashChangelogName, entries); err != nil {
 		t.Fatalf("appendChangelog: %v", err)
 	}
 
@@ -525,7 +525,7 @@ func TestFieldAllowed_absentField(t *testing.T) {
 func TestBuildChanges_titleChange(t *testing.T) {
 	ss := stash.Scene{ID: "1", Title: "Old Title"}
 	merged := match.MergedScene{Title: "New Title"}
-	changes := buildChanges(ss, merged, nil, nil, false, false)
+	changes := buildChanges(ts(ss), merged, nil, nil, false, false)
 	diff, ok := changes["title"]
 	if !ok {
 		t.Fatal("expected title change")
@@ -542,7 +542,7 @@ func TestBuildChanges_noChanges(t *testing.T) {
 		Description: "Desc",
 		Date:        time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
-	changes := buildChanges(ss, merged, nil, nil, false, false)
+	changes := buildChanges(ts(ss), merged, nil, nil, false, false)
 	if len(changes) != 0 {
 		t.Errorf("expected no changes, got %v", changes)
 	}
@@ -551,7 +551,7 @@ func TestBuildChanges_noChanges(t *testing.T) {
 func TestBuildChanges_coverEnabled(t *testing.T) {
 	ss := stash.Scene{ID: "1"}
 	merged := match.MergedScene{Thumbnail: "https://example.com/thumb.jpg"}
-	changes := buildChanges(ss, merged, nil, nil, true, false)
+	changes := buildChanges(ts(ss), merged, nil, nil, true, false)
 	diff, ok := changes["cover"]
 	if !ok {
 		t.Fatal("expected cover change")
@@ -566,12 +566,12 @@ func TestBuildChanges_organizedEmitsChange(t *testing.T) {
 	merged := match.MergedScene{Title: "Same"}
 
 	// Without --organized, no change is emitted.
-	if changes := buildChanges(ss, merged, nil, nil, false, false); len(changes) != 0 {
+	if changes := buildChanges(ts(ss), merged, nil, nil, false, false); len(changes) != 0 {
 		t.Errorf("organized=false should emit nothing, got %v", changes)
 	}
 
 	// With --organized on an unorganized scene, emit the change so applyScene runs.
-	changes := buildChanges(ss, merged, nil, nil, false, true)
+	changes := buildChanges(ts(ss), merged, nil, nil, false, true)
 	diff, ok := changes["organized"]
 	if !ok {
 		t.Fatal("expected organized change")
@@ -584,7 +584,7 @@ func TestBuildChanges_organizedEmitsChange(t *testing.T) {
 func TestBuildChanges_organizedAlreadySetNoChange(t *testing.T) {
 	ss := stash.Scene{ID: "1", Title: "Same", Organized: true}
 	merged := match.MergedScene{Title: "Same"}
-	if changes := buildChanges(ss, merged, nil, nil, false, true); len(changes) != 0 {
+	if changes := buildChanges(ts(ss), merged, nil, nil, false, true); len(changes) != 0 {
 		t.Errorf("already-organized scene should emit nothing, got %v", changes)
 	}
 }
@@ -595,7 +595,7 @@ func TestBuildChanges_addedTags(t *testing.T) {
 		Tags: []stash.Tag{{ID: "10", Name: "POV"}},
 	}
 	merged := match.MergedScene{}
-	changes := buildChanges(ss, merged, nil, []string{"POV", "MILF", "Threesome"}, false, false)
+	changes := buildChanges(ts(ss), merged, nil, []string{"POV", "MILF", "Threesome"}, false, false)
 	diff, ok := changes["tags"]
 	if !ok {
 		t.Fatal("expected tags change")
@@ -630,7 +630,7 @@ func TestDiffScene_assemblesTagsFromMergedSceneAndImportTag(t *testing.T) {
 	}
 	o := importOpts{tagName: "FSS", stashboxTag: "FSS: StashDB"}
 
-	_, allTags, _ := diffScene(ss, merged, o)
+	_, allTags, _ := diffScene(ts(ss), merged, o)
 
 	for _, want := range []string{"tag-a", "cat-b", "FSS"} {
 		if !hasTag(allTags, want) {
@@ -651,7 +651,7 @@ func TestDiffScene_stashboxTagOnlyWhenSceneHasStashIDs(t *testing.T) {
 	merged := match.MergedScene{Title: "T"}
 	o := importOpts{tagName: "FSS", stashboxTag: "FSS: StashDB"}
 
-	_, allTags, _ := diffScene(ss, merged, o)
+	_, allTags, _ := diffScene(ts(ss), merged, o)
 	if !hasTag(allTags, "FSS: StashDB") {
 		t.Errorf("allTags %v missing the stashbox tag for a scene with StashIDs", allTags)
 	}
@@ -661,12 +661,12 @@ func TestDiffScene_resolutionTagsGatedOnFlag(t *testing.T) {
 	ss := stash.Scene{ID: "1"}
 	merged := match.MergedScene{Title: "T", Width: 3840}
 
-	_, off, _ := diffScene(ss, merged, importOpts{tagName: "FSS"})
+	_, off, _ := diffScene(ts(ss), merged, importOpts{tagName: "FSS"})
 	if hasTag(off, "4K Available") {
 		t.Errorf("resolution tag applied without --resolution-tags: %v", off)
 	}
 
-	_, on, _ := diffScene(ss, merged, importOpts{tagName: "FSS", resolutionTags: true})
+	_, on, _ := diffScene(ts(ss), merged, importOpts{tagName: "FSS", resolutionTags: true})
 	if !hasTag(on, "4K Available") {
 		t.Errorf("allTags %v missing the resolution tag", on)
 	}
@@ -676,7 +676,7 @@ func TestDiffScene_mergesURLsWithExisting(t *testing.T) {
 	ss := stash.Scene{ID: "1", URLs: []string{"https://a.example/1"}}
 	merged := match.MergedScene{Title: "T", URLs: []string{"https://b.example/2", "https://a.example/1"}}
 
-	_, _, urls := diffScene(ss, merged, importOpts{tagName: "FSS"})
+	_, _, urls := diffScene(ts(ss), merged, importOpts{tagName: "FSS"})
 	if len(urls) != 2 {
 		t.Fatalf("mergedURLs = %v, want the 2-entry union", urls)
 	}
@@ -691,7 +691,7 @@ func TestDiffScene_fieldFilterDropsDisallowedChanges(t *testing.T) {
 	ss := stash.Scene{ID: "1", Title: "Old", Details: "OldDetails"}
 	merged := match.MergedScene{Title: "New", Description: "NewDetails"}
 
-	all, _, _ := diffScene(ss, merged, importOpts{tagName: "FSS"})
+	all, _, _ := diffScene(ts(ss), merged, importOpts{tagName: "FSS"})
 	if _, ok := all["title"]; !ok {
 		t.Fatal("unfiltered diff should contain a title change")
 	}
@@ -700,7 +700,7 @@ func TestDiffScene_fieldFilterDropsDisallowedChanges(t *testing.T) {
 	}
 
 	only := importOpts{tagName: "FSS", allowedFields: map[string]bool{"title": true}}
-	got, _, _ := diffScene(ss, merged, only)
+	got, _, _ := diffScene(ts(ss), merged, only)
 	if _, ok := got["title"]; !ok {
 		t.Error("title was allowed but is missing from the diff")
 	}
@@ -714,7 +714,7 @@ func TestDiffScene_fieldFilterDropsDisallowedChanges(t *testing.T) {
 func TestDiffScene_nilFieldFilterAllowsAll(t *testing.T) {
 	ss := stash.Scene{ID: "1", Title: "Old"}
 	merged := match.MergedScene{Title: "New"}
-	got, _, _ := diffScene(ss, merged, importOpts{tagName: "FSS", allowedFields: nil})
+	got, _, _ := diffScene(ts(ss), merged, importOpts{tagName: "FSS", allowedFields: nil})
 	if _, ok := got["title"]; !ok {
 		t.Errorf("nil allowedFields dropped a change: %v", got)
 	}
@@ -934,7 +934,7 @@ func TestApplyScene_fieldFilterSuppressesWrites(t *testing.T) {
 	merged := match.MergedScene{Title: "T", Performers: []string{"P"}, Studio: "S"}
 	o := importOpts{apply: true, allowedFields: map[string]bool{"title": true}}
 
-	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ss, merged,
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ts(ss), merged,
 		[]string{"tag-a"}, nil, "imp1", o)
 	if err != nil {
 		t.Fatalf("applyScene: %v", err)
@@ -958,7 +958,7 @@ func TestApplyScene_writesAllFieldsByDefault(t *testing.T) {
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
 	merged := match.MergedScene{Title: "T", Performers: []string{"P"}, Studio: "S"}
 
-	if _, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ss, merged,
+	if _, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ts(ss), merged,
 		[]string{"tag-a"}, nil, "imp1", importOpts{apply: true}); err != nil {
 		t.Fatalf("applyScene: %v", err)
 	}
@@ -980,7 +980,7 @@ func TestApplyScene_tagsAndURLsAreAdditive(t *testing.T) {
 	}
 	o := importOpts{apply: true, allowedFields: map[string]bool{"tags": true, "urls": true}}
 
-	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ss, match.MergedScene{},
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ts(ss), match.MergedScene{},
 		[]string{"old"}, []string{"https://a", "https://b"}, "imp1", o)
 	if err != nil {
 		t.Fatalf("applyScene: %v", err)
@@ -1012,7 +1012,7 @@ func TestApplyScene_failedTagAddIsPartialAndNotRecorded(t *testing.T) {
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
 	o := importOpts{apply: true, allowedFields: map[string]bool{"tags": true}, tagName: "fss"}
 
-	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ss, match.MergedScene{},
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ts(ss), match.MergedScene{},
 		nil, nil, "imp1", o)
 	if err != nil {
 		t.Fatalf("applyScene: %v", err)
@@ -1033,7 +1033,7 @@ func TestApplyScene_timedOutButAppliedKeepsCreatedEntities(t *testing.T) {
 	l := newEntityLookup(context.Background(), c)
 
 	stderr := captureStderr(t, func() {
-		if _, err := applyScene(context.Background(), l, ss, merged, []string{"tag-a"}, nil, "imp1", importOpts{apply: true}); err != nil {
+		if _, err := applyScene(context.Background(), l, ts(ss), merged, []string{"tag-a"}, nil, "imp1", importOpts{apply: true}); err != nil {
 			t.Errorf("applyScene: %v, want success: the update was applied", err)
 		}
 	})
@@ -1059,7 +1059,7 @@ func TestApplyScene_timedOutAndNotAppliedRollsBack(t *testing.T) {
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
 	f.scene = map[string]any{"id": "1", "title": "old"}
 
-	_, err := applyScene(context.Background(), newEntityLookup(context.Background(), c), ss,
+	_, err := applyScene(context.Background(), newEntityLookup(context.Background(), c), ts(ss),
 		match.MergedScene{Title: "T", Performers: []string{"P"}}, nil, nil, "imp1", importOpts{apply: true})
 	if err == nil {
 		t.Fatal("want the update error")
@@ -1082,7 +1082,7 @@ func TestApplyScene_timedOutAndRefetchFailsDoesNotRollBack(t *testing.T) {
 	c := stash.NewClient(f.srv.URL, stash.WithHTTPClient(&http.Client{Timeout: 100 * time.Millisecond}))
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
 
-	_, err := applyScene(context.Background(), newEntityLookup(context.Background(), c), ss,
+	_, err := applyScene(context.Background(), newEntityLookup(context.Background(), c), ts(ss),
 		match.MergedScene{Title: "T", Performers: []string{"P"}}, nil, nil, "imp1", importOpts{apply: true})
 	if err == nil || !strings.Contains(err.Error(), "left in Stash") || !strings.Contains(err.Error(), `performer "P"`) {
 		t.Fatalf("err = %v, want a message naming what was left", err)
@@ -1101,7 +1101,7 @@ func TestApplyScene_failedUpdateRollsBackCreatedEntities(t *testing.T) {
 	merged := match.MergedScene{Title: "T", Performers: []string{"P"}, Studio: "S"}
 	l := newEntityLookup(context.Background(), f.client())
 
-	if _, err := applyScene(context.Background(), l, ss, merged, []string{"tag-a"}, nil, "imp1", importOpts{apply: true}); err == nil {
+	if _, err := applyScene(context.Background(), l, ts(ss), merged, []string{"tag-a"}, nil, "imp1", importOpts{apply: true}); err == nil {
 		t.Fatal("want the update error")
 	}
 	destroys := 0
@@ -1130,7 +1130,7 @@ func TestApplyScene_stashboxTagOnlyForScenesWithStashIDs(t *testing.T) {
 	withIDs := newFakeStash(t)
 	ssWith := ss
 	ssWith.StashIDs = []stash.StashID{{ID: "abc"}}
-	if _, err := applyScene(context.Background(), newEntityLookup(context.Background(), withIDs.client()), ssWith, merged, nil, nil, "imp1", o); err != nil {
+	if _, err := applyScene(context.Background(), newEntityLookup(context.Background(), withIDs.client()), ts(ssWith), merged, nil, nil, "imp1", o); err != nil {
 		t.Fatalf("applyScene: %v", err)
 	}
 	if !withIDs.sawOp("findTags") {
@@ -1138,7 +1138,7 @@ func TestApplyScene_stashboxTagOnlyForScenesWithStashIDs(t *testing.T) {
 	}
 
 	without := newFakeStash(t)
-	if _, err := applyScene(context.Background(), newEntityLookup(context.Background(), without.client()), ss, merged, nil, nil, "imp1", o); err != nil {
+	if _, err := applyScene(context.Background(), newEntityLookup(context.Background(), without.client()), ts(ss), merged, nil, nil, "imp1", o); err != nil {
 		t.Fatalf("applyScene: %v", err)
 	}
 	if without.sawOp("findTags") {
@@ -1288,7 +1288,7 @@ func TestApplyScene_keepsPerformersAlreadyOnTheStashScene(t *testing.T) {
 	}
 	merged := match.MergedScene{Title: "T", Performers: []string{"Becky Sharp"}}
 
-	if _, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ss, merged,
+	if _, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ts(ss), merged,
 		nil, nil, "imp1", importOpts{apply: true}); err != nil {
 		t.Fatalf("applyScene: %v", err)
 	}
@@ -1339,10 +1339,10 @@ func TestOrganizedEndToEnd(t *testing.T) {
 	merged := match.MergedScene{Title: "T"}
 
 	// 1) An otherwise-identical scene is only eligible because of --organized.
-	if changes := buildChanges(ss, merged, nil, nil, false, false); len(changes) != 0 {
+	if changes := buildChanges(ts(ss), merged, nil, nil, false, false); len(changes) != 0 {
 		t.Fatalf("without --organized this scene has nothing to do, got %v", changes)
 	}
-	changes := buildChanges(ss, merged, nil, nil, false, true)
+	changes := buildChanges(ts(ss), merged, nil, nil, false, true)
 	if _, ok := changes["organized"]; !ok {
 		t.Fatal("--organized did not make the scene eligible; applyScene would never run")
 	}
@@ -1350,7 +1350,7 @@ func TestOrganizedEndToEnd(t *testing.T) {
 	// 2) The update carries the flag when --fields allows it.
 	f := newFakeStash(t)
 	o := importOpts{apply: true, organized: true, allowedFields: map[string]bool{"organized": true}}
-	if _, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ss, merged, nil, nil, "imp1", o); err != nil {
+	if _, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ts(ss), merged, nil, nil, "imp1", o); err != nil {
 		t.Fatalf("applyScene: %v", err)
 	}
 	f.mu.Lock()
@@ -1367,7 +1367,7 @@ func TestOrganizedEndToEnd(t *testing.T) {
 	// 3) A --fields list that omits it does not set it, even with --organized.
 	f2 := newFakeStash(t)
 	o2 := importOpts{apply: true, organized: true, allowedFields: map[string]bool{"title": true}}
-	if _, err := applyScene(context.Background(), newEntityLookup(context.Background(), f2.client()), ss, merged, nil, nil, "imp1", o2); err != nil {
+	if _, err := applyScene(context.Background(), newEntityLookup(context.Background(), f2.client()), ts(ss), merged, nil, nil, "imp1", o2); err != nil {
 		t.Fatalf("applyScene: %v", err)
 	}
 	f2.mu.Lock()
@@ -1385,10 +1385,10 @@ func TestBuildChanges_stashboxSceneKeepsStudio(t *testing.T) {
 	ss := stash.Scene{ID: "1", Studio: &stash.Studio{Name: "Tara Tainton"},
 		StashIDs: []stash.StashID{{Endpoint: "https://stashdb.org/graphql", ID: "x"}}}
 	merged := match.MergedScene{Studio: "Tara Tainton TV"}
-	if _, ok := buildChanges(ss, merged, nil, nil, false, false)["studio"]; ok {
+	if _, ok := buildChanges(ts(ss), merged, nil, nil, false, false)["studio"]; ok {
 		t.Error("studio change proposed for a stash-box scene that already has a studio")
 	}
-	if !keepStashboxStudio(ss) {
+	if !keepStashboxStudio(ts(ss)) {
 		t.Error("keepStashboxStudio = false, want true")
 	}
 }
@@ -1397,11 +1397,11 @@ func TestBuildChanges_stashboxSceneKeepsStudio(t *testing.T) {
 func TestBuildChanges_studioStillSetOtherwise(t *testing.T) {
 	merged := match.MergedScene{Studio: "Tara Tainton"}
 	noLink := stash.Scene{ID: "1", Studio: &stash.Studio{Name: "Old"}}
-	if d, ok := buildChanges(noLink, merged, nil, nil, false, false)["studio"]; !ok || d.To != "Tara Tainton" {
+	if d, ok := buildChanges(ts(noLink), merged, nil, nil, false, false)["studio"]; !ok || d.To != "Tara Tainton" {
 		t.Errorf("unlinked scene: studio change = %+v, %v", d, ok)
 	}
 	linkedNoStudio := stash.Scene{ID: "2", StashIDs: []stash.StashID{{Endpoint: "e", ID: "x"}}}
-	if _, ok := buildChanges(linkedNoStudio, merged, nil, nil, false, false)["studio"]; !ok {
+	if _, ok := buildChanges(ts(linkedNoStudio), merged, nil, nil, false, false)["studio"]; !ok {
 		t.Error("stash-box scene with no studio: expected a studio change")
 	}
 }

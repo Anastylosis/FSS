@@ -14,14 +14,14 @@ date on later runs.
 - **Scrapes whole catalogues**, then only what is new on each re-run.
 - **Tracks prices** over time, and compares one creator's catalogue across the
   several storefronts they sell on.
-- **Feeds your library**: pushes metadata into [Stash](https://stashapp.cc/),
-  or writes `.nfo` sidecars for Kodi and Jellyfin.
+- **Feeds your library**: pushes metadata into [Stash](https://stashapp.cc/)
+  or [Cove](https://yourcove.net/), or writes `.nfo` sidecars for Kodi and Jellyfin.
 - **Stores** JSON files by default, or a SQLite database; exports CSV.
 - **Scrapes whole marketplaces**: give `fss scrape` a marketplace's main page
-  (YourVids, ManyVids, IWantClips, Clips4Sale, LoyalFans) and it scrapes every
+  (YourVids, ManyVids, IWantClips, Clips4Sale, LoyalFans, fanseven) and it scrapes every
   creator on it after one confirmation; `fss discover` only lists them.
 
-**2090 sites** are supported, from the big networks (Aylo, Gamma/Adult Time,
+**2098 sites** are supported, from the big networks (Aylo, Gamma/Adult Time,
 Vixen, TeamSkeet, MetArt, Score, Jules Jordan, …) to clip stores (Clips4Sale,
 ManyVids, IWantClips, …) and hundreds of independent sites —
 [by platform →](docs/scrapers.md) · [A–Z domain list →](docs/sites.md)
@@ -90,7 +90,7 @@ fss identify /path/to/videos --apply   # write .nfo files next to matched videos
 | [usage.md](docs/usage.md) | Every command and flag, config file, output formats |
 | [docker.md](docs/docker.md) | Image tags, volumes, compose with Stash |
 | [creators.md](docs/creators.md) · [compare.md](docs/compare.md) | Grouping a creator's storefronts; comparing them |
-| [stash.md](docs/stash.md) · [identify.md](docs/identify.md) | Stash import and revert; NFO sidecars |
+| [stash.md](docs/stash.md) · [cove.md](docs/cove.md) · [identify.md](docs/identify.md) | Stash and Cove import and revert; NFO sidecars |
 | [storage.md](docs/storage.md) · [metadata.md](docs/metadata.md) | JSON vs SQLite; what a scene records and how re-scrapes change it ([JSON Schema](docs/schema/studio-file.schema.json)) |
 | [json-output.md](docs/json-output.md) | `--format json` for scripts and LLM agents: result shapes, error codes |
 | [mcp.md](docs/mcp.md) | Use fss from Claude, Cursor or Codex through MCP |

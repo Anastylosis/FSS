@@ -44,7 +44,7 @@ func TestApplyScene_addTimedOutButLandedIsRecorded(t *testing.T) {
 	var res sceneResult
 	stderr := captureStderr(t, func() {
 		var err error
-		res, err = applyScene(context.Background(), newEntityLookup(context.Background(), c), ss, match.MergedScene{}, nil, nil, "imp1", tagsOnly())
+		res, err = applyScene(context.Background(), newEntityLookup(context.Background(), c), ts(ss), match.MergedScene{}, nil, nil, "imp1", tagsOnly())
 		if err != nil {
 			t.Errorf("applyScene: %v", err)
 		}
@@ -65,7 +65,7 @@ func TestApplyScene_addTimedOutAndAbsentIsAFailure(t *testing.T) {
 	f.bulkDelay, f.bulkNoApply = 400*time.Millisecond, true
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
 
-	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ss, match.MergedScene{}, nil, nil, "imp1", tagsOnly())
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ts(ss), match.MergedScene{}, nil, nil, "imp1", tagsOnly())
 	if err != nil {
 		t.Fatalf("applyScene: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestApplyScene_cancelledAddThatLandedIsRecorded(t *testing.T) {
 	var res sceneResult
 	captureStderr(t, func() {
 		var err error
-		res, err = applyScene(ctx, newEntityLookup(ctx, f.client()), ss, match.MergedScene{}, nil, nil, "imp1", tagsOnly())
+		res, err = applyScene(ctx, newEntityLookup(ctx, f.client()), ts(ss), match.MergedScene{}, nil, nil, "imp1", tagsOnly())
 		if err != nil {
 			t.Errorf("applyScene: %v", err)
 		}
@@ -108,7 +108,7 @@ func TestApplyScene_failedReadBeforeAddsAddsNothing(t *testing.T) {
 	f.failFind = true
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
 
-	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ss, match.MergedScene{}, nil, nil, "imp1", tagsOnly())
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ts(ss), match.MergedScene{}, nil, nil, "imp1", tagsOnly())
 	if err != nil {
 		t.Fatalf("applyScene: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestApplyScene_addReadBackFailsSaysOutcomeUnknown(t *testing.T) {
 	}
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
 
-	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ss, match.MergedScene{}, nil, nil, "imp1", tagsOnly())
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ts(ss), match.MergedScene{}, nil, nil, "imp1", tagsOnly())
 	if err != nil {
 		t.Fatalf("applyScene: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestApplyScene_freshReadNarrowsWhatIsAddedAndRecorded(t *testing.T) {
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
 	o := importOpts{apply: true, allowedFields: map[string]bool{"tags": true, "urls": true, "performers": true}, tagName: "fss"}
 
-	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ss,
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ts(ss),
 		match.MergedScene{Performers: []string{"P"}}, []string{"old"}, []string{"https://b"}, "imp1", o)
 	if err != nil {
 		t.Fatalf("applyScene: %v", err)
@@ -176,7 +176,7 @@ func TestApplyScene_failedAddReportsOnlyTheNamesItSent(t *testing.T) {
 	f.existingTags = map[string]string{"mine": "t-mine"}
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}, Tags: []stash.Tag{{ID: "t-mine", Name: "mine"}}}
 
-	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ss, match.MergedScene{},
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ts(ss), match.MergedScene{},
 		[]string{"mine", "new"}, nil, "imp1", tagsOnly())
 	if err != nil {
 		t.Fatalf("applyScene: %v", err)
@@ -198,7 +198,7 @@ func TestApplyScene_failedURLAddIsPartialAndNotRecorded(t *testing.T) {
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
 	o := importOpts{apply: true, allowedFields: map[string]bool{"urls": true}}
 
-	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ss, match.MergedScene{},
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), f.client()), ts(ss), match.MergedScene{},
 		nil, []string{"https://a"}, "imp1", o)
 	if err != nil {
 		t.Fatalf("applyScene: %v", err)
@@ -232,15 +232,15 @@ func TestReconcileChanges_dropsStudioWhoseLookupFailed(t *testing.T) {
 func TestUpdateApplied_unchangedFieldsAreNoEvidence(t *testing.T) {
 	title, cover := "T", "data:image/png;base64,AA=="
 	scanned := stash.Scene{ID: "1", Title: "T"}
-	in := stash.SceneUpdate{ID: "1", Title: &title, CoverImage: &cover}
-	if _, checked := updateApplied(in, scanned, scanned); checked {
+	in := sceneUpdate{ID: "1", Title: &title, CoverImage: &cover}
+	if _, checked := updateApplied(in, ts(scanned), ts(scanned)); checked {
 		t.Error("an unchanged title counted as proof that a cover-only update landed")
 	}
 	scanned.Title = "old"
-	if applied, checked := updateApplied(in, scanned, stash.Scene{Title: "T"}); !checked || !applied {
+	if applied, checked := updateApplied(in, ts(scanned), ts(stash.Scene{Title: "T"})); !checked || !applied {
 		t.Errorf("changed title: applied=%v checked=%v, want true true", applied, checked)
 	}
-	if applied, checked := updateApplied(in, scanned, scanned); !checked || applied {
+	if applied, checked := updateApplied(in, ts(scanned), ts(scanned)); !checked || applied {
 		t.Errorf("absent change: applied=%v checked=%v, want false true", applied, checked)
 	}
 }
@@ -252,7 +252,7 @@ func TestApplyScene_timedOutUpdateOfUnchangedFieldsIsUnknown(t *testing.T) {
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}, Title: "T", Organized: true}
 	o := importOpts{apply: true, organized: true, allowedFields: map[string]bool{"title": true, "organized": true}}
 
-	_, err := applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ss,
+	_, err := applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ts(ss),
 		match.MergedScene{Title: "T"}, nil, nil, "imp1", o)
 	if err == nil || !strings.Contains(err.Error(), "outcome unknown") {
 		t.Errorf("err = %v, want the outcome reported unknown", err)
@@ -272,7 +272,7 @@ func applyPerformerP(t *testing.T, f *fakeStash) (res sceneResult, stderr string
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
 	stderr = captureStderr(t, func() {
 		var err error
-		res, err = applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ss,
+		res, err = applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ts(ss),
 			match.MergedScene{Performers: []string{"P"}}, nil, nil, "imp1", performersOnly())
 		if err != nil {
 			t.Errorf("applyScene: %v", err)
@@ -286,7 +286,7 @@ func applyURL(t *testing.T, f *fakeStash) (res sceneResult, stderr string) {
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
 	stderr = captureStderr(t, func() {
 		var err error
-		res, err = applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ss,
+		res, err = applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ts(ss),
 			match.MergedScene{}, nil, []string{"https://a"}, "imp1", urlsOnly())
 		if err != nil {
 			t.Errorf("applyScene: %v", err)
@@ -354,7 +354,7 @@ func TestApplyScene_knownLimitation_addLandingAfterReadBackIsNotRecorded(t *test
 	f.bulkDelay, f.bulkLate = 400*time.Millisecond, true
 	ss := stash.Scene{ID: "1", Files: []stash.File{{Path: "/v/a.mp4"}}}
 
-	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ss, match.MergedScene{}, nil, nil, "imp1", tagsOnly())
+	res, err := applyScene(context.Background(), newEntityLookup(context.Background(), shortTimeoutClient(f)), ts(ss), match.MergedScene{}, nil, nil, "imp1", tagsOnly())
 	if err != nil {
 		t.Fatalf("applyScene: %v", err)
 	}

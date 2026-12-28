@@ -585,7 +585,7 @@ What a forget deletes, per store:
 | Store | Removed | Kept |
 |---|---|---|
 | SQLite | `scenes`, `scene_performers`, `scene_tags`, `scene_categories`, `scene_external_ids`, `price_history` and `scrape_runs` rows for the studio, its `run_acks` and `scrapes_in_flight` rows if those tables exist, and its `studios` row, in one transaction; then names no studio uses any more (`PruneVocabulary`) | the database file, other studios, shared names |
-| Flat | every `*.json` whose `studioUrl` is the studio (all spellings), its `fss-runs.jsonl` lines, its `fss-run-acks.jsonl` line and its `fss-in-flight.jsonl` line (a missing file is not created) | the `.lock` sidecar, CSVs (unless `--files`), files that name no studio |
+| Flat | every `*.json` whose `studioUrl` is the studio (all spellings), its `fss-runs.jsonl` lines, its `fss-run-acks.jsonl` line and its `fss-in-flight.jsonl` line (a missing file is not created) | CSVs (unless `--files`), files that name no studio |
 
 No foreign key reaches the `studios` row, and `price_history` and `scrape_runs`
 have none at all, so each table is deleted explicitly; the junction tables would
@@ -594,10 +594,12 @@ deleted by `studio_url` as well so that a database whose keys were lost keeps no
 orphans. `TestForgetSQLiteLeavesNothingBehind` checks every table the database
 has, so a table added later is covered without editing the test.
 
-The lock sidecar is never deleted. Removing a file another process holds a
-`flock` on would let a third process lock a new file of the same name while the
-first still believes it holds the lock, and on Windows a held sidecar cannot be
-deleted at all. It is an empty file.
+The studio's lock file is not part of what forget removes: it lives in
+`.locks` and disappears when the studio's lock is released, as after a scrape
+(see [architecture.md](architecture.md) § Store Abstraction). Versions before 1.37.0 kept
+`<studio>.lock` files next to the studio files and the database instead, and
+never deleted them; nothing uses those any more, and they can be deleted while
+no fss is running.
 
 A studio is removed under its studio lock, after comparing it with what went
 into the trash; a scrape that saved in between is re-trashed first. So an

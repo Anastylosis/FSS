@@ -252,7 +252,7 @@ func TestGoldenListStudios(t *testing.T) {
 // check names, sections and order are what the golden pins.
 var doctorVolatile = map[string]bool{
 	"config file": true, "output directory": true, "ffprobe": true,
-	"stash connection": true, "HTTP egress": true,
+	"stash connection": true, "cove connection": true, "HTTP egress": true,
 	"scrapers registered": true, // other tests register fakes
 }
 

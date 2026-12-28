@@ -30,6 +30,7 @@ const (
 	codeRefused          = "refused"
 	codeInterrupted      = "interrupted"
 	codeStashUnreachable = "stash_unreachable"
+	codeCoveUnreachable  = "cove_unreachable"
 	codeError            = "error"
 )
 

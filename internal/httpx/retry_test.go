@@ -356,3 +356,26 @@ func TestRedactErrorMasksQuery(t *testing.T) {
 		t.Error("untouched error should be returned as is")
 	}
 }
+
+func TestNewRetryClientForNamesTheServerOnARefusedRedirect(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer other.Close()
+	otherURL := strings.Replace(other.URL, "127.0.0.1", "localhost", 1)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, otherURL, http.StatusFound)
+	}))
+	defer ts.Close()
+	for server, want := range map[string]string{"": "check the Stash URL", "Cove": "check the Cove URL"} {
+		c := NewRetryClient(time.Second)
+		if server != "" {
+			c = NewRetryClientFor(time.Second, server)
+		}
+		resp, err := c.Get(ts.URL)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want %q", server, err, want)
+		}
+	}
+}

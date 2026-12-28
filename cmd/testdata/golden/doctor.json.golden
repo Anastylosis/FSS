@@ -66,6 +66,12 @@
         "status": "ok"
       },
       {
+        "name": "cove connection",
+        "ok": true,
+        "section": "Cove",
+        "status": "ok"
+      },
+      {
         "name": "ffprobe",
         "ok": true,
         "section": "Tools",

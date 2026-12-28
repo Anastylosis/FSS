@@ -1,0 +1,152 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"strings"
+)
+
+// targetScene is the view of a scene the import and revert logic reads,
+// independent of the server it came from.
+type targetScene struct {
+	ID         string
+	Title      string
+	Details    string
+	Date       string // "2006-01-02", or partial as the server stores it
+	URLs       []string
+	Organized  bool
+	Studio     *targetEntity
+	Tags       []targetEntity
+	Performers []targetEntity
+	Files      []targetFile
+	// HasExternalID is true when the scene is linked to a stash-box.
+	HasExternalID bool
+	// HasCover is true when the server holds an uploaded cover that a new
+	// upload would destroy. Stash keeps no such distinction and leaves it false.
+	HasCover bool
+}
+
+type targetEntity struct {
+	ID, Name string
+}
+
+type targetFile struct {
+	Path, Basename string
+	Duration       float64
+}
+
+// TagIDs returns an empty, non-nil slice when the scene has no tags.
+func (s targetScene) TagIDs() []string {
+	ids := make([]string, 0, len(s.Tags))
+	for _, t := range s.Tags {
+		ids = append(ids, t.ID)
+	}
+	return ids
+}
+
+func (s targetScene) PerformerIDs() []string {
+	ids := make([]string, 0, len(s.Performers))
+	for _, p := range s.Performers {
+		ids = append(ids, p.ID)
+	}
+	return ids
+}
+
+func (s targetScene) PrimaryFile() *targetFile {
+	if len(s.Files) == 0 {
+		return nil
+	}
+	return &s.Files[0]
+}
+
+// sceneUpdate sets the non-nil fields and leaves the rest alone. URLs, TagIDs
+// and PerformerIDs are never set: lists change through the add/remove calls.
+type sceneUpdate struct {
+	ID           string
+	Title        *string
+	Details      *string
+	Date         *string
+	StudioID     *string
+	Organized    *bool
+	CoverImage   *string // a data URI
+	URLs         []string
+	TagIDs       []string
+	PerformerIDs []string
+}
+
+type sceneFilter struct {
+	PerformerName string
+	StudioName    string
+	PathContains  string
+	HasExternalID *bool
+}
+
+// pushTarget is a server fss pushes scene metadata into.
+type pushTarget interface {
+	Label() string
+	// Noun is what the server calls a scene, plural: "scenes", "videos".
+	Noun() string
+	SceneURL(id string) string
+	Ping(ctx context.Context) error
+	// DefiniteRefusal is true when the server answered and said no, so the
+	// write did not happen.
+	DefiniteRefusal(err error) bool
+
+	// ListScenes returns the first top scenes and the total that match, or
+	// every match when top is 0, reporting progress as it pages.
+	ListScenes(ctx context.Context, f sceneFilter, top int, progress func(fetched, total int)) ([]targetScene, int, error)
+	GetScene(ctx context.Context, id string) (targetScene, bool, error)
+	UpdateScene(ctx context.Context, u sceneUpdate) error
+	ClearSceneFields(ctx context.Context, id string, fields ...string) error
+
+	AddSceneURLs(ctx context.Context, urls []string, sceneID string) error
+	AddSceneTags(ctx context.Context, tagIDs []string, sceneID string) error
+	AddScenePerformers(ctx context.Context, perfIDs []string, sceneID string) error
+	RemoveSceneURLs(ctx context.Context, urls []string, sceneID string) error
+	RemoveSceneTags(ctx context.Context, tagIDs []string, sceneID string) error
+	RemoveScenePerformers(ctx context.Context, perfIDs []string, sceneID string) error
+
+	FindTag(ctx context.Context, name string) (string, bool, error)
+	FindTagByAlias(ctx context.Context, alias string) (string, bool, error)
+	FindPerformer(ctx context.Context, name string) (string, bool, error)
+	FindStudio(ctx context.Context, name string) (string, bool, error)
+	// Create* may return an existing entity's id with errEntityExists when the
+	// name was taken by the time it was created; that entity is not the run's.
+	CreateTag(ctx context.Context, name string) (string, error)
+	CreatePerformer(ctx context.Context, name string) (string, error)
+	CreateStudio(ctx context.Context, name string) (string, error)
+	DeleteTag(ctx context.Context, id string) error
+	DeletePerformer(ctx context.Context, id string) error
+	DeleteStudio(ctx context.Context, id string) error
+	GetTag(ctx context.Context, id string) (name string, aliases []string, found bool, err error)
+	GetPerformer(ctx context.Context, id string) (name string, aliases []string, found bool, err error)
+	GetStudio(ctx context.Context, id string) (name string, aliases []string, found bool, err error)
+}
+
+// unknownFilterNameError marks a ListScenes failure caused by a filter naming
+// a performer or studio the server does not have. Its text is the server's.
+type unknownFilterNameError struct{ err error }
+
+func (e *unknownFilterNameError) Error() string { return e.err.Error() }
+func (e *unknownFilterNameError) Unwrap() error { return e.err }
+
+// errEntityExists comes back from a Create* call, with the id, when someone
+// else created the entity first.
+var errEntityExists = errors.New("created meanwhile by someone else")
+
+// coverPendingError is an UpdateScene failure in the scalar update when a
+// cover was to follow: the cover was not uploaded, whatever the update did.
+type coverPendingError struct{ err error }
+
+func (e *coverPendingError) Error() string { return e.err.Error() }
+func (e *coverPendingError) Unwrap() error { return e.err }
+
+// coverUploadError is an UpdateScene failure confined to the cover: the
+// scalar fields were written.
+type coverUploadError struct{ err error }
+
+func (e *coverUploadError) Error() string { return e.err.Error() }
+func (e *coverUploadError) Unwrap() error { return e.err }
+
+// singular is a target's Noun for one: "scene", "video".
+func singular(t pushTarget) string { return strings.TrimSuffix(t.Noun(), "s") }

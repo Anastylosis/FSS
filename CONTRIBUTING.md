@@ -82,7 +82,7 @@ Keep the list alphabetical. This triggers `init()` and registers the scraper. Wi
 
 ### 4. Implement the run() goroutine
 
-The `ListScenes` method launches a goroutine that sends `SceneResult` values on a channel. See `internal/scrapers/pornhub/pornhub.go` for the simplest complete example.
+The `ListScenes` method launches a goroutine that sends `SceneResult` values on a channel. See `internal/scrapers/fanseven/fanseven.go` for a small complete example launched with `scraper.Go`.
 
 **Use `scraper.Paginate`** for page-numbered pagination — it handles delay, ctx cancellation, progress reporting, KnownIDs early-stop, and scene sending. Your callback just fetches and parses one page:
 
@@ -311,10 +311,11 @@ decides in `scrapeOne` before anything is fetched.
 The asymmetry is deliberate. A site with **no** language dimension ignores the request,
 because failing there would break every `--all-creators` run that names a language for one
 storefront. A site that **has** one and cannot serve the requested tag fails *that target*
-rather than silently storing the wrong language. Three scrapers implement it, each with its
+rather than silently storing the wrong language. Four scrapers implement it, each with its
 set verified live rather than guessed: `mydirtyhobby` (`user_language`, refuses the rest with
 HTTP 422), `defloration` (`?language=`, which serves an unknown value as English instead of
-refusing it) and `dorcelclub` (the locale is in the *session*, and `?lang=` is inert). Each
+refusing it), `dorcelclub` (the locale is in the *session*, and `?lang=` is inert) and
+`fanseven` (`Accept-Language`, which serves an unknown value in the creator's original German). Each
 defaults to `en`, because that is what it has always stored: defaulting to a site's own
 German or French would rewrite every stored catalogue on the next ordinary scrape.
 

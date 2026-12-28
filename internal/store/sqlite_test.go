@@ -131,6 +131,11 @@ func TestSQLiteLock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Lock: %v", err)
 	}
+	// The lock file lives in .locks beside the database while held.
+	lockPath := filepath.Join(dir, LocksDirName, Slugify(testStudioURL)+".lock")
+	if _, err := os.Stat(lockPath); err != nil {
+		t.Errorf("lock file not at %s while held: %v", lockPath, err)
+	}
 	if err := unlock.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -142,11 +147,9 @@ func TestSQLiteLock(t *testing.T) {
 	}
 	_ = unlock2.Close()
 
-	// Verify lock file was created in the DB directory.
-	slug := Slugify(testStudioURL)
-	lockPath := filepath.Join(dir, slug+".lock")
-	if _, err := os.Stat(lockPath); err != nil {
-		t.Errorf("lock file not created at %s: %v", lockPath, err)
+	// Released, it is gone.
+	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
+		t.Errorf("lock file left at %s after release: %v", lockPath, err)
 	}
 }
 

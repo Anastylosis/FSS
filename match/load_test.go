@@ -93,3 +93,26 @@ func TestLoadJSONDirIgnoresStashImportChangelog(t *testing.T) {
 		t.Errorf("changelog files were reported: %q", out)
 	}
 }
+
+func TestLoadJSONDirIgnoresCoveImportChangelog(t *testing.T) {
+	dir := t.TempDir()
+	data, _ := json.Marshal(models.StudioFile{Scenes: []models.Scene{scene("1", "site", "One")}})
+	for name, b := range map[string][]byte{
+		"studio.json":             data,
+		"fss-cove-changelog.json": []byte("[1]"),
+		"fss-cove-changelog.corrupt-20260101-000000.json": []byte("garbage"),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := captureStderr(t, func() {
+		scenes, err := LoadJSONDir(dir)
+		if err != nil || len(scenes) != 1 {
+			t.Errorf("got %d scenes, %v; want 1", len(scenes), err)
+		}
+	})
+	if out != "" {
+		t.Errorf("changelog files were reported: %q", out)
+	}
+}

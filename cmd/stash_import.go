@@ -18,8 +18,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	stash "github.com/Anastylosis/stash-go"
-
 	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/mediafetch"
@@ -68,6 +66,7 @@ type importStats struct {
 	upToDate  int
 	partial   int // UpdateScene succeeded but one or more Ensure*/cover calls failed
 	failed    int // UpdateScene itself failed
+	coverKept int // an uploaded cover left alone; not a failure
 }
 
 // importFailure records a per-scene operation that did not complete.
@@ -82,7 +81,10 @@ type importFailure struct {
 }
 
 type changelogEntry struct {
-	StashSceneID string                        `json:"stash_scene_id"`
+	// StashSceneID is the scene's id in memory for both targets; on disk a
+	// Cove entry keeps it under cove_video_id instead (see sceneKey).
+	StashSceneID string                        `json:"stash_scene_id,omitempty"`
+	CoveVideoID  string                        `json:"cove_video_id,omitempty"`
 	Timestamp    time.Time                     `json:"timestamp"`
 	Filename     string                        `json:"filename"`
 	MatchedTo    string                        `json:"matched_to"`
@@ -102,6 +104,9 @@ type changelogFieldDiff struct {
 	AddedIDs []string `json:"added_ids,omitempty"`
 	// FromID is the ID of the studio the scene had before (studio only).
 	FromID string `json:"from_id,omitempty"`
+	// FromFull is the whole previous value where From is a preview (details);
+	// nil when it was not recorded.
+	FromFull *string `json:"from_full,omitempty"`
 }
 
 type importOpts struct {
@@ -119,6 +124,32 @@ type importOpts struct {
 	studio            string
 	pathFilter        string
 	top               int
+	coverReplace      bool
+	coveKeys          bool // changelog entries keyed cove_video_id
+	journalAll        bool
+	partialDates      bool
+	remoteTagOp       string // failure op for the remote override tag; "" is "tag (stashbox)"
+}
+
+// importProfile is what a target takes from its config section and how its
+// import differs: the defaults for flags left unset, and the journal rule.
+type importProfile struct {
+	tag, remoteTag string
+	resolutionTags bool
+	remoteTagOp    string
+	// journalAll journals every applied scene with its full previous details,
+	// not only the linked ones.
+	journalAll bool
+	// partialDates reads a stored YYYY or YYYY-MM date as its first day.
+	partialDates bool
+	coveKeys     bool
+}
+
+func stashImportProfile(c *config.Config) importProfile {
+	if c == nil {
+		return importProfile{}
+	}
+	return importProfile{tag: c.Stash.Tag, remoteTag: c.Stash.StashboxTag, resolutionTags: c.Stash.ResolutionTags}
 }
 
 type stashImportOpts struct {
@@ -137,6 +168,7 @@ type stashImportOpts struct {
 	studio            string
 	filter            string
 	top               int
+	coverReplace      bool      // Cove only
 	prose             io.Writer // nil discards
 	quiet             bool      // collect records only; skip the report sections
 }
@@ -171,6 +203,10 @@ func resolveImportOpts(cmd *cobra.Command) (importOpts, error) {
 }
 
 func resolveImportOptsFrom(c *config.Config, in stashImportOpts) (importOpts, error) {
+	return resolveImportOptsWith(stashImportProfile(c), in)
+}
+
+func resolveImportOptsWith(p importProfile, in stashImportOpts) (importOpts, error) {
 	o := importOpts{
 		apply:             in.apply,
 		coverAllowPrivate: in.coverAllowPrivate,
@@ -183,19 +219,21 @@ func resolveImportOptsFrom(c *config.Config, in stashImportOpts) (importOpts, er
 		studio:            in.studio,
 		pathFilter:        in.filter,
 		top:               in.top,
+		coverReplace:      in.coverReplace,
+		journalAll:        p.journalAll,
+		partialDates:      p.partialDates,
+		coveKeys:          p.coveKeys,
+		remoteTagOp:       p.remoteTagOp,
 	}
+	o.resolutionTags = p.resolutionTags
 	if in.resolutionTags != nil {
 		o.resolutionTags = *in.resolutionTags
-	} else if c != nil {
-		o.resolutionTags = c.Stash.ResolutionTags
 	}
-	if c != nil {
-		if o.tagName == "" {
-			o.tagName = c.Stash.Tag
-		}
-		if o.stashboxTag == "" {
-			o.stashboxTag = c.Stash.StashboxTag
-		}
+	if o.tagName == "" {
+		o.tagName = p.tag
+	}
+	if o.stashboxTag == "" {
+		o.stashboxTag = p.remoteTag
 	}
 
 	var err error
@@ -238,45 +276,41 @@ func changelogDirFor(c *config.Config, dir string) string {
 	return "."
 }
 
-func queryStashScenes(ctx context.Context, client *stash.Client, o importOpts, w io.Writer) ([]stash.Scene, error) {
-	filter := stash.SceneFilter{
+func queryStashScenes(ctx context.Context, t pushTarget, o importOpts, w io.Writer) ([]targetScene, error) {
+	filter := sceneFilter{
 		PerformerName: o.performer,
 		StudioName:    o.studio,
 		PathContains:  o.pathFilter,
 	}
 	if !o.includeStashbox {
 		unmatched := false
-		filter.HasStashID = &unmatched
+		filter.HasExternalID = &unmatched
 	}
 
-	_, _ = fmt.Fprint(w, "Querying Stash scenes...")
-	var scenes []stash.Scene
-	var err error
-	if o.top > 0 {
-		scenes, _, err = client.FindScenes(ctx, filter, 1, o.top)
-	} else {
-		scenes, err = client.FindAllScenes(ctx, filter, func(fetched, total int) {
-			_, _ = fmt.Fprintf(w, "\rQuerying Stash scenes... %d / %d", fetched, total)
-		})
-	}
+	label, noun := t.Label(), t.Noun()
+	_, _ = fmt.Fprintf(w, "Querying %s %s...", label, noun)
+	scenes, _, err := t.ListScenes(ctx, filter, o.top, func(fetched, total int) {
+		_, _ = fmt.Fprintf(w, "\rQuerying %s %s... %d / %d", label, noun, fetched, total)
+	})
 	_, _ = fmt.Fprintln(w)
 	if err != nil {
-		// A filter naming something Stash does not have is a user error worth
-		// stating plainly — it used to look identical to "nothing matched".
-		if errors.Is(err, stash.ErrPerformerNotFound) || errors.Is(err, stash.ErrStudioNotFound) {
-			return nil, withCode(codeInvalidArgs, fmt.Errorf("%w (Stash matches names exactly — check spelling and trailing spaces)", err))
+		// A filter naming something the server does not have is a user error
+		// worth stating plainly — it used to look identical to "nothing matched".
+		var unknown *unknownFilterNameError
+		if errors.As(err, &unknown) {
+			return nil, withCode(codeInvalidArgs, fmt.Errorf("%w (%s matches names exactly — check spelling and trailing spaces)", err, label))
 		}
-		return nil, fmt.Errorf("querying stash scenes: %w", err)
+		return nil, fmt.Errorf("querying %s %s: %w", strings.ToLower(label), noun, err)
 	}
-	_, _ = fmt.Fprintf(w, "Found %d Stash scenes to process\n", len(scenes))
+	_, _ = fmt.Fprintf(w, "Found %d %s %s to process\n", len(scenes), label, noun)
 	return scenes, nil
 }
 
-func diffScene(ss stash.Scene, merged match.MergedScene, o importOpts) (map[string]changelogFieldDiff, []string, []string) {
+func diffScene(ss targetScene, merged match.MergedScene, o importOpts) (map[string]changelogFieldDiff, []string, []string) {
 	allTags := append([]string(nil), merged.Tags...)
 	allTags = append(allTags, merged.Categories...)
 	allTags = append(allTags, o.tagName)
-	if ss.HasStashID() {
+	if ss.HasExternalID {
 		allTags = append(allTags, o.stashboxTag)
 	}
 	if o.resolutionTags {
@@ -287,6 +321,12 @@ func diffScene(ss stash.Scene, merged match.MergedScene, o importOpts) (map[stri
 	mergedURLs := match.MergeStrings(ss.URLs, merged.URLs)
 
 	changes := buildChanges(ss, merged, mergedURLs, allTags, o.setCover, o.organized)
+	if o.partialDates && partialDateCovers(ss.Date, merged.Date) {
+		delete(changes, "date")
+	}
+	if coverKept(ss, merged, o) {
+		delete(changes, "cover")
+	}
 	if o.allowedFields != nil {
 		for field := range changes {
 			if !o.allowedFields[field] {
@@ -309,15 +349,14 @@ type sceneResult struct {
 	addedPerfNames []string
 }
 
-func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged match.MergedScene,
+func applyScene(ctx context.Context, l *entityLookup, ss targetScene, merged match.MergedScene,
 	allTags []string, mergedURLs []string, importTagID string, o importOpts,
 ) (sceneResult, error) {
-	client := l.client
 	filename := stashFilename(ss)
 	mark := len(l.created)
-	input := stash.SceneUpdate{ID: ss.ID}
+	input := sceneUpdate{ID: ss.ID}
 	var sceneFailures []importFailure
-	hasStashbox := ss.HasStashID()
+	hasStashbox := ss.HasExternalID
 
 	if fieldAllowed(o.allowedFields, "title") {
 		input.Title = strPtr(merged.Title)
@@ -325,7 +364,7 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 	if fieldAllowed(o.allowedFields, "details") && merged.Description != "" {
 		input.Details = strPtr(merged.Description)
 	}
-	if fieldAllowed(o.allowedFields, "date") && !merged.Date.IsZero() {
+	if fieldAllowed(o.allowedFields, "date") && !merged.Date.IsZero() && (!o.partialDates || !partialDateCovers(ss.Date, merged.Date)) {
 		d := merged.Date.Format("2006-01-02")
 		input.Date = &d
 	}
@@ -345,8 +384,12 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 		if hasStashbox {
 			sbTagID, tagErr := l.ensureTag(o.stashboxTag)
 			if tagErr != nil {
+				op := o.remoteTagOp
+				if op == "" {
+					op = "tag (stashbox)"
+				}
 				sceneFailures = append(sceneFailures, importFailure{
-					SceneID: ss.ID, Filename: filename, Op: "tag (stashbox)", Name: o.stashboxTag, Err: tagErr,
+					SceneID: ss.ID, Filename: filename, Op: op, Name: o.stashboxTag, Err: tagErr,
 				})
 			} else {
 				tagIDs = append(tagIDs, sbTagID)
@@ -394,7 +437,7 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 	if o.organized && fieldAllowed(o.allowedFields, "organized") {
 		input.Organized = &o.organized
 	}
-	if fieldAllowed(o.allowedFields, "cover") && o.setCover && merged.Thumbnail != "" {
+	if fieldAllowed(o.allowedFields, "cover") && o.setCover && merged.Thumbnail != "" && !coverKept(ss, merged, o) {
 		coverData, coverErr := mediafetch.DataURI(ctx, coverHTTPClient, merged.Thumbnail, o.coverAllowPrivate)
 		if coverErr != nil {
 			sceneFailures = append(sceneFailures, importFailure{
@@ -406,9 +449,19 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 	}
 
 	if sceneUpdateHasWrites(input) {
-		if err := client.UpdateScene(ctx, input); err != nil {
-			if applied, verr := l.updateOutcome(ss, err, input, mark); !applied {
+		if err := l.target.UpdateScene(ctx, input); err != nil {
+			var coverErr *coverUploadError
+			if errors.As(err, &coverErr) {
+				sceneFailures = append(sceneFailures, importFailure{
+					SceneID: ss.ID, Filename: filename, Op: "cover", Name: merged.Thumbnail, Err: coverErr.err,
+				})
+			} else if applied, verr := l.updateOutcome(ss, err, input, mark); !applied {
 				return sceneResult{}, verr
+			} else if pending := (*coverPendingError)(nil); errors.As(err, &pending) {
+				sceneFailures = append(sceneFailures, importFailure{
+					SceneID: ss.ID, Filename: filename, Op: "cover", Name: merged.Thumbnail,
+					Err: errors.New("not uploaded: the update's outcome had to be verified first; re-run with --cover"),
+				})
 			}
 		}
 	}
@@ -420,6 +473,38 @@ func applyScene(ctx context.Context, l *entityLookup, ss stash.Scene, merged mat
 	}, mark)
 	res.failures = append(sceneFailures, res.failures...)
 	return res, nil
+}
+
+// coverKept reports a cover left alone on purpose: the scene already has an
+// uploaded one, which an upload would destroy for good.
+func coverKept(ss targetScene, merged match.MergedScene, o importOpts) bool {
+	return ss.HasCover && !o.coverReplace && o.setCover && merged.Thumbnail != "" && fieldAllowed(o.allowedFields, "cover")
+}
+
+// partialDateCovers reports whether a stored YYYY or YYYY-MM date already says
+// d: the merge took it as the first day of its period and won, so writing d
+// would only invent precision.
+func partialDateCovers(stored string, d time.Time) bool {
+	if len(stored) == len("2006-01-02") || d.IsZero() {
+		return false
+	}
+	t, ok := parseTargetDate(stored, true)
+	return ok && t.Equal(d)
+}
+
+// parseTargetDate reads a stored date; with partial, YYYY and YYYY-MM count as
+// the first day of the period.
+func parseTargetDate(s string, partial bool) (time.Time, bool) {
+	layouts := []string{"2006-01-02"}
+	if partial {
+		layouts = append(layouts, "2006-01", "2006")
+	}
+	for _, l := range layouts {
+		if t, err := time.Parse(l, s); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // sceneAdds is what step 2 of applyScene means to add, with the name each ID
@@ -448,14 +533,14 @@ func (l *entityLookup) addToScene(ctx context.Context, sceneID, filename string,
 			if nameOf != nil {
 				name = nameOf[it]
 				if created[op+"\x00"+it] {
-					ferr = fmt.Errorf("%w (%s %q was created for this scene and has been left in Stash)", err, op, name)
+					ferr = fmt.Errorf("%w (%s %q was created for this scene and has been left in %s)", err, op, name, l.target.Label())
 				}
 			}
 			res.failures = append(res.failures, importFailure{SceneID: sceneID, Filename: filename, Op: op, Name: name, Err: ferr})
 		}
 	}
 
-	cur, err := readScene(ctx, l.client, sceneID)
+	cur, err := readScene(ctx, l.target, sceneID)
 	if err != nil {
 		err = fmt.Errorf("nothing added: re-reading the scene first: %w", err)
 		fail("urls", a.urls, nil, err)
@@ -467,23 +552,23 @@ func (l *entityLookup) addToScene(ctx context.Context, sceneID, filename string,
 	tagIDs := subtractIDs(a.tagIDs, cur.TagIDs())
 	perfIDs := subtractIDs(a.perfIDs, cur.PerformerIDs())
 
-	urlErr := l.client.AddSceneURLs(ctx, urls, sceneID)
-	tagErr := l.client.AddSceneTags(ctx, tagIDs, sceneID)
-	perfErr := l.client.AddScenePerformers(ctx, perfIDs, sceneID)
+	urlErr := l.target.AddSceneURLs(ctx, urls, sceneID)
+	tagErr := l.target.AddSceneTags(ctx, tagIDs, sceneID)
+	perfErr := l.target.AddScenePerformers(ctx, perfIDs, sceneID)
 
-	var after *stash.Scene
+	var after targetScene
 	var afterErr error
-	if uncertainOutcome(urlErr) || uncertainOutcome(tagErr) || uncertainOutcome(perfErr) {
+	if l.uncertainOutcome(urlErr) || l.uncertainOutcome(tagErr) || l.uncertainOutcome(perfErr) {
 		// A cancelled run must still learn what landed.
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readBackTimeout)
-		after, afterErr = readScene(rctx, l.client, sceneID)
+		after, afterErr = readScene(rctx, l.target, sceneID)
 		cancel()
 	}
-	settle := func(what string, items []string, callErr error, have func(*stash.Scene) []string) (landed, missing []string, err error) {
+	settle := func(what string, items []string, callErr error, have func(targetScene) []string) (landed, missing []string, err error) {
 		switch {
 		case callErr == nil:
 			return items, nil, nil
-		case !uncertainOutcome(callErr):
+		case !l.uncertainOutcome(callErr):
 			return nil, items, callErr
 		case afterErr != nil:
 			return nil, items, fmt.Errorf("%w (outcome unknown: reading the scene back failed: %w; if it was added it is not in the changelog, so revert will not remove it)", callErr, afterErr)
@@ -499,16 +584,16 @@ func (l *entityLookup) addToScene(ctx context.Context, sceneID, filename string,
 		if len(missing) > 0 {
 			return landed, missing, callErr
 		}
-		fmt.Fprintf(os.Stderr, "warning: adding %s to scene %s reported %v, but Stash applied it\n", what, sceneID, callErr)
+		fmt.Fprintf(os.Stderr, "warning: adding %s to scene %s reported %v, but %s applied it\n", what, sceneID, callErr, l.target.Label())
 		return landed, nil, nil
 	}
 
 	var missing []string
-	res.addedURLs, missing, err = settle("urls", urls, urlErr, func(s *stash.Scene) []string { return s.URLs })
+	res.addedURLs, missing, err = settle("urls", urls, urlErr, func(s targetScene) []string { return s.URLs })
 	fail("urls", missing, nil, err)
-	res.addedTagIDs, missing, err = settle("tags", tagIDs, tagErr, func(s *stash.Scene) []string { return s.TagIDs() })
+	res.addedTagIDs, missing, err = settle("tags", tagIDs, tagErr, func(s targetScene) []string { return s.TagIDs() })
 	fail("tag", missing, a.tagName, err)
-	res.addedPerfIDs, missing, err = settle("performers", perfIDs, perfErr, func(s *stash.Scene) []string { return s.PerformerIDs() })
+	res.addedPerfIDs, missing, err = settle("performers", perfIDs, perfErr, func(s targetScene) []string { return s.PerformerIDs() })
 	fail("performer", missing, a.perfName, err)
 	for _, id := range res.addedTagIDs {
 		res.addedTagNames = append(res.addedTagNames, a.tagName[id])
@@ -521,14 +606,14 @@ func (l *entityLookup) addToScene(ctx context.Context, sceneID, filename string,
 
 // uncertainOutcome is true for an error after which the write may or may not
 // have landed.
-func uncertainOutcome(err error) bool {
-	return err != nil && !definiteStashRefusal(err)
+func (l *entityLookup) uncertainOutcome(err error) bool {
+	return err != nil && !l.target.DefiniteRefusal(err)
 }
 
-func readScene(ctx context.Context, c *stash.Client, id string) (*stash.Scene, error) {
-	s, found, err := c.FindScene(ctx, id)
+func readScene(ctx context.Context, t pushTarget, id string) (targetScene, error) {
+	s, found, err := t.GetScene(ctx, id)
 	if err == nil && !found {
-		err = errors.New("the scene is no longer in Stash")
+		err = fmt.Errorf("the scene is no longer in %s", t.Label())
 	}
 	return s, err
 }
@@ -544,7 +629,7 @@ func (l *entityLookup) createdKeys(mark int) map[string]bool {
 
 // sceneUpdateHasWrites reports whether the update sets anything besides the
 // ID; tags, performers and URLs go through the additive calls instead.
-func sceneUpdateHasWrites(u stash.SceneUpdate) bool {
+func sceneUpdateHasWrites(u sceneUpdate) bool {
 	return u.Title != nil || u.Details != nil || u.Date != nil || u.StudioID != nil ||
 		u.Organized != nil || u.CoverImage != nil
 }
@@ -554,24 +639,24 @@ func sceneUpdateHasWrites(u stash.SceneUpdate) bool {
 // back. Anything else (timeout, reset, 5xx from a proxy) may have been applied,
 // so the scene is read back, and entities are removed only when the update is
 // verifiably absent. It returns applied=true when Stash did apply the update.
-func (l *entityLookup) updateOutcome(ss stash.Scene, updateErr error, in stash.SceneUpdate, mark int) (applied bool, err error) {
+func (l *entityLookup) updateOutcome(ss targetScene, updateErr error, in sceneUpdate, mark int) (applied bool, err error) {
 	sceneID := ss.ID
-	if definiteStashRefusal(updateErr) {
+	if l.target.DefiniteRefusal(updateErr) {
 		l.rollbackCreated(mark)
 		return false, updateErr
 	}
-	cur, found, ferr := l.client.FindScene(l.ctx, sceneID)
+	cur, found, ferr := l.target.GetScene(l.ctx, sceneID)
 	if ferr == nil && found {
-		if verified, checked := updateApplied(in, ss, *cur); checked {
+		if verified, checked := updateApplied(in, ss, cur); checked {
 			if verified {
-				fmt.Fprintf(os.Stderr, "warning: updating scene %s reported %v, but Stash applied it\n", sceneID, updateErr)
+				fmt.Fprintf(os.Stderr, "warning: updating scene %s reported %v, but %s applied it\n", sceneID, updateErr, l.target.Label())
 				return true, nil
 			}
 			l.rollbackCreated(mark)
 			return false, updateErr
 		}
 	}
-	return false, fmt.Errorf("%w (outcome unknown: not rolled back, so %s created for this scene were left in Stash)", updateErr, l.createdSince(mark))
+	return false, fmt.Errorf("%w (outcome unknown: not rolled back, so %s created for this scene were left in %s)", updateErr, l.createdSince(mark), l.target.Label())
 }
 
 func (l *entityLookup) createdSince(mark int) string {
@@ -585,21 +670,11 @@ func (l *entityLookup) createdSince(mark int) string {
 	return strings.Join(parts, ", ")
 }
 
-// definiteStashRefusal is true when Stash answered and said no.
-func definiteStashRefusal(err error) bool {
-	var api *stash.APIError
-	if errors.As(err, &api) {
-		return true
-	}
-	var httpErr *stash.HTTPError
-	return errors.As(err, &httpErr) && httpErr.StatusCode >= 400 && httpErr.StatusCode < 500
-}
-
 // updateApplied compares the fields the update changed from the scanned scene
 // with the scene as Stash holds it now. A field the update set to the value it
 // already had proves nothing, so checked is false when no changed field can be
 // compared (a cover image alone), in which case applied says nothing.
-func updateApplied(in stash.SceneUpdate, scanned, cur stash.Scene) (applied, checked bool) {
+func updateApplied(in sceneUpdate, scanned, cur targetScene) (applied, checked bool) {
 	applied = true
 	check := func(want *string, before, now string) {
 		if want != nil && *want != before {
@@ -618,7 +693,7 @@ func updateApplied(in stash.SceneUpdate, scanned, cur stash.Scene) (applied, che
 	return applied, checked
 }
 
-func studioID(s stash.Scene) string {
+func studioID(s targetScene) string {
 	if s.Studio == nil {
 		return ""
 	}
@@ -657,28 +732,53 @@ func importProse(cmd *cobra.Command) io.Writer {
 }
 
 func stashImportCore(ctx context.Context, c *config.Config, in stashImportOpts) (*importResultJSON, error) {
+	return importCore(ctx, c, pushDest{
+		target:      newStashTargetFor(c, in.stash),
+		clDir:       changelogDirFor(c, in.src.dir),
+		clName:      stashChangelogName,
+		clLabel:     "stashbox changelog",
+		unreachable: codeStashUnreachable,
+		profile:     stashImportProfile(c),
+	}, in)
+}
+
+// pushDest is where an import pushes to and what differs per target.
+type pushDest struct {
+	target        pushTarget
+	clDir, clName string
+	clLabel       string // names the changelog in errors
+	unreachable   string // JSON error code for a failed ping
+	profile       importProfile
+}
+
+// importCore runs an import against any push target.
+func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImportOpts) (*importResultJSON, error) {
 	w := in.prose
 	if w == nil {
 		w = io.Discard
 	}
+	target := d.target
 
-	client := stashClientFor(c, in.stash)
-	if err := client.Ping(ctx); err != nil {
-		return nil, withCode(codeStashUnreachable, fmt.Errorf("connecting to stash: %w", err))
+	if err := target.Ping(ctx); err != nil {
+		code := d.unreachable
+		if errors.Is(err, errCoveToken) {
+			code = codeConfig // the server answered; the token is the problem
+		}
+		return nil, withCode(code, fmt.Errorf("connecting to %s: %w", strings.ToLower(target.Label()), err))
 	}
-	_, _ = fmt.Fprintln(w, "Connected to Stash")
+	_, _ = fmt.Fprintln(w, "Connected to "+target.Label())
 
 	idx, err := loadFSSIndexFrom(c, in.src, w)
 	if err != nil {
 		return nil, err
 	}
 
-	o, err := resolveImportOptsFrom(c, in)
+	o, err := resolveImportOptsWith(d.profile, in)
 	if err != nil {
 		return nil, withCode(codeInvalidArgs, err)
 	}
 
-	stashScenes, err := queryStashScenes(ctx, client, o, w)
+	scenes, err := queryStashScenes(ctx, target, o, w)
 	if err != nil {
 		return nil, err
 	}
@@ -691,7 +791,7 @@ func stashImportCore(ctx context.Context, c *config.Config, in stashImportOpts) 
 		_, _ = fmt.Fprintln(w)
 	}
 
-	lookup := newEntityLookup(ctx, client)
+	lookup := newTargetLookup(ctx, target)
 	var importTagID string
 	if o.apply && fieldAllowed(o.allowedFields, "tags") {
 		importTagID, err = lookup.ensureTag(o.tagName)
@@ -700,15 +800,14 @@ func stashImportCore(ctx context.Context, c *config.Config, in stashImportOpts) 
 		}
 	}
 
-	clw := &changelogWriter{dir: changelogDirFor(c, in.src.dir)}
+	clw := &changelogWriter{dir: d.clDir, name: d.clName, label: d.clLabel}
 	defer func() { _ = clw.flush() }()
 	run := &importRun{
 		o: o, idx: idx, lookup: lookup, clw: clw, importTagID: importTagID,
-		stashBase: stashURLFor(c, in.stash), stats: importStats{total: len(stashScenes)},
-		w: w, quiet: in.quiet,
+		stats: importStats{total: len(scenes)}, w: w, quiet: in.quiet,
 	}
 
-	for _, ss := range stashScenes {
+	for _, ss := range scenes {
 		if ctx.Err() != nil {
 			break
 		}
@@ -717,16 +816,19 @@ func stashImportCore(ctx context.Context, c *config.Config, in stashImportOpts) 
 	stats, failures := run.stats, run.failures
 
 	if err := clw.flush(); err != nil {
-		return run.result(), fmt.Errorf("stashbox changelog not written: %w (changes already applied to Stash are NOT recorded, so revert cannot undo them)", err)
+		return run.result(), fmt.Errorf("%s not written: %w (changes already applied to %s are NOT recorded, so revert cannot undo them)", d.clLabel, err, target.Label())
 	}
 
 	if !run.quiet {
 		if o.apply {
-			printFailureSummary(failures)
+			printFailureSummaryFor(singular(target), failures)
 		} else {
 			printWouldCreateSummaryTo(w, lookup)
 		}
 		printImportSummary(w, o.apply, stats)
+		if stats.coverKept > 0 {
+			_, _ = fmt.Fprintf(w, "Covers kept: %d already uploaded (--cover-replace replaces them)\n", stats.coverKept)
+		}
 	}
 	if o.apply && stats.failed+stats.partial > 0 {
 		return run.result(), &exitError{code: ExitFailure, err: withCode(codeError, applyFailureError(stats)), reported: true}
@@ -767,7 +869,6 @@ type importRun struct {
 	lookup      *entityLookup
 	clw         *changelogWriter
 	importTagID string
-	stashBase   string
 	stats       importStats
 	failures    []importFailure
 	w           io.Writer
@@ -777,7 +878,7 @@ type importRun struct {
 
 // one matches, merges and diffs a single Stash scene, then either prints the
 // dry-run plan or applies it and records the changelog entry.
-func (r *importRun) one(ctx context.Context, ss stash.Scene) {
+func (r *importRun) one(ctx context.Context, ss targetScene) {
 	filename := stashFilename(ss)
 	if filename == "" {
 		r.stats.skipped++
@@ -803,16 +904,18 @@ func (r *importRun) one(ctx context.Context, ss stash.Scene) {
 		return
 	}
 
-	var existingDate time.Time
-	if ss.Date != "" {
-		existingDate, _ = time.Parse("2006-01-02", ss.Date)
-	}
+	existingDate, _ := parseTargetDate(ss.Date, r.o.partialDates)
 
 	merged := match.MergeScenes(result.Scenes, existingDate)
 	sites := strings.Join(merged.Sites, " + ")
 	_, _ = fmt.Fprintf(r.w, "  %-10s %-50s  →  %q (%s)\n", result.Confidence, truncate(filename, 50), merged.Title, sites)
-	_, _ = fmt.Fprintf(r.w, "           %s/scenes/%s\n", r.stashBase, ss.ID)
+	_, _ = fmt.Fprintf(r.w, "           %s\n", r.lookup.target.SceneURL(ss.ID))
 
+	kept := coverKept(ss, merged, r.o)
+	if kept {
+		r.stats.coverKept++
+		_, _ = fmt.Fprintf(r.w, "    cover kept: already uploaded (--cover-replace replaces it, and %s deletes the old one)\n", r.lookup.target.Label())
+	}
 	changes, allTags, mergedURLs := diffScene(ss, merged, r.o)
 	changes = dropAlreadyPresent(changes, ss, r.lookup)
 	if len(changes) == 0 {
@@ -822,6 +925,7 @@ func (r *importRun) one(ctx context.Context, ss stash.Scene) {
 
 	r.stats.matched++
 	rec := newSceneRecord(ss.ID, filename, merged, changes)
+	rec.CoverKept = kept
 
 	if !r.o.apply {
 		rec.Status = "wouldUpdate"
@@ -840,7 +944,7 @@ func (r *importRun) one(ctx context.Context, ss stash.Scene) {
 			}
 		}
 		if !r.quiet {
-			printMergeConflicts(r.w, merged)
+			printMergeConflicts(r.w, merged, r.lookup.target.Label())
 		}
 		if fieldAllowed(r.o.allowedFields, "tags") {
 			for _, t := range allTags {
@@ -876,32 +980,68 @@ func (r *importRun) one(ctx context.Context, ss stash.Scene) {
 		r.stats.partial++
 		r.failures = append(r.failures, sceneFailures...)
 		rec.Status = "partial"
-		rec.Changes = jsonChanges(reconcileChanges(changes, sceneFailures))
+		rec.Changes = jsonChanges(r.landed(changes, sceneFailures))
 	}
 	r.records = append(r.records, rec)
 
-	if ss.HasStashID() {
+	if ss.HasExternalID || r.o.journalAll {
 		// Record what actually landed, not the planned diff, so a later
 		// revert doesn't strip what the import never put there.
-		recorded := recordAddedIDs(reconcileChanges(changes, sceneFailures), applied)
+		recorded := recordAddedIDs(r.landed(changes, sceneFailures), applied)
+		if d, ok := recorded["details"]; ok && r.o.journalAll {
+			prev := ss.Details
+			d.FromFull = &prev
+			recorded["details"] = d
+		}
 		if len(recorded) > 0 {
-			r.clw.add(changelogEntry{
-				StashSceneID: ss.ID,
-				Timestamp:    time.Now().UTC(),
-				Filename:     filename,
-				MatchedTo:    merged.Title,
-				Changes:      recorded,
-			})
+			e := changelogEntry{
+				Timestamp: time.Now().UTC(),
+				Filename:  filename,
+				MatchedTo: merged.Title,
+				Changes:   recorded,
+			}
+			if r.o.coveKeys {
+				e.CoveVideoID = ss.ID
+			} else {
+				e.StashSceneID = ss.ID
+			}
+			r.clw.add(e)
 		}
 	}
 
 	r.stats.updated++
 }
 
+// landed is reconcileChanges plus, under journalAll, no "cover" when the cover
+// failed: a cover-only entry would otherwise become the newest one a plain
+// revert picks, and hide the import behind it.
+func (r *importRun) landed(changes map[string]changelogFieldDiff, failures []importFailure) map[string]changelogFieldDiff {
+	out := reconcileChanges(changes, failures)
+	if _, ok := out["cover"]; !ok || !r.o.journalAll || !hasOp(failures, "cover") {
+		return out
+	}
+	kept := make(map[string]changelogFieldDiff, len(out))
+	for field, diff := range out {
+		if field != "cover" {
+			kept[field] = diff
+		}
+	}
+	return kept
+}
+
+func hasOp(failures []importFailure, op string) bool {
+	for _, f := range failures {
+		if f.Op == op {
+			return true
+		}
+	}
+	return false
+}
+
 // dropAlreadyPresent removes from a diff the tags, performers and studio that
 // the scene already has under a different spelling (a tag alias, or a name
 // differing only in case Stash resolves to the same entity).
-func dropAlreadyPresent(changes map[string]changelogFieldDiff, ss stash.Scene, l *entityLookup) map[string]changelogFieldDiff {
+func dropAlreadyPresent(changes map[string]changelogFieldDiff, ss targetScene, l *entityLookup) map[string]changelogFieldDiff {
 	if len(changes) == 0 {
 		return changes
 	}
@@ -984,7 +1124,7 @@ func recordAddedIDs(changes map[string]changelogFieldDiff, applied sceneResult) 
 // stashFilename is the primary file's basename as Stash reports it; the path
 // is split on both separators only when Stash sent no basename, since a
 // Windows server's paths do not split on a Unix client's separator.
-func stashFilename(ss stash.Scene) string {
+func stashFilename(ss targetScene) string {
 	pf := ss.PrimaryFile()
 	if pf == nil {
 		return ""
@@ -1013,7 +1153,7 @@ func dedupNames(names []string) []string {
 	return out
 }
 
-func buildChanges(ss stash.Scene, merged match.MergedScene, mergedURLs []string, newTags []string, setCover, organized bool) map[string]changelogFieldDiff {
+func buildChanges(ss targetScene, merged match.MergedScene, mergedURLs []string, newTags []string, setCover, organized bool) map[string]changelogFieldDiff {
 	changes := map[string]changelogFieldDiff{}
 
 	// Emit an "organized" change only when --organized is set and the scene
@@ -1094,8 +1234,8 @@ func buildChanges(ss stash.Scene, merged match.MergedScene, mergedURLs []string,
 // account - a creator's LoyalFans account "Tara Tainton TV" is not a studio -
 // so --include-stashbox may add titles, URLs and tags but must not move the
 // scene out of the studio StashDB put it in.
-func keepStashboxStudio(ss stash.Scene) bool {
-	return ss.HasStashID() && ss.Studio != nil && ss.Studio.Name != ""
+func keepStashboxStudio(ss targetScene) bool {
+	return ss.HasExternalID && ss.Studio != nil && ss.Studio.Name != ""
 }
 
 // reconcileChanges returns the planned diff without what failed. Tag/performer
@@ -1186,17 +1326,25 @@ const changelogFlushEvery = 20
 // partway through a long --apply loses at most one batch rather than the run.
 type changelogWriter struct {
 	dir     string
+	name    string
+	label   string // "" is "stashbox changelog"
 	pending []changelogEntry
 	wrote   bool
 }
 
-func changelogFile(dir string) string { return filepath.Join(dir, "fss-stashbox-changelog.json") }
+const stashChangelogName = "fss-stashbox-changelog.json"
+
+func changelogFile(dir string) string { return filepath.Join(dir, stashChangelogName) }
 
 func (w *changelogWriter) add(e changelogEntry) {
 	w.pending = append(w.pending, e)
 	if len(w.pending) >= changelogFlushEvery {
 		if err := w.flush(); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: could not write stashbox changelog (will retry): %v\n", err)
+			label := w.label
+			if label == "" {
+				label = "stashbox changelog"
+			}
+			fmt.Fprintf(os.Stderr, "warning: could not write %s (will retry): %v\n", label, err)
 		}
 	}
 }
@@ -1205,7 +1353,7 @@ func (w *changelogWriter) flush() error {
 	if len(w.pending) == 0 {
 		return nil
 	}
-	if err := appendChangelog(w.dir, w.pending); err != nil {
+	if err := appendChangelog(w.dir, w.name, w.pending); err != nil {
 		return err
 	}
 	w.pending = nil
@@ -1219,11 +1367,11 @@ var changelogMu sync.Mutex
 
 // appendChangelog adds entries to the changelog under a file lock, creating the
 // directory and replacing the file atomically.
-func appendChangelog(dir string, entries []changelogEntry) error {
+func appendChangelog(dir, name string, entries []changelogEntry) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("creating changelog directory %s: %w", dir, err)
 	}
-	path := changelogFile(dir)
+	path := filepath.Join(dir, name)
 
 	changelogMu.Lock()
 	defer changelogMu.Unlock()
@@ -1243,7 +1391,7 @@ func appendChangelog(dir string, entries []changelogEntry) error {
 		return fmt.Errorf("reading changelog %s: %w", path, err)
 	default:
 		if err := json.Unmarshal(data, &existing); err != nil {
-			backup := filepath.Join(dir, fmt.Sprintf("fss-stashbox-changelog.corrupt-%s.json", time.Now().UTC().Format("20060102-150405")))
+			backup := filepath.Join(dir, fmt.Sprintf("%s.corrupt-%s.json", strings.TrimSuffix(name, ".json"), time.Now().UTC().Format("20060102-150405")))
 			if renameErr := os.Rename(path, backup); renameErr != nil {
 				return fmt.Errorf("changelog %s is corrupt and could not be backed up to %s: %w", path, backup, renameErr)
 			}
