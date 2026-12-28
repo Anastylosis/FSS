@@ -107,8 +107,9 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 		}
 		// WordPress answers 404 past the last page, so stop on the missing "next" link.
 		return scraper.PageResult{
-			Scenes: scenes,
-			Done:   len(scenes) == 0 || !nextRe.Match(body),
+			Scenes:       scenes,
+			Done:         len(scenes) == 0 || !nextRe.Match(body),
+			ExpectScenes: true,
 		}, nil
 	})
 }

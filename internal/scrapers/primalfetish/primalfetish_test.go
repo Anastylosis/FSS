@@ -139,10 +139,20 @@ func TestParseListingWWWHost(t *testing.T) {
 }
 
 func TestUnparsedCardsAreParseError(t *testing.T) {
+	checkParseError(t, `<article class="main__videoElement item-col"><a href="/x">no title markup</a></article>`)
+}
+
+// The site keeps the page of a paysite it has emptied.
+func TestEmptyPaysiteIsParseError(t *testing.T) {
+	checkParseError(t, `<div class="main__container"><div class="main__filters"></div></div>`)
+}
+
+func checkParseError(t *testing.T, body string) {
+	t.Helper()
 	orig := siteBase
 	defer func() { siteBase = orig }()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprint(w, `<article class="main__videoElement item-col"><a href="/x">no title markup</a></article>`)
+		_, _ = fmt.Fprint(w, body)
 	}))
 	defer ts.Close()
 	siteBase = ts.URL
@@ -155,6 +165,9 @@ func TestUnparsedCardsAreParseError(t *testing.T) {
 		switch r.Kind {
 		case scraper.KindError:
 			errs++
+			if scraper.Classify(r.Err) != scraper.FailureParse {
+				t.Errorf("error = %v, want a parse error", r.Err)
+			}
 		case scraper.KindScene:
 			scenes++
 		}

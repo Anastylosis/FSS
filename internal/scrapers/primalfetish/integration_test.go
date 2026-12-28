@@ -23,6 +23,9 @@ func TestLiveScrape(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "cosplay" {
+				t.Skip("the Cosplay paysite has been empty since 2026-12; its page is up but lists no videos")
+			}
 			s, err := scraper.ForURL(tc.url)
 			if err != nil {
 				t.Fatalf("ForURL(%s): %v", tc.url, err)
