@@ -1,0 +1,1 @@
+{"formatVersion":1,"command":"check","ok":true,"result":{"url":"https://example.com/x","supported":false,"requestSupportUrl":"https://github.com/Anastylosis/FSS/issues/new?template=new_scraper.yml&url=https%3A%2F%2Fexample.com%2Fx"},"error":null}

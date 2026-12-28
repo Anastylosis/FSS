@@ -1,0 +1,1 @@
+{"formatVersion":1,"command":"list-studios","ok":false,"result":null,"error":{"code":"invalid_args","message":"unknown flag: --bogus"}}

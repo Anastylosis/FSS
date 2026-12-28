@@ -1,0 +1,14 @@
+{
+  "command": "version",
+  "error": null,
+  "formatVersion": 1,
+  "ok": true,
+  "result": {
+    "channel": "test",
+    "commit": "abc1234",
+    "date": "2026-01-02",
+    "latest": null,
+    "updateAvailable": false,
+    "version": "v9.9.9"
+  }
+}

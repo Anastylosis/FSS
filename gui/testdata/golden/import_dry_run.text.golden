@@ -1,0 +1,4 @@
+No database at <DIRA>/lib.db yet — it would be created.
+  a.json                                              →  https://a.example/x (2 scene(s))
+  b.json                                              →  https://b.example/ (1 scene(s))
+Done: would import 3 scene(s) from 2 file(s)

@@ -30,6 +30,13 @@ FSS
 !llm/**/*.json
 !packaging/scoop/fss.json
 
+# ...and the GUI's frontend/build config (gui/.gitignore lists its generated output)
+!gui/frontend/package.json
+!gui/frontend/package-lock.json
+!gui/frontend/tsconfig*.json
+!gui/build/windows/info.json
+!gui/build/appicon.icon/icon.json
+
 # Test binary, built with `go test -c`
 *.test
 

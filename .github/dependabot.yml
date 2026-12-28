@@ -11,6 +11,21 @@ updates:
         update-types:
           - minor
           - patch
+  # The Wails module and @wailsio/runtime (gui/frontend) must move together.
+  # Dependabot cannot group across ecosystems, so version updates for these two
+  # are off and they are bumped by hand in one change.
+  - package-ecosystem: gomod
+    directory: /gui
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: github.com/wailsapp/wails/v3
+  - package-ecosystem: npm
+    directory: /gui/frontend
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: '@wailsio/runtime'
   - package-ecosystem: github-actions
     directory: /
     schedule:
