@@ -197,6 +197,16 @@ func TestFilterPageWithoutListIsAnError(t *testing.T) {
 	}
 }
 
+// toServer sends every request to the test server at this address, so the
+// x.test detail pages cost no DNS lookup each.
+type toServer string
+
+func (a toServer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = "http", string(a)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
 func TestSitemapPage2WithoutVideoIDsIsAnError(t *testing.T) {
 	ids := make([]string, sitemapPageSize)
 	for i := range ids {
@@ -214,7 +224,7 @@ func TestSitemapPage2WithoutVideoIDsIsAnError(t *testing.T) {
 	}))
 	defer srv.Close()
 	s := New(testConfig(srv.URL))
-	s.Client = srv.Client()
+	s.Client = &http.Client{Transport: toServer(srv.Listener.Addr().String())}
 	o := run(t, s, srv.URL, scraper.ListOpts{KnownIDs: map[string]bool{"1": true}})
 	if len(o.errs) == 0 {
 		t.Error("a sitemap page 2 with no video IDs ended the walk quietly")
