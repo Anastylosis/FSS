@@ -8,7 +8,7 @@
 ARG GO_VERSION=1.27.4
 
 # ---- build ----
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS builder
 
 ARG GO_VERSION
 ARG TARGETOS
@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -o /out/fss .
 
 # ---- runtime ----
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 RUN apk add --no-cache ca-certificates tzdata && \
     addgroup -S fss && adduser -S -G fss -h /home/fss fss && \
