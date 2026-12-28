@@ -9,8 +9,8 @@ import (
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 )
 
-// Sample sites that probed well during platform discovery — full + small
-// catalog sites + the parent-redirecting variant.
+// Sites on the shared template, one closed site read from VidzFlix (Porn On
+// Stage) and the one still on the old tour (SmutButtXXX).
 
 func TestLiveSexyCuckold(t *testing.T) {
 	testutil.RunLiveScrape(t, extrememoviepassutil.New(siteByID(t, "sexycuckold")), "https://www.sexycuckold.com/tour/", 3)
@@ -30,6 +30,10 @@ func TestLiveAmateur18(t *testing.T) {
 
 func TestLivePornOnStage(t *testing.T) {
 	testutil.RunLiveScrape(t, extrememoviepassutil.New(siteByID(t, "pornonstage")), "https://www.pornonstage.com/tour/", 2)
+}
+
+func TestLiveSmutButtXXX(t *testing.T) {
+	testutil.RunLiveScrape(t, extrememoviepassutil.New(siteByID(t, "smutbuttxxx")), "https://www.smutbuttxxx.com/tour/", 3)
 }
 
 func TestLiveSexyCuckoldModelPage(t *testing.T) {

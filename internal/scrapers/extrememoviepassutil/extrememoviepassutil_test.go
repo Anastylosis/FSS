@@ -5,397 +5,233 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
+	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
-// Fixtures derived from real sexycuckold.com markup.
-
-const listingHTML = `<html><body>
-<div class="modelfeature  grabthis">
-  <div class="modelimg">
-    <div class="wrapper">
-      <a href="https://join.sexycuckold.com/signup/signup.php?nats=ABC&amp;step=2" title="Watch busty teen cuckold fucked">
-        <img id="set-target-99331-8821891" width="285" height="190"
-             class="update_thumb thumbs stdimage"
-             src0_1x="https://c80ee7697a.mjedge.net/tour//contentthumbs/93/31/99331-1x.jpg" />
-        <div class="description">
-          <p class="description_content"><i class="fa fa-clock-o"></i> 31 min &nbsp;
-             <i class="fa fa-eye"></i> 14428 Views &nbsp;
-             <i class="fa fa-thumbs-up"></i> 100  %</p>
-        </div>
-      </a>
-    </div>
-  </div>
-  <div class="modeldata">
-    <a href="https://join.sexycuckold.com/signup/signup.php?nats=ABC&amp;step=2" title="Sc 4k Stan005 Asya Murkovski 01" style="font-size:16px; line-height: 1.9em;">busty teen cuckold fucked</a>
-    <p><i class="fa fa-calendar-check-o"></i> Date <font color="#48ff00">2026-05-28</font></p>
-    <p>
-      <span class="update_models">
-        <a href="https://www.sexycuckold.com/tour/models/Asya-Murkovski.html">Asya Murkovski</a>
-      </span>
-    </p>
-  </div>
-</div>
-
-<div class="modelfeature  grabthis">
-  <div class="modelimg">
-    <div class="wrapper">
-      <a href="https://join.sexycuckold.com/signup/signup.php?nats=ABC&amp;step=2" title="Watch Cuckolding With A BBC">
-        <img id="set-target-80658-6650672" class="update_thumb thumbs stdimage"
-             src0_1x="https://c80ee7697a.mjedge.net/tour//contentthumbs/06/58/80658-1x.jpg" />
-        <div class="description">
-          <p class="description_content"><i class="fa fa-clock-o"></i> 36 min &nbsp;
-             <i class="fa fa-eye"></i> 29329 Views</p>
-        </div>
-      </a>
-    </div>
-  </div>
-  <div class="modeldata">
-    <a href="https://join.sexycuckold.com/signup/signup.php?nats=ABC&amp;step=2" title="Sc 4k Fal003" style="font-size:16px;">Cuckolding With A BBC</a>
-    <p><i class="fa fa-calendar-check-o"></i> Date <font color="#48ff00">2026-05-23</font></p>
-    <p>
-      <span class="update_models">
-        <a href="https://www.sexycuckold.com/tour/models/teh-angel.html">Teh Angel</a>
-        <a href="https://www.sexycuckold.com/tour/models/sissy.html">Sissy</a>
-      </span>
-    </p>
-  </div>
-</div>
-
-<ul class="pagination">
-  <li class="active"><a href="/tour/categories/movies/1/latest/">1</a></li>
-  <li><a href="/tour/categories/movies/2/latest/">2</a></li>
-  <li><a href="/tour/categories/movies/10/latest/">10</a></li>
-</ul>
-</body></html>`
-
-const emptyListingHTML = `<html><body><div class="pagination">no more</div></body></html>`
-
-// pornOnStageCardHTML mirrors live pornonstage.com markup — the modeldata div
-// has a stray space ("modeldata" >), uses "Updated YYYY-MM-DD" instead of
-// "Date <font>...</font>", and writes duration as MM:SS instead of just N.
-const pornOnStageCardHTML = `<html><body>
-<div class="modelfeature  grabthis">
-  <div class="modelimg">
-    <div class="wrapper">
-      <a href="https://join.pornonstage.com/signup/signup.php?nats=ABC" title="Watch Babe loves live porn">
-        <img id="set-target-15422-380217" class="update_thumb thumbs stdimage"
-             src0_1x="/tour/content//contentthumbs/32/64/23264-1x.jpg" />
-        <div class='description'>
-          <p class='description_content' align="center"><i class="fa fa-clock-o"></i> 14:12 min &nbsp;
-             <i class="fa fa-thumbs-up"></i> 80 %</p>
-        </div>
-      </a>
-    </div>
-  </div>
-  <div class="modeldata" >
-    <a href="https://join.pornonstage.com/signup/signup.php?nats=ABC" title="Sf Beograd05-17" style="font-size:16px; line-height: 1.9em;">Babe loves live porn</a>
-    <p><i class="fa fa-calendar-check-o"></i> Updated 2026-05-28</p>
-  </div>
-</div>
-</body></html>`
-
-func testConfig(base string) SiteConfig {
-	return SiteConfig{
-		ID:       "sexycuckold",
-		SiteBase: base,
-		Studio:   "SexyCuckold",
-		Patterns: []string{"sexycuckold.com"},
-		MatchRe:  regexp.MustCompile(`^https?://(?:www\.)?sexycuckold\.com`),
-	}
-}
-
-func TestParseListing_extractsCards(t *testing.T) {
-	items := parseListing([]byte(listingHTML))
-	if len(items) != 2 {
-		t.Fatalf("got %d items, want 2", len(items))
-	}
-
-	first := items[0]
-	if first.id != "99331" {
-		t.Errorf("ID = %q, want 99331", first.id)
-	}
-	if first.title != "busty teen cuckold fucked" {
-		t.Errorf("Title = %q", first.title)
-	}
-	if first.date.Year() != 2026 || first.date.Month() != 5 || first.date.Day() != 28 {
-		t.Errorf("Date = %v, want 2026-05-28", first.date)
-	}
-	if first.duration != 31*60 {
-		t.Errorf("Duration = %d, want %d (31 min)", first.duration, 31*60)
-	}
-	if first.views != 14428 {
-		t.Errorf("Views = %d, want 14428", first.views)
-	}
-	if first.thumb != "https://c80ee7697a.mjedge.net/tour//contentthumbs/93/31/99331-1x.jpg" {
-		t.Errorf("Thumb = %q", first.thumb)
-	}
-	if len(first.performers) != 1 || first.performers[0] != "Asya Murkovski" {
-		t.Errorf("Performers = %v", first.performers)
-	}
-
-	second := items[1]
-	if second.id != "80658" {
-		t.Errorf("Second ID = %q", second.id)
-	}
-	if len(second.performers) != 2 {
-		t.Errorf("Second performers = %v", second.performers)
-	}
-}
-
-// TestParseListing_pornOnStageVariant pins live failures we hit on
-// pornonstage.com: stray whitespace in `<div class="modeldata" >`, the
-// "Updated YYYY-MM-DD" date phrasing, and MM:SS duration format.
-func TestParseListing_pornOnStageVariant(t *testing.T) {
-	items := parseListing([]byte(pornOnStageCardHTML))
-	if len(items) != 1 {
-		t.Fatalf("got %d items, want 1", len(items))
-	}
-	it := items[0]
-	if it.id != "15422" {
-		t.Errorf("ID = %q, want 15422", it.id)
-	}
-	if it.title != "Babe loves live porn" {
-		t.Errorf("Title = %q (modeldata-with-extra-space parse failed?)", it.title)
-	}
-	if it.date.Year() != 2026 || it.date.Month() != 5 || it.date.Day() != 28 {
-		t.Errorf("Date = %v, want 2026-05-28 (Updated-form parse failed?)", it.date)
-	}
-	// 14:12 → 14 minutes 12 seconds = 852 seconds.
-	if it.duration != 14*60+12 {
-		t.Errorf("Duration = %d, want %d (MM:SS form parse failed?)", it.duration, 14*60+12)
-	}
-}
-
-func TestParseListing_emptyAnchorFallsBackToCode(t *testing.T) {
-	card := strings.Replace(listingHTML, `style="font-size:16px;">Cuckolding With A BBC</a>`, `style="font-size:16px;"></a>`, 1)
-	items := parseListing([]byte(card))
-	if len(items) != 2 || items[1].title != "Sc 4k Fal003" {
-		t.Fatalf("items = %+v", items)
-	}
-}
-
-func TestParseListing_dedupes(t *testing.T) {
-	doubled := listingHTML + listingHTML
-	items := parseListing([]byte(doubled))
-	if len(items) != 2 {
-		t.Errorf("got %d items after dedup, want 2", len(items))
-	}
-}
-
-func TestEstimateTotal(t *testing.T) {
-	// 2 cards × max-page 10 = 20.
-	got := estimateTotal([]byte(listingHTML), 2)
-	if got != 20 {
-		t.Errorf("estimateTotal = %d, want 20", got)
-	}
-}
-
-func TestScraper_listingURL(t *testing.T) {
-	s := New(testConfig("https://example.com"))
-	tests := []struct {
-		page int
-		want string
-	}{
-		{1, "https://example.com/tour/categories/movies/1/latest/"},
-		{2, "https://example.com/tour/categories/movies/2/latest/"},
-		{50, "https://example.com/tour/categories/movies/50/latest/"},
-	}
-	for _, c := range tests {
-		got := s.listingURL(c.page)
-		if got != c.want {
-			t.Errorf("page %d → %q, want %q", c.page, got, c.want)
-		}
-	}
-}
-
-func TestMatchesURL(t *testing.T) {
-	s := New(testConfig("https://www.sexycuckold.com"))
-	cases := []struct {
-		url   string
-		match bool
-	}{
-		{"https://www.sexycuckold.com/tour/", true},
-		{"http://sexycuckold.com/", true},
-		{"https://example.com/", false},
-	}
-	for _, c := range cases {
-		if got := s.MatchesURL(c.url); got != c.match {
-			t.Errorf("MatchesURL(%q) = %v, want %v", c.url, got, c.match)
-		}
-	}
-}
-
-func TestListScenes_endToEnd(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		switch {
-		case strings.HasPrefix(r.URL.Path, "/tour/categories/movies/1/latest"):
-			_, _ = fmt.Fprint(w, listingHTML)
-		case strings.HasPrefix(r.URL.Path, "/tour/categories/movies/"):
-			// All other pages are empty — stop signal.
-			_, _ = fmt.Fprint(w, emptyListingHTML)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer ts.Close()
-
-	s := New(SiteConfig{
-		ID:       "sexycuckold",
-		SiteBase: ts.URL,
-		Studio:   "SexyCuckold",
-		MatchRe:  regexp.MustCompile(`.*`),
-	})
-
-	studioURL := ts.URL + "/studio/"
-	ch, err := s.ListScenes(context.Background(), studioURL, scraper.ListOpts{})
+func fixture(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile("testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	var scenes int
-	for r := range ch {
-		switch r.Kind {
-		case scraper.KindScene:
-			scenes++
-			if r.Scene.StudioURL != studioURL {
-				t.Errorf("StudioURL = %q, want %q", r.Scene.StudioURL, studioURL)
-			}
-			if r.Scene.Studio != "SexyCuckold" {
-				t.Errorf("Studio = %q", r.Scene.Studio)
-			}
-			if !strings.HasPrefix(r.Scene.URL, ts.URL+"/tour/#scene-") {
-				t.Errorf("URL = %q (expected synthesised /tour/#scene-{id})", r.Scene.URL)
-			}
-		case scraper.KindError:
-			t.Errorf("unexpected error: %v", r.Err)
-		}
-	}
-
-	if scenes != 2 {
-		t.Errorf("got %d scenes, want 2", scenes)
-	}
+	return string(b)
 }
 
-func TestListScenes_knownIDsStopsEarly(t *testing.T) {
+// serve answers each "path?query" with its page, 404s the rest and records
+// what was asked for.
+func serve(t *testing.T, pages map[string]string) (string, *[]string) {
+	t.Helper()
+	var asked []string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		if strings.HasPrefix(r.URL.Path, "/tour/categories/movies/1/latest") {
-			_, _ = fmt.Fprint(w, listingHTML)
+		asked = append(asked, r.URL.RequestURI())
+		body, ok := pages[r.URL.RequestURI()]
+		if !ok {
+			http.NotFound(w, r)
 			return
 		}
-		http.NotFound(w, r)
+		_, _ = fmt.Fprint(w, body)
 	}))
-	defer ts.Close()
+	t.Cleanup(ts.Close)
+	return ts.URL, &asked
+}
 
-	s := New(SiteConfig{
-		ID:       "sexycuckold",
-		SiteBase: ts.URL,
-		Studio:   "SexyCuckold",
-		MatchRe:  regexp.MustCompile(`.*`),
-	})
+func newSite(base string) *Scraper {
+	return New(SiteConfig{ID: "sexycuckold", SiteBase: base, Studio: "SexyCuckold", MatchRe: regexp.MustCompile(`.*`)})
+}
 
-	ch, err := s.ListScenes(context.Background(), ts.URL, scraper.ListOpts{
-		KnownIDs: map[string]bool{"80658": true},
-	})
+func collect(t *testing.T, s *Scraper, studioURL string, opts scraper.ListOpts) ([]models.Scene, []error) {
+	t.Helper()
+	ch, err := s.ListScenes(context.Background(), studioURL, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	var (
-		scenes       int
-		stoppedEarly bool
-	)
+	var scenes []models.Scene
+	var errs []error
 	for r := range ch {
 		switch r.Kind {
 		case scraper.KindScene:
-			scenes++
-		case scraper.KindStoppedEarly:
-			stoppedEarly = true
+			scenes = append(scenes, r.Scene)
 		case scraper.KindError:
-			t.Errorf("unexpected error: %v", r.Err)
+			errs = append(errs, r.Err)
 		}
 	}
-
-	if scenes != 1 {
-		t.Errorf("got %d scenes, want 1 (stopped before known)", scenes)
-	}
-	if !stoppedEarly {
-		t.Error("expected StoppedEarly signal")
-	}
+	return scenes, errs
 }
 
-func TestListScenes_modelPage(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		switch r.URL.Path {
-		case "/tour/models/Asya-Murkovski.html":
-			_, _ = fmt.Fprint(w, listingHTML)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer ts.Close()
+func page(items string, totalPages int) string {
+	return fmt.Sprintf(`<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"contents":{"total":9,"total_pages":%d,"data":[%s]}}}}</script>`, totalPages, items)
+}
 
-	s := New(SiteConfig{
-		ID:       "sexycuckold",
-		SiteBase: ts.URL,
-		Studio:   "SexyCuckold",
-		MatchRe:  regexp.MustCompile(`.*`),
+func TestCatalogue(t *testing.T) {
+	base, asked := serve(t, map[string]string{
+		"/videos?page=1": fixture(t, "videos_p1.html"),
+		"/videos?page=2": fixture(t, "videos_p2.html"),
 	})
-
-	modelURL := ts.URL + "/tour/models/Asya-Murkovski.html"
-	ch, err := s.ListScenes(context.Background(), modelURL, scraper.ListOpts{})
-	if err != nil {
-		t.Fatal(err)
+	studioURL := base + "/tour/categories/movies/1/latest/"
+	scenes, errs := collect(t, newSite(base), studioURL, scraper.ListOpts{})
+	if len(errs) > 0 {
+		t.Fatalf("errors: %v", errs)
 	}
-
-	var scenes int
-	for r := range ch {
-		switch r.Kind {
-		case scraper.KindScene:
-			scenes++
-			if r.Scene.StudioURL != modelURL {
-				t.Errorf("StudioURL = %q, want %q", r.Scene.StudioURL, modelURL)
-			}
-		case scraper.KindError:
-			t.Errorf("unexpected error: %v", r.Err)
-		}
+	if len(scenes) != 3 || !reflect.DeepEqual(*asked, []string{"/videos?page=1", "/videos?page=2"}) {
+		t.Fatalf("%d scenes, asked %v", len(scenes), *asked)
 	}
-	if scenes != 2 {
-		t.Errorf("got %d scenes, want 2", scenes)
+	got := scenes[1]
+	if got.ScrapedAt.IsZero() {
+		t.Error("ScrapedAt not set")
+	}
+	got.ScrapedAt = time.Time{}
+	want := models.Scene{
+		ID: "her-first-bbc-cuckold-lesson", SiteID: "sexycuckold", StudioURL: studioURL, Studio: "SexyCuckold",
+		Title: "her first bbc cuckold lesson", URL: base + "/videos/her-first-bbc-cuckold-lesson",
+		Thumbnail:  "https://thumbs.vidzflix.yppcdn.com/6/a/4/e/9/6a4e9a9ead0fb/featured_103423.jpg",
+		Date:       time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC),
+		Duration:   2215,
+		Performers: []string{"Ellie Wain"},
+		Tags:       got.Tags,
+		Views:      11456,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("scene = %+v\nwant    %+v", got, want)
+	}
+	if len(got.Tags) == 0 || strings.Contains(strings.Join(got.Tags, ","), "Movies") {
+		t.Errorf("Tags = %q", got.Tags)
 	}
 }
 
-// A stored card must be skipped on the model page and the paginated walk,
-// with KnownScenes alone and StoppedEarly sent once.
-func TestListScenes_knownScenesRoundTrip(t *testing.T) {
-	page2 := strings.NewReplacer("99331", "11111", "80658", "22222").Replace(listingHTML)
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		switch {
-		case strings.HasPrefix(r.URL.Path, "/tour/categories/movies/1/latest"):
-			_, _ = fmt.Fprint(w, listingHTML)
-		case strings.HasPrefix(r.URL.Path, "/tour/categories/movies/2/latest"):
-			_, _ = fmt.Fprint(w, page2)
-		case r.URL.Path == "/tour/models/Asya-Murkovski.html":
-			_, _ = fmt.Fprint(w, listingHTML)
-		default:
-			_, _ = fmt.Fprint(w, emptyListingHTML)
-		}
-	}))
-	defer ts.Close()
+// Without a page count the walk ends on the first page without scenes.
+func TestCatalogue_endsOnEmptyPage(t *testing.T) {
+	base, asked := serve(t, map[string]string{
+		"/videos?page=1": page(`{"id":1,"slug":"a","title":"A"}`, 0),
+		"/videos?page=2": page("", 0),
+	})
+	scenes, errs := collect(t, newSite(base), base, scraper.ListOpts{})
+	if len(scenes) != 1 || len(errs) != 0 || len(*asked) != 2 {
+		t.Fatalf("scenes = %d, errs = %v, asked %v", len(scenes), errs, *asked)
+	}
+}
 
-	for _, studioURL := range []string{ts.URL, ts.URL + "/tour/models/Asya-Murkovski.html"} {
-		s := New(testConfig(ts.URL))
+func TestUnreadablePagesAreErrors(t *testing.T) {
+	one := page(`{"id":1,"slug":"a","title":"A"}`, 3)
+	for name, pages := range map[string]map[string]string{
+		"no page data":        {"/videos?page=1": "<html>redesigned</html>"},
+		"bad JSON":            {"/videos?page=1": `<script id="__NEXT_DATA__">{"props":[</script>`},
+		"moved notice":        {"/videos?page=1": `<script id="__NEXT_DATA__">{"props":{"pageProps":{}}}</script>`},
+		"empty first page":    {"/videos?page=1": page("", 0)},
+		"hole in the listing": {"/videos?page=1": one, "/videos?page=2": page("", 3)},
+		"no scene ID":         {"/videos?page=1": page(`{"id":1,"title":"A"}`, 1)},
+	} {
+		base, _ := serve(t, pages)
+		_, errs := collect(t, newSite(base), base, scraper.ListOpts{})
+		if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+			t.Errorf("%s: errs = %v", name, errs)
+		}
+	}
+	base, _ := serve(t, map[string]string{"/models/nobody": `<script id="__NEXT_DATA__">{"props":{"pageProps":{"model_contents":[]}}}</script>`})
+	if _, errs := collect(t, newSite(base), base+"/models/nobody", scraper.ListOpts{}); len(errs) != 1 {
+		t.Errorf("empty model page: errs = %v", errs)
+	}
+}
+
+func TestUnreadableDateKeepsTheScene(t *testing.T) {
+	base, _ := serve(t, map[string]string{"/videos?page=1": page(`{"id":1,"slug":"a","title":"A","publish_date":"28.12.2026"}`, 1)})
+	scenes, errs := collect(t, newSite(base), base, scraper.ListOpts{})
+	if len(scenes) != 1 || len(errs) != 1 || !strings.Contains(errs[0].Error(), "28.12.2026") {
+		t.Fatalf("scenes = %d, errs = %v", len(scenes), errs)
+	}
+}
+
+// Old model URLs carry a capitalised slug; the new site 404s on it.
+func TestModelURLs(t *testing.T) {
+	base, _ := serve(t, map[string]string{"/models/asya-murkovski": fixture(t, "model.html")})
+	for _, path := range []string{"/tour/models/Asya-Murkovski.html", "/models/asya-murkovski", "/models/asya-murkovski/"} {
+		scenes, errs := collect(t, newSite(base), base+path, scraper.ListOpts{})
+		if len(errs) > 0 || len(scenes) != 1 || scenes[0].ID != "busty-teen-cuckold-fucked" || scenes[0].StudioURL != base+path {
+			t.Errorf("%s: scenes = %+v, errs = %v", path, scenes, errs)
+		}
+	}
+}
+
+func TestSinglePath(t *testing.T) {
+	for u, want := range map[string]string{
+		"https://x.com/":                              "",
+		"https://x.com/models":                        "",
+		"https://x.com/tour/models/1/popular/":        "",
+		"https://x.com/tour/models/Asya.html?nats=1":  "/models/asya",
+		"https://x.com/granny/model-lila-storm.php":   "/models/lila-storm",
+		"https://x.com/dvds":                          "",
+		"https://x.com/dvds/granny-loves-black-04":    "/dvds/granny-loves-black-04",
+		"https://x.com/tour/categories/movies/2/new/": "",
+	} {
+		if got := singlePath(u); got != want {
+			t.Errorf("singlePath(%q) = %q, want %q", u, got, want)
+		}
+	}
+}
+
+// A closed site is read from the hub: its studio page, and on model pages only
+// the scenes that belong to it.
+func TestHub(t *testing.T) {
+	hub, asked := serve(t, map[string]string{
+		"/studios/pornonstage.com?page=1": fixture(t, "hub_studio.html"),
+		"/models/mixed":                   fixture(t, "hub_model.html"),
+	})
+	s := New(SiteConfig{ID: "pornonstage", SiteBase: "https://www.pornonstage.com", Studio: "Porn On Stage", MatchRe: regexp.MustCompile(`.*`), Hub: hub})
+
+	scenes, errs := collect(t, s, "https://www.pornonstage.com/tour/", scraper.ListOpts{})
+	if len(errs) > 0 || len(scenes) != 2 {
+		t.Fatalf("scenes = %d, errs = %v, asked %v", len(scenes), errs, *asked)
+	}
+	if sc := scenes[0]; sc.SiteID != "pornonstage" || sc.Studio != "Porn On Stage" || sc.URL != hub+"/videos/"+sc.ID {
+		t.Errorf("scene = %+v", sc)
+	}
+
+	scenes, errs = collect(t, s, "https://www.pornonstage.com/tour/models/Mixed.html", scraper.ListOpts{})
+	if len(errs) > 0 || len(scenes) != 1 || scenes[0].ID != "sluts-trying-dildo-live-1" {
+		t.Errorf("model scenes = %+v, errs = %v", scenes, errs)
+	}
+}
+
+func TestKnownRoundTrip(t *testing.T) {
+	base, _ := serve(t, map[string]string{
+		"/videos?page=1":         fixture(t, "videos_p1.html"),
+		"/videos?page=2":         fixture(t, "videos_p2.html"),
+		"/models/asya-murkovski": fixture(t, "model.html"),
+	})
+	for _, studioURL := range []string{base, base + "/models/asya-murkovski"} {
 		testutil.KnownRoundTrip(t, func(o scraper.ListOpts) (<-chan scraper.SceneResult, error) {
-			return s.ListScenes(context.Background(), studioURL, o)
+			return newSite(base).ListScenes(context.Background(), studioURL, o)
 		}, scraper.ListOpts{})
+	}
+}
+
+func TestCancel(t *testing.T) {
+	base, _ := serve(t, map[string]string{
+		"/videos?page=1": fixture(t, "videos_p1.html"),
+		"/videos?page=2": fixture(t, "videos_p2.html"),
+	})
+	testutil.AssertCancellable(t, newSite(base), base, scraper.ListOpts{})
+}
+
+func TestDescription(t *testing.T) {
+	for _, c := range []struct{ raw, title, want string }{
+		{"Sc 4k Stan005 Asya Murkovski 01", "busty teen", ""},
+		{"Mbv Tbv 06 03 Audrey Hollander-katin-railee Dean-genisis Sky 01", "t", ""},
+		{"MILF Seduces A Youngster", "MILF seduces a youngster", ""},
+		{"Lacey meets T-Girl Nikki for a pounding!", "t", "Lacey meets T-Girl Nikki for a pounding!"},
+		{"skinny fetish gilf gets extreme rough pov by her crazy toyboy at home\n\nClick her for Free Trailer", "t", "skinny fetish gilf gets extreme rough pov by her crazy toyboy at home"},
+		{"", "", ""},
+	} {
+		if got := description(c.raw, c.title); got != c.want {
+			t.Errorf("description(%q) = %q, want %q", c.raw, got, c.want)
+		}
 	}
 }
