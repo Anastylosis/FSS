@@ -57,13 +57,14 @@ func TestFirstListingRequestTakesAPacerSlot(t *testing.T) {
 	s := newTestScraper(siteCfg(t, "shinybound"), site.Server)
 
 	ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
+	start := time.Now()
 	ch, _ := s.ListScenes(ctx, "https://shinybound.com/", scraper.ListOpts{Workers: 1, Delay: delay})
 	for range ch {
 	}
 	if len(times) < 2 {
 		t.Fatalf("requests = %d", len(times))
 	}
-	if gap := times[1].Sub(times[0]); gap < delay/2 {
-		t.Errorf("requests 1 and 2 are %v apart, want about %v", gap, delay)
+	if at := times[1].Sub(start); at < delay*9/10 {
+		t.Errorf("request 2 came %v after the start, want at least %v", at, delay)
 	}
 }

@@ -5,7 +5,9 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -150,5 +152,49 @@ func TestFlatDoubleCloseKeepsNewerHolderWindows(t *testing.T) {
 	if c, err := foreign.LockContext(ctx, KeyFor(flatTestURL)); err == nil {
 		_ = c.Close()
 		t.Fatal("a stale second Close released the newer holder's lock")
+	}
+}
+
+// openUnshared opens path so that any other open of it is refused, as during
+// another fss's delete.
+func openUnshared(t *testing.T, path string) syscall.Handle {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := syscall.CreateFile(p, syscall.GENERIC_READ, 0, nil, syscall.CREATE_ALWAYS, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestStudioLockWaitsOutARefusedOpen(t *testing.T) {
+	fastLockPoll(t)
+	dir := t.TempDir()
+	h := openUnshared(t, studioLockPath(dir, lockTestURL))
+	time.AfterFunc(100*time.Millisecond, func() { _ = syscall.CloseHandle(h) })
+	l, err := lockStudioFile(context.Background(), dir, lockTestURL)
+	if err != nil {
+		t.Fatalf("lock while the file was briefly refused: %v", err)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStudioLockRefusedOpenHonoursCancel(t *testing.T) {
+	fastLockPoll(t)
+	dir := t.TempDir()
+	h := openUnshared(t, studioLockPath(dir, lockTestURL))
+	defer func() { _ = syscall.CloseHandle(h) }()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := lockStudioFile(ctx, dir, lockTestURL); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want the deadline", err)
 	}
 }

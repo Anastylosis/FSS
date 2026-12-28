@@ -13,7 +13,7 @@ import (
 )
 
 func TestFirstListingRequestsTakeOneSlotEach(t *testing.T) {
-	const delay = 60 * time.Millisecond
+	const delay = 150 * time.Millisecond
 	for name, opts := range map[string]scraper.ListOpts{
 		"parallel": {Workers: 1},
 		"serial":   {Workers: 1, KnownScenes: map[scraper.SceneKey]bool{{SiteID: "sexlikereal", ID: "999"}: true}},

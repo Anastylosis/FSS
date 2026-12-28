@@ -21,7 +21,8 @@ const (
 	lockfileFailImmediately = 0x1
 	lockfileExclusiveLock   = 0x2
 
-	errorLockViolation syscall.Errno = 33
+	errorSharingViolation syscall.Errno = 32
+	errorLockViolation    syscall.Errno = 33
 
 	// The whole range, as cmd/go's filelock does. A locked range blocks other
 	// handles' reads and writes, which is harmless: nothing reads the sidecar.
@@ -47,6 +48,13 @@ func tryLock(f *os.File) (bool, error) {
 		return false, nil
 	}
 	return false, err
+}
+
+// lockFileBusy reports whether an open failed because another fss is deleting
+// the file at that moment: Windows answers with a sharing violation, or with
+// access denied once the delete is pending.
+func lockFileBusy(err error) bool {
+	return errors.Is(err, errorSharingViolation) || errors.Is(err, syscall.ERROR_ACCESS_DENIED)
 }
 
 // unlockFile releases explicitly: Windows releases a lock on close only once

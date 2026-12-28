@@ -117,13 +117,14 @@ func TestSecondListWaitsForItsFirstRequestSlot(t *testing.T) {
 	s := &Scraper{client: st.Client()}
 	ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
 
+	start := time.Now()
 	ch, _ := s.ListScenes(ctx, st.URL, scraper.ListOpts{Workers: 1, Delay: delay})
 	if _, errs, _ := drain(ch); len(errs) != 0 {
 		t.Fatal(errs)
 	}
 	for i := 1; i < len(st.times); i++ {
-		if gap := st.times[i].Sub(st.times[i-1]); gap < delay/2 {
-			t.Errorf("requests %d and %d are %v apart, want about %v", i, i+1, gap, delay)
+		if at := st.times[i].Sub(start); at < time.Duration(i)*delay-delay/10 {
+			t.Errorf("request %d came %v after the start, want at least %v", i+1, at, time.Duration(i)*delay)
 		}
 	}
 }

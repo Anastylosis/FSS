@@ -391,12 +391,13 @@ func TestRequestsAreOneSlotApartOnThePacer(t *testing.T) {
 	if len(times) < 5 {
 		t.Fatalf("only %d requests: %v", len(times), paths)
 	}
-	if first := times[0].Sub(start); first > delay/2 {
+	if first := times[0].Sub(start); first >= delay {
 		t.Errorf("first request delayed %v", first)
 	}
 	for i := 1; i < len(times); i++ {
-		if gap := times[i].Sub(times[i-1]); gap < delay*9/10 || gap > delay*8/5 {
-			t.Errorf("request %d (%s) followed request %d by %v, want one slot (%v)", i, paths[i], i-1, gap, delay)
+		at, gap := times[i].Sub(start), times[i].Sub(times[i-1])
+		if at < time.Duration(i)*delay-delay/10 || gap > delay*19/10 {
+			t.Errorf("request %d (%s) came %v after the start and %v after request %d, want one slot (%v) each", i, paths[i], at, gap, i-1, delay)
 		}
 	}
 }

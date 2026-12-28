@@ -594,6 +594,7 @@ func TestMarketplaceDelay(t *testing.T) {
 func TestMarketplacePacesAcrossCreators(t *testing.T) {
 	s := useMarketplace(t, "a", "b", "c", "d")
 	s.suggested, s.paced = 60*time.Millisecond, true
+	start := time.Now()
 	r := mdRun(t, s, t.TempDir(), true, "yes\n", nil)
 	if r.err != nil {
 		t.Fatal(r.err)
@@ -609,8 +610,10 @@ func TestMarketplacePacesAcrossCreators(t *testing.T) {
 		}
 	}
 	for i := 1; i < len(s.at); i++ {
-		if gap := s.at[i].Sub(s.at[i-1]); gap < 50*time.Millisecond {
-			t.Errorf("request %d came %v after the previous one, want at least the 60ms delay", i, gap)
+		// From the start, not the previous arrival: one late request would
+		// shorten the gap that follows it.
+		if at, want := s.at[i].Sub(start), time.Duration(i)*s.suggested; at < want-want/10 {
+			t.Errorf("request %d came %v after the start, want at least %v", i, at, want)
 		}
 	}
 }
