@@ -165,11 +165,11 @@ func loadScraperPackages(t *testing.T) ([]listedPackage, types.Importer) {
 		if p.Standard || len(p.GoFiles) == 0 {
 			continue
 		}
-		rel, err := filepath.Rel(root, p.Dir)
-		if err != nil {
-			t.Fatal(err)
+		// By import path: on Windows a dependency can sit on another drive.
+		rel, ok := strings.CutPrefix(p.ImportPath, modulePath+"/")
+		if !ok {
+			continue
 		}
-		rel = filepath.ToSlash(rel)
 		if rel == "scraper" || strings.HasPrefix(rel, "scraper/") || strings.HasPrefix(rel, "internal/scrapers/") {
 			targets = append(targets, p)
 		}
