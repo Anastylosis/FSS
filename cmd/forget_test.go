@@ -670,7 +670,7 @@ func TestForgetFlatStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = lock.Close()
-	sidecar := filepath.Join(dir, output.Slugify(targetURL)+".lock")
+	sidecar := filepath.Join(dir, store.LocksDirName, output.Slugify(targetURL)+".lock")
 	filesBefore := readFiles(t, dir)
 
 	empty := ""
@@ -689,8 +689,8 @@ func TestForgetFlatStore(t *testing.T) {
 	if _, err := os.Stat(variant); !os.IsNotExist(err) {
 		t.Error("the variant file survived")
 	}
-	if _, err := os.Stat(sidecar); err != nil {
-		t.Error("the lock sidecar was deleted")
+	if _, err := os.Stat(sidecar); !os.IsNotExist(err) {
+		t.Error("the studio's lock file outlived the forget")
 	}
 	runs, _ := fresh.Runs()
 	if len(runs) != 1 || runs[0].StudioURL != keeperURL {

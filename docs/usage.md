@@ -358,7 +358,7 @@ fss forget --all --apply                                    # everything; asks y
 What goes:
 
 - **Database:** in one transaction per studio, its scenes, their performer/tag/category and external-ID rows, its price history, its `studios` row, its `scrape_runs` history and its `fss doctor --ack` acknowledgement. Names no other studio uses are then pruned, as `fss doctor --prune` would (the counts are reported).
-- **JSON files:** every studio file naming the studio, including older variant spellings of its URL, and its lines in `fss-runs.jsonl`, its acknowledgement and its interrupted-scrape mark. The `<studio>.lock` sidecar is kept on purpose: another fss may be holding it.
+- **JSON files:** every studio file naming the studio, including older variant spellings of its URL, and its lines in `fss-runs.jsonl`, its acknowledgement and its interrupted-scrape mark. The studio's lock file in `.locks` is gone once the forget releases it.
 - **Exported files** (`--files` only): JSON files in `out_dir` naming the studio and their CSVs, or for the JSON store the studio's CSVs. They are your outputs, so without `--files` they are never touched; the dry run lists them. They are moved into the trash's `files/` folder and are not put back by `--restore` (run `fss export` again).
 
 Run history is deleted with the studio rather than kept (and is in the trash, so a restore brings it back): kept runs would name a studio that no longer exists, and `fss doctor` would go on reporting its failure streaks.

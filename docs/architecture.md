@@ -186,7 +186,7 @@ which is what `scrapeRefresh` does.
 an existing value and stamps an absent one. See [metadata.md](metadata.md).
 
 **The slug is capped at 250 bytes** (`output.maxSlugLen`) so `<slug>.json` and the
-`<slug>.lock` sidecar both stay within the 255-byte filename limit. Without the
+`.locks/<slug>.lock` file both stay within the 255-byte filename limit. Without the
 cap a long studio URL produced a slug that could not be written at all, and the
 scrape failed with `ENAMETOOLONG` on `Save` after running to completion. 250 is
 deliberate: a 250-byte slug plus `.json` is exactly 255 and writes fine, so a
@@ -234,11 +234,12 @@ way. `SetMaxOpenConns(1)` because SQLite has no concurrent writers.
 
 Measured trade-offs, and which store to use, are in [storage.md](storage.md).
 
-**Process-level locking:** `Lock(key)` takes an exclusive lock on a
-`<slug>.lock` sidecar so two concurrent `fss scrape` runs of the same URL cannot
+**Process-level locking:** `Lock(key)` takes an exclusive lock on
+`.locks/<slug>.lock` in the store's directory (the output folder, or the
+database's folder) so two concurrent `fss scrape` runs of the same URL cannot
 race on Load+Save: `flock(2)` on Unix, `LockFileEx` over the whole byte range
 on Windows. SQLite's own locking does not replace it — `Load` and `Save` are
-separate transactions with the scrape in between, so without the sidecar two
+separate transactions with the scrape in between, so without the lock two
 processes would both load, and the second `Save` would overwrite the first.
 `Flat.Lock` is re-entrant within a process (`MarkDeleted` locks internally and
 would otherwise self-deadlock). `LockContext(ctx, …)` is what `fss scrape`
@@ -248,10 +249,24 @@ prints `waiting for lock on <studio> (held by another fss)`. `Flat` never holds
 its internal mutex while waiting on another process, and closing a handle twice
 releases once. The poll loop is shared (`internal/store/lockwait.go`); each OS
 supplies only the try-lock and unlock calls. The lock dies with its process on
-both. On Windows a held sidecar cannot be deleted or renamed (it is open
-without `FILE_SHARE_DELETE`); on Unix it can, and a later opener would then lock
-a fresh file, so nothing should delete sidecars while fss may run. The
-`stash import` changelog uses the same lock on Windows.
+both. The `stash import` changelog uses the same lock on Windows.
+
+**A studio's lock file exists only while the studio is locked.** Deleting a
+lock file is only safe if every locker can tell it happened, so the protocol
+has two halves (`lockStudioFile`, `releaseRemoving` per OS). On release, Unix
+deletes the file *while still holding the lock*, then closes; Windows unlocks
+and closes first, then deletes, and the delete fails harmlessly while another
+fss has the file open (it is opened without `FILE_SHARE_DELETE`), leaving it
+for that fss to delete. On acquiring, a locker checks that the file it locked
+is still the one at the path (`os.SameFile`); a waiter that opened the file
+before its holder deleted it has locked a file no longer in the folder, so it
+lets go and starts again on the current one. Without that check a waiter and
+a newcomer that created a fresh file would both hold "the" lock
+(`TestStudioLockWaiterOnDeletedFileDoesNotJoinNewHolder`). A killed holder's
+file is taken over and deleted by the next one. The `.locks` folder itself is
+never removed. The fixed lock files (`fss-runs.jsonl.lock`,
+`fss-in-flight.jsonl.lock`, `config.yaml.lock`, `<db>.migrate.lock`, the
+changelogs) keep the older lock that leaves its file in place.
 
 **SQLite concurrency:** the pragmas travel in the DSN (`busy_timeout=60000`,
 `foreign_keys=1`, WAL, `synchronous=NORMAL`, `_txlock=immediate`) so every
