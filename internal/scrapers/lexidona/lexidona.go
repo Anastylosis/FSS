@@ -86,7 +86,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 		parsed := parseListing(body)
 		if len(parsed) == 0 {
-			return scraper.PageResult{}, nil
+			return scraper.PageResult{ExpectScenes: true}, nil
 		}
 
 		total := 0

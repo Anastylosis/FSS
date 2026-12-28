@@ -206,6 +206,26 @@ func TestListScenesStopsAtKnownID(t *testing.T) {
 	}
 }
 
+func TestListScenesReportsAnEmptyListing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<html>another site</html>"))
+	}))
+	defer srv.Close()
+	s := New()
+	s.base = srv.URL
+	ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := false
+	for r := range ch {
+		failed = failed || r.Kind == scraper.KindError
+	}
+	if !failed {
+		t.Error("a listing without videos should be an error")
+	}
+}
+
 func readFixture(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", name))
