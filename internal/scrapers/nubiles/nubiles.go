@@ -2,6 +2,7 @@ package nubiles
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -203,7 +204,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 				return scraper.CrawlPage[listEntry]{Cards: entries, Raw: len(entries), Total: len(entries), Done: true}, err
 			}
 			entries, totalPages, err := s.fetchListing(ctx, listingURL(base, f, (page-1)*12))
-			res := scraper.CrawlPage[listEntry]{Cards: entries, Raw: len(entries), Done: page >= totalPages}
+			res := scraper.CrawlPage[listEntry]{Cards: entries, Raw: len(entries), Done: page >= totalPages, ExpectScenes: true}
 			if page == 1 {
 				res.Total = totalPages * 12
 			}
@@ -288,6 +289,10 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL string) ([]listEntry
 		}
 
 		entries = append(entries, e)
+	}
+
+	if len(entries) == 0 && watchLinkRe.Match(body) {
+		return nil, 0, scraper.ParseError(pageURL, errors.New("page links to videos but no video card matched; markup changed"))
 	}
 
 	return entries, totalPages, nil
@@ -393,5 +398,9 @@ func (s *Scraper) fetchHTML(ctx context.Context, rawURL string) ([]byte, error) 
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	// Turnstile arrives as a redirect under HTTP 200.
+	if resp.Request != nil && strings.HasPrefix(resp.Request.URL.Path, "/turnstile/") {
+		return nil, scraper.TransportError(rawURL, httpx.ErrBotCheck)
+	}
 	return httpx.ReadBody(resp.Body)
 }

@@ -2,6 +2,7 @@ package nubiles
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
@@ -492,5 +494,54 @@ func TestUnreadableDateIsReported(t *testing.T) {
 	}
 	if scenes != 2 || undated != 1 || errs != 1 {
 		t.Errorf("scenes=%d undated=%d errors=%d, want 2, 1, 1", scenes, undated, errs)
+	}
+}
+
+func TestBlockedOrUnreadableListingIsAnError(t *testing.T) {
+	const orphan = `<div><a href="/video/watch/1/x">x</a></div>`
+	for _, tc := range []struct {
+		name, path, body string
+		want             scraper.FailureKind
+	}{
+		{"challenge", "", "challenge", scraper.FailureTransport},
+		{"challenge on a model", "/model/profile/100/alice", "challenge", scraper.FailureTransport},
+		{"empty listing", "", `<html></html>`, scraper.FailureParse},
+		{"empty category", "/video/category/3/milf", `<html></html>`, scraper.FailureParse},
+		{"cards changed", "/model/profile/100/alice", orphan, scraper.FailureParse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/turnstile/challenge":
+					_, _ = fmt.Fprint(w, `<title>Security Check</title>`)
+				case tc.body == "challenge":
+					http.Redirect(w, r, "/turnstile/challenge?r=x", http.StatusFound)
+				default:
+					_, _ = fmt.Fprint(w, tc.body)
+				}
+			}))
+			defer ts.Close()
+
+			s := &Scraper{client: ts.Client()}
+			ch, err := s.ListScenes(context.Background(), ts.URL+tc.path, scraper.ListOpts{Workers: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var errs []error
+			for res := range ch {
+				if res.Kind == scraper.KindScene {
+					t.Errorf("unexpected scene %s", res.Scene.ID)
+				}
+				if res.Err != nil {
+					errs = append(errs, res.Err)
+				}
+			}
+			if len(errs) != 1 || scraper.Classify(errs[0]) != tc.want {
+				t.Fatalf("errs = %v, want one of kind %v", errs, tc.want)
+			}
+			if got := errors.Is(errs[0], httpx.ErrBotCheck); got != (tc.body == "challenge") {
+				t.Errorf("errors.Is(ErrBotCheck) = %v for %v", got, errs[0])
+			}
+		})
 	}
 }
