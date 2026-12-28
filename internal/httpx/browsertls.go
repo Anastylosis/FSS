@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	utls "github.com/refraction-networking/utls"
@@ -40,8 +41,9 @@ var browserHello = utls.HelloChrome_Auto
 
 // browserRootCAs overrides the trust store. nil means the system pool, which
 // is what production always uses; the tests set it so a handshake against an
-// httptest server can succeed and exercise the real HTTP/2 path.
-var browserRootCAs *x509.CertPool
+// httptest server can succeed and exercise the real HTTP/2 path. Atomic
+// because a transport may still be dialing when a test puts it back.
+var browserRootCAs atomic.Pointer[x509.CertPool]
 
 // dialBrowserTLS completes a handshake presenting a browser ClientHello.
 func dialBrowserTLS(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -60,7 +62,7 @@ func dialBrowserTLS(ctx context.Context, network, addr string) (net.Conn, error)
 	conn := utls.UClient(raw, &utls.Config{
 		ServerName: host,
 		MinVersion: tls.VersionTLS12,
-		RootCAs:    browserRootCAs,
+		RootCAs:    browserRootCAs.Load(),
 	}, browserHello)
 	if err := conn.HandshakeContext(ctx); err != nil {
 		_ = raw.Close()

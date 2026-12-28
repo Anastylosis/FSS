@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -186,7 +187,7 @@ func writeDurableMode(path string, data []byte, mtime time.Time, replace bool) e
 		return err
 	}
 	if replace {
-		if err := os.Rename(name, path); err != nil {
+		if err := renameOver(name, path); err != nil {
 			return err
 		}
 	} else if err := linkNew(name, path); err != nil {
@@ -219,12 +220,23 @@ func linkNew(tmp, path string) error {
 		_ = os.Remove(path)
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := renameOver(tmp, path); err != nil {
 		_ = os.Remove(path)
 		return err
 	}
 	store.SyncDir(filepath.Dir(path))
 	return nil
+}
+
+// renameOver is os.Rename that waits out a reader: Windows refuses to replace
+// a file while anyone (another fss, a virus scanner) has it open.
+func renameOver(from, to string) error {
+	err := os.Rename(from, to)
+	for wait := 5 * time.Millisecond; err != nil && runtime.GOOS == "windows" && wait < time.Second; wait *= 2 {
+		time.Sleep(wait)
+		err = os.Rename(from, to)
+	}
+	return err
 }
 
 func writeManifest(dir string, m trashManifest) error {

@@ -117,6 +117,7 @@ func TestEveryRequestIsPaced(t *testing.T) {
 	defer s.Close()
 	const delay = 80 * time.Millisecond
 	ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
+	start := time.Now()
 	ch, _ := newWithBase(s.URL).ListScenes(ctx, s.URL+"/product-category/leaf", scraper.ListOpts{Workers: 1, Delay: delay})
 	for range ch {
 	}
@@ -126,8 +127,8 @@ func TestEveryRequestIsPaced(t *testing.T) {
 		t.Fatalf("only %d requests", len(s.times))
 	}
 	for i := 1; i < len(s.times); i++ {
-		if gap := s.times[i].Sub(s.times[i-1]); gap < delay/2 {
-			t.Errorf("request %d followed request %d after %v, want about %v", i+1, i, gap, delay)
+		if at := s.times[i].Sub(start); at < time.Duration(i)*delay-delay/10 {
+			t.Errorf("request %d came %v after the start, want at least %v", i+1, at, time.Duration(i)*delay)
 		}
 	}
 }

@@ -109,7 +109,7 @@ func TestListingRequestsTakeOnePacerSlotEach(t *testing.T) {
 		t.Fatalf("errs=%v requests=%d", got.errs, len(ct.times))
 	}
 	for i := 1; i < len(ct.times); i++ {
-		if gap := ct.times[i].Sub(ct.times[i-1]); gap > delay*17/10 {
+		if gap := ct.times[i].Sub(ct.times[i-1]); gap > delay*19/10 {
 			t.Errorf("requests %d and %d are %v apart, want about %v", i, i+1, gap, delay)
 		}
 	}

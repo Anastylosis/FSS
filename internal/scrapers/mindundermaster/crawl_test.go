@@ -98,6 +98,7 @@ func TestIndexRequestsArePaced(t *testing.T) {
 	const delay = 60 * time.Millisecond
 	ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
 	s := newTestScraper(front)
+	start := time.Now()
 	ch, _ := s.ListScenes(ctx, front.URL, scraper.ListOpts{Workers: 1, Delay: delay})
 	collect(ch)
 	slices.SortFunc(times, func(a, b time.Time) int { return a.Compare(b) })
@@ -105,8 +106,8 @@ func TestIndexRequestsArePaced(t *testing.T) {
 		t.Fatalf("only %d requests", len(times))
 	}
 	for i := 1; i < len(times); i++ {
-		if gap := times[i].Sub(times[i-1]); gap < delay/2 {
-			t.Errorf("requests %d and %d only %v apart, want about %v", i-1, i, gap, delay)
+		if at := times[i].Sub(start); at < time.Duration(i)*delay-delay/10 {
+			t.Errorf("request %d came %v after the start, want at least %v", i, at, time.Duration(i)*delay)
 		}
 	}
 }
