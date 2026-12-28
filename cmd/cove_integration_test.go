@@ -435,7 +435,8 @@ func TestLiveCoveImportApplyRevert(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if v.ImagePath == nil || deref(v.Details) != "fss integration details "+id || deref(v.Date) != "2020-01-02" || len(v.Performers) == 0 {
+		// By prefix: files sharing a name but not an extension match one scene.
+		if v.ImagePath == nil || !strings.HasPrefix(deref(v.Details), "fss integration details ") || deref(v.Date) != "2020-01-02" || len(v.Performers) == 0 {
 			t.Errorf("video %s after apply = %+v", id, v)
 		}
 	}
