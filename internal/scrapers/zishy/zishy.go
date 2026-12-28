@@ -6,24 +6,16 @@
 // images per album are public; the rest of the gallery is behind `/login`.
 // Metadata is public either way.
 //
-// Enumeration walks `/albums?page=N`, 16 albums per page over ~172 pages. There
+// Enumeration walks `/albums?page=N`, 24 albums per page over ~116 pages. There
 // is no sitemap (`/sitemap.xml` 404s) and no JSON API.
 //
 // **The site cannot be reached with a default Go client**: its TLS stack offers
 // only DHE and static-RSA key exchange, neither of which Go's default cipher
 // list will negotiate, so requests go through httpx.NewLegacyTLSClient.
 //
-// Two things the markup forces:
-//
-//   - Album links are relative **without a leading slash** (`albums/2718-...`),
-//     so URLs are rebuilt against the site base.
-//   - The detail page's "added on" date and its model tag are both split
-//     across newlines and carry inline styling, so neither can be matched with
-//     a tight single-line pattern. The date is taken from the listing card,
-//     which carries it in a simpler form.
-//
-// The model is exposed only as a numeric `tag_id`, with its display name in the
-// link text; there is no tag index page mapping names to ids.
+// The album ID is the card's `data-album-id`. For albums up to 2807 it equals
+// the number the old `/albums/{id}-{slug}` links carried; albums added since
+// the autumn 2026 redesign have slug-only links and numbers from 1000000000 up.
 package zishy
 
 import (
@@ -31,9 +23,12 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/lazyre"
@@ -45,7 +40,6 @@ const (
 	siteID        = "zishy"
 	studioName    = "Zishy"
 	detailWorkers = 4
-	dateLayout    = "Jan 2, 2006"
 )
 
 var siteBase = "https://www.zishy.com"
@@ -57,9 +51,9 @@ type Scraper struct {
 
 // New constructs a Zishy scraper.
 func New() *Scraper {
-	// The site's TLS stack offers only DHE (which crypto/tls does not
-	// implement) and static-RSA key exchange (which Go no longer offers by
-	// default), so a default client cannot complete the handshake at all.
+	// Before its December 2026 move the site offered only DHE and static-RSA
+	// key exchange, which a default client cannot negotiate. It now speaks TLS
+	// 1.3, which this client negotiates too.
 	return &Scraper{Client: httpx.NewLegacyTLSClient(30 * time.Second)}
 }
 
@@ -74,6 +68,7 @@ func (s *Scraper) Patterns() []string {
 		"zishy.com",
 		"zishy.com/albums?page={N}",
 		"zishy.com/albums/{id}-{slug}",
+		"zishy.com/albums/{slug}",
 		"zishy.com/albums?tag_id={id}",
 	}
 }
@@ -110,7 +105,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			}
 		}
 		if len(fresh) == 0 {
-			return scraper.PageResult{Done: true}, nil
+			return scraper.PageResult{Done: true, ExpectScenes: true}, nil
 		}
 		return scraper.PageResult{Scenes: s.enrich(ctx, scraper.WorkerCount(opts, detailWorkers), studioURL, fresh, now, opts.Delay)}, nil
 	})
@@ -119,14 +114,11 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 // ---- listing ----
 
 var (
-	cardRe = lazyre.New(`<div class='albumcover'`)
-	// Album links are relative without a leading slash.
-	linkRe  = lazyre.New(`<a href="albums/(\d+)-([^"]*)"`)
-	thumbRe = lazyre.New(`<img[^>]*src="([^"]+)"`)
-	titleRe = lazyre.New(`<(?:strong|span)(?: style='text-wrap[^']*')?>([^<]+)</(?:strong|span)>`)
-	// "added Jun 20, 2026" on the card; the detail page splits the same value
-	// across newlines.
-	dateRe = lazyre.New(`(?:added|\|)\s+([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4})`)
+	cardRe  = lazyre.New(`<article data-album-id="(\d+)"`)
+	linkRe  = lazyre.New(`href="(/albums/[^"?#]+)"`)
+	thumbRe = lazyre.New(`<img[^>]*\ssrc="([^"]+)"`)
+	titleRe = lazyre.New(`(?s)<h3[^>]*>(.*?)</h3>`)
+	dateRe  = lazyre.New(`<time datetime="(\d{4}-\d{2}-\d{2})`)
 )
 
 type listItem struct {
@@ -136,7 +128,7 @@ type listItem struct {
 
 func parseListing(body []byte) []listItem {
 	page := string(body)
-	starts := cardRe.FindAllStringIndex(page, -1)
+	starts := cardRe.FindAllStringSubmatchIndex(page, -1)
 	items := make([]listItem, 0, len(starts))
 
 	for i, loc := range starts {
@@ -150,22 +142,14 @@ func parseListing(body []byte) []listItem {
 		if m == nil {
 			continue
 		}
-		it := listItem{
-			id:  m[1],
-			url: siteBase + "/albums/" + m[1] + "-" + m[2],
-		}
-		// Title is a bare <strong> (older markup) or a nowrap <span>; the styled <strong> is the photo count.
+		it := listItem{id: page[loc[2]:loc[3]], url: siteBase + m[1]}
 		if tm := titleRe.FindStringSubmatch(card); tm != nil {
-			it.title = cleanText(tm[1])
+			it.title = cleanText(tagStripRe.ReplaceAllString(tm[1], " "))
 		}
 		if th := thumbRe.FindStringSubmatch(card); th != nil {
-			it.thumb = normalizeURL(th[1])
+			it.thumb = normalizeURL(html.UnescapeString(th[1]))
 		}
-		if d := dateRe.FindStringSubmatch(card); d != nil {
-			if t, err := time.Parse(dateLayout, normalizeSpace(d[1])); err == nil {
-				it.date = t.UTC()
-			}
-		}
+		it.date = parseDate(card)
 
 		items = append(items, it)
 	}
@@ -185,10 +169,16 @@ func normalizeURL(u string) string {
 	}
 }
 
-// normalizeSpace collapses the whitespace time.Parse will not tolerate; the
-// site writes dates across newlines in places.
-func normalizeSpace(s string) string {
-	return strings.Join(strings.Fields(s), " ")
+func parseDate(s string) time.Time {
+	m := dateRe.FindStringSubmatch(s)
+	if m == nil {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.DateOnly, m[1])
+	if err != nil {
+		return time.Time{}
+	}
+	return t.UTC()
 }
 
 // ---- detail enrichment ----
@@ -226,12 +216,10 @@ func (s *Scraper) enrich(ctx context.Context, workers int, studioURL string, ite
 }
 
 var (
-	descRe = lazyre.New(`(?s)<div id="descrip"[^>]*>(.*?)</div>`)
-	// The tag link carries inline styling between the href and the text, so the
-	// attribute list is skipped rather than matched exactly.
-	tagRe = lazyre.New(`<a href="/albums\?tag_id=\d+"[^>]*>#([^<]+)</a>`)
-	// The detail page's own date is split across newlines.
-	detailDateRe = lazyre.New(`(?s)added on\s+([A-Z][a-z]{2}\s+\d{1,2},\s+\d{4})`)
+	descRe       = lazyre.New(`(?s)<div class="album-description">(.*?)</div>`)
+	performerRe  = lazyre.New(`<a href="/performers/[^"]+"[^>]*>([^<]+)</a>`)
+	albumTagRe   = lazyre.New(`<a href="/albums\?tag=[^"]+"[^>]*>#([^<]+)</a>`)
+	detailHeadRe = lazyre.New(`(?s)<header class="album-heading">.*?</header>`)
 	tagStripRe   = lazyre.New(`<[^>]+>`)
 )
 
@@ -261,22 +249,34 @@ func applyDetail(scene *models.Scene, detail string) {
 		scene.Description = cleanText(tagStripRe.ReplaceAllString(m[1], " "))
 	}
 	if scene.Date.IsZero() {
-		if m := detailDateRe.FindStringSubmatch(detail); m != nil {
-			if t, err := time.Parse(dateLayout, normalizeSpace(m[1])); err == nil {
-				scene.Date = t.UTC()
-			}
+		scene.Date = parseDate(detailHeadRe.FindString(detail))
+	}
+	for _, m := range performerRe.FindAllStringSubmatch(detail, -1) {
+		if name := displayName(cleanText(m[1]), scene.Title); name != "" && !slices.Contains(scene.Performers, name) {
+			scene.Performers = append(scene.Performers, name)
 		}
 	}
-	// The model is exposed only as a tag; its display name is the link text.
-	seen := make(map[string]bool)
-	for _, m := range tagRe.FindAllStringSubmatch(detail, -1) {
-		name := cleanText(m[1])
-		if name == "" || seen[name] {
-			continue
+	for _, m := range albumTagRe.FindAllStringSubmatch(detail, -1) {
+		if tag := cleanText(m[1]); tag != "" && !slices.Contains(scene.Tags, tag) {
+			scene.Tags = append(scene.Tags, tag)
 		}
-		seen[name] = true
-		scene.Performers = append(scene.Performers, name)
 	}
+}
+
+// displayName restores the capitals of a performer name, which the site now
+// writes in lower case: as spelled in the album title, else per word.
+func displayName(name, title string) string {
+	if i := strings.Index(strings.ToLower(title), name); i >= 0 && i+len(name) <= len(title) {
+		if s := title[i : i+len(name)]; strings.EqualFold(s, name) {
+			return s
+		}
+	}
+	words := strings.Fields(name)
+	for i, w := range words {
+		r, n := utf8.DecodeRuneInString(w)
+		words[i] = string(unicode.ToUpper(r)) + w[n:]
+	}
+	return strings.Join(words, " ")
 }
 
 func cleanText(s string) string {

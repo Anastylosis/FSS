@@ -32,8 +32,8 @@ func TestID(t *testing.T) {
 	}
 }
 
-// The site's TLS stack offers nothing Go's default cipher list will negotiate,
-// so a plain client cannot complete the handshake at all.
+// The site's former TLS stack offered nothing Go's default cipher list would
+// negotiate, so a plain client could not complete the handshake at all.
 func TestUsesTheLegacyTLSClient(t *testing.T) {
 	got := New().Client.Transport
 	if got != httpx.NewLegacyTLSClient(0).Transport {
@@ -63,40 +63,25 @@ func TestParseListing(t *testing.T) {
 		t.Fatalf("got %d items, want 2", len(items))
 	}
 
-	it := items[0]
-	if it.id != "2718" {
-		t.Errorf("id = %q", it.id)
+	// Albums up to 2807 keep the number their old links carried.
+	it := items[1]
+	if it.id != "2807" || it.title != "Jupiter Stassy So Much White" {
+		t.Errorf("id/title = %q/%q", it.id, it.title)
 	}
-	if it.title != "Mirra Jean In and Out of Jeans" {
-		t.Errorf("title = %q — the first <strong> is the title, the second a photo count", it.title)
-	}
-	// Album links are relative without a leading slash.
-	if want := siteBase + "/albums/2718-mirra-jean-in-and-out-of-jeans"; it.url != want {
+	if want := siteBase + "/albums/2807-jupiter-stassy-so-much-white"; it.url != want {
 		t.Errorf("url = %q, want %q", it.url, want)
 	}
-	if !strings.HasPrefix(it.thumb, siteBase+"/uploads/") {
-		t.Errorf("thumb = %q — relative thumbs must be absolutised", it.thumb)
+	if want := siteBase + "/photos/166894/preview?size=small"; it.thumb != want {
+		t.Errorf("thumb = %q, want %q", it.thumb, want)
 	}
-	if want := time.Date(2026, time.June, 20, 0, 0, 0, 0, time.UTC); !it.date.Equal(want) {
+	if want := time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC); !it.date.Equal(want) {
 		t.Errorf("date = %v, want %v", it.date, want)
 	}
-}
 
-// Album hrefs carry no leading slash, so a naive join would produce
-// "https://www.zishy.com" + "albums/…".
-func TestRelativeLinksAreRebuiltAgainstTheBase(t *testing.T) {
-	items := parseListing([]byte(`<div class='albumcover'>
-	<a href="albums/2717-emma"><img src="/uploads/thumbs/x.jpg" /></a>
-	<strong>Emma</strong>
-	</div>`))
-	if len(items) != 1 {
-		t.Fatalf("got %d items, want 1", len(items))
-	}
-	if !strings.HasPrefix(items[0].url, siteBase+"/albums/") {
-		t.Errorf("url = %q", items[0].url)
-	}
-	if !strings.HasPrefix(items[0].thumb, siteBase+"/uploads/") {
-		t.Errorf("thumb = %q", items[0].thumb)
+	// Newer albums have no number in the link.
+	it = items[0]
+	if it.id != "1000000183" || it.url != siteBase+"/albums/luci-pineda-everyone-needs-water" {
+		t.Errorf("id/url = %q/%q", it.id, it.url)
 	}
 }
 
@@ -123,38 +108,39 @@ func TestApplyDetail(t *testing.T) {
 	if sc.Description == "" || strings.Contains(sc.Description, "<") {
 		t.Errorf("Description = %q", sc.Description)
 	}
-	// The model is exposed only as a tag; its display name is the link text.
 	if !slices.Equal(sc.Performers, []string{"Mirra Jean"}) {
 		t.Errorf("Performers = %v", sc.Performers)
 	}
-}
-
-// The detail page writes "added on" and its date across a newline, which a
-// tight single-line pattern would miss.
-func TestDetailDateSpansNewlines(t *testing.T) {
-	var sc models.Scene
-	applyDetail(&sc, "<span style='font-size:20px;'> added on \nJun 20, 2026 </span>")
+	if !slices.Equal(sc.Tags, []string{"denim", "hairy", "public"}) {
+		t.Errorf("Tags = %v", sc.Tags)
+	}
 	if want := time.Date(2026, time.June, 20, 0, 0, 0, 0, time.UTC); !sc.Date.Equal(want) {
 		t.Errorf("Date = %v, want %v", sc.Date, want)
 	}
 }
 
-// The card's date is the simpler form, so it wins and the detail is only a
-// fallback.
+// The card's date wins and the detail is only a fallback.
 func TestCardDateWinsOverDetail(t *testing.T) {
-	sc := models.Scene{Date: time.Date(2026, time.June, 20, 0, 0, 0, 0, time.UTC)}
-	applyDetail(&sc, "added on \nJan 1, 1999")
-	if sc.Date.Year() != 2026 {
+	want := time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC)
+	sc := models.Scene{Date: want}
+	applyDetail(&sc, string(readFixture(t, "detail.html")))
+	if !sc.Date.Equal(want) {
 		t.Errorf("Date = %v, want the card's value", sc.Date)
 	}
 }
 
-// The tag anchor carries inline styling between the href and the text.
-func TestTagLinkToleratesInlineStyling(t *testing.T) {
-	var sc models.Scene
-	applyDetail(&sc, `<a href="/albums?tag_id=798" style="color:#000; background-color: #d9cdef">#Mirra Jean</a>`)
-	if !slices.Equal(sc.Performers, []string{"Mirra Jean"}) {
-		t.Errorf("Performers = %v", sc.Performers)
+func TestDisplayName(t *testing.T) {
+	cases := []struct{ name, title, want string }{
+		{"mirra jean", "", "Mirra Jean"},
+		{"mirra jean", "Mirra Jean In and Out of Jeans", "Mirra Jean"},
+		{"anna mcrae", "Meet Anna McRae", "Anna McRae"},
+		{"élodie x", "Élodie X at Home", "Élodie X"},
+		{"", "Untitled", ""},
+	}
+	for _, c := range cases {
+		if got := displayName(c.name, c.title); got != c.want {
+			t.Errorf("displayName(%q, %q) = %q, want %q", c.name, c.title, got, c.want)
+		}
 	}
 }
 
@@ -163,6 +149,7 @@ func TestTagLinkToleratesInlineStyling(t *testing.T) {
 func newSiteServer(t *testing.T) (*httptest.Server, func() int) {
 	t.Helper()
 	listing := readFixture(t, "listing.html")
+	pastEnd := readFixture(t, "listing_past_end.html")
 	detail := readFixture(t, "detail.html")
 	var listPages atomic.Int32
 
@@ -175,7 +162,7 @@ func newSiteServer(t *testing.T) (*httptest.Server, func() int) {
 			_, _ = w.Write(listing)
 			return
 		}
-		_, _ = w.Write([]byte("<html><body>no albums</body></html>"))
+		_, _ = w.Write(pastEnd)
 	}))
 	t.Cleanup(srv.Close)
 
@@ -219,6 +206,7 @@ func TestListScenes(t *testing.T) {
 
 func TestDetailFailureKeepsTheCard(t *testing.T) {
 	listing := readFixture(t, "listing.html")
+	pastEnd := readFixture(t, "listing_past_end.html")
 	var listPages atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/albums/") {
@@ -229,7 +217,7 @@ func TestDetailFailureKeepsTheCard(t *testing.T) {
 			_, _ = w.Write(listing)
 			return
 		}
-		_, _ = w.Write([]byte("<html><body>no albums</body></html>"))
+		_, _ = w.Write(pastEnd)
 	}))
 	defer srv.Close()
 
@@ -306,16 +294,29 @@ func TestListingErrorIsReported(t *testing.T) {
 	}
 }
 
-func TestParseListingSpanTitle(t *testing.T) {
-	items := parseListing([]byte(`<div class='albumcover' style='margin:15px'>
-<a href="albums/2785-rian-starber-took-my-photo-2"><img src="/uploads/t.jpg" /></a>
-<br>
-<span style='text-wrap:nowrap; line-height:24px'>Rian Starber Took My Photo 2</span>
-<br>
-<strong style='color:#888'>77 photos</strong>
- | Oct 17, 2026
-</div>`))
-	if len(items) != 1 || items[0].title != "Rian Starber Took My Photo 2" || items[0].date.IsZero() {
-		t.Fatalf("got %+v", items)
+func TestEmptyFirstPageIsAParseError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(readFixture(t, "listing_past_end.html"))
+	}))
+	defer srv.Close()
+
+	orig := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = orig }()
+
+	s := New()
+	s.Client = srv.Client()
+	ch, err := s.ListScenes(context.Background(), srv.URL, scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errs []error
+	for res := range ch {
+		if res.Kind == scraper.KindError {
+			errs = append(errs, res.Err)
+		}
+	}
+	if len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+		t.Errorf("errs = %v, want one parse error", errs)
 	}
 }
