@@ -2,9 +2,10 @@ package empirestore
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
-	"strings"
 
 	"github.com/Anastylosis/FSS/internal/scrapers/empirestoreutil"
 	"github.com/Anastylosis/FSS/scraper"
@@ -22,7 +23,6 @@ var sites = []siteConfig{
 	{"vouyermedia", "vouyermedia.com", "Vouyer Media", "/watch-newest-vouyer-media-clips-and-scenes.html"},
 	{"reaganfoxx", "reaganfoxx.com", "Reagan Foxx", "/scenes/673608/reagan-foxx-streaming-pornstar-videos.html"},
 	{"jodiwest", "jodiwest.com", "Jodi West", "/watch-newest-jodi-west-clips-and-scenes.html"},
-	{"bobsvideos", "bobsvideos.empirestores.co", "Bob's Videos", "/shop-streaming-video-by-scene.html"},
 	{"justinslayer", "jsi.empirestores.co", "Justin Slayer International", "/shop-streaming-video-by-scene.html"},
 	{"spungygunkfilms", "spungygunkfilms.empirestores.co", "Spungy Gunk Films", "/shop-streaming-video-by-scene.html"},
 	{"dvsx", "dvsx.com", "DVSX", "/watch-streaming-video-by-scene.html?studio=21558&sort=released"},
@@ -50,20 +50,32 @@ func (s *siteScraper) ListScenes(ctx context.Context, studioURL string, opts scr
 	return out, nil
 }
 
+func newSiteScraper(cfg siteConfig) *siteScraper {
+	es := empirestoreutil.New(empirestoreutil.SiteConfig{
+		SiteID:     cfg.SiteID,
+		Domain:     cfg.Domain,
+		StudioName: cfg.StudioName,
+		ListingURL: cfg.ListingURL,
+	})
+	// A closed store redirects to an unrelated site of the platform.
+	es.Client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if scraper.HostMatches(via[0].URL.String(), cfg.Domain) && !scraper.HostMatches(req.URL.String(), cfg.Domain) {
+			return fmt.Errorf("the store is gone: %s now redirects to %s", cfg.Domain, req.URL.Hostname())
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return &siteScraper{
+		es:     es,
+		config: cfg,
+		re:     regexp.MustCompile(`^https?://(?:www\.)?` + regexp.QuoteMeta(cfg.Domain) + `(?:/|$)`),
+	}
+}
+
 func init() {
 	for _, cfg := range sites {
-		escaped := strings.ReplaceAll(cfg.Domain, ".", `\.`)
-		re := regexp.MustCompile(fmt.Sprintf(`^https?://(?:www\.)?%s(?:/|$)`, escaped))
-		s := &siteScraper{
-			es: empirestoreutil.New(empirestoreutil.SiteConfig{
-				SiteID:     cfg.SiteID,
-				Domain:     cfg.Domain,
-				StudioName: cfg.StudioName,
-				ListingURL: cfg.ListingURL,
-			}),
-			config: cfg,
-			re:     re,
-		}
-		scraper.Register(s)
+		scraper.Register(newSiteScraper(cfg))
 	}
 }

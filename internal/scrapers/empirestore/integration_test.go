@@ -3,28 +3,10 @@
 package empirestore
 
 import (
-	"fmt"
-	"regexp"
-	"strings"
 	"testing"
 
-	"github.com/Anastylosis/FSS/internal/scrapers/empirestoreutil"
 	"github.com/Anastylosis/FSS/internal/scrapers/testutil"
 )
-
-func newSiteScraper(cfg siteConfig) *siteScraper {
-	escaped := strings.ReplaceAll(cfg.Domain, ".", `\.`)
-	return &siteScraper{
-		es: empirestoreutil.New(empirestoreutil.SiteConfig{
-			SiteID:     cfg.SiteID,
-			Domain:     cfg.Domain,
-			StudioName: cfg.StudioName,
-			ListingURL: cfg.ListingURL,
-		}),
-		config: cfg,
-		re:     regexp.MustCompile(fmt.Sprintf(`^https?://(?:www\.)?%s(?:/|$)`, escaped)),
-	}
-}
 
 func TestLiveElegantAngel(t *testing.T) {
 	const u = "https://www.elegantangel.com/watch-newest-elegant-angel-clips-and-scenes.html"
@@ -47,13 +29,6 @@ func TestLiveReaganFoxx(t *testing.T) {
 	testutil.RunLiveScrape(t, newSiteScraper(cfg), u, 2)
 }
 
-func TestLiveBobsVideos(t *testing.T) {
-	const u = "https://bobsvideos.empirestores.co/shop-streaming-video-by-scene.html"
-	testutil.SkipIfPlaceholder(t, u)
-	cfg := siteConfig{"bobsvideos", "bobsvideos.empirestores.co", "Bob's Videos", "/shop-streaming-video-by-scene.html"}
-	testutil.RunLiveScrape(t, newSiteScraper(cfg), u, 2)
-}
-
 func TestLiveJodiWest(t *testing.T) {
 	const u = "https://jodiwest.com/watch-newest-jodi-west-clips-and-scenes.html"
 	testutil.SkipIfPlaceholder(t, u)
@@ -73,16 +48,6 @@ func TestLiveDVSXStudioPage(t *testing.T) {
 	testutil.SkipIfPlaceholder(t, u)
 	cfg := siteConfig{"dvsx", "dvsx.com", "DVSX", "/watch-streaming-video-by-scene.html?studio=21558"}
 	testutil.RunLiveScrape(t, newSiteScraper(cfg), u, 2)
-}
-
-// A `/{id}/studio/…` URL is a shop page that redirects to the store's front
-// page, so it is rewritten to the store's scene listing filtered by that
-// studio id.
-func TestLiveStudioFilter(t *testing.T) {
-	const u = "https://bobsvideos.empirestores.co/427/studio/bobs-videos-streaming-porn-movies.html"
-	testutil.SkipIfPlaceholder(t, u)
-	cfg := siteConfig{"bobsvideos", "bobsvideos.empirestores.co", "Bob's Videos", "/shop-streaming-video-by-scene.html"}
-	testutil.RunLiveScrape(t, newSiteScraper(cfg), u, 1)
 }
 
 func TestLiveThirdWorldMedia(t *testing.T) {
