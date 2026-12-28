@@ -11,14 +11,12 @@
 //     description and a high-resolution poster in a `front-newest-item-info`
 //     block (no public date/duration/performers/tags — those are behind login).
 //
-//   - The Sysero/Nuxt CMS — Meiden van Holland (meidenvanholland.nl), Vurig
-//     Vlaanderen (vurigvlaanderen.be) and Secret Circle (secretcircle.com).
-//     The listing is server-rendered at /{sexfilms|seksfilms} as `video_item`
-//     cards (slug + poster, plus title/duration on the richer sites). Detail
-//     pages on Meiden van Holland and Vurig Vlaanderen expose a schema.org
-//     VideoObject plus /modellen/ (performers) and /genres/ (tags) links;
-//     Secret Circle's detail is minimal so those sites fall back to the
-//     listing card. The slug is used as the scene ID.
+//   - The card grid that replaced the Sysero CMS in December 2026 — Meiden van
+//     Holland (/sexfilms, paged as /pagina/N), Vurig Vlaanderen (now a section
+//     of meidenvanholland.nl) and Secret Circle (one grid on its home page).
+//     The scene ID is the network's video number, the only one all three print.
+//     Only Meiden van Holland has public scene pages; the other two link their
+//     cards to the join page, so those scenes come from the card alone.
 //
 // Two network sites are intentionally not covered: ashleymore.nl redirects to
 // the third-party f2f.com platform, and elisevanvlaanderen.com is a Wix site
@@ -26,10 +24,13 @@
 package bluedonkey
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -38,7 +39,6 @@ import (
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/models"
-	"github.com/Anastylosis/FSS/parseutil"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -47,7 +47,7 @@ type cmsKind int
 
 const (
 	cmsKimHolland cmsKind = iota // kimholland.com custom CMS
-	cmsSysero                    // Sysero/Nuxt CMS (Meiden van Holland et al.)
+	cmsGrid                      // card grid (Meiden van Holland et al.)
 )
 
 // SiteConfig describes one Blue Donkey Media site served by this package.
@@ -56,16 +56,18 @@ type SiteConfig struct {
 	Domain     string  // bare domain, e.g. "kimholland.com"
 	StudioName string  // display name, e.g. "Kim Holland"
 	CMS        cmsKind // which CMS the site runs
-	// ListPath is the listing path for the Sysero CMS (e.g. "/sexfilms" or
-	// "/seksfilms"). Unused for the Kim Holland CMS.
+	// ListPath is the listing path advertised to users of a grid site. Unused
+	// for the Kim Holland CMS.
 	ListPath string
+	// ListURL is where a grid site's listing is served now.
+	ListURL string
 }
 
 var sites = []SiteConfig{
 	{SiteID: "kimholland", Domain: "kimholland.com", StudioName: "Kim Holland", CMS: cmsKimHolland},
-	{SiteID: "meidenvanholland", Domain: "meidenvanholland.nl", StudioName: "Meiden van Holland", CMS: cmsSysero, ListPath: "/sexfilms"},
-	{SiteID: "vurigvlaanderen", Domain: "vurigvlaanderen.be", StudioName: "Vurig Vlaanderen", CMS: cmsSysero, ListPath: "/sexfilms"},
-	{SiteID: "secretcircle", Domain: "secretcircle.com", StudioName: "Secret Circle", CMS: cmsSysero, ListPath: "/seksfilms"},
+	{SiteID: "meidenvanholland", Domain: "meidenvanholland.nl", StudioName: "Meiden van Holland", CMS: cmsGrid, ListPath: "/sexfilms", ListURL: "https://meidenvanholland.nl/sexfilms"},
+	{SiteID: "vurigvlaanderen", Domain: "vurigvlaanderen.be", StudioName: "Vurig Vlaanderen", CMS: cmsGrid, ListPath: "/sexfilms", ListURL: "https://meidenvanholland.nl/vurigvlaanderen"},
+	{SiteID: "secretcircle", Domain: "secretcircle.com", StudioName: "Secret Circle", CMS: cmsGrid, ListPath: "/seksfilms", ListURL: "https://secretcircle.com/"},
 }
 
 func init() {
@@ -89,6 +91,7 @@ type Scraper struct {
 	cfg     SiteConfig
 	Client  *http.Client
 	base    string
+	listURL string
 	matchRe *regexp.Regexp
 }
 
@@ -99,13 +102,14 @@ func New(cfg SiteConfig) *Scraper {
 	escaped := regexp.QuoteMeta(cfg.Domain)
 	base := "https://www." + cfg.Domain
 	// vurigvlaanderen.be and meidenvanholland.nl serve from the bare host.
-	if cfg.CMS == cmsSysero {
+	if cfg.CMS == cmsGrid {
 		base = "https://" + cfg.Domain
 	}
 	return &Scraper{
 		cfg:     cfg,
 		Client:  httpx.NewClient(30 * time.Second),
 		base:    base,
+		listURL: cfg.ListURL,
 		matchRe: regexp.MustCompile(`^https?://(?:www\.)?` + escaped + `(?:/|$)`),
 	}
 }
@@ -139,7 +143,7 @@ func (s *Scraper) run(ctx context.Context, opts scraper.ListOpts, out chan<- scr
 		s.runKimHolland(ctx, opts, out)
 		return
 	}
-	s.runSysero(ctx, opts, out)
+	s.runGrid(ctx, opts, out)
 }
 
 // listItem is a parsed listing card before detail enrichment.
@@ -148,11 +152,14 @@ type listItem struct {
 	url        string
 	title      string
 	thumbnail  string
+	preview    string
 	duration   int
 	performers []string
 	tags       []string
 	desc       string
 	date       time.Time
+	badDate    string
+	noPage     bool // the card is all the site publishes
 }
 
 func (s *Scraper) toScene(it listItem, now time.Time) models.Scene {
@@ -164,6 +171,7 @@ func (s *Scraper) toScene(it listItem, now time.Time) models.Scene {
 		Title:       it.title,
 		URL:         it.url,
 		Thumbnail:   it.thumbnail,
+		Preview:     it.preview,
 		Description: it.desc,
 		Duration:    it.duration,
 		Performers:  it.performers,
@@ -173,9 +181,9 @@ func (s *Scraper) toScene(it listItem, now time.Time) models.Scene {
 	}
 }
 
-func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {
+func (s *Scraper) fetchPage(ctx context.Context, pageURL string) ([]byte, error) {
 	resp, err := httpx.Do(ctx, s.Client, httpx.Request{
-		URL:     url,
+		URL:     pageURL,
 		Headers: httpx.BrowserHeaders(httpx.UserAgentFirefox),
 	})
 	if err != nil {
@@ -188,7 +196,7 @@ func (s *Scraper) fetchPage(ctx context.Context, url string) ([]byte, error) {
 // fetchDetails enriches each listing item from its detail page using a worker
 // pool, preserving order so KnownIDs early-stop works. A failed fetch keeps the
 // listing data already collected and is returned by item ID.
-func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, enrich func(body []byte, it *listItem)) map[string]error {
+func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scraper.ListOpts, enrich func(body []byte, it *listItem) error) map[string]error {
 	workers := opts.Workers
 	if workers <= 0 {
 		workers = 4
@@ -205,7 +213,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 		if ctx.Err() != nil {
 			break
 		}
-		if opts.Known(s.cfg.SiteID, items[i].id) {
+		if items[i].noPage || opts.Known(s.cfg.SiteID, items[i].id) {
 			continue // skip detail fetch; Paginate will stop on this ID
 		}
 		wg.Add(1)
@@ -217,6 +225,9 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 				return
 			}
 			body, err := s.fetchPage(ctx, items[idx].url)
+			if err == nil {
+				err = enrich(body, &items[idx])
+			}
 			if err != nil {
 				scraper.Debugf(1, "%s: detail %s failed: %v (keeping listing data)", s.cfg.SiteID, items[idx].id, err)
 				if ctx.Err() == nil {
@@ -224,9 +235,7 @@ func (s *Scraper) fetchDetails(ctx context.Context, items []listItem, opts scrap
 					failed[items[idx].id] = err
 					mu.Unlock()
 				}
-				return
 			}
-			enrich(body, &items[idx])
 		}(i)
 	}
 	wg.Wait()
@@ -301,7 +310,7 @@ func (s *Scraper) runKimHolland(ctx context.Context, opts scraper.ListOpts, out 
 		}
 		items := s.parseKHListing(body)
 		if len(items) == 0 {
-			return scraper.PageResult{}, nil
+			return scraper.PageResult{ExpectScenes: true}, nil
 		}
 		failed := s.fetchDetails(ctx, items, opts, parseKHDetail)
 		scenes, detailErrs := s.buildScenes(ctx, out, items, failed, now)
@@ -338,7 +347,7 @@ func (s *Scraper) parseKHListing(body []byte) []listItem {
 	return items
 }
 
-func parseKHDetail(body []byte, it *listItem) {
+func parseKHDetail(body []byte, it *listItem) error {
 	if m := khDetailTitleRe.FindSubmatch(body); m != nil {
 		if t := cleanText(string(m[1])); t != "" {
 			it.title = t
@@ -350,6 +359,7 @@ func parseKHDetail(body []byte, it *listItem) {
 	if m := khDetailThumbRe.FindSubmatch(body); m != nil {
 		it.thumbnail = string(m[1]) // higher-res poster, made absolute below
 	}
+	return nil
 }
 
 // absURL resolves a site-relative path against the scraper base.
@@ -360,119 +370,151 @@ func (s *Scraper) absURL(p string) string {
 	return s.base + p
 }
 
-// ---- Sysero/Nuxt CMS ----
+// ---- card grid ----
 
 var (
-	syseroCardRe  = lazyre.New(`(?s)<article[^>]*\bvideo_item\b[^>]*>.*?</article>`)
-	syseroLinkRe  = lazyre.New(`href="(/[a-z]+films/[a-z0-9-]+)"`)
-	syseroIDRe    = lazyre.New(`line_(\d+)`)
-	syseroThumbRe = lazyre.New(`<img[^>]*(?:data-src|src)="(https://[^"]+)"`)
-	syseroDurRe   = lazyre.New(`<span class="duration">\s*([^<]*?)\s*</span>`)
-	syseroH3Re    = lazyre.New(`(?s)<h3 class="title">\s*(.*?)\s*</h3>`)
-	// posterTitleRe pulls the scene title from the poster img title attribute,
-	// e.g. title="Poster van de seksfilm: De masseuse en Lucas".
-	posterTitleRe = lazyre.New(`<img[^>]*\btitle="Poster van de [a-z]+film:\s*([^"]+)"`)
+	gridCardRe  = lazyre.New(`(?s)<a class="(?:mvh-vcard|sc-card)" href="([^"]+)"[^>]*>(.*?)</a>`)
+	gridJoinRe  = lazyre.New(`/lid-worden\?v=(\d+)`)
+	gridIDRe    = lazyre.New(`/static_01/\d+/(\d+)/`)
+	gridThumbRe = lazyre.New(`<img\b[^>]*\bsrc="(https://[^"]+)"`)
+	gridClipRe  = lazyre.New(`<video\b[^>]*\bdata-src="(https://[^"]+)"`)
+	gridTitleRe = lazyre.New(`card__title">([^<]*)<`)
+	gridDurRe   = lazyre.New(`card__dur">(?:<span>)?\s*(\d+)\s*min`)
+	gridDateRe  = lazyre.New(`card__date">([^<]*)<`)
+	gridPagerRe = lazyre.New(`href="[^"]*/pagina/(\d+)"`)
 
-	syseroModelRe = lazyre.New(`href="/modellen/([a-z0-9-]+)"`)
-	syseroGenreRe = lazyre.New(`href="/genres/([a-z0-9-]+)"`)
-	// durMinRe matches the "42 min." listing duration.
-	durMinRe = lazyre.New(`(\d+)\s*min`)
+	gridDescRe  = lazyre.New(`(?s)<p class="mvh-vdesc[^>]*>(.*?)</p>`)
+	gridLinksRe = lazyre.New(`(?s)<p class="mvh-vdetail__tags[^>]*>(.*?)</p>`)
+	gridModelRe = lazyre.New(`href="/modellen/([a-z0-9-]+)"`)
+	gridGenreRe = lazyre.New(`href="/genres/([a-z0-9-]+)"`)
 )
 
-func (s *Scraper) runSysero(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+func (s *Scraper) runGrid(ctx context.Context, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	now := time.Now().UTC()
-	// The Sysero listing is server-rendered as a single newest-first batch;
-	// further pages load via opaque infinite-scroll XHR. We scrape the public
-	// SSR batch, so the loop fetches one page and is done.
+	maxPage := 1
 	scraper.Paginate(ctx, opts, s.cfg.SiteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
+		pageURL := s.listURL
 		if page > 1 {
-			return scraper.PageResult{}, nil
+			pageURL = fmt.Sprintf("%s/pagina/%d", s.listURL, page)
 		}
-		body, err := s.fetchPage(ctx, s.base+s.cfg.ListPath)
+		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
 			return scraper.PageResult{}, err
 		}
-		items := s.parseSyseroListing(body)
-		if len(items) == 0 {
-			return scraper.PageResult{}, nil
+		for _, m := range gridPagerRe.FindAllSubmatch(body, -1) {
+			maxPage = max(maxPage, atoiSafe(string(m[1])))
 		}
-		failed := s.fetchDetails(ctx, items, opts, parseSyseroDetail)
+		items, raw, noID := s.parseGrid(body)
+		if noID > 0 {
+			err := scraper.ParseError(pageURL, fmt.Errorf("%d of %d cards without a video number", noID, raw))
+			if len(items) == 0 {
+				return scraper.PageResult{}, err
+			}
+			select {
+			case out <- scraper.Error(err):
+			case <-ctx.Done():
+			}
+		}
+		for _, it := range items {
+			if it.badDate != "" && !opts.Known(s.cfg.SiteID, it.id) {
+				select {
+				case out <- scraper.Error(scraper.NonFatal(scraper.ParseError(it.url, fmt.Errorf("unreadable date %q", it.badDate)))):
+				case <-ctx.Done():
+				}
+			}
+		}
+		failed := s.fetchDetails(ctx, items, opts, parseGridDetail)
 		scenes, detailErrs := s.buildScenes(ctx, out, items, failed, now)
-		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs, Total: len(items), Done: true}, nil
+		return scraper.PageResult{
+			Scenes:       scenes,
+			DetailErrors: detailErrs,
+			Total:        maxPage * raw,
+			Done:         page >= maxPage,
+			Continue:     page > 1 && raw > 0,
+			ExpectScenes: true,
+		}, nil
 	})
 }
 
-func (s *Scraper) parseSyseroListing(body []byte) []listItem {
-	cards := syseroCardRe.FindAll(body, -1)
-	items := make([]listItem, 0, len(cards))
-	seen := make(map[string]bool)
-	for _, card := range cards {
-		ml := syseroLinkRe.FindSubmatch(card)
-		if ml == nil {
+// parseGrid returns the page's scenes, how many cards it held, and how many of
+// those had no video number. Meiden van Holland's grid mixes in films of the
+// separate HollandschePassie label (/passie/…); they count as cards only.
+func (s *Scraper) parseGrid(body []byte) (items []listItem, raw, noID int) {
+	seen := map[string]bool{}
+	for _, m := range gridCardRe.FindAllSubmatch(body, -1) {
+		raw++
+		href, card := cleanText(string(m[1])), m[2]
+		if strings.HasPrefix(href, "/passie/") {
 			continue
 		}
-		path := string(ml[1])
-		slug := path[strings.LastIndex(path, "/")+1:]
-		// Prefer the numeric line_N id when present (mvh/vv); fall back to the
-		// slug (Secret Circle cards have no numeric id).
-		id := slug
-		if mi := syseroIDRe.FindSubmatch(card); mi != nil {
-			id = string(mi[1])
-		}
-		if seen[id] {
+		it := listItem{url: s.gridURL(href)}
+		if j := gridJoinRe.FindStringSubmatch(href); j != nil {
+			it.id, it.noPage = j[1], true
+		} else if n := gridIDRe.FindSubmatch(card); n != nil {
+			it.id = string(n[1])
+		} else {
+			noID++
 			continue
 		}
-		seen[id] = true
-		it := listItem{id: id, url: s.base + path}
-		if mh := syseroThumbRe.FindSubmatch(card); mh != nil {
-			it.thumbnail = cleanText(string(mh[1]))
+		if seen[it.id] {
+			continue
 		}
-		if mt := syseroH3Re.FindSubmatch(card); mt != nil {
-			it.title = cleanText(string(mt[1]))
+		seen[it.id] = true
+		if t := gridTitleRe.FindSubmatch(card); t != nil {
+			it.title = cleanText(string(t[1]))
 		}
-		if it.title == "" {
-			if mp := posterTitleRe.FindSubmatch(card); mp != nil {
-				it.title = cleanText(string(mp[1]))
-			}
+		if t := gridThumbRe.FindSubmatch(card); t != nil {
+			it.thumbnail = cleanText(string(t[1]))
 		}
-		if it.title == "" {
-			it.title = deslug(slug)
+		if c := gridClipRe.FindSubmatch(card); c != nil {
+			it.preview = cleanText(string(c[1]))
 		}
-		if md := syseroDurRe.FindSubmatch(card); md != nil {
-			if mm := durMinRe.FindSubmatch(md[1]); mm != nil {
-				if n := atoiSafe(string(mm[1])); n > 0 {
-					it.duration = n * 60
-				}
+		if d := gridDurRe.FindSubmatch(card); d != nil {
+			it.duration = atoiSafe(string(d[1])) * 60
+		}
+		if d := gridDateRe.FindSubmatch(card); d != nil {
+			text := cleanText(string(d[1]))
+			if t, err := time.Parse("02.01.2006", text); err == nil {
+				it.date = t
+			} else if strings.ContainsAny(text, "0123456789") {
+				it.badDate = text
 			}
 		}
 		items = append(items, it)
 	}
-	return items
+	return items, raw, noID
 }
 
-func parseSyseroDetail(body []byte, it *listItem) {
-	if vo := parseutil.ExtractVideoObject(body); vo != nil {
-		if n := cleanText(vo.Name); n != "" {
-			it.title = n
-		}
-		if d := cleanText(vo.Description); d != "" {
-			it.desc = d
-		}
-		if t := cleanText(vo.ThumbnailURL); t != "" {
-			it.thumbnail = t
-		}
-		if t, err := parseutil.TryParseDate(strings.TrimSpace(vo.UploadDate),
-			time.RFC3339, "2006-01-02T15:04:05Z07:00", "2006-01-02", "2006-01-02 15:04:05"); err == nil {
-			it.date = t.UTC()
-		}
+// gridURL resolves a card's site-relative link against the listing's host.
+func (s *Scraper) gridURL(href string) string {
+	base, err := url.Parse(s.listURL)
+	if err != nil {
+		return href
 	}
-	it.performers = dedupSlugNames(syseroModelRe.FindAllSubmatch(body, -1))
-	it.tags = dedupSlugNames(syseroGenreRe.FindAllSubmatch(body, -1))
+	u, err := base.Parse(href)
+	if err != nil {
+		return href
+	}
+	return u.String()
+}
+
+func parseGridDetail(body []byte, it *listItem) error {
+	links := gridLinksRe.FindAll(body, -1)
+	desc := gridDescRe.FindSubmatch(body)
+	if len(links) == 0 && desc == nil {
+		return scraper.ParseError(it.url, errors.New("no scene details on the page"))
+	}
+	if desc != nil {
+		it.desc = cleanText(string(desc[1]))
+	}
+	block := bytes.Join(links, nil)
+	it.performers = dedupSlugNames(gridModelRe.FindAllSubmatch(block, -1))
+	it.tags = dedupSlugNames(gridGenreRe.FindAllSubmatch(block, -1))
+	return nil
 }
 
 // dedupSlugNames converts /modellen/{slug} or /genres/{slug} matches into
-// de-duplicated display names derived from the slug (the visible anchor text on
-// these sites is marketing copy, so the slug is the clean source).
+// de-duplicated display names derived from the slug.
 func dedupSlugNames(matches [][][]byte) []string {
 	if len(matches) == 0 {
 		return nil
