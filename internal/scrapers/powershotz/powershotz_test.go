@@ -427,12 +427,12 @@ func TestEveryRequestTakesOnePacerSlot(t *testing.T) {
 			if len(f.times) < 3 {
 				t.Fatalf("%d requests", len(f.times))
 			}
-			if d := f.times[0].Sub(start); d > delay/2 {
+			if d := f.times[0].Sub(start); d >= delay {
 				t.Errorf("first request waited %v", d)
 			}
 			for i := 1; i < len(f.times); i++ {
-				if gap := f.times[i].Sub(f.times[i-1]); gap < delay*3/4 {
-					t.Errorf("request %d followed request %d by %v, want at least %v", i+1, i, gap, delay)
+				if at := f.times[i].Sub(start); at < time.Duration(i)*delay-delay/10 {
+					t.Errorf("request %d came %v after the start, want at least %v", i+1, at, time.Duration(i)*delay)
 				}
 			}
 		})

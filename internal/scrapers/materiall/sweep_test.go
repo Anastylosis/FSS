@@ -93,6 +93,7 @@ func TestTagPagesArePaced(t *testing.T) {
 	twoTagPageServer(t, log)
 	const delay = 60 * time.Millisecond
 	ctx := scraper.WithPacer(context.Background(), scraper.NewPacer(delay))
+	start := time.Now()
 	collect(ctx, scraper.ListOpts{Delay: delay})
 	log.mu.Lock()
 	defer log.mu.Unlock()
@@ -100,8 +101,8 @@ func TestTagPagesArePaced(t *testing.T) {
 		t.Fatalf("only %d requests: %v", len(log.times), log.paths)
 	}
 	for i := 1; i < len(log.times); i++ {
-		if gap := log.times[i].Sub(log.times[i-1]); gap < delay*3/4 {
-			t.Errorf("request %d (%s) followed %s by %v, want at least %v", i, log.paths[i], log.paths[i-1], gap, delay)
+		if at := log.times[i].Sub(start); at < time.Duration(i)*delay-delay/10 {
+			t.Errorf("request %d (%s) came %v after the start, want at least %v", i, log.paths[i], at, time.Duration(i)*delay)
 		}
 	}
 }

@@ -145,9 +145,9 @@ func TestRecordThenReplayEveryEntryPoint(t *testing.T) {
 			if sc.tls {
 				pool := x509.NewCertPool()
 				pool.AddCert(srv.Certificate())
-				prev := browserRootCAs
-				browserRootCAs = pool
-				t.Cleanup(func() { browserRootCAs = prev })
+				prev := browserRootCAs.Load()
+				browserRootCAs.Store(pool)
+				t.Cleanup(func() { browserRootCAs.Store(prev) })
 			}
 			base := srv.URL
 

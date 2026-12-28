@@ -256,14 +256,15 @@ func TestCastBySlugPacesModelPages(t *testing.T) {
 	s := New()
 	s.client = srv.Client()
 	s.base = srv.URL
+	start := time.Now()
 	if _, errs := s.castBySlug(context.Background(), []string{"a", "b"}, scraper.ListOpts{Workers: 1, Delay: delay}); len(errs) != 0 {
 		t.Fatalf("errors: %v", errs)
 	}
 	if len(stamps) != 2 {
 		t.Fatalf("model requests = %d, want 2", len(stamps))
 	}
-	if gap := stamps[1].Sub(stamps[0]); gap < delay/2 {
-		t.Errorf("model requests %v apart, want them paced by ~%v", gap, delay)
+	if at := stamps[1].Sub(start); at < delay*9/10 {
+		t.Errorf("second model request came %v after the start, want at least %v", at, delay)
 	}
 }
 

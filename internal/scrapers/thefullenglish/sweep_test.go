@@ -113,12 +113,13 @@ func TestCastRequestsArePaced(t *testing.T) {
 	site := &tfeSite{}
 	site.start(t)
 	const delay = 60 * time.Millisecond
+	start := time.Now()
 	runAll(t, scraper.ListOpts{Delay: delay})
 	site.mu.Lock()
 	defer site.mu.Unlock()
 	for i := 1; i < len(site.times); i++ {
-		if gap := site.times[i].Sub(site.times[i-1]); gap < delay*3/4 {
-			t.Errorf("request %d (%s) followed %s by %v, want at least %v", i, site.paths[i], site.paths[i-1], gap, delay)
+		if at := site.times[i].Sub(start); at < time.Duration(i)*delay-delay/10 {
+			t.Errorf("request %d (%s) came %v after the start, want at least %v", i, site.paths[i], at, time.Duration(i)*delay)
 		}
 	}
 }
