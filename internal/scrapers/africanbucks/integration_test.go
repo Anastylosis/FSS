@@ -18,8 +18,11 @@ import (
 // derivation it would have exercised is already covered offline by TestAPIBase.
 // If a specific sibling domain is ever suspect, point liveStudioURL at it rather
 // than adding a second live test.
+//
+// This was africancasting.com until December 2026, when that domain's API went
+// behind a member login; realafricans.com still answers anonymously.
 
-const liveStudioURL = "https://africancasting.com/"
+const liveStudioURL = "https://realafricans.com/"
 
 func TestLiveAfricanBucks(t *testing.T) {
 	testutil.SkipIfPlaceholder(t, liveStudioURL)

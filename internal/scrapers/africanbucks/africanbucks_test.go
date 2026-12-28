@@ -3,6 +3,7 @@ package africanbucks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -372,5 +373,49 @@ func TestGoldenMediaNewest(t *testing.T) {
 	// The date lives only in the thumbnail filename (…-2022-08-22-spicy-doll-…).
 	if sc.Date.Format("2006-01-02") != "2022-08-22" {
 		t.Errorf("Date = %v, want 2022-08-22 parsed out of main_thumb", sc.Date)
+	}
+}
+
+func TestNoCatalogueIsAnError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		h    http.HandlerFunc
+		want scraper.FailureKind
+	}{
+		{"login wall", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/login" {
+				_, _ = w.Write([]byte("<!DOCTYPE html><title>Log in</title>"))
+				return
+			}
+			http.Redirect(w, r, "/login?next=%2Fapi%2F", http.StatusFound)
+		}, scraper.FailureTransport},
+		{"empty catalogue", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(apiJSON(nil, 0))
+		}, scraper.FailureParse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := httptest.NewServer(tc.h)
+			defer ts.Close()
+			s := &Scraper{client: ts.Client(), base: ts.URL}
+			ch, err := s.ListScenes(context.Background(), "https://africancasting.com/", scraper.ListOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var errs []error
+			for r := range ch {
+				if r.Kind == scraper.KindScene {
+					t.Errorf("unexpected scene %s", r.Scene.ID)
+				}
+				if r.Err != nil {
+					errs = append(errs, r.Err)
+				}
+			}
+			if len(errs) != 1 || scraper.Classify(errs[0]) != tc.want {
+				t.Fatalf("errs = %v, want one of kind %v", errs, tc.want)
+			}
+			if got := errors.Is(errs[0], errLoginRequired); got != (tc.name == "login wall") {
+				t.Errorf("errors.Is(errLoginRequired) = %v for %v", got, errs[0])
+			}
+		})
 	}
 }

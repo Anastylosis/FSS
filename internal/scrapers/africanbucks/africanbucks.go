@@ -2,6 +2,7 @@ package africanbucks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -126,9 +127,15 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			Scenes: scenes,
 			Total:  total,
 			Done:   offset+len(videos) >= total,
+
+			ExpectScenes: true,
 		}, nil
 	})
 }
+
+// errLoginRequired: since December 2026 some of the network's domains have moved
+// to a new members area whose API redirects anonymous requests to its login.
+var errLoginRequired = errors.New("this domain's API now requires a member login")
 
 type apiResponse struct {
 	Success      bool       `json:"success"`
@@ -159,6 +166,9 @@ func (s *Scraper) fetchVideos(ctx context.Context, base string, offset int) ([]a
 		return nil, 0, fmt.Errorf("fetch offset %d: %w", offset, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.Request != nil && resp.Request.URL.Path == "/login" {
+		return nil, 0, scraper.TransportError(apiURL, errLoginRequired)
+	}
 
 	var r apiResponse
 	if err := httpx.DecodeJSON(resp.Body, &r); err != nil {
