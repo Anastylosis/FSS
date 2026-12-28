@@ -228,12 +228,17 @@ func (s *Scraper) runSeries(ctx context.Context, lc listingConfig, siteID, studi
 		}
 	}
 
-	if len(ids) > 0 {
+	if len(ids) == 0 {
 		select {
-		case out <- scraper.Progress(len(ids)):
+		case out <- scraper.Error(scraper.ParseError(lc.baseURL, errors.New("series page has no shoots"))):
 		case <-ctx.Done():
-			return
 		}
+		return
+	}
+	select {
+	case out <- scraper.Progress(len(ids)):
+	case <-ctx.Done():
+		return
 	}
 
 	skipped := false
@@ -346,16 +351,15 @@ func (lc listingConfig) pageURL(page int) string {
 }
 
 var (
-	shootCardRe = lazyre.New(`(?s)<div\b[^>]*\bclass="card shoot-thumbnail[^"]*"[^>]*>.*?</div>\s*</div>\s*</div>`)
+	shootCardRe = lazyre.New(`(?s)<div\b[^>]*\bshoot-thumbnail[\s"][^>]*>.*?</div>\s*</div>\s*</div>`)
 	shootLinkRe = lazyre.New(`href="/shoot/(\d+)"`)
-	titleAttrRe = lazyre.New(`title="([^"]+)"[^>]*class="d-block overflow-hidden text-elipsis h5"`)
-	titleTextRe = lazyre.New(`class="d-block overflow-hidden text-elipsis h5">\s*([^<]+?)\s*</a>`)
-	imgSrcRe    = lazyre.New(`<img\b[^>]*\bdata-src="([^"]+)"`)
+	titleAttrRe = lazyre.New(`href="/shoot/\d+" title="([^"]+)"`)
+	imgSrcRe    = lazyre.New(`<img\b[^>]*\bsrc="(https://[^"]+/(?:imagedb|shoots)/[^"]+)"`)
 	trailerRe   = lazyre.New(`data-trailer-url="([^"]+)"`)
 	modelLnkRe  = lazyre.New(`href="/model/\d+/[^"]*"[^>]*>([^<]+)</a>`)
-	channelRe   = lazyre.New(`href="/channel/([^"]+)"[^>]*class="channel-tag[^"]*">\s*<small>\s*([^<]+?)\s*</small>`)
-	dateSpanRe  = lazyre.New(`<span class="no-blur">([A-Z][a-z]{2} \d{1,2}, \d{4})</span>`)
-	lastPageRe  = lazyre.New(`data-page="(\d+)">\d+</div>\s*</li>\s*<li class="page-item">\s*<div[^>]*>(?:>>|&gt;&gt;)`)
+	channelRe   = lazyre.New(`href="/channel/[^"]+"[^>]*>\s*<small>\s*([^<]+?)\s*</small>`)
+	dateSpanRe  = lazyre.New(`<span[^>]*>([A-Z][a-z]{2} \d{1,2}, \d{4})</span>`)
+	pagerRe     = lazyre.New(`data-page="(\d+)"`)
 )
 
 func (s *Scraper) fetchListing(ctx context.Context, pageURL, listBase string) ([]listEntry, int, error) {
@@ -369,8 +373,10 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL, listBase string) ([
 	}
 
 	totalPages := 0
-	if m := lastPageRe.FindSubmatch(body); m != nil {
-		totalPages, _ = strconv.Atoi(string(m[1]))
+	for _, m := range pagerRe.FindAllSubmatch(body, -1) {
+		if n, _ := strconv.Atoi(string(m[1])); n > totalPages {
+			totalPages = n
+		}
 	}
 
 	cards := shootCardRe.FindAll(body, -1)
@@ -395,8 +401,6 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL, listBase string) ([
 
 		if m := titleAttrRe.FindSubmatch(card); m != nil {
 			e.title = html.UnescapeString(string(m[1]))
-		} else if m := titleTextRe.FindSubmatch(card); m != nil {
-			e.title = strings.TrimSpace(html.UnescapeString(string(m[1])))
 		}
 
 		if m := imgSrcRe.FindSubmatch(card); m != nil {
@@ -412,7 +416,7 @@ func (s *Scraper) fetchListing(ctx context.Context, pageURL, listBase string) ([
 		}
 
 		if m := channelRe.FindSubmatch(card); m != nil {
-			e.channel = strings.TrimSpace(html.UnescapeString(string(m[2])))
+			e.channel = strings.TrimSpace(html.UnescapeString(string(m[1])))
 		}
 
 		if m := dateSpanRe.FindSubmatch(card); m != nil {
@@ -442,6 +446,13 @@ type trackingData struct {
 }
 
 var dataSetupRe = lazyre.New(`data-setup="([^"]+)"`)
+
+// The December 2026 shoot page has no data-setup; it prints the same values.
+var (
+	detailMetaRe = lazyre.New(`(?s)\bclock">\s*([\d:]+)\s*</span>(.*?)<h1\b`)
+	detail4KRe   = lazyre.New(`>\s*4K\s*<`)
+	detailTagRe  = lazyre.New(`<a data-testid="index-macros-link-[\d-]+"[^>]*\bhref="/tag/[^"]*"[^>]*>([^<]+)</a>`)
+)
 
 func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, siteID, studioURL string) (models.Scene, error) {
 	body, err := s.fetchHTML(ctx, entry.url)
@@ -514,6 +525,19 @@ func (s *Scraper) fetchDetail(ctx context.Context, entry listEntry, siteID, stud
 				scene.Performers = ds.Tracking.ModelNames
 			}
 			if ds.Resolutions["2160p"] {
+				scene.Tags = appendIfMissing(scene.Tags, "4K")
+			}
+		}
+	} else {
+		for _, m := range detailTagRe.FindAllSubmatch(body, -1) {
+			tag := strings.ToLower(strings.Trim(html.UnescapeString(string(m[1])), ", \t\r\n"))
+			if tag != "" {
+				scene.Tags = appendIfMissing(scene.Tags, tag)
+			}
+		}
+		if m := detailMetaRe.FindSubmatch(body); m != nil {
+			scene.Duration = parseutil.ParseDurationColon(string(m[1]))
+			if detail4KRe.Match(m[2]) {
 				scene.Tags = appendIfMissing(scene.Tags, "4K")
 			}
 		}
