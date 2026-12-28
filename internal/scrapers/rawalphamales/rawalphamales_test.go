@@ -369,3 +369,22 @@ func TestKnownRoundTrip(t *testing.T) {
 		t.Errorf("page 2 detail requested %d times, want 1 (first run only)", n)
 	}
 }
+
+func TestEmptyFirstPageIsAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<html>Sorry, but nothing matched your search terms.</html>"))
+	}))
+	defer srv.Close()
+	s := &Scraper{client: srv.Client(), baseOverride: srv.URL}
+	ch, err := s.ListScenes(context.Background(), "https://www.rawalphamales.com/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := false
+	for r := range ch {
+		failed = failed || r.Kind == scraper.KindError
+	}
+	if !failed {
+		t.Error("a first page without videos should be an error")
+	}
+}

@@ -2,6 +2,7 @@ package rawalphamales
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -132,6 +133,12 @@ func (s *Scraper) runPaginated(ctx context.Context, studioURL, pathPrefix string
 
 		entries := parseListingEntries(body, s.base())
 		if len(entries) == 0 {
+			if page == 1 {
+				select {
+				case out <- scraper.Error(scraper.ParseError(pageURL, errors.New("no videos on the first page"))):
+				case <-ctx.Done():
+				}
+			}
 			break
 		}
 
