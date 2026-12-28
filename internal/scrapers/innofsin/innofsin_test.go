@@ -52,6 +52,7 @@ const postsJSON = `[
 ]`
 
 const detailHTML = `<html><body>
+<nav><a href="/pornstars/?sort=latest">Porn Stars</a></nav>
 <div class="performers">
   <a href="/pornstars/jane-doe/">Jane Doe</a>
   <a href="/pornstars/alice-smith/">Alice Smith</a>

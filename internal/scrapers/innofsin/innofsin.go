@@ -27,6 +27,9 @@ type siteConfig struct {
 	domain  string
 	studio  string
 	matchRe *regexp.Regexp
+	// cmsAreaID is set for a site on the NATS tour CMS, from its
+	// /natscms-app/config.json. The others are WordPress.
+	cmsAreaID string
 }
 
 var sites = []siteConfig{
@@ -37,10 +40,11 @@ var sites = []siteConfig{
 		matchRe: regexp.MustCompile(`^https?://(?:www\.)?mydeepdarksecret\.com(?:/|$)`),
 	},
 	{
-		id:      "richardmannsworld",
-		domain:  "richardmannsworld.com",
-		studio:  "Richard Mann's World",
-		matchRe: regexp.MustCompile(`^https?://(?:www\.)?richardmannsworld\.com(?:/|$)`),
+		id:        "richardmannsworld",
+		domain:    "richardmannsworld.com",
+		studio:    "Richard Mann's World",
+		matchRe:   regexp.MustCompile(`^https?://(?:www\.)?richardmannsworld\.com(?:/|$)`),
+		cmsAreaID: "112034cd-51e8-4c69-95f3-77ee6b318162",
 	},
 	{
 		id:      "bbctitans",
@@ -49,10 +53,11 @@ var sites = []siteConfig{
 		matchRe: regexp.MustCompile(`^https?://(?:www\.)?bbctitans\.com(?:/|$)`),
 	},
 	{
-		id:      "richardmannevents",
-		domain:  "richardmannevents.com",
-		studio:  "Richard Mann Events",
-		matchRe: regexp.MustCompile(`^https?://(?:www\.)?richardmannevents\.com(?:/|$)`),
+		id:        "richardmannevents",
+		domain:    "richardmannevents.com",
+		studio:    "Richard Mann Events",
+		matchRe:   regexp.MustCompile(`^https?://(?:www\.)?richardmannevents\.com(?:/|$)`),
+		cmsAreaID: "218d3806-d00b-4668-9bf9-8d950f17d3bf",
 	},
 }
 
@@ -65,6 +70,8 @@ func init() {
 type siteScraper struct {
 	cfg    siteConfig
 	client *http.Client
+	// natsBase is a field so offline tests can serve the CMS.
+	natsBase string
 }
 
 func newScraper(cfg siteConfig) *siteScraper {
@@ -74,7 +81,8 @@ func newScraper(cfg siteConfig) *siteScraper {
 		// is ~900 KB a page and slow to assemble. A 30s client timeout raced
 		// the origin and cancelled pages that were about to arrive, failing
 		// the walk mid-catalogue; leave the deadline to the server.
-		client: httpx.NewClient(90 * time.Second),
+		client:   httpx.NewClient(90 * time.Second),
+		natsBase: natsAPIBase,
 	}
 }
 
@@ -127,6 +135,11 @@ type wpTerm struct {
 func (s *siteScraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
+	if s.cfg.cmsAreaID != "" {
+		s.runNATS(ctx, studioURL, opts, out)
+		return
+	}
+
 	base := "https://" + s.cfg.domain
 	if u, err := url.Parse(studioURL); err == nil && u.Host != "" {
 		base = u.Scheme + "://" + u.Host
@@ -142,6 +155,10 @@ func (s *siteScraper) run(ctx context.Context, studioURL string, opts scraper.Li
 	}
 
 	if len(posts) == 0 {
+		select {
+		case out <- scraper.Error(scraper.ParseError(base, errors.New("the posts API returned no scenes"))):
+		case <-ctx.Done():
+		}
 		return
 	}
 	scraper.Debugf(1, "%s: %d posts from API, fetching detail pages", s.cfg.id, len(posts))
@@ -226,7 +243,7 @@ func (s *siteScraper) fetchPage(ctx context.Context, apiURL string) ([]wpPost, i
 
 // --- detail page for performers ---
 
-var performerLinkRe = lazyre.New(`<a[^>]+href="[^"]*/pornstars/[^"]*"[^>]*>([^<]+)</a>`)
+var performerLinkRe = lazyre.New(`<a[^>]+href="[^"]*/pornstars/[^"?]+"[^>]*>([^<]+)</a>`)
 
 func (s *siteScraper) fetchPerformers(ctx context.Context, pageURL string) ([]string, error) {
 	resp, err := httpx.Do(ctx, s.client, httpx.Request{

@@ -1,0 +1,188 @@
+{
+ "total_count": "2",
+ "sets": [
+  {
+   "cms_set_id": "229",
+   "name": "Mann After Dark 11",
+   "deleted": "0",
+   "trailer_content_id": "0",
+   "trailer_thumb_path": null,
+   "path": "b6f014cc9b3c56b96900a4bb1898203e/",
+   "cms_content_server_id": [
+    "1"
+   ],
+   "trailer": "",
+   "slug": "mann-after-dark-11",
+   "member_views": "17",
+   "disable_stream": "0",
+   "disable_download": "0",
+   "channels": [
+    7
+   ],
+   "authorized": "1",
+   "require_purchase": null,
+   "added_nice": "2026-12-26",
+   "content_count": {
+    "image": 0,
+    "video": "1"
+   },
+   "favorite": 0,
+   "preview_formatted": {
+    "thumb": {
+     "200-133": [
+      {
+       "cms_content_server_id": "1",
+       "signature": "t=20261229000000&s=SIGNATURE",
+       "expire_time": null,
+       "fileuri": "/cms_images/cms_data/b6f014cc9b3c56b96900a4bb1898203e/.preview/.thumb-200-133-cover-rachelluxe_icon.webp",
+       "extension": "webp"
+      }
+     ],
+     "400-266": [
+      {
+       "cms_content_server_id": "1",
+       "signature": "t=20261229000000&s=SIGNATURE",
+       "expire_time": null,
+       "fileuri": "/cms_images/cms_data/b6f014cc9b3c56b96900a4bb1898203e/.preview/.thumb-400-266-cover-rachelluxe_icon.webp",
+       "extension": "webp"
+      }
+     ],
+     "700-467": [
+      {
+       "cms_content_server_id": "1",
+       "signature": "t=20261229000000&s=SIGNATURE",
+       "expire_time": null,
+       "fileuri": "/cms_images/cms_data/b6f014cc9b3c56b96900a4bb1898203e/.preview/.thumb-700-467-cover-rachelluxe_icon.webp",
+       "extension": "webp"
+      }
+     ]
+    },
+    "clip": [
+     {
+      "cms_content_server_id": "1",
+      "signature": "t=20261229000000&s=SIGNATURE",
+      "expire_time": null,
+      "fileuri": "/cms_images/cms_data/b6f014cc9b3c56b96900a4bb1898203e/.preview/clip.mp4",
+      "extension": "mp4"
+     }
+    ]
+   },
+   "data_types": [
+    {
+     "cms_data_type_id": "4",
+     "data_type": "Models",
+     "shortname": "models",
+     "total_count": "53",
+     "data_values": [
+      {
+       "slug": "rachel-luxe",
+       "name": "Rachel Luxe",
+       "cms_data_value_id": "252"
+      }
+     ]
+    }
+   ],
+   "lengths": {
+    "total": "1196",
+    "detailed": [
+     "1196"
+    ]
+   },
+   "formats": [
+    "1"
+   ]
+  },
+  {
+   "cms_set_id": "196",
+   "name": "Swinger Chronicles 63",
+   "deleted": "0",
+   "trailer_content_id": "0",
+   "trailer_thumb_path": null,
+   "path": "8756ccfe7372ce31f0cae97705ca8715/",
+   "cms_content_server_id": [
+    "1"
+   ],
+   "trailer": "",
+   "slug": "swinger-chronicles-63",
+   "member_views": "31",
+   "disable_stream": "0",
+   "disable_download": "0",
+   "channels": [
+    7
+   ],
+   "authorized": "1",
+   "require_purchase": null,
+   "added_nice": "2026-12-23",
+   "content_count": {
+    "image": 0,
+    "video": "1"
+   },
+   "favorite": 0,
+   "preview_formatted": {
+    "thumb": {
+     "200-133": [
+      {
+       "cms_content_server_id": "1",
+       "signature": "t=20261229000000&s=SIGNATURE",
+       "expire_time": null,
+       "fileuri": "/cms_images/cms_data/8756ccfe7372ce31f0cae97705ca8715/.preview/.thumb-200-133-cover-salinabentz_nsfw.webp",
+       "extension": "webp"
+      }
+     ],
+     "400-266": [
+      {
+       "cms_content_server_id": "1",
+       "signature": "t=20261229000000&s=SIGNATURE",
+       "expire_time": null,
+       "fileuri": "/cms_images/cms_data/8756ccfe7372ce31f0cae97705ca8715/.preview/.thumb-400-266-cover-salinabentz_nsfw.webp",
+       "extension": "webp"
+      }
+     ],
+     "700-467": [
+      {
+       "cms_content_server_id": "1",
+       "signature": "t=20261229000000&s=SIGNATURE",
+       "expire_time": null,
+       "fileuri": "/cms_images/cms_data/8756ccfe7372ce31f0cae97705ca8715/.preview/.thumb-700-467-cover-salinabentz_nsfw.webp",
+       "extension": "webp"
+      }
+     ]
+    },
+    "clip": [
+     {
+      "cms_content_server_id": "1",
+      "signature": "t=20261229000000&s=SIGNATURE",
+      "expire_time": null,
+      "fileuri": "/cms_images/cms_data/8756ccfe7372ce31f0cae97705ca8715/.preview/clip.mp4",
+      "extension": "mp4"
+     }
+    ]
+   },
+   "data_types": [
+    {
+     "cms_data_type_id": "4",
+     "data_type": "Models",
+     "shortname": "models",
+     "total_count": "53",
+     "data_values": [
+      {
+       "slug": "selina-bentz",
+       "name": "Selina Bentz",
+       "cms_data_value_id": "228"
+      }
+     ]
+    }
+   ],
+   "lengths": {
+    "total": "2206",
+    "detailed": [
+     "2206"
+    ]
+   },
+   "formats": [
+    "2"
+   ]
+  }
+ ],
+ "success": true
+}

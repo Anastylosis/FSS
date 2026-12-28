@@ -1,0 +1,76 @@
+{
+ "slug": "/",
+ "blocks": [
+  {
+   "cms_block_id": "100887",
+   "settings": {
+    "type": "navigation",
+    "ds_search_order": "published_desc"
+   }
+  },
+  {
+   "cms_block_id": "100888",
+   "settings": {
+    "type": "set_list",
+    "ds_search_order": "published_desc"
+   }
+  },
+  {
+   "cms_block_id": "100890",
+   "settings": {
+    "type": "model_list",
+    "ds_search_order": "published_desc"
+   }
+  },
+  {
+   "cms_block_id": "100891",
+   "settings": {
+    "type": "navigation",
+    "ds_search_order": "published_desc"
+   }
+  },
+  {
+   "cms_block_id": "100892",
+   "settings": {
+    "type": "html",
+    "ds_search_order": "published_desc"
+   }
+  },
+  {
+   "cms_block_id": "100893",
+   "settings": {
+    "type": "html",
+    "ds_search_order": "published_desc"
+   }
+  },
+  {
+   "cms_block_id": "100894",
+   "settings": {
+    "type": "link",
+    "ds_search_order": "published_desc"
+   }
+  },
+  {
+   "cms_block_id": "100943",
+   "settings": {
+    "type": "image",
+    "ds_search_order": "published_desc"
+   }
+  },
+  {
+   "cms_block_id": "100944",
+   "settings": {
+    "type": "html",
+    "ds_search_order": "published_desc"
+   }
+  },
+  {
+   "cms_block_id": "100948",
+   "settings": {
+    "type": "set_list",
+    "ds_search_order": "user_rated_desc"
+   }
+  }
+ ],
+ "success": true
+}
