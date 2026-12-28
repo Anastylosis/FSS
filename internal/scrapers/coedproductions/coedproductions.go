@@ -1,5 +1,5 @@
-// Package coedproductions registers the Coed Productions network sites (NATS
-// "updateItem" tour template). See coedutil.
+// Package coedproductions registers the Coed Productions network sites (a
+// NATS "updateItem" tour and, since December 2026, its JSON-backed rebuild). See coedutil.
 package coedproductions
 
 import (
@@ -18,32 +18,38 @@ var sites = []coedutil.SiteConfig{
 		MatchRe:  regexp.MustCompile(`^https?://(?:www\.|tour\.)?nebraskacoeds\.com(?:/|$)`),
 	},
 	{
-		ID:       "misspussycat",
-		Studio:   "Miss Pussycat",
-		SiteBase: "https://misspussycat.com",
-		Patterns: []string{"misspussycat.com", "misspussycat.com/categories/updates_{N}_d.html"},
-		MatchRe:  regexp.MustCompile(`^https?://(?:www\.)?misspussycat\.com(?:/|$)`),
+		ID:        "misspussycat",
+		Studio:    "Miss Pussycat",
+		SiteBase:  "https://tour.misspussycat.com",
+		Patterns:  []string{"misspussycat.com", "tour.misspussycat.com/catalog"},
+		MatchRe:   regexp.MustCompile(`^https?://(?:www\.|tour\.)?misspussycat\.com(?:/|$)`),
+		Catalog:   true,
+		ScenePath: "/content/",
 	},
 	{
 		ID:       "afterhoursexposed",
 		Studio:   "After Hours Exposed",
-		SiteBase: "https://afterhoursexposed.com",
-		Patterns: []string{"afterhoursexposed.com", "afterhoursexposed.com/categories/updates_{N}_d.html"},
-		MatchRe:  regexp.MustCompile(`^https?://(?:www\.)?afterhoursexposed\.com(?:/|$)`),
+		SiteBase: "https://tour.afterhoursexposed.com",
+		Patterns: []string{"afterhoursexposed.com", "tour.afterhoursexposed.com/catalog"},
+		MatchRe:  regexp.MustCompile(`^https?://(?:www\.|tour\.)?afterhoursexposed\.com(?:/|$)`),
+		Catalog:  true,
 	},
 	{
 		ID:       "eurocoeds",
 		Studio:   "Euro Coeds",
-		SiteBase: "https://eurocoeds.com",
-		Patterns: []string{"eurocoeds.com", "eurocoeds.com/categories/updates_{N}_d.html"},
-		MatchRe:  regexp.MustCompile(`^https?://(?:www\.)?eurocoeds\.com(?:/|$)`),
+		SiteBase: "https://tour.eurocoeds.com",
+		Patterns: []string{"eurocoeds.com", "tour.eurocoeds.com/catalog"},
+		MatchRe:  regexp.MustCompile(`^https?://(?:www\.|tour\.)?eurocoeds\.com(?:/|$)`),
+		Catalog:  true,
+		Credits:  true,
 	},
 	{
 		ID:       "southbeachcoeds",
 		Studio:   "South Beach Coeds",
-		SiteBase: "https://southbeachcoeds.com",
-		Patterns: []string{"southbeachcoeds.com", "southbeachcoeds.com/categories/updates_{N}_d.html"},
-		MatchRe:  regexp.MustCompile(`^https?://(?:www\.)?southbeachcoeds\.com(?:/|$)`),
+		SiteBase: "https://tour.southbeachcoeds.com",
+		Patterns: []string{"southbeachcoeds.com", "tour.southbeachcoeds.com/catalog"},
+		MatchRe:  regexp.MustCompile(`^https?://(?:www\.|tour\.)?southbeachcoeds\.com(?:/|$)`),
+		Catalog:  true,
 	},
 }
 

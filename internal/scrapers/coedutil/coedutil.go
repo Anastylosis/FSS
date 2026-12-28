@@ -1,5 +1,8 @@
 // Package coedutil scrapes the Coed Productions network (Nebraska Coeds, Miss
-// Pussycat, After Hours Exposed) — NATS "updateItem" tour sites.
+// Pussycat, After Hours Exposed, Euro Coeds, South Beach Coeds).
+//
+// All but Nebraska Coeds moved to a JSON catalogue in December 2026; see
+// catalog.go. What follows describes the NATS "updateItem" tour before it.
 //
 // Listing: {SiteBase}/categories/updates_{N}_d.html. Each updateItem card
 // carries the full per-scene metadata (title, performers, availability date
@@ -30,6 +33,13 @@ type SiteConfig struct {
 	SiteBase string // e.g. "https://tour.nebraskacoeds.com" — no trailing slash
 	Patterns []string
 	MatchRe  *regexp.Regexp
+
+	// Catalog selects the rebuilt tour's JSON API over the updateItem pages.
+	Catalog bool
+	// ScenePath is the rebuilt tour's release path; default "/catalog/".
+	ScenePath string
+	// Credits marks a rebuilt tour that publishes /performer-credits/ files.
+	Credits bool
 }
 
 type Scraper struct {
@@ -73,6 +83,11 @@ var (
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
 	defer close(out)
 
+	if s.cfg.Catalog {
+		s.runCatalog(ctx, studioURL, opts, out)
+		return
+	}
+
 	now := time.Now().UTC()
 	seen := make(map[string]bool)
 	scraper.Paginate(ctx, opts, s.cfg.ID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
@@ -90,7 +105,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			seen[sc.ID] = true
 			scenes = append(scenes, sc)
 		}
-		return scraper.PageResult{Scenes: scenes}, nil
+		return scraper.PageResult{Scenes: scenes, ExpectScenes: true}, nil
 	})
 }
 

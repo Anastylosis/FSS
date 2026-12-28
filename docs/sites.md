@@ -1,6 +1,6 @@
 # Covered Sites — All Domains
 
-2097 scrapers covering 2212 distinct domains. Auto-generated from the scraper registry by `TestSitesMdInSync` — do not hand-edit; instead update the scraper's `Patterns()` and re-run `go test ./internal/scrapers/all/...`. The `stashbox` scraper is omitted here because its covered hosts are config-driven; see [`scrapers.md`](scrapers.md).
+2097 scrapers covering 2216 distinct domains. Auto-generated from the scraper registry by `TestSitesMdInSync` — do not hand-edit; instead update the scraper's `Patterns()` and re-run `go test ./internal/scrapers/all/...`. The `stashbox` scraper is omitted here because its covered hosts are config-driven; see [`scrapers.md`](scrapers.md).
 
 Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scraper ID(s)** column lists every scraper that claims URLs on that domain — most domains have one entry, but table-driven networks (`adultprime`, `tmw`, `nextdoorstudios`, etc.) host many sub-studios on a single root domain. See [`scrapers.md`](scrapers.md) for what each ID covers.
 
@@ -1940,6 +1940,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | touchedfetish.com | `touchedfetish` |
 | touchmywife.com | `touchmywife` |
 | tour.2girls1camera.com | `2girls1camera` |
+| tour.afterhoursexposed.com | `afterhoursexposed` |
 | tour.allanal.com | `allanal` |
 | tour.analonly.com | `analonly` |
 | tour.bamvisions.com | `bamvisions` |
@@ -1947,11 +1948,13 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | tour.cougarseason.com | `cougarseason` |
 | tour.curvyculturexxx.com | `curvyculturexxx` |
 | tour.deepthroatsirens.com | `deepthroatsirens` |
+| tour.eurocoeds.com | `eurocoeds` |
 | tour.facialsforever.com | `facialsforever` |
 | tour.gilfgasms.com | `gilfgasms` |
 | tour.hitzefrei.com | `hitzefrei` |
 | tour.littlemutt.com | `littlemutt` |
 | tour.milfcandy.com | `milfcandy` |
+| tour.misspussycat.com | `misspussycat` |
 | tour.nebraskacoeds.com | `nebraskacoeds` |
 | tour.nympho.com | `nympho` |
 | tour.poundedpetite.com | `poundedpetite` |
@@ -1959,6 +1962,7 @@ Use your editor's find-in-file (Ctrl+F / Cmd+F) to look up a domain. The **Scrap
 | tour.purgatoryx.com | `purgatoryx` |
 | tour.red-xxx.com | `redxxx` |
 | tour.shesbrandnew.com | `shesbrandnew` |
+| tour.southbeachcoeds.com | `southbeachcoeds` |
 | tour.swallowed.com | `swallowed` |
 | tour.theflourishamateurs.com | `theflourishamateurs` |
 | tour.theflourishfetish.com | `theflourishfetish` |
