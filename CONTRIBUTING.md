@@ -82,7 +82,7 @@ Keep the list alphabetical. This triggers `init()` and registers the scraper. Wi
 
 ### 4. Implement the run() goroutine
 
-The `ListScenes` method launches a goroutine that sends `SceneResult` values on a channel. See `internal/scrapers/pornhub/pornhub.go` for the simplest complete example.
+The `ListScenes` method launches a goroutine that sends `SceneResult` values on a channel. See `internal/scrapers/fanseven/fanseven.go` for a small complete example launched with `scraper.Go`.
 
 **Use `scraper.Paginate`** for page-numbered pagination — it handles delay, ctx cancellation, progress reporting, KnownIDs early-stop, and scene sending. Your callback just fetches and parses one page:
 
