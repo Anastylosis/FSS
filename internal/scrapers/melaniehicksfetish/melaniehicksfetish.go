@@ -1,5 +1,5 @@
 // Package melaniehicksfetish registers melaniehicksfetish.com, an Elevated X
-// "updateItem" tour (see elxupdateutil) at the site root.
+// "updateItem" tour (see elxupdateutil) at the site root, with model pages.
 package melaniehicksfetish
 
 import (
@@ -11,6 +11,7 @@ var site = elxupdateutil.SiteConfig{
 	SiteID:     "melaniehicksfetish",
 	Domain:     "melaniehicksfetish.com",
 	StudioName: "Melanie Hicks Fetish",
+	ModelPages: true,
 }
 
 func init() { scraper.Register(elxupdateutil.New(site)) }

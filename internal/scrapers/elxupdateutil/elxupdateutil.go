@@ -24,6 +24,9 @@
 // the same eight. The pager is no help either: page 1 advertises 11 pages and
 // page 12 advertises 13, a sliding window. So the walk ends when a page
 // repeats the previous one, not on a page count.
+//
+// Some tours (ModelPages) also serve model pages in another card shape; see
+// docs/scrapers.md, Melanie Hicks XXX.
 package elxupdateutil
 
 import (
@@ -69,6 +72,10 @@ type SiteConfig struct {
 	// so there is no detail page to fetch. Scenes come from the card alone
 	// and link to the listing page they appeared on.
 	ListingOnly bool
+	// ModelPages accepts `/models/{slug}.html`: the model's sets, card shape
+	// `model_update_block`, paginated as `sets.php?id={id}&page={N}` with the
+	// id read from the first page's pager. Photo sets are dropped.
+	ModelPages bool
 }
 
 func (c SiteConfig) listSlug() string {
@@ -112,6 +119,9 @@ func (s *Scraper) Patterns() []string {
 	if !s.cfg.UpdatesPaging {
 		p = append(p, s.cfg.Domain+s.cfg.TourPrefix+"/categories/{category}.html")
 	}
+	if s.cfg.ModelPages {
+		p = append(p, s.cfg.Domain+s.cfg.TourPrefix+"/models/{model}.html")
+	}
 	return append(p, s.cfg.Aliases...)
 }
 
@@ -131,6 +141,21 @@ func (c SiteConfig) category(u string) string {
 	return m[1]
 }
 
+var modelRe = lazyre.New(`/models/([^/?#]+)\.html`)
+
+// model returns the model slug a studio URL selects, or "" when it is not a
+// model page this site handles. models.html is the index, not a model.
+func (c SiteConfig) model(u string) string {
+	if !c.ModelPages {
+		return ""
+	}
+	m := modelRe.FindStringSubmatch(u)
+	if m == nil || strings.EqualFold(m[1], "models") {
+		return ""
+	}
+	return m[1]
+}
+
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
 	scraper.Go(ctx, out, func() { s.run(ctx, studioURL, opts, out) })
@@ -144,16 +169,27 @@ var errEmptyFirstPage = errors.New("listing returned no scenes, but this listing
 const maxFilteredPages = 3
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
-	cat := s.cfg.category(studioURL)
-	wholeCatalogue := cat == ""
-	if wholeCatalogue {
-		cat = s.cfg.listSlug()
-		scraper.Debugf(1, "%s: scraping full catalogue", s.cfg.SiteID)
+	var w walk
+	expectScenes := false
+	if slug := s.cfg.model(studioURL); slug != "" {
+		scraper.Debugf(1, "%s: scraping model page %q", s.cfg.SiteID, slug)
+		w = s.modelWalk(studioURL)
 	} else {
-		scraper.Debugf(1, "%s: scraping category %q", s.cfg.SiteID, cat)
+		cat := s.cfg.category(studioURL)
+		if cat == "" {
+			cat = s.cfg.listSlug()
+			expectScenes = true
+			scraper.Debugf(1, "%s: scraping full catalogue", s.cfg.SiteID)
+		} else {
+			scraper.Debugf(1, "%s: scraping category %q", s.cfg.SiteID, cat)
+		}
+		w = walk{
+			url:   func(page int) string { return s.listingURL(cat, page) },
+			parse: func(b []byte) ([]listItem, int) { return parseListingRaw(b, s.cfg.ListingOnly) },
+		}
 	}
 
-	l := s.collectListing(ctx, cat, wholeCatalogue, opts, out)
+	l := s.collectListing(ctx, w, expectScenes, opts, out)
 	if ctx.Err() != nil {
 		return
 	}
@@ -196,6 +232,40 @@ func (s *Scraper) listingURL(cat string, page int) string {
 	return fmt.Sprintf("%s%s/categories/%s_%d_d.html", s.base, s.cfg.TourPrefix, cat, page)
 }
 
+// walk is one listing shape: the URL of each page ("" ends the walk), how a
+// page's cards parse, and an optional look at page 1 before page 2 is asked
+// for.
+type walk struct {
+	url        func(page int) string
+	parse      func(body []byte) ([]listItem, int)
+	afterFirst func(body []byte)
+}
+
+var setsIDRe = lazyre.New(`sets\.php\?id=(\d+)`)
+
+// modelWalk starts at the model page itself; its pager links later pages
+// through sets.php under the model's numeric id. No pager means one page.
+func (s *Scraper) modelWalk(modelURL string) walk {
+	var id string
+	return walk{
+		url: func(page int) string {
+			switch {
+			case page == 1:
+				return modelURL
+			case id == "":
+				return ""
+			}
+			return fmt.Sprintf("%s%s/sets.php?id=%s&page=%d", s.base, s.cfg.TourPrefix, id, page)
+		},
+		parse: parseModelCards,
+		afterFirst: func(body []byte) {
+			if m := setsIDRe.FindSubmatch(body); m != nil {
+				id = string(m[1])
+			}
+		},
+	}
+}
+
 // listing is what the walk gathered: the cards still to fetch, whether it met
 // a stored scene, and nothing else; a failed page was already reported.
 type listing struct {
@@ -203,7 +273,7 @@ type listing struct {
 	stopped bool
 }
 
-func (s *Scraper) collectListing(ctx context.Context, cat string, expectScenes bool, opts scraper.ListOpts, out chan<- scraper.SceneResult) listing {
+func (s *Scraper) collectListing(ctx context.Context, w walk, expectScenes bool, opts scraper.ListOpts, out chan<- scraper.SceneResult) listing {
 	var l listing
 	seen := make(map[string]bool)
 	filtered := 0
@@ -212,11 +282,14 @@ func (s *Scraper) collectListing(ctx context.Context, cat string, expectScenes b
 		if ctx.Err() != nil {
 			return l
 		}
+		pageURL := w.url(page)
+		if pageURL == "" {
+			return l
+		}
 		if page > 1 && !scraper.Pace(ctx, opts.Delay) {
 			return l
 		}
 
-		pageURL := s.listingURL(cat, page)
 		scraper.Debugf(1, "%s: fetching listing page %d (%s)", s.cfg.SiteID, page, pageURL)
 		body, err := s.fetchPage(ctx, pageURL)
 		if err != nil {
@@ -227,7 +300,10 @@ func (s *Scraper) collectListing(ctx context.Context, cat string, expectScenes b
 			return l
 		}
 
-		parsed, raw := parseListingRaw(body, s.cfg.ListingOnly)
+		if page == 1 && w.afterFirst != nil {
+			w.afterFirst(body)
+		}
+		parsed, raw := w.parse(body)
 		if s.cfg.ListingOnly {
 			for i := range parsed {
 				parsed[i].url = pageURL
@@ -271,6 +347,9 @@ func (s *Scraper) collectListing(ctx context.Context, cat string, expectScenes b
 				continue
 			}
 			seen[item.id] = true
+			if item.photo {
+				continue
+			}
 			if opts.Known(s.cfg.SiteID, item.id) {
 				l.stopped = true
 				continue
@@ -375,6 +454,9 @@ type listItem struct {
 	description string
 	tags        []string
 	duration    int
+	// photo marks a photo set on a model page: it still counts for the
+	// walk's repeat check but is never emitted.
+	photo bool
 }
 
 var (
@@ -416,6 +498,57 @@ var (
 	// after it are not part of the listing.
 	popularRe = lazyre.New(`<h2 class="title">\s*Most Popular Updates`)
 )
+
+var (
+	modelCardRe  = lazyre.New(`<div class="model_update_block[ "]`)
+	modelTitleRe = lazyre.New(`(?s)<span class="update_title">(.*?)</span>`)
+	photoCountRe = lazyre.New(`\d+(?:&nbsp;|\s)+Photos`)
+)
+
+// parseModelCards reads a model page. A card with a photo count and no
+// runtime is a photo set.
+func parseModelCards(body []byte) (items []listItem, raw int) {
+	locs := modelCardRe.FindAllIndex(body, -1)
+	for i, loc := range locs {
+		end := len(body)
+		if i+1 < len(locs) {
+			end = locs[i+1][0]
+		}
+		block := body[loc[0]:end]
+		var item listItem
+		if m := cardURLRe.FindSubmatch(block); m != nil {
+			item.url = html.UnescapeString(string(m[1]))
+		}
+		if m := modelTitleRe.FindSubmatch(block); m != nil {
+			item.title = cleanText(string(m[1]))
+		}
+		for _, re := range thumbRes {
+			if tm := re.FindSubmatch(block); tm != nil {
+				item.thumbnail = html.UnescapeString(string(tm[1]))
+				break
+			}
+		}
+		item.id = setID(item.thumbnail, item.url)
+		if item.url == "" || item.id == "" || item.title == "" {
+			continue
+		}
+		if mm := modelsRe.FindSubmatch(block); mm != nil {
+			item.performers = anchorNames(mm[1])
+		}
+		if dm := dateRe.FindSubmatch(block); dm != nil {
+			item.date = string(dm[1])
+		}
+		if m := runtimeRe.FindSubmatch(block); m != nil {
+			if n, err := strconv.Atoi(string(m[1])); err == nil {
+				item.duration = n * 60
+			}
+		} else if photoCountRe.Match(block) {
+			item.photo = true
+		}
+		items = append(items, item)
+	}
+	return items, len(locs)
+}
 
 func parseListing(body []byte, anyLink bool) []listItem {
 	items, _ := parseListingRaw(body, anyLink)

@@ -12,3 +12,7 @@ import (
 func TestLiveScrape(t *testing.T) {
 	testutil.RunLiveScrape(t, elxupdateutil.New(site), "https://www.melaniehicksfetish.com/", 3)
 }
+
+func TestLiveScrapeModel(t *testing.T) {
+	testutil.RunLiveScrape(t, elxupdateutil.New(site), "https://www.melaniehicksfetish.com/models/melanie-hicks.html", 3)
+}

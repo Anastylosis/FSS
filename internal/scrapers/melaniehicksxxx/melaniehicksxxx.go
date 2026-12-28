@@ -1,5 +1,5 @@
 // Package melaniehicksxxx registers melaniehicksxxx.com, an Elevated X
-// "updateItem" tour (see elxupdateutil) at the site root.
+// "updateItem" tour (see elxupdateutil) at the site root, with model pages.
 package melaniehicksxxx
 
 import (
@@ -11,6 +11,7 @@ var site = elxupdateutil.SiteConfig{
 	SiteID:     "melaniehicksxxx",
 	Domain:     "melaniehicksxxx.com",
 	StudioName: "Melanie Hicks XXX",
+	ModelPages: true,
 	BareHost:   true,
 }
 
