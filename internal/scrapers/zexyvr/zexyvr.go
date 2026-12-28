@@ -147,7 +147,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 			body = modelVideosSection(body)
 		}
 		cards := parseListing(body)
-		if page == 1 && len(cards) == 0 && !l.model {
+		if page == 1 && len(cards) == 0 {
 			return scraper.PageResult{}, scraper.ParseError(pageURL, fmt.Errorf("no scene cards on the first page"))
 		}
 
@@ -296,7 +296,9 @@ func (s *Scraper) fetch(ctx context.Context, pageURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return string(body), nil
+	// React separates adjacent text nodes with empty comments
+	// ("Videos with <!-- -->Blossom"), which would split every text pattern.
+	return strings.ReplaceAll(string(body), "<!-- -->", ""), nil
 }
 
 func cleanText(s string) string {

@@ -49,7 +49,8 @@ func (r *recorder) add(p string) {
 
 func newServer(t *testing.T, rec *recorder) *httptest.Server {
 	t.Helper()
-	listing := fixture(t, "listing_page1.html")
+	// The live pages carry React's empty comments between text nodes.
+	listing := strings.ReplaceAll(fixture(t, "listing_page1.html"), " | Duration: ", "<!-- --> | Duration: <!-- -->")
 	model := fixture(t, "model.html")
 	detail := fixture(t, "detail.html")
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -209,6 +210,9 @@ func TestListScenesTagPage(t *testing.T) {
 	if len(errs) != 0 || len(scenes) != 3 {
 		t.Fatalf("scenes=%d errs=%v", len(scenes), errs)
 	}
+	if scenes[1].Date.Format("2006-01-02") != "2024-12-02" || scenes[1].Duration != 7*60+43 {
+		t.Errorf("date/duration = %v/%d", scenes[1].Date, scenes[1].Duration)
+	}
 	if scenes[0].StudioURL != studioURL {
 		t.Errorf("StudioURL = %q", scenes[0].StudioURL)
 	}
@@ -237,6 +241,9 @@ func TestListScenesModelPage(t *testing.T) {
 	if scenes[0].ID != "2218" || scenes[0].Title != "Devilish Delights" {
 		t.Errorf("first = %+v", scenes[0])
 	}
+	if scenes[0].Date.Format("2006-01-02") != "2025-04-04" || scenes[0].Duration != 9*60+14 {
+		t.Errorf("date/duration = %v/%d", scenes[0].Date, scenes[0].Duration)
+	}
 	if len(scenes[0].Performers) != 1 || scenes[0].Performers[0] != "Blossom" {
 		t.Errorf("performers = %v", scenes[0].Performers)
 	}
@@ -253,15 +260,16 @@ func TestEmptyFirstPageIsParseError(t *testing.T) {
 		_, _ = w.Write([]byte("<html><body>redesigned</body></html>"))
 	}))
 	defer ts.Close()
-	s := newTestScraper(ts)
 
-	ch, _ := s.ListScenes(context.Background(), "https://zexyvr.com/videos", scraper.ListOpts{})
-	scenes, errs := collect(ch)
-	if len(scenes) != 0 || len(errs) != 1 {
-		t.Fatalf("scenes=%d errs=%v", len(scenes), errs)
-	}
-	if got := scraper.Classify(errs[0]); got != scraper.FailureParse {
-		t.Errorf("failure kind = %v, want parse", got)
+	for _, u := range []string{"https://zexyvr.com/videos", "https://zexyvr.com/models/blossom/122"} {
+		ch, _ := newTestScraper(ts).ListScenes(context.Background(), u, scraper.ListOpts{})
+		scenes, errs := collect(ch)
+		if len(scenes) != 0 || len(errs) != 1 {
+			t.Fatalf("%s: scenes=%d errs=%v", u, len(scenes), errs)
+		}
+		if got := scraper.Classify(errs[0]); got != scraper.FailureParse {
+			t.Errorf("%s: failure kind = %v, want parse", u, got)
+		}
 	}
 }
 
