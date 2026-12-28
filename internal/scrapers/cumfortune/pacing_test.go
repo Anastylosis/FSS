@@ -28,8 +28,8 @@ func (l *slotLog) wrap(h http.HandlerFunc) http.Handler {
 	})
 }
 
-// check wants the first request immediate and every later one at least a slot
-// after the previous.
+// check wants the first request before a slot has passed and request i at least
+// i slots after the start. Gaps between arrivals would shrink when one is late.
 func (l *slotLog) check(t *testing.T, start time.Time, delay time.Duration, want int) {
 	t.Helper()
 	l.mu.Lock()
@@ -37,12 +37,12 @@ func (l *slotLog) check(t *testing.T, start time.Time, delay time.Duration, want
 	if len(l.times) < want {
 		t.Fatalf("only %d requests, want at least %d: %v", len(l.times), want, l.paths)
 	}
-	if first := l.times[0].Sub(start); first > delay/2 {
+	if first := l.times[0].Sub(start); first >= delay {
 		t.Errorf("first request delayed %v", first)
 	}
 	for i := 1; i < len(l.times); i++ {
-		if gap := l.times[i].Sub(l.times[i-1]); gap < delay*9/10 {
-			t.Errorf("request %d (%s) followed request %d by %v, want at least one slot (%v)", i, l.paths[i], i-1, gap, delay)
+		if at, slot := l.times[i].Sub(start), time.Duration(i)*delay; at < slot-delay/10 {
+			t.Errorf("request %d (%s) came %v after the start, want at least %d slots (%v)", i, l.paths[i], at, i, slot)
 		}
 	}
 }

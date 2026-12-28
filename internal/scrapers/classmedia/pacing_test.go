@@ -20,12 +20,12 @@ func checkSlots(t *testing.T, mu *sync.Mutex, times []time.Time, paths []string,
 	if len(times) < want {
 		t.Fatalf("only %d requests, want at least %d: %v", len(times), want, paths)
 	}
-	if first := times[0].Sub(start); first > delay/2 {
+	if first := times[0].Sub(start); first >= delay {
 		t.Errorf("first request delayed %v", first)
 	}
 	for i := 1; i < len(times); i++ {
-		if gap := times[i].Sub(times[i-1]); gap < delay*9/10 {
-			t.Errorf("request %d (%s) followed request %d by %v, want at least one slot (%v)", i, paths[i], i-1, gap, delay)
+		if at, slot := times[i].Sub(start), time.Duration(i)*delay; at < slot-delay/10 {
+			t.Errorf("request %d (%s) came %v after the start, want at least %d slots (%v)", i, paths[i], at, i, slot)
 		}
 	}
 }

@@ -193,8 +193,8 @@ func TestPaginate_firstPageWaitsOnAUsedPacer(t *testing.T) {
 	if first := at[0].Sub(start); first > delay/2 {
 		t.Errorf("first request delayed %v", first)
 	}
-	if gap := at[1].Sub(at[0]); gap < delay*9/10 {
-		t.Errorf("second walk's page 1 came %v after the first, want >= %v", gap, delay)
+	if d := at[1].Sub(start); d < delay*9/10 {
+		t.Errorf("second walk's page 1 came %v after the start, want >= %v", d, delay)
 	}
 
 	// No pacer: page 1 is not delayed even with a delay set.
