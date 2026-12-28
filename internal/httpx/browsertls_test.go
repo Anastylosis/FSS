@@ -72,9 +72,9 @@ func TestBrowserTLSCompletesRequestOverHTTP2(t *testing.T) {
 
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())
-	prev := browserRootCAs
-	browserRootCAs = pool
-	t.Cleanup(func() { browserRootCAs = prev })
+	prev := browserRootCAs.Load()
+	browserRootCAs.Store(pool)
+	t.Cleanup(func() { browserRootCAs.Store(prev) })
 
 	resp, err := NewBrowserTLSClient(15 * time.Second).Get(srv.URL)
 	if err != nil {
@@ -110,9 +110,9 @@ func trustServer(t *testing.T, srv *httptest.Server) {
 	t.Helper()
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())
-	prev := browserRootCAs
-	browserRootCAs = pool
-	t.Cleanup(func() { browserRootCAs = prev })
+	prev := browserRootCAs.Load()
+	browserRootCAs.Store(pool)
+	t.Cleanup(func() { browserRootCAs.Store(prev) })
 }
 
 // The transport is told the connection is plain HTTP/2, so the caller must
