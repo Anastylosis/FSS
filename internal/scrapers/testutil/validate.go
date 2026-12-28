@@ -193,8 +193,11 @@ func siteIsDown(studioURL string, errs []error) (string, bool) {
 					return homePageGone(studioURL)
 				}
 				// A parse failure is ours unless the site has stopped serving
-				// pages at all (see placeholderHome).
-				return placeholderHome(studioURL)
+				// pages at all (see placeholderHome) or sends them elsewhere.
+				if reason, ok := placeholderHome(studioURL); ok {
+					return reason, true
+				}
+				return redirectsAway(studioURL)
 			}
 			if first == "" {
 				first = reason
@@ -253,6 +256,32 @@ func allTimeouts(errs []error) bool {
 	return true
 }
 
+// redirectsAway reports a studio URL that now leads to another domain. A
+// request that fails says nothing: the scrape itself did get pages.
+func redirectsAway(studioURL string) (string, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	resp, err := httpx.DoWithStatus(ctx, httpx.NewClient(20*time.Second), httpx.Request{
+		URL:     studioURL,
+		Headers: httpx.BrowserHeaders(httpx.UserAgentFirefox),
+	})
+	if err != nil {
+		return "", false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return offDomain(studioURL, resp)
+}
+
+// offDomain reads a redirect to somebody else's domain as a site that was
+// parked, sold or folded into another brand: the catalogue the scraper was
+// written against is not there.
+func offDomain(studioURL string, resp *http.Response) (string, bool) {
+	if final := resp.Request.URL; final != nil && !sameSite(studioURL, final) {
+		return fmt.Sprintf("the site redirects to %s, a different domain", final.Host), true
+	}
+	return "", false
+}
+
 // probeSite asks the studio URL whether it is still serving this site.
 //
 // It must ask the way a scraper does. A bare client sending only a User-Agent
@@ -287,13 +316,7 @@ func probeSite(studioURL string) (string, bool) {
 	if reason, ok := cmsOutage(body); ok {
 		return reason, true
 	}
-	// A site that now redirects to somebody else's domain has been parked,
-	// sold or folded into another brand; whatever it is, the catalogue this
-	// scraper was written against is not there.
-	if final := resp.Request.URL; final != nil && !sameSite(studioURL, final) {
-		return fmt.Sprintf("the site redirects to %s, a different domain", final.Host), true
-	}
-	return "", false
+	return offDomain(studioURL, resp)
 }
 
 // cmsOutageRe matches the page Elevated X serves in place of a tour when the

@@ -694,6 +694,13 @@ func TestProbeSiteDetectsOffDomainRedirect(t *testing.T) {
 	if _, isDown := probeSite(moved.URL); !isDown {
 		t.Error("a redirect onto another domain should read as down")
 	}
+	parse := scraper.ParseError(moved.URL, errors.New("no cards"))
+	if _, isDown := siteIsDown(moved.URL, []error{parse}); !isDown {
+		t.Error("a parse failure on a page from another domain should read as down")
+	}
+	if _, isDown := siteIsDown(elsewhere.URL, []error{parse}); isDown {
+		t.Error("a parse failure on the site's own page should stay a failure")
+	}
 }
 
 func TestSameSiteIgnoresWWW(t *testing.T) {
