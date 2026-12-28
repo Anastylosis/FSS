@@ -22,7 +22,7 @@ const listingHTML = `<!DOCTYPE html>
         <div class="content">
             <div class="wrap">
                 <div class="img">
-                    <a href="playvideo.aspx?VideoID=19490">
+                    <a href="video/19490/Bruce-and-Rikki/">
                         <img data-src="https://freeassets.belamionline.com/Data/Contents/Content_19490/Thumbnail10.jpg" alt="Rikki Norseman had barely started with us when he expressed interest in becoming a photographer." loading="lazy" decoding="async">
                     </a>
                 </div>
@@ -44,7 +44,7 @@ const listingHTML = `<!DOCTYPE html>
         <div class="content">
             <div class="wrap">
                 <div class="img">
-                    <a href="playvideo.aspx?VideoID=17594">
+                    <a href="video/17594/Edison-Jones/">
                         <img data-src="https://freeassets.belamionline.com/Data/Contents/Content_17594/Thumbnail10.jpg" alt="Edison Jones solo scene description text here." loading="lazy" decoding="async">
                     </a>
                 </div>
@@ -262,7 +262,7 @@ func TestParseListingPage_ModelPage(t *testing.T) {
 		<div class="content">
 			<div class="wrap">
 				<div class="img">
-					<a href="playvideo.aspx?VideoID=19531">
+					<a href="video/19531/Helmut-Hoyt-and-Jerome/">
 						<img data-src="https://freeassets.belamionline.com/Data/Contents/Content_19531/Thumbnail10.jpg" alt="We are back today with our 3 musketeers." loading="lazy" decoding="async">
 					</a>
 				</div>
@@ -280,7 +280,7 @@ func TestParseListingPage_ModelPage(t *testing.T) {
 		<div class="content">
 			<div class="wrap">
 				<div class="img">
-					<a href="playvideo.aspx?VideoID=17496">
+					<a href="video/17496/Blond-Bottoms-Orgy/">
 						<img data-src="https://freeassets.belamionline.com/Data/Contents/Content_17496/Thumbnail10.jpg" alt="Seven stunning guys team up at our African location." loading="lazy" decoding="async">
 					</a>
 				</div>
@@ -673,5 +673,66 @@ func TestFailedRosterMarksScenes(t *testing.T) {
 	}
 	if scenes != 2 {
 		t.Errorf("scenes = %d, want 2", scenes)
+	}
+}
+
+// The model page also carries photo sets and recommended models in the same
+// card markup; only its videos are scenes.
+func TestModelPageSkipsPhotosAndModels(t *testing.T) {
+	const page = `<h2>Videos</h2><div class="content_list"><div class="content"><div class="img">
+		<a href="video/19531/Helmut-Hoyt-and-Jerome/"><img data-src="https://freeassets.belamionline.com/a.jpg" alt="Three musketeers."></a></div>
+		<span class="label">Helmut, Hoyt &amp; Jerome</span><div class="date">5/27/2026</div></div></div>
+	<h2>Photos</h2><div class="content_list photo"><div class="content"><a href="https://club.belamionline.com/join/default.aspx"><img></a><span class="label">Set</span></div></div>
+	<h2>Recommended</h2><div class="content_list photo"><div class="content"><a href="model/Lachlan-Loomer/"><img></a><span class="label">Lachlan Loomer</span></div></div>`
+	for _, path := range []string{"/modelsindex.aspx?ModelID=2722", "/model/Hoyt-Kogan/", "/model/Hoyt-Kogan"} {
+		var got string
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/models.aspx") {
+				return
+			}
+			got = r.URL.RequestURI()
+			_, _ = fmt.Fprint(w, page)
+		}))
+		s := New()
+		s.Client = ts.Client()
+		s.base = ts.URL
+		ch, _ := s.ListScenes(context.Background(), ts.URL+path, scraper.ListOpts{})
+		scenes := testutil.CollectScenes(t, ch)
+		ts.Close()
+		if len(scenes) != 1 || scenes[0].ID != "19531" {
+			t.Errorf("%s: got %+v, want only video 19531", path, scenes)
+		}
+		if want := strings.TrimSuffix(path, "/"); strings.TrimSuffix(got, "/") != want {
+			t.Errorf("requested %q, want %q", got, want)
+		}
+	}
+}
+
+func TestEmptyListingIsAnError(t *testing.T) {
+	const unreadable = `<div class="content"><a href="newplayer/1/"></a></div>`
+	for _, body := range []string{`<html></html>`, unreadable} {
+		for _, path := range []string{"/latestsolos.aspx", "/model/Hoyt-Kogan/"} {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = fmt.Fprint(w, body)
+			}))
+			s := New()
+			s.Client = ts.Client()
+			s.base = ts.URL
+			ch, _ := s.ListScenes(context.Background(), ts.URL+path, scraper.ListOpts{})
+			n := 0
+			var errs []error
+			for r := range ch {
+				if r.Kind == scraper.KindScene {
+					n++
+				}
+				if r.Err != nil {
+					errs = append(errs, r.Err)
+				}
+			}
+			ts.Close()
+			if n != 0 || len(errs) != 1 || scraper.Classify(errs[0]) != scraper.FailureParse {
+				t.Errorf("%s on %q: scenes=%d errs=%v, want one parse error", path, body, n, errs)
+			}
+		}
 	}
 }

@@ -86,12 +86,13 @@ func (s *Scraper) Patterns() []string {
 		"belamionline.com/latestvintage.aspx",
 		"belamionline.com/latestbackstage.aspx",
 		"belamionline.com/modelsindex.aspx?ModelID={id}",
+		"belamionline.com/model/{slug}",
 	}
 }
 
 var (
 	matchRe = lazyre.New(`^https?://(?:(?:www|newtour)\.)?belamionline\.com(?:/|$)`)
-	modelRe = lazyre.New(`[?&]ModelID=(\d+)`)
+	modelRe = lazyre.New(`/(modelsindex\.aspx\?(?:[^#]*&)?ModelID=\d+|model/[^/?#]+)`)
 )
 
 func (s *Scraper) MatchesURL(u string) bool { return matchRe.MatchString(u) }
@@ -107,7 +108,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 
 	st := &runState{}
 	if m := modelRe.FindStringSubmatch(studioURL); m != nil {
-		scraper.Debugf(1, "belamionline: scraping model page (ModelID=%s)", m[1])
+		scraper.Debugf(1, "belamionline: scraping model page %s", m[1])
 		s.runModelState(ctx, studioURL, opts, out, st)
 		return
 	}
@@ -196,8 +197,8 @@ func (s *Scraper) runSectionState(ctx context.Context, studioURL string, opts sc
 			}
 		}
 		if raw > 0 && len(items) == 0 {
-			if unparsed++; unparsed >= 3 {
-				return scraper.PageResult{}, scraper.ParseError(pageURL, errors.New("pages in a row held cards but none could be parsed"))
+			if unparsed++; page == 1 || unparsed >= 3 {
+				return scraper.PageResult{}, scraper.ParseError(pageURL, errors.New("the page holds cards but none could be parsed"))
 			}
 		} else {
 			unparsed = 0
@@ -226,6 +227,7 @@ func (s *Scraper) runSectionState(ctx context.Context, studioURL string, opts sc
 			Total:        total,
 			Done:         (maxPage > 0 && page >= maxPage) || raw < perPage,
 			Continue:     raw > 0,
+			ExpectScenes: true,
 		}, nil
 	})
 }
@@ -239,7 +241,10 @@ func (s *Scraper) runModelState(ctx context.Context, studioURL string, opts scra
 	if m == nil {
 		return
 	}
-	pageURL := s.origin() + "/modelsindex.aspx?ModelID=" + m[1]
+	pageURL := s.origin() + "/" + m[1]
+	if strings.HasPrefix(m[1], "model/") {
+		pageURL += "/"
+	}
 	if !paceRequest(ctx, st, opts.Delay) {
 		return
 	}
@@ -253,6 +258,10 @@ func (s *Scraper) runModelState(ctx context.Context, studioURL string, opts scra
 	}
 	items := parseListingPage(body)
 	if len(items) == 0 {
+		select {
+		case out <- scraper.Error(scraper.ParseError(pageURL, errors.New("no videos on the model page"))):
+		case <-ctx.Done():
+		}
 		return
 	}
 
@@ -348,7 +357,7 @@ type listItem struct {
 
 var (
 	contentStartRe = lazyre.New(`<div class="content">`)
-	videoIDRe      = lazyre.New(`playvideo\.aspx\?VideoID=(\d+)`)
+	videoIDRe      = lazyre.New(`href="(?:playvideo\.aspx\?VideoID=|video/)(\d+)`)
 	labelRe        = lazyre.New(`(?s)<span class="label">(.*?)</span>`)
 	dataSrcRe      = lazyre.New(`data-src="(https://[^"]+)"`)
 	altRe          = lazyre.New(`alt="([^"]*)"`)
