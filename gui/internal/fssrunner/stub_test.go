@@ -36,6 +36,21 @@ func stubRunner(t *testing.T) *Runner {
 	return r
 }
 
+// copyStub copies the test binary to a fresh path. Not a hard link: Windows
+// refuses to delete any name of a running executable.
+func copyStub(t *testing.T, exe string) string {
+	t.Helper()
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "fss-old"+filepath.Ext(exe))
+	if err := os.WriteFile(dst, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
 const (
 	stubTargetLine  = `{"formatVersion":1,"command":"scrape","type":"target","ok":true,"result":{"url":"https://example.com/a","siteId":"ex","mode":"incremental","status":"saved","scenesSaved":1,"stoppedEarly":false,"failures":{"transport":0,"parse":0,"absent":0,"unknown":0},"written":[],"elapsedSeconds":0},"error":null}`
 	stubSummaryOK   = `{"formatVersion":1,"command":"scrape","type":"summary","ok":true,"result":{"targets":1,"saved":1,"failed":0,"refused":0,"skipped":0,"interrupted":false},"error":null}`

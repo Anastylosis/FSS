@@ -350,11 +350,7 @@ func TestScrapeTooLongForAnOldFss(t *testing.T) {
 	r.CommandLineLimit = 2000
 	r.Env = append(r.Env, "FSSRUNNER_STUB_OLD=1")
 	// A fresh path, so the capability cache does not answer for the new stub.
-	link := filepath.Join(t.TempDir(), "fss-old"+filepath.Ext(r.Path))
-	if err := os.Link(r.Path, link); err != nil {
-		t.Skip("cannot link the test binary:", err)
-	}
-	r.Path = link
+	r.Path = copyStub(t, r.Path)
 	_, err := r.StartScrape(context.Background(), ScrapeOptions{Targets: manyTargets("stub://lines", 300)})
 	if !errors.Is(err, ErrCommandLineTooLong) {
 		t.Fatalf("err = %v", err)
@@ -378,11 +374,7 @@ func TestCapabilities(t *testing.T) {
 func TestCapabilitiesOldFss(t *testing.T) {
 	r := stubRunner(t)
 	r.Env = append(r.Env, "FSSRUNNER_STUB_OLD=1")
-	link := filepath.Join(t.TempDir(), "fss-old"+filepath.Ext(r.Path))
-	if err := os.Link(r.Path, link); err != nil {
-		t.Skip("cannot link the test binary:", err)
-	}
-	r.Path = link
+	r.Path = copyStub(t, r.Path)
 	caps, err := r.Capabilities(context.Background())
 	if err != nil || caps != (Capabilities{}) {
 		t.Fatalf("%+v %v", caps, err)
