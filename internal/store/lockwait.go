@@ -71,17 +71,34 @@ func lockFileCtx(ctx context.Context, path, label string) (io.Closer, error) {
 	return &fileLock{f: f}, nil
 }
 
+// lockBusyLimit bounds the retries of an open that lockFileBusy excuses, so a
+// folder fss may not write to is still reported.
+const lockBusyLimit = 3 * time.Second
+
 // waitLock opens path and polls for its lock. With checkPath, a lock won on a
 // file that is no longer at path (its holder deleted it on release) is let go
 // and the wait starts over on whatever file is there now.
 func waitLock(ctx context.Context, path, label string, checkPath bool) (*os.File, error) {
 	start := time.Now()
 	noticed := false
+	var busySince time.Time
 	for {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 		if err != nil {
-			return nil, fmt.Errorf("opening lock file %s: %w", path, err)
+			if busySince.IsZero() {
+				busySince = time.Now()
+			}
+			if !checkPath || !lockFileBusy(err) || time.Since(busySince) >= lockBusyLimit {
+				return nil, fmt.Errorf("opening lock file %s: %w", path, err)
+			}
+			select {
+			case <-ctx.Done():
+				return nil, fmt.Errorf("waiting for lock %s: %w", path, ctx.Err())
+			case <-time.After(lockPollInterval):
+			}
+			continue
 		}
+		busySince = time.Time{}
 		for {
 			held, err := tryLock(f)
 			if err != nil {

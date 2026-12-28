@@ -19,6 +19,9 @@ func tryLock(f *os.File) (bool, error) {
 	return false, err
 }
 
+// lockFileBusy is for Windows: here a file being deleted never refuses an open.
+func lockFileBusy(error) bool { return false }
+
 // unlockFile is a no-op: closing the descriptor releases the flock.
 func unlockFile(*os.File) error { return nil }
 
