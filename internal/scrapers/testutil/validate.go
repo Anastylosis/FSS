@@ -7,6 +7,7 @@ package testutil
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -179,8 +180,12 @@ func siteIsDown(studioURL string, errs []error) (string, bool) {
 			reason, ok := siteSideError(err)
 			if !ok {
 				// Not obviously the site's fault — a parse failure or a 4xx.
-				// Report it as a failure, unless the 4xx is the site's own
+				// Report it as a failure, unless the site answers with a bot
+				// check (see botChallenge) or the 4xx is the site's own
 				// maintenance notice (see underMaintenance).
+				if reason, ok := botChallenge(studioURL, err); ok {
+					return reason, true
+				}
 				if is4xx(err) {
 					if reason, ok := underMaintenance(studioURL); ok {
 						return reason, true
@@ -217,6 +222,10 @@ func siteSideError(err error) (string, bool) {
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) {
 		return fmt.Sprintf("the domain does not resolve (%s)", dnsErr.Err), true
+	}
+	var certErr *tls.CertificateVerificationError
+	if errors.As(err, &certErr) {
+		return fmt.Sprintf("the site's TLS certificate is not valid (%s)", certErr.Err), true
 	}
 	var opErr *net.OpError
 	if errors.As(err, &opErr) {
@@ -314,6 +323,29 @@ func is4xx(err error) bool {
 // 「メンテナンスのお知らせ」 under HTTP 403.
 var maintenanceTitleRe = lazyre.New(`(?is)<title>[^<]*(?:メンテナンス|under maintenance|maintenance mode|scheduled maintenance)[^<]*</title>`)
 
+// botChallenge reports a run stopped by a bot check: the scraper says so, or
+// the studio page carries the header Cloudflare's challenge names itself in.
+func botChallenge(studioURL string, err error) (string, bool) {
+	const reason = "the site answers with a bot check, which fss does not solve"
+	if errors.Is(err, httpx.ErrBotCheck) {
+		return reason, true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	resp, err := httpx.DoWithStatus(ctx, httpx.NewClient(20*time.Second), httpx.Request{
+		URL:     studioURL,
+		Headers: httpx.BrowserHeaders(httpx.UserAgentFirefox),
+	})
+	if err != nil {
+		return "", false
+	}
+	_ = resp.Body.Close()
+	if resp.Header.Get("Cf-Mitigated") == "challenge" {
+		return reason, true
+	}
+	return "", false
+}
+
 // underMaintenance is the one way a 4xx run may skip: the studio page itself
 // is a maintenance notice. Any other 4xx stays a failure, since it is usually
 // a URL the scraper built wrongly.
@@ -378,7 +410,14 @@ func placeholderHome(studioURL string) (string, bool) {
 	return placeholderPage(body)
 }
 
+// parkedRe matches the tracking pixel of a service that parks lapsed domains
+// (cumfortune.com, 2026-12).
+var parkedRe = lazyre.New(`cdn-fileserver\.com/bping\.php`)
+
 func placeholderPage(body []byte) (string, bool) {
+	if parkedRe.Match(body) {
+		return "the domain has lapsed and serves a parking page", true
+	}
 	b := strings.TrimSpace(string(body))
 	if len(b) < 256 && !strings.Contains(b, "<") {
 		return fmt.Sprintf("the site's home page is a placeholder (%q)", b), true
@@ -393,13 +432,15 @@ func maintenanceNotice(body []byte) (string, bool) {
 	return "", false
 }
 
-// sameSite compares hosts ignoring a leading www.
+// sameSite compares hosts, counting a move to or from a subdomain ("tour.")
+// as the same site: the scraper has to follow it.
 func sameSite(requested string, final *url.URL) bool {
 	u, err := url.Parse(requested)
 	if err != nil {
 		return true
 	}
-	return strings.TrimPrefix(u.Hostname(), "www.") == strings.TrimPrefix(final.Hostname(), "www.")
+	from, to := strings.TrimPrefix(u.Hostname(), "www."), strings.TrimPrefix(final.Hostname(), "www.")
+	return from == to || strings.HasSuffix(to, "."+from) || strings.HasSuffix(from, "."+to)
 }
 
 func runOnce(t *testing.T, s scraper.StudioScraper, studioURL string, limit int, tolerateErrors bool) (int, []error) {

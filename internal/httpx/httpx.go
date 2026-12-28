@@ -352,6 +352,10 @@ type Request struct {
 	BackoffSleep func(ctx context.Context, d time.Duration) error // nil uses default (real sleep with ctx)
 }
 
+// ErrBotCheck marks a page a site replaced with its bot check. fss does not
+// solve one: the page counts as never delivered.
+var ErrBotCheck = errors.New("the site answered with its bot check instead of the page")
+
 // StatusError is returned when the server replies with a non-2xx status that
 // we do not retry. The body has already been closed.
 type StatusError struct {

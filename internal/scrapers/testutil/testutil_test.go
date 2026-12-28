@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -702,6 +703,8 @@ func TestSameSiteIgnoresWWW(t *testing.T) {
 	}{
 		{"https://www.example.com/videos", "https://example.com/videos", true},
 		{"https://example.com/a", "https://www.example.com/b", true},
+		{"https://example.com", "https://tour.example.com/", true},
+		{"https://example.com", "https://notexample.com/", false},
 		{"https://example.com", "https://elsewhere.com", false},
 		{"https://vintageflash.com", "https://nhlpcentral.com/", false},
 	}
@@ -828,7 +831,39 @@ func TestSiteIsDownSkipsAParseErrorOnlyForAPlaceholderHome(t *testing.T) {
 	if _, ok := siteIsDown(placeholder.URL+"/sitemap.xml", []error{parse}); !ok {
 		t.Error("a placeholder home page should skip")
 	}
+	if _, ok := placeholderPage([]byte(`<html><img src="https://l.cdn-fileserver.com/bping.php?x=1"></html>`)); !ok {
+		t.Error("a parked domain should skip")
+	}
 	if _, ok := siteIsDown(tour.URL+"/sitemap.xml", []error{parse}); ok {
 		t.Error("a parse error against a real site must stay a failure")
+	}
+}
+
+// A 4xx or a refused page skips when the studio page itself is a bot check;
+// a plain 403 is covered by the maintenance test above.
+func TestSiteIsDownSkipsABotCheck(t *testing.T) {
+	cloudflare := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cf-Mitigated", "challenge")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer cloudflare.Close()
+	if _, ok := siteIsDown(cloudflare.URL+"/list", []error{&httpx.StatusError{StatusCode: http.StatusForbidden}}); !ok {
+		t.Error("a Cloudflare challenge should skip")
+	}
+	if _, ok := siteIsDown("https://x.invalid/", []error{scraper.TransportError("x", httpx.ErrBotCheck)}); !ok {
+		t.Error("a bot check the scraper reports should skip")
+	}
+}
+
+func TestSiteSideErrorCountsAnInvalidCertificate(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	defer srv.Close()
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	_, err := http.Get(srv.URL) //nolint:bodyclose // the handshake fails
+	if err == nil {
+		t.Fatal("the test certificate was trusted")
+	}
+	if _, ok := siteSideError(err); !ok {
+		t.Errorf("siteSideError(%v) = false, want true", err)
 	}
 }
