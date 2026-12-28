@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Print the Go version fss is built with: go.mod's `toolchain` line if it has
-# one (e.g. "1.27.4"), else its `go` line. The `go` line is only the minimum
+# one (e.g. "1.27.5"), else its `go` line. The `go` line is only the minimum
 # promised to code importing fss.
 #
 # Used by the Docker workflows to keep the Dockerfile's GO_VERSION build-arg

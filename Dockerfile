@@ -5,7 +5,7 @@
 # lint guard keeps this default in sync. It does not select the base image: the
 # FROM lines below are literal tags with digests so Dependabot can bump them,
 # and the builder stage fails if the toolchain it got differs from this.
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 
 # ---- build ----
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS builder

@@ -174,7 +174,7 @@ docker build \
 
 | Arg | Default | Purpose |
 |-----|---------|---------|
-| `GO_VERSION` | `1.27.4` | The Go the builder image must contain; the build stops if it differs. Mirrors go.mod's `toolchain` line. The images themselves are pinned by digest in the `FROM` lines, which Dependabot bumps. |
+| `GO_VERSION` | `1.27.5` | The Go the builder image must contain; the build stops if it differs. Mirrors go.mod's `toolchain` line. The images themselves are pinned by digest in the `FROM` lines, which Dependabot bumps. |
 | `VERSION` | `dev` | Embedded in `fss version` output. CI sets this to the git tag. |
 | `COMMIT` | `none` | Embedded in `fss version` output. CI sets this to the short SHA. |
 | `DATE` | `unknown` | Embedded in `fss version` output. CI sets this to the build timestamp. |
