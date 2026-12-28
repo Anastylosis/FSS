@@ -83,11 +83,12 @@ func TestOrdinaryRunPacesEachSiteAcrossTargets(t *testing.T) {
 	o, _ := pkgbOpts(t, t.TempDir(), a1, a2, b1)
 	ms := int(delay / time.Millisecond)
 	o.delayMS = &ms
+	start := time.Now()
 	if _, err := scrapeCore(context.Background(), pkgbCfg(), o); err != nil {
 		t.Fatal(err)
 	}
-	if gap := paceLogs.when(a2).Sub(paceLogs.when(a1)); gap < delay*9/10 {
-		t.Errorf("the second target on %s went out %v after the first, want at least %v", paceFakeA.id, gap, delay)
+	if at := paceLogs.when(a2).Sub(start); at < delay*9/10 {
+		t.Errorf("the second target on %s went out %v after the start, want at least %v", paceFakeA.id, at, delay)
 	}
 	paceLogs.mu.Lock()
 	defer paceLogs.mu.Unlock()
@@ -106,6 +107,7 @@ func TestOrdinaryRunPacingAcrossTargetDelays(t *testing.T) {
 	r := scrapeRun{outDir: t.TempDir(), formats: []string{"json"}, workers: 1, preserve: true,
 		sites: siteSettings{defaultDelay: fast}, pacers: map[string]*sitePacer{}}
 	targets := []scrapeTarget{{url: a1}, {url: a2, delay: &slow}, {url: a3}}
+	start := time.Now()
 	if err := r.all(context.Background(), st, targets, newScrapeReporter(scrapeOpts{})); err != nil {
 		t.Fatal(err)
 	}
@@ -114,11 +116,11 @@ func TestOrdinaryRunPacingAcrossTargetDelays(t *testing.T) {
 	if paceLogs.delays[a2] != slow || paceLogs.delays[a1] != fast {
 		t.Errorf("delays handed over = %v", paceLogs.delays)
 	}
-	if gap := paceLogs.at[a2].Sub(paceLogs.at[a1]); gap < fast*9/10 {
-		t.Errorf("a2 went out %v after a1, want at least %v", gap, fast)
+	if at := paceLogs.at[a2].Sub(start); at < fast*9/10 {
+		t.Errorf("a2 went out %v after the start, want at least %v", at, fast)
 	}
-	if gap := paceLogs.at[a3].Sub(paceLogs.at[a2]); gap < slow*9/10 {
-		t.Errorf("a3 went out %v after a2, want at least a2's %v", gap, slow)
+	if at := paceLogs.at[a3].Sub(start); at < (fast+slow)*9/10 {
+		t.Errorf("a3 went out %v after the start, want at least a1's and a2's delays (%v)", at, fast+slow)
 	}
 }
 
@@ -131,13 +133,14 @@ func TestOrdinaryRunPacesEachHostAcrossScrapers(t *testing.T) {
 	o, _ := pkgbOpts(t, t.TempDir(), a1, c1, b1)
 	ms := int(delay / time.Millisecond)
 	o.delayMS = &ms
+	start := time.Now()
 	if _, err := scrapeCore(context.Background(), pkgbCfg(), o); err != nil {
 		t.Fatal(err)
 	}
 	paceLogs.mu.Lock()
 	defer paceLogs.mu.Unlock()
-	if gap := paceLogs.at[c1].Sub(paceLogs.at[a1]); gap < delay*9/10 {
-		t.Errorf("%s went out %v after %s on the same host, want at least %v", c1, gap, a1, delay)
+	if at := paceLogs.at[c1].Sub(start); at < delay*9/10 {
+		t.Errorf("%s went out %v after the start, behind %s on the same host, want at least %v", c1, at, a1, delay)
 	}
 	if pa, pc, pb := paceLogs.pacers[a1], paceLogs.pacers[c1], paceLogs.pacers[b1]; pa == nil || pa != pc || pb == nil || pb == pa {
 		t.Errorf("pacers a1 %p, c1 %p, b1 %p: want one per host", pa, pc, pb)

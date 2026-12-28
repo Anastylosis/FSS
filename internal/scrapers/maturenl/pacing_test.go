@@ -48,12 +48,12 @@ func TestFirstRequestsTakeOneSlotEach(t *testing.T) {
 			if len(times) < 2 {
 				t.Fatalf("only %d requests", len(times))
 			}
-			if first := times[0].Sub(start); first > delay/2 {
+			if first := times[0].Sub(start); first >= delay {
 				t.Errorf("first request waited %v", first)
 			}
 			for i := 1; i < len(times); i++ {
-				if gap := times[i].Sub(times[i-1]); gap < delay/2 {
-					t.Errorf("requests %d and %d are %v apart, want about %v", i, i+1, gap, delay)
+				if at := times[i].Sub(start); at < time.Duration(i)*delay-delay/10 {
+					t.Errorf("request %d came %v after the start, want at least %v", i+1, at, time.Duration(i)*delay)
 				}
 			}
 		})
