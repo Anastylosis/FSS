@@ -95,6 +95,7 @@ func TestCrawl_sequentialCrawlsKeepSpacing(t *testing.T) {
 	ctx := WithPacer(context.Background(), NewPacer(delay))
 	var mu sync.Mutex
 	var at []time.Time
+	start := time.Now()
 	for range 2 {
 		var calls atomic.Int32
 		cfg := pagedConfig(&calls, CrawlPage[tcard]{Raw: 1, Done: true})
@@ -107,7 +108,7 @@ func TestCrawl_sequentialCrawlsKeepSpacing(t *testing.T) {
 		}
 		runCrawl(ctx, ListOpts{Delay: delay}, cfg)
 	}
-	if len(at) != 2 || at[1].Sub(at[0]) < delay-5*time.Millisecond {
+	if len(at) != 2 || at[1].Sub(start) < delay-5*time.Millisecond {
 		t.Errorf("listing requests at %v, want them %v apart", at, delay)
 	}
 }

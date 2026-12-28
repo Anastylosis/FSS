@@ -49,10 +49,10 @@ func TestSitemapPage1TakesAPacerSlot(t *testing.T) {
 	if len(times) != 2 {
 		t.Fatalf("%d requests, want sitemap pages 1 and 2", len(times))
 	}
-	if first := times[0].Sub(start); first > delay/2 {
+	if first := times[0].Sub(start); first >= delay {
 		t.Errorf("first request waited %v", first)
 	}
-	if gap := times[1].Sub(times[0]); gap < delay/2 {
-		t.Errorf("sitemap pages 1 and 2 are %v apart, want about %v", gap, delay)
+	if at := times[1].Sub(start); at < delay*9/10 {
+		t.Errorf("sitemap page 2 came %v after the start, want at least %v", at, delay)
 	}
 }

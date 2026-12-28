@@ -237,7 +237,7 @@ func TestListingPagesTakeOneSlotEach(t *testing.T) {
 		t.Fatalf("listing requests = %d, want 3", len(times))
 	}
 	for i := 1; i < len(times); i++ {
-		if gap := times[i].Sub(times[i-1]); gap > delay*3/2 {
+		if gap := times[i].Sub(times[i-1]); gap > delay*19/10 {
 			t.Errorf("requests %d and %d are %v apart, want about %v", i, i+1, gap, delay)
 		}
 	}

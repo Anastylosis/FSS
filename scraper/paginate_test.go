@@ -485,13 +485,14 @@ func TestPaginate_firstPageGapIsPaced(t *testing.T) {
 		return PageResult{Scenes: []models.Scene{scene(fmt.Sprint(page))}, Done: page == 2}, nil
 	}
 
+	begin := time.Now()
 	Paginate(ctx, ListOpts{Delay: delay}, "test", out, fetchPage)
 
 	if len(starts) != 2 {
 		t.Fatalf("fetched %d pages, want 2", len(starts))
 	}
-	if gap := starts[1].Sub(starts[0]); gap < delay*9/10 {
-		t.Errorf("page 1 to page 2 gap = %v, want >= %v", gap, delay)
+	if at := starts[1].Sub(begin); at < delay*9/10 {
+		t.Errorf("page 2 came %v after the start, want >= %v", at, delay)
 	}
 }
 

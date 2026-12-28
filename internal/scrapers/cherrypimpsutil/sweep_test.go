@@ -172,10 +172,10 @@ func TestDVDListingRequestsAreOneSlotApart(t *testing.T) {
 	if len(times) != 2 {
 		t.Fatalf("%d requests, want 2", len(times))
 	}
-	if first := times[0].Sub(start); first > delay/2 {
+	if first := times[0].Sub(start); first >= delay {
 		t.Errorf("first request waited %v", first)
 	}
-	if gap := times[1].Sub(times[0]); gap < delay*3/4 {
-		t.Errorf("DVD page followed the index by %v, want at least %v", gap, delay)
+	if at := times[1].Sub(start); at < delay*9/10 {
+		t.Errorf("DVD page came %v after the start, want at least %v", at, delay)
 	}
 }

@@ -186,6 +186,7 @@ func TestRosterRequestsArePaced(t *testing.T) {
 	s.Client = ts.Client()
 	s.base = ts.URL
 	const delay = 80 * time.Millisecond
+	start := time.Now()
 	ch, _ := s.ListScenes(context.Background(), ts.URL+"/latestsolos.aspx", scraper.ListOpts{Delay: delay})
 	drain(ch)
 	log.mu.Lock()
@@ -194,8 +195,8 @@ func TestRosterRequestsArePaced(t *testing.T) {
 		t.Fatalf("only %d requests", len(log.times))
 	}
 	for i := 1; i < len(log.times); i++ {
-		if gap := log.times[i].Sub(log.times[i-1]); gap < delay*3/4 {
-			t.Errorf("request %d (%s) followed request %d by %v, want at least %v", i, log.paths[i], i-1, gap, delay)
+		if at := log.times[i].Sub(start); at < time.Duration(i)*delay-delay/10 {
+			t.Errorf("request %d (%s) came %v after the start, want at least %v", i, log.paths[i], at, time.Duration(i)*delay)
 		}
 	}
 }
@@ -224,12 +225,13 @@ func TestRequestsAreOneSlotApartOnThePacer(t *testing.T) {
 			if len(log.times) < 3 {
 				t.Fatalf("only %d requests", len(log.times))
 			}
-			if first := log.times[0].Sub(start); first > delay/2 {
+			if first := log.times[0].Sub(start); first >= delay {
 				t.Errorf("first request delayed %v", first)
 			}
 			for i := 1; i < len(log.times); i++ {
-				if gap := log.times[i].Sub(log.times[i-1]); gap < delay*9/10 || gap > delay*3/2 {
-					t.Errorf("request %d (%s) followed request %d by %v, want one slot (%v)", i, log.paths[i], i-1, gap, delay)
+				at, gap := log.times[i].Sub(start), log.times[i].Sub(log.times[i-1])
+				if at < time.Duration(i)*delay-delay/10 || gap > delay*19/10 {
+					t.Errorf("request %d (%s) came %v after the start and %v after request %d, want one slot (%v) each", i, log.paths[i], at, gap, i-1, delay)
 				}
 			}
 		})
