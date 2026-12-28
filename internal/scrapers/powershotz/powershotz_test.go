@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -436,5 +437,66 @@ func TestEveryRequestTakesOnePacerSlot(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A full run looks up hundreds of models, so the first clips must not wait for
+// them: they are sent before the first per-model lookup is answered.
+func TestLargeCatalogueSendsTheFirstBatchBeforeTheModels(t *testing.T) {
+	const clips = clipBatch + 5
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		enc := json.NewEncoder(w)
+		switch {
+		case body["st"] == "clip":
+			for i := range clips {
+				_ = enc.Encode(map[string]string{"id": strconv.Itoa(100 + i), "title": "Clip " + strconv.Itoa(i)})
+			}
+		case body["st"] == "photos":
+			_ = enc.Encode(map[string]string{"id": "1", "title": "Ally"})
+		case body["p"] == "Ally":
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+			rows := []star{}
+			for i := range clips {
+				rows = append(rows, star{ModelName: "Ally", VidID: strconv.Itoa(100 + i)})
+			}
+			_ = enc.Encode(rows)
+		default:
+			_ = enc.Encode([]star{{ModelName: "Ally", VidID: body["p"]}})
+		}
+	}))
+	defer srv.Close()
+	s := New()
+	s.client, s.siteBase, s.dataBase = srv.Client(), srv.URL, srv.URL
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ch, err := s.ListScenes(ctx, "https://powershotz.com/", scraper.ListOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for r := range ch {
+		if r.Kind == scraper.KindError {
+			t.Fatal(r.Err)
+		}
+		if r.Kind != scraper.KindScene {
+			continue
+		}
+		seen[r.Scene.ID] = true
+		if !slices.Equal(r.Scene.Performers, []string{"Ally"}) {
+			t.Errorf("%s: performers = %v", r.Scene.ID, r.Scene.Performers)
+		}
+		if len(seen) == clipBatch {
+			close(release)
+		}
+	}
+	if len(seen) != clips {
+		t.Errorf("got %d clips, want %d", len(seen), clips)
 	}
 }

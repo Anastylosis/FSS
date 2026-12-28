@@ -26,6 +26,11 @@ const (
 	defaultSite    = "https://powershotz.com"
 	defaultData    = "https://data.powershotz.com"
 	defaultWorkers = 2
+	// clipBatch is how many clips are looked up one by one before they are sent.
+	clipBatch = 10
+	// RecommendedDelay is the rate the data host sustains: it takes a burst of
+	// about 50 requests, then answers 429 above one a second.
+	RecommendedDelay = time.Second
 )
 
 type Scraper struct {
@@ -91,6 +96,7 @@ type star struct {
 var catalogPaths = map[string]bool{"": true, "videos": true}
 
 func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOpts, out chan<- scraper.SceneResult) {
+	scraper.WarnDelayBelow(siteID, opts.Delay, RecommendedDelay)
 	model, err := modelFromURL(studioURL)
 	if err != nil {
 		send(ctx, out, scraper.Error(err))
@@ -127,14 +133,7 @@ func (s *Scraper) run(ctx context.Context, studioURL string, opts scraper.ListOp
 	}
 	skipped := len(clips) - len(fresh)
 
-	var stars lookup
-	if len(fresh) > 0 {
-		stars = s.performers(ctx, fresh, opts)
-		if ctx.Err() != nil {
-			return
-		}
-	}
-	if !s.sendClips(ctx, out, studioURL, fresh, stars) {
+	if len(fresh) > 0 && !s.sendFresh(ctx, out, studioURL, fresh, opts) {
 		return
 	}
 	if skipped > 0 {
@@ -195,11 +194,7 @@ func (s *Scraper) runModel(ctx context.Context, studioURL, model string, clips [
 		return
 	}
 	// Per-clip lookups, so co-stars are credited too.
-	stars := s.performersByClip(ctx, mine, opts)
-	if ctx.Err() != nil {
-		return
-	}
-	if !s.sendClips(ctx, out, studioURL, mine, stars) {
+	if !s.sendByClip(ctx, out, studioURL, mine, opts) {
 		return
 	}
 	if skipped > 0 {
@@ -252,11 +247,12 @@ type lookup struct {
 
 func (l lookup) errFor(id string) error { return l.failed[id] }
 
-// performers maps clip ID to performer names for the given clips. The stars
-// endpoint answers per clip or per model; whichever needs fewer requests wins.
-func (s *Scraper) performers(ctx context.Context, clips []product, opts scraper.ListOpts) lookup {
+// sendFresh looks up the performers of the given clips and sends them. The
+// stars endpoint answers per clip or per model; whichever needs fewer requests
+// wins. It reports false when the context ended.
+func (s *Scraper) sendFresh(ctx context.Context, out chan<- scraper.SceneResult, studioURL string, clips []product, opts scraper.ListOpts) bool {
 	if !scraper.Pace(ctx, opts.Delay) {
-		return lookup{}
+		return false
 	}
 	sets, err := s.fetchStream(ctx, "photos", true)
 	// Optional: model-list shortcut; the per-clip lookup runs and marks failures.
@@ -264,49 +260,88 @@ func (s *Scraper) performers(ctx context.Context, clips []product, opts scraper.
 		// Without the model list a per-clip lookup still tells each clip's
 		// cast, and marks only the clips whose own lookup fails.
 		scraper.Debugf(1, "%s: model list failed (%v), looking stars up per clip", siteID, err)
-		return s.performersByClip(ctx, clips, opts)
+		return s.sendByClip(ctx, out, studioURL, clips, opts)
 	}
 	if len(clips) <= len(sets) {
-		return s.performersByClip(ctx, clips, opts)
+		return s.sendByClip(ctx, out, studioURL, clips, opts)
 	}
+	// A cast is complete only once every model has answered, which takes
+	// minutes. The first batch goes per clip so the run does not start silent.
+	if len(clips) > len(sets)+clipBatch {
+		if !s.sendByClip(ctx, out, studioURL, clips[:clipBatch], opts) {
+			return false
+		}
+		clips = clips[clipBatch:]
+	}
+	names, err := s.performersByModel(ctx, sets, opts)
+	if ctx.Err() != nil {
+		return false
+	}
+	if err != nil {
+		// A failed model could have starred in any clip, so no clip can be
+		// told apart: ask per clip instead, which marks exactly the clips
+		// whose own lookup fails.
+		scraper.Debugf(1, "%s: %v; looking stars up per clip", siteID, err)
+		return s.sendByClip(ctx, out, studioURL, clips, opts)
+	}
+	return s.sendClips(ctx, out, studioURL, clips, lookup{names: names})
+}
+
+// sendByClip looks clips up one by one and sends them a batch at a time.
+func (s *Scraper) sendByClip(ctx context.Context, out chan<- scraper.SceneResult, studioURL string, clips []product, opts scraper.ListOpts) bool {
+	scraper.Debugf(1, "%s: fetching stars for %d clips with %d workers", siteID, len(clips), scraper.WorkerCount(opts, defaultWorkers))
+	for batch := range slices.Chunk(clips, clipBatch) {
+		stars := s.performersByClip(ctx, batch, opts)
+		if ctx.Err() != nil || !s.sendClips(ctx, out, studioURL, batch, stars) {
+			return false
+		}
+	}
+	return true
+}
+
+// performersByModel maps clip ID to performer names by asking for each model's
+// clips. Models that failed are asked once more before it gives up.
+func (s *Scraper) performersByModel(ctx context.Context, sets []product, opts scraper.ListOpts) (map[string][]string, error) {
 	scraper.Debugf(1, "%s: fetching stars for %d models with %d workers", siteID, len(sets), scraper.WorkerCount(opts, defaultWorkers))
 	byClip := map[string][]string{}
-	var mu sync.Mutex
-	var first error
-	s.pool(ctx, len(sets), opts, func(i int) {
-		m := sets[i]
-		rows, err := s.fetchStars(ctx, m.ID, m.Title)
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			if first == nil {
-				first = fmt.Errorf("stars for model %q: %w", m.Title, err)
+	var err error
+	for range 2 {
+		var failed []product
+		var mu sync.Mutex
+		s.pool(ctx, len(sets), opts, func(i int) {
+			m := sets[i]
+			rows, ferr := s.fetchStars(ctx, m.ID, m.Title)
+			mu.Lock()
+			defer mu.Unlock()
+			if ferr != nil {
+				failed = append(failed, m)
+				err = fmt.Errorf("stars for model %q: %w", m.Title, ferr)
+				return
 			}
-			return
-		}
-		for _, r := range rows {
-			if r.ModelName == m.Title {
-				byClip[r.VidID] = append(byClip[r.VidID], r.ModelName)
+			for _, r := range rows {
+				if r.ModelName == m.Title {
+					byClip[r.VidID] = append(byClip[r.VidID], r.ModelName)
+				}
 			}
+		})
+		if len(failed) == 0 {
+			err = nil
+			break
 		}
-	})
+		sets = failed
+	}
+	if err != nil {
+		return nil, err
+	}
 	for id, names := range byClip {
 		// Workers finish in any order; the site lists stars alphabetically.
 		slices.Sort(names)
 		byClip[id] = normalizePerformers(names)
 	}
-	if first != nil {
-		// A failed model could have starred in any clip, so no clip can be
-		// told apart: ask per clip instead, which marks exactly the clips
-		// whose own lookup fails.
-		scraper.Debugf(1, "%s: %v; looking stars up per clip", siteID, first)
-		return s.performersByClip(ctx, clips, opts)
-	}
-	return lookup{names: byClip}
+	return byClip, nil
 }
 
 func (s *Scraper) performersByClip(ctx context.Context, clips []product, opts scraper.ListOpts) lookup {
-	scraper.Debugf(1, "%s: fetching stars for %d clips with %d workers", siteID, len(clips), scraper.WorkerCount(opts, defaultWorkers))
 	l := lookup{names: map[string][]string{}, failed: map[string]error{}}
 	var mu sync.Mutex
 	s.pool(ctx, len(clips), opts, func(i int) {
