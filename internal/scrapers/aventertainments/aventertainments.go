@@ -6,12 +6,14 @@ package aventertainments
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
@@ -42,10 +44,14 @@ var (
 	anchorRe    = lazyre.New(`(?s)<a [^>]*>(.*?)</a>`)
 	dateRe      = lazyre.New(`(\d{1,2})/(\d{1,2})/(\d{4})`)
 	minRe       = lazyre.New(`(\d+)\s*Min`)
+	headingRe   = lazyre.New(`(?s)<h2>([^<]+)<small`)
 	ldRe        = lazyre.New(`(?s)<script type="application/ld\+json">(.*?)</script>`)
 	stripRe     = lazyre.New(`<[^>]+>`)
 	skipTags    = map[string]bool{"New Release": true, "Pre Release": true, "Editor's Pick": true, "Sample Movie": true, "Uncensored": true}
 )
+
+// errBotCheck means the store sent the request to its "I am not a robot" page.
+var errBotCheck = errors.New("the store asks for a reCAPTCHA (/cart/verifybot) instead of serving the page")
 
 type Scraper struct {
 	Client *http.Client
@@ -117,6 +123,9 @@ func (s *Scraper) run(ctx context.Context, studioURL, studio, cat string, opts s
 	workers := scraper.WorkerCount(opts, defaultWorkers)
 	scraper.Debugf(1, "%s: studio %s (cat %s), %d detail workers", siteID, studio, cat, workers)
 
+	// Once one detail page is refused the rest are too, so none is requested.
+	var refused atomic.Bool
+
 	scraper.Paginate(ctx, opts, siteID, out, func(ctx context.Context, page int) (scraper.PageResult, error) {
 		u := fmt.Sprintf("%s/dvd/studio?lang=1&cat=%s&studio=%s&page=%d", siteBase, cat, studio, page)
 		body, err := s.get(ctx, u)
@@ -124,6 +133,13 @@ func (s *Scraper) run(ctx context.Context, studioURL, studio, cat string, opts s
 			return scraper.PageResult{}, err
 		}
 		cards := parseCards(body)
+		if page == 1 && len(cards) == 0 {
+			return scraper.PageResult{}, scraper.ParseError(u, errors.New("no products in the studio listing"))
+		}
+		studioName := ""
+		if m := headingRe.FindSubmatch(body); m != nil {
+			studioName = clean(string(m[1]))
+		}
 		scenes := make([]models.Scene, len(cards))
 		errs := make([]error, len(cards))
 
@@ -139,26 +155,38 @@ func (s *Scraper) run(ctx context.Context, studioURL, studio, cat string, opts s
 			go func() {
 				defer wg.Done()
 				defer func() { <-sem }()
+				du := fmt.Sprintf("%s/dvd/detail?pro=%s&lang=1&cat=%s", siteBase, c.id, cat)
+				if refused.Load() {
+					scenes[i], errs[i] = toScene(c, "", du, studioURL, now), errBotCheck
+					return
+				}
 				if !scraper.Pace(ctx, opts.Delay) {
 					errs[i] = ctx.Err()
 					return
 				}
-				du := fmt.Sprintf("%s/dvd/detail?pro=%s&lang=1&cat=%s", siteBase, c.id, cat)
 				page, err := s.get(ctx, du)
-				if err != nil {
-					errs[i] = err
-					return
+				if errors.Is(err, errBotCheck) {
+					refused.Store(true)
+				} else if err == nil && !infoRe.Match(page) {
+					err = scraper.ParseError(du, errors.New("no product details on the page"))
 				}
-				scenes[i] = toScene(c, string(page), du, studioURL, now)
+				scenes[i], errs[i] = toScene(c, string(page), du, studioURL, now), err
 			}()
 		}
 		wg.Wait()
-		for _, err := range errs {
+		if ctx.Err() != nil {
+			return scraper.PageResult{}, ctx.Err()
+		}
+		detailErrs := map[string]error{}
+		for i, err := range errs {
 			if err != nil {
-				return scraper.PageResult{}, err
+				detailErrs[cards[i].id] = err
+			}
+			if scenes[i].Studio == "" {
+				scenes[i].Studio = studioName
 			}
 		}
-		return scraper.PageResult{Scenes: scenes, Done: len(cards) == 0}, nil
+		return scraper.PageResult{Scenes: scenes, DetailErrors: detailErrs, Done: len(cards) == 0}, nil
 	})
 }
 
@@ -168,6 +196,9 @@ func (s *Scraper) get(ctx context.Context, u string) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if strings.Contains(strings.ToLower(resp.Request.URL.Path), "/verifybot") {
+		return nil, errBotCheck
+	}
 	return httpx.ReadBody(resp.Body)
 }
 

@@ -2,6 +2,7 @@ package aventertainments
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -174,5 +175,56 @@ func TestKnownRoundTrip(t *testing.T) {
 	}
 	if len(details) != len(first)-1 {
 		t.Errorf("one known: %d detail requests, want %d", len(details), len(first)-1)
+	}
+}
+
+func TestBotCheckKeepsListingScenesAndStopsDetailRequests(t *testing.T) {
+	list := read(t, "studio.html")
+	var details atomic.Int32
+	gateList := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/cart/verifybot":
+			_, _ = w.Write([]byte("<h2>I am not a robot</h2>"))
+		case r.URL.Path == "/dvd/detail" || gateList:
+			details.Add(1)
+			http.Redirect(w, r, "/cart/verifybot?lang=1", http.StatusFound)
+		case r.URL.Query().Get("page") == "1":
+			_, _ = w.Write([]byte(`<h2>CATWALK <small-xs class="font-italic">(590 Matches)</small-xs></h2>`))
+			_, _ = w.Write(list)
+		}
+	}))
+	defer srv.Close()
+	old := siteBase
+	siteBase = srv.URL
+	defer func() { siteBase = old }()
+
+	run := func() (scenes, errs int) {
+		ch, err := New().ListScenes(context.Background(), "https://www.aventertainments.com/29/768/1/studio_products", scraper.ListOpts{Workers: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for r := range ch {
+			switch r.Kind {
+			case scraper.KindScene:
+				scenes++
+				if !r.Scene.DetailMissing || !errors.Is(r.Err, errBotCheck) || r.Scene.Studio != "CATWALK" || r.Scene.Title == "" {
+					t.Errorf("scene = %+v err = %v", r.Scene, r.Err)
+				}
+			case scraper.KindError:
+				errs++
+				if !errors.Is(r.Err, errBotCheck) {
+					t.Errorf("error = %v", r.Err)
+				}
+			}
+		}
+		return scenes, errs
+	}
+	if scenes, errs := run(); scenes != 3 || errs != 0 || details.Load() != 1 {
+		t.Errorf("scenes = %d errs = %d detail requests = %d, want 3, 0 and 1", scenes, errs, details.Load())
+	}
+	gateList = true
+	if scenes, errs := run(); scenes != 0 || errs != 1 {
+		t.Errorf("gated listing: scenes = %d errs = %d", scenes, errs)
 	}
 }
