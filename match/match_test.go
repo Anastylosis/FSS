@@ -731,3 +731,25 @@ func TestLoadJSONDir(t *testing.T) {
 		t.Errorf("got %d scenes, want 2", len(scenes))
 	}
 }
+
+func TestMatchReorderedWordsNeedRuntime(t *testing.T) {
+	unknown := scene("1", "a", "StepSister Needs Only Tea")
+	known := sceneWithDuration("2", "b", "Step-Sister Needs Only Tea", 600)
+	for _, tc := range []struct {
+		name, file string
+		duration   float64
+		scenes     []models.Scene
+		want       MatchConfidence
+	}{
+		{"scene runtime unknown", "Sister Only Needs Tea.mp4", 600, []models.Scene{unknown}, MatchNone},
+		{"file runtime unknown", "Sister Only Needs Tea.mp4", 0, []models.Scene{known}, MatchNone},
+		{"runtime agrees", "Sister Only Needs Tea.mp4", 600, []models.Scene{unknown, known}, MatchSubstring},
+		{"runtime differs", "Sister Only Needs Tea.mp4", 1200, []models.Scene{unknown, known}, MatchNone},
+		{"gap in the words", "Sister Needs Only Green Tea.mp4", 600, []models.Scene{unknown}, MatchNone},
+		{"in order", "Site - Sister Needs Only Tea.mp4", 600, []models.Scene{unknown}, MatchSubstring},
+	} {
+		if r := BuildIndex(tc.scenes).Match(tc.file, tc.duration); r.Confidence != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, r.Confidence, tc.want)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -474,6 +475,15 @@ func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm s
 		// duration.
 	}
 
+	// Checked on the winner only: dropping a reordered title earlier would turn
+	// an ambiguous filename into a confident match for the other title.
+	accept := func(title string, scenes []models.Scene) MatchResult {
+		if !containsPhrase(norm, title) && !durationConfirmed(scenes, fileDurationSec) {
+			return MatchResult{Confidence: MatchNone}
+		}
+		return substringResult(scenes)
+	}
+
 	type candidate struct {
 		title  string
 		scenes []models.Scene
@@ -492,7 +502,7 @@ func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm s
 	}
 
 	if len(candidates) == 1 {
-		return substringResult(candidates[0].scenes)
+		return accept(candidates[0].title, candidates[0].scenes)
 	}
 
 	distinctTitles := map[string]bool{}
@@ -505,7 +515,7 @@ func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm s
 		for _, c := range candidates {
 			allScenes = append(allScenes, c.scenes...)
 		}
-		return substringResult(allScenes)
+		return accept(candidates[0].title, allScenes)
 	}
 
 	// Pick the longest matching title as the most-specific match (more
@@ -533,7 +543,7 @@ func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm s
 			Candidates: len(distinctTitles),
 		}
 	}
-	return substringResult(best.scenes)
+	return accept(best.title, best.scenes)
 }
 
 // substringResult applies the same-title guard of the exact path: scenes that
@@ -625,6 +635,18 @@ func filterByDuration(scenes []models.Scene, fileDuration float64, needKnown boo
 		}
 	}
 	return out
+}
+
+// durationConfirmed reports whether a known runtime backs any of the scenes,
+// which filterByDuration has already checked against the file.
+func durationConfirmed(scenes []models.Scene, fileDuration float64) bool {
+	return fileDuration > 0 && slices.ContainsFunc(scenes, func(s models.Scene) bool { return s.Duration > 0 })
+}
+
+// containsPhrase reports whether title's words appear in s in order and
+// without a gap. Both are normalized.
+func containsPhrase(s, title string) bool {
+	return strings.Contains(" "+s+" ", " "+title+" ")
 }
 
 // countCodepoints returns the number of Unicode codepoints (runes) in s.
