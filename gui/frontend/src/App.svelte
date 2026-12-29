@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Banner, Shell, Spinner, ToastHost, registerShortcuts, type NavItem } from './lib';
-  import { chooseFile, errorText, openExternal, setFssPath, startup, toBridgeError, type Status } from './lib/api';
+  import { Banner, Shell, Spinner, ToastHost, registerShortcuts, toasts, type NavItem } from './lib';
+  import { chooseFile, errorText, installedFss, keepBundledFss, openExternal, setFssPath, startup, toBridgeError, type InstalledFss, type Status } from './lib/api';
   import { checkForUpdatesOnStartup, dismissUpdates, realDriver, type UpdateBanner as UpdateBannerData } from './lib/api/settings';
   import { demoName, loadDemo, type DemoEntry } from './demo/registry';
   import UpdateBanner from './UpdateBanner.svelte';
+  import InstalledFssBanner from './InstalledFssBanner.svelte';
   import FssSetup from './FssSetup.svelte';
   import FirstRun from './FirstRun.svelte';
   import ExportFolderPrompt from './ExportFolderPrompt.svelte';
@@ -41,6 +42,10 @@
   let busy = $state(false);
   let notice = $state('');
   let updateBanner = $state<UpdateBannerData | null>(null);
+  /** A second fss to offer; after the switch, unusedFss is the bundled copy left behind. */
+  let installed = $state<InstalledFss | null>(null);
+  let unusedFss = $state('');
+  let switching = $state(false);
 
   $effect(() => scrape.setCapabilities(fssStatus?.capabilities));
   $effect(() => removal.setCapabilities(fssStatus?.capabilities));
@@ -48,7 +53,7 @@
     scrape.heldBy = gate ? '' : setup.libraryHeld ? LIBRARY_HELD : setup.updatesHeld ? UPDATES_HELD : '';
   });
 
-  const ready = $derived(fssStatus?.state === 'ready' || !!demo);
+  const ready = $derived(fssStatus?.state === 'ready' || (!!demo && !demo.status));
   const gate = $derived(ready ? setup.gate : null);
   // Nothing to navigate to until fss works and first run is through; the sidebar keeps its width.
   const shownNav = $derived((ready && !gate) || showGallery ? nav : []);
@@ -56,7 +61,7 @@
   // A failed call is shown as the "did not start properly" screen, never a stuck spinner.
   function failed(e: unknown): Status {
     return {
-      state: 'fss_failed', found: false, fssPath: '', source: '', configuredPath: '',
+      state: 'fss_failed', os: '', found: false, fssPath: '', source: '', configuredPath: '',
       fss: null, formatSupported: false, minFormatVersion: 0, maxFormatVersion: 0, minFssVersion: '',
       error: toBridgeError(e), needsNewerFss: false, capabilities: { configEdit: false, targetsFrom: false, progress: false, stdinCancel: false, forget: false }
     };
@@ -89,6 +94,58 @@
       notice = errorText(toBridgeError(e));
     } finally {
       busy = false;
+    }
+  }
+
+  async function findAgain() {
+    notice = '';
+    busy = true;
+    try {
+      fssStatus = await setFssPath('');
+    } catch (e) {
+      notice = errorText(toBridgeError(e));
+    } finally {
+      busy = false;
+    }
+  }
+
+  // Asked once per start, only when the bundled fss is in use and another one is installed.
+  let checkedInstalled = false;
+  $effect(() => {
+    if (fssStatus?.state !== 'ready' || fssStatus.source !== 'bundled' || checkedInstalled) return;
+    checkedInstalled = true;
+    void installedFss().then((r) => (installed = r.path ? r : null), () => {});
+  });
+
+  async function useInstalled() {
+    const i = installed;
+    if (!i) return;
+    switching = true;
+    try {
+      if (!demo) {
+        const next = await setFssPath(i.path);
+        if (next.state !== 'ready') {
+          toasts.push('The installed fss did not work, so nothing was changed.', { kind: 'error' });
+          return;
+        }
+        fssStatus = next;
+      }
+      installed = null;
+      unusedFss = i.bundledPath;
+    } catch (e) {
+      toasts.push(errorText(toBridgeError(e)), { kind: 'error' });
+    } finally {
+      switching = false;
+    }
+  }
+
+  async function keepBundled() {
+    installed = null;
+    if (demo) return;
+    try {
+      await keepBundledFss();
+    } catch {
+      // Not saved: the question comes back next start, which is harmless.
     }
   }
 
@@ -163,6 +220,8 @@
         // A hash in the URL (a Scenes page, say) wins over the demo's start screen.
         if (d?.route && !location.hash) router.go(d.route);
         updateBanner = d?.updateBanner ?? null;
+        installed = d?.installed ?? null;
+        fssStatus = d?.status ?? null;
       });
     } else void load();
     return off;
@@ -182,6 +241,11 @@
         <UpdateBanner banner={updateBanner} onnotes={(u) => void openExternal(u)} onupdates={goToUpdates} ondismiss={dismissBanner} />
       </div>
     {/if}
+    {#if (installed || unusedFss) && !gate}
+      <div class="update">
+        <InstalledFssBanner {installed} unused={unusedFss} busy={switching} locked={scrape.active || removal.busy} onuse={useInstalled} onkeep={keepBundled} ondone={() => (unusedFss = '')} />
+      </div>
+    {/if}
     {#if !setup.state && !setup.error}
       <div class="center"><Spinner size={28} label="Opening your library" /></div>
     {:else if gate}
@@ -198,10 +262,10 @@
       {#if route.name === 'library'}<Library />{/if}
       {#if route.name === 'add'}<AddStudio />{/if}
       {#if route.name === 'scenes'}<Scenes studio={route.studio} />{/if}
-      {#if route.name === 'settings'}<Settings />{/if}
+      {#if route.name === 'settings'}{#key fssStatus?.fssPath}<Settings />{/key}{/if}
     {/if}
   {:else if fssStatus}
-    <FssSetup status={fssStatus} {busy} {notice} {updating} onchoose={choose} onretry={retry} onupdate={updateFss} />
+    <FssSetup status={fssStatus} {busy} {notice} {updating} onchoose={choose} onretry={retry} onauto={findAgain} onupdate={updateFss} />
   {/if}
   {#snippet status()}
     {#if galleryModule}

@@ -3,6 +3,7 @@
 // constant-false DEV check and is dropped before chunking.
 import type { Component } from 'svelte';
 import type { Route } from '../lib/router.svelte';
+import type { InstalledFss, Status } from '../lib/api';
 import type { UpdateBanner } from '../lib/api/settings';
 
 export interface DemoEntry {
@@ -14,6 +15,10 @@ export interface DemoEntry {
   Overlay?: Component;
   /** A startup update banner to show instead of asking GitHub. */
   updateBanner?: UpdateBanner | null;
+  /** A second fss to offer. */
+  installed?: InstalledFss | null;
+  /** An fss that is not usable: the demo shows the setup screen for it. */
+  status?: Status;
 }
 
 type Loader = () => Promise<DemoEntry>;
@@ -40,7 +45,7 @@ export function loadDemo(): Promise<DemoEntry | null> {
     b?.install();
     const entry = await load();
     await entry.setup?.();
-    return { ...entry, updateBanner: b?.bannerFor() ?? null };
+    return { ...entry, updateBanner: b?.bannerFor() ?? null, installed: b?.installedFor() ?? null };
   })();
   return loaded;
 }

@@ -14,7 +14,7 @@ const wait = (ms = 450) => new Promise((r) => setTimeout(r, ms));
 
 function status(version: string): Status {
   return {
-    state: 'ready', found: true, fssPath: '/home/ana/.local/bin/fss', source: 'setting',
+    state: 'ready', os: 'linux', found: true, fssPath: '/home/ana/.local/bin/fss', source: 'setting',
     configuredPath: '/home/ana/.local/bin/fss',
     fss: { version, commit: 'a1b2c3d', date: '2026-11-20', channel: 'release', os: 'linux', arch: 'amd64', formatVersion: 1 },
     formatSupported: true, minFormatVersion: 1, maxFormatVersion: 1, minFssVersion: '1.37.0', error: null,
@@ -36,7 +36,7 @@ const present: LibrarySettings = {
 
 export function demoConfig(flags: Set<string>): { driver: SettingsDriver; auto: string[] } {
   let current = 'v1.31.0';
-  let settings: Settings = { version: 1, fssPath: '', checkForUpdates: true, dismissedApp: '', dismissedFss: '', databaseNotNow: false };
+  let settings: Settings = { version: 1, fssPath: '', checkForUpdates: true, dismissedApp: '', dismissedFss: '', databaseNotNow: false, keepBundledFss: false };
   let lib: LibrarySettings = flags.has('dboff')
     ? { ...present, database: { state: 'off', path: '' }, databaseFile: '', databaseExists: false, step: 'choose', output: { state: 'set', values: ['json'] } }
     : present;

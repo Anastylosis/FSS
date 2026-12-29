@@ -52,12 +52,12 @@ Lint with the repository config: `golangci-lint run --config ../.golangci.yml`.
 
 - Dev demos: `npm run dev` (or `wails3 dev`) and open `?demo=<name>`, where a file
   `src/**/<name>.demo.ts` registers the demo (`scrape`, `library`, `add`, `settings`,
-  `firstrun`, `remove`, `exportfolder`, `quit`). Every demo fakes `fss forget`; `&rm=<scenario>` picks its outcome
+  `firstrun`, `nofss`, `remove`, `exportfolder`, `quit`). Every demo fakes `fss forget`; `&rm=<scenario>` picks its outcome
   (see `src/demo/removal.ts`), and the Danger zone is in `?demo=settings&sscroll=danger-zone`. Each demo replaces the backend with fakes; `&banner=app|fss|both` adds the
-  startup update banner. Production builds contain none of them: check `dist/` for the
+  startup update banner, and `&banner=installed` the offer to use an installed fss. Production builds contain none of them: check `dist/` for the
   `FSS_*MARKER*` strings.
 
-- Newer states: `?demo=exportfolder` is the export-folder prompt (`&at=library|add|settings|import`,
+- Newer states: `?demo=nofss&os=linux|darwin|windows` is the "fss not found" screen (`&gone=1`: a chosen copy that was moved); `?demo=exportfolder` is the export-folder prompt (`&at=library|add|settings|import`,
   `&output=none` for a library that writes no files, `&fail=save`); `?demo=quit&run=scrape|removal|undo|import|fss|all`
   is the quit guard; `?demo=library&badlink=1` gives the two newest scenes of a studio addresses that
   must not become links (`javascript:` and `file:`); `&rm=skipped` in `?demo=remove` (or

@@ -9,6 +9,7 @@ import type * as fss from '../../bindings/github.com/Anastylosis/FSS/gui/interna
 export type {
   BridgeError,
   FssInfo,
+  InstalledFss,
   LastRemoval,
   RemoveOutcome,
   RemoveRequest,
@@ -23,6 +24,8 @@ export type * from '../../bindings/github.com/Anastylosis/FSS/gui/internal/fssru
 export type StartupState = 'ready' | 'fss_not_found' | 'fss_too_old' | 'fss_too_new' | 'fss_failed';
 
 export const RELEASES_URL = 'https://github.com/Anastylosis/FSS/releases';
+/** Always an fss release: the app's own releases are never marked Latest. */
+export const FSS_LATEST_URL = 'https://github.com/Anastylosis/FSS/releases/latest';
 
 // Mirrors the kinds in internal/bridge/errors.go.
 export type ErrorKind =
@@ -47,6 +50,9 @@ async function call<T>(p: PromiseLike<T>): Promise<T> {
 
 export const startup = () => call(bridge.Service.Startup());
 export const setFssPath = (path: string) => call(bridge.Service.SetFssPath(path));
+/** An fss installed beside the bundled one in use; an empty path means there is nothing to offer. */
+export const installedFss = () => call(bridge.Service.InstalledFss());
+export const keepBundledFss = () => call(bridge.Service.KeepBundledFss());
 export const getSettings = () => call(bridge.Service.GetSettings());
 export const setCheckForUpdates = (on: boolean) => call(bridge.Service.SetCheckForUpdates(on));
 export const listStudios = (q: fss.StudiosQuery) => call(bridge.Service.ListStudios(q));

@@ -22,6 +22,8 @@ type Settings struct {
 	DismissedFss string `json:"dismissedFss"`
 	// DatabaseNotNow is the "Not now" answer to turning the database on.
 	DatabaseNotNow bool `json:"databaseNotNow"`
+	// KeepBundledFss is the "Keep the app's copy" answer to InstalledFss.
+	KeepBundledFss bool `json:"keepBundledFss"`
 }
 
 func defaultSettings() Settings {

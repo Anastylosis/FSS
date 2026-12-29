@@ -1,9 +1,11 @@
 // Fakes every demo starts from (loaded only by the DEV-only registry): scripted scrapes, a
-// library that is already set up, and an optional startup update banner (&banner=app|fss|both).
+// library that is already set up, and an optional startup update banner (&banner=app|fss|both,
+// or &banner=installed for a second fss).
 import { scrape } from '../lib/scrape.svelte';
 import { theme } from '../lib/theme.svelte';
 import { setup } from '../lib/setup.svelte';
 import type { LibrarySettings } from '../lib/api/setup';
+import type { InstalledFss } from '../lib/api';
 import type { UpdateBanner } from '../lib/api/settings';
 import { DemoDriver } from './driver';
 import { removal } from '../lib/removal.svelte';
@@ -63,9 +65,14 @@ export function install() {
 
 export function bannerFor(): UpdateBanner | null {
   const b = new URLSearchParams(location.search).get('banner');
-  if (!b) return null;
+  if (!b || b === 'installed') return null;
   return {
     app: b === 'fss' ? null : { latest: 'v0.4.0', notesUrl: 'https://github.com/Anastylosis/FSS/releases/tag/gui/v0.4.0' },
     fss: b === 'app' ? null : { current: 'v1.31.0', latest: 'v1.32.0', notesUrl: 'https://github.com/Anastylosis/FSS/releases/tag/v1.32.0' }
   };
+}
+
+export function installedFor(): InstalledFss | null {
+  if (params.get('banner') !== 'installed') return null;
+  return { path: '/usr/bin/fss', version: 'v1.38.0', bundledPath: '/home/ana/Apps/fss-gui/fss', bundledVersion: 'v1.37.0' };
 }

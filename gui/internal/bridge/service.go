@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,6 +55,8 @@ type FssInfo struct {
 // Status is everything the first screen needs.
 type Status struct {
 	State string `json:"state"`
+	// OS is this app's runtime.GOOS, for install instructions.
+	OS string `json:"os"`
 	// Found, FssPath and Source describe where fss was located; Source is
 	// "setting", "bundled" or "path".
 	Found   bool   `json:"found"`
@@ -105,9 +108,11 @@ type Config struct {
 	SettingsPath string
 	NewRunner    func(path string) Runner
 	Locate       Locator
-	EmitEvent    func(ScrapeEvent)
-	EmitFinished func(ScrapeFinished)
-	Logf         func(format string, args ...any)
+	// LocateInstalled finds an fss installed outside the app.
+	LocateInstalled func() (string, error)
+	EmitEvent       func(ScrapeEvent)
+	EmitFinished    func(ScrapeFinished)
+	Logf            func(format string, args ...any)
 	// OpenFile opens a file with its default application; RevealFile shows it
 	// in the file manager. main wires OpenFile to Wails; tests inject both.
 	OpenFile   func(path string) error
@@ -121,6 +126,7 @@ type Service struct {
 	store        settingsStore
 	newRunner    func(string) Runner
 	locate       Locator
+	installed    func() (string, error)
 	emitEvent    func(ScrapeEvent)
 	emitFinished func(ScrapeFinished)
 	logf         func(string, ...any)
@@ -145,7 +151,7 @@ type Service struct {
 
 func New(c Config) *Service {
 	s := &Service{
-		store: settingsStore{path: c.SettingsPath}, newRunner: c.NewRunner, locate: c.Locate,
+		store: settingsStore{path: c.SettingsPath}, newRunner: c.NewRunner, locate: c.Locate, installed: c.LocateInstalled,
 		emitEvent: c.EmitEvent, emitFinished: c.EmitFinished, logf: c.Logf,
 		openFile: c.OpenFile, revealFile: c.RevealFile, quit: c.Quit,
 	}
@@ -163,6 +169,9 @@ func New(c Config) *Service {
 	}
 	if s.locate == nil {
 		s.locate = DefaultLocator(s.logf)
+	}
+	if s.installed == nil {
+		s.installed = fssrunner.LocateInstalled
 	}
 	if s.emitEvent == nil {
 		s.emitEvent = func(ScrapeEvent) {}
@@ -208,7 +217,7 @@ func (s *Service) current() (Runner, error) {
 // probe locates fss at explicit (or by default when empty) and runs the
 // offline handshake. It never writes settings.
 func (s *Service) probe(ctx context.Context, explicit string) Status {
-	st := Status{State: StateFailed, ConfiguredPath: explicit, MinFormatVersion: MinFormatVersion, MaxFormatVersion: MaxFormatVersion, MinFssVersion: MinFssVersion}
+	st := Status{State: StateFailed, OS: runtime.GOOS, ConfiguredPath: explicit, MinFormatVersion: MinFormatVersion, MaxFormatVersion: MaxFormatVersion, MinFssVersion: MinFssVersion}
 	path, source, err := s.locate(explicit)
 	if err != nil {
 		st.State, st.Error = StateNotFound, MapError(err)
