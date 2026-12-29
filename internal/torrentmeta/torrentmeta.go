@@ -5,7 +5,6 @@
 package torrentmeta
 
 import (
-	"net/url"
 	"strings"
 	"time"
 
@@ -49,6 +48,7 @@ func FromTorrent(m torrent.Meta, created time.Time, known *names.Matcher) Fields
 	}
 	f.DurationSec, f.DurationExact = findDuration(text)
 	f.Tags = tags.output(f, r.group)
+	guard(&f)
 	return f
 }
 
@@ -100,21 +100,10 @@ func FromFileName(name string, hints []string, known *names.Matcher) (Fields, bo
 		Possible:   r.possible,
 		Ambiguous:  r.ambiguous,
 	}
+	guard(&f)
 	ok := countWords(f.Title) >= 2 && (f.Studio != "" || len(f.Performers) > 0 || !f.Date.IsZero())
 	for _, name := range append(f.Possible, f.Performers...) {
 		ok = ok && key(name) != key(f.Title) // a name is no title
 	}
 	return f, ok
-}
-
-func coverURL(s string) string {
-	s = strings.TrimSpace(s)
-	u, err := url.Parse(s)
-	if err != nil || u.Hostname() == "" || u.User != nil || len(s) > 2048 {
-		return ""
-	}
-	if scheme := strings.ToLower(u.Scheme); scheme != "http" && scheme != "https" {
-		return ""
-	}
-	return u.String()
 }

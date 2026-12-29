@@ -130,8 +130,8 @@ func torrentsFixture(t *testing.T, cover string) (videos, torrents string) {
 		"[Quillfeather] Hester Prynne, Pearl Prynne - Walk in the Forest (2024-04-05)", "", "hester.prynne", "red.hair")}, torrentVideo{"first name.mp4", videoBody(2)})
 
 	pack := bdict{"metadata": torrentMeta("PACKTITLE everything", "https://img.test/packcover.jpg", "hester.prynne", "packtag")}
-	put(3, "[Quillfeather] Hester Prynne - A Letter Home (2023-01-09).mp4", pack,
-		torrentVideo{"[Quillfeather] Hester Prynne - A Letter Home (2023-01-09).mp4", videoBody(3)}, torrentVideo{"0042.mp4", videoBody(4)})
+	put(3, "[Quill And Feather] Hester Prynne - A Letter Home (2023-01-09).mp4", pack,
+		torrentVideo{"[Quill And Feather] Hester Prynne - A Letter Home (2023-01-09).mp4", videoBody(3)}, torrentVideo{"0042.mp4", videoBody(4)})
 	put(4, "0042.mp4", nil)
 
 	double := []torrentVideo{{"double.mp4", videoBody(5)}}
@@ -185,7 +185,7 @@ func TestGoldenIdentifyTorrents(t *testing.T) {
 				}
 				checkGolden(t, "identify."+tc.name+".report.golden", normalizeOut(readText(t, videos, "fss-report.txt"), videos))
 				checkGolden(t, "identify."+tc.name+".exact.nfo.golden", readText(t, videos, "exact.nfo"))
-				checkGolden(t, "identify."+tc.name+".pack.nfo.golden", readText(t, videos, "[Quillfeather] Hester Prynne - A Letter Home (2023-01-09).nfo"))
+				checkGolden(t, "identify."+tc.name+".pack.nfo.golden", readText(t, videos, "[Quill And Feather] Hester Prynne - A Letter Home (2023-01-09).nfo"))
 				got, _ := filepath.Glob(filepath.Join(videos, "*.nfo"))
 				if len(got) != 4 || readText(t, videos, "described.nfo") != "mine" {
 					t.Errorf("nfo files = %v", got)

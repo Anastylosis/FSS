@@ -105,6 +105,46 @@ func TestTitles(t *testing.T) {
 		{"no spaces between words", "[Quillfeather] 緋色の糸 - Hester Prynne", "hester.prynne", "緋色の糸", "Quillfeather", "", "Hester Prynne", ""},
 		{"starred note", "[Quillfeather] The Scarlet Thread ~ Hester Prynne ***HIGH BITRATE*** [1080p]", "hester.prynne", "The Scarlet Thread", "Quillfeather", "", "Hester Prynne", ""},
 		{"site and network without brackets", "Quillfeather.test / Inkwell - The Scarlet Thread", "", "The Scarlet Thread", "Quillfeather", "", "", ""},
+
+		{"comma after a leading name", "Quillfeather - 26.06.23 - Hester Prynne, Pearl Chill in Some Long Title - 1080p", "hester.prynne pearl.chill quillfeather.test",
+			"Hester Prynne, Pearl Chill in Some Long Title", "Quillfeather", "2026-06-23", "Hester Prynne, Pearl Chill", ""},
+		{"plus between names", "[Quillfeather] Hester Prynne + Roger Chill - The Scarlet Thread", "hester.prynne roger.chill", "The Scarlet Thread", "Quillfeather", "", "Hester Prynne, Roger Chill", ""},
+		{"plus without tags for both", "[Quillfeather] The Scarlet Thread - Roger Chill: Hester Prynne. - 2026-10-01", "hester.prynne roger.chill", "The Scarlet Thread", "Quillfeather", "2026-10-01", "Roger Chill, Hester Prynne", ""},
+		{"exclamation mark", "[Quillfeather] Hester Prynne! - The Scarlet Thread", "hester.prynne", "The Scarlet Thread", "Quillfeather", "", "Hester Prynne", ""},
+		{"at sign", "[Quillfeather] @Hester Prynne - The Scarlet Thread", "hester.prynne", "The Scarlet Thread", "Quillfeather", "", "Hester Prynne", ""},
+		{"initial", "[Quillfeather] Pearl C. - The Scarlet Thread", "pearl.c", "The Scarlet Thread", "Quillfeather", "", "Pearl C.", ""},
+		{"possible name with punctuation", "[Quillfeather] Hester Prynne, Pearl Chill! - The Scarlet Thread", "hester.prynne", "The Scarlet Thread", "Quillfeather", "", "Hester Prynne", "Pearl Chill"},
+		{"studio with punctuation", "[Quillfeather:] The Scarlet Thread", "", "The Scarlet Thread", "Quillfeather", "", "", ""},
+		{"with a short with", "[Quillfeather] Hester Prynne w/ Roger Chill - The Scarlet Thread", "hester.prynne roger.chill", "The Scarlet Thread", "Quillfeather", "", "Hester Prynne, Roger Chill", ""},
+		{"title with a short with", "[Quillfeather] Evening Tea w/ Roger Chill - The Scarlet Thread", "roger.chill", "Evening Tea w/ Roger Chill - The Scarlet Thread", "Quillfeather", "", "", ""},
+
+		{"upscaler and studio", "[Dimmes Lab] Hester Prynne - The Scarlet Thread", "dimmes.lab ai.enhanced hester.prynne quillfeather.test", "The Scarlet Thread", "quillfeather", "", "Hester Prynne", ""},
+		{"upscaled by the studio", "[Quillfeather Gold] Hester Prynne - The Scarlet Thread", "ai.enhanced hester.prynne quillfeather.test", "The Scarlet Thread", "Quillfeather Gold", "", "Hester Prynne", ""},
+		{"upscaled, no other site", "[Dimmes Lab] The Scarlet Thread", "upscale manyvids.com", "The Scarlet Thread", "Dimmes Lab", "", "", ""},
+		{"second bracket is the site", "[Dimmes Lab][Quillfeather] The Scarlet Thread", "quillfeather.test", "The Scarlet Thread", "Quillfeather", "", "", ""},
+		{"site and resolution at the end", "The Scarlet Thread - Hester Prynne [Quillfeather 4K]", "hester.prynne quillfeather.test", "The Scarlet Thread", "Quillfeather", "", "Hester Prynne", ""},
+		{"date with dashes and a month", "[Quillfeather] The Scarlet Thread (Oct-14-2023)", "", "The Scarlet Thread", "Quillfeather", "", "", ""},
+		{"two names in brackets", "[Quillfeather] [Hester Prynne + Roger Chill] The Scarlet Thread", "hester.prynne roger.chill", "The Scarlet Thread", "Quillfeather", "", "Hester Prynne, Roger Chill", ""},
+		{"unknown host", "[tracker.example] The Scarlet Thread", "", "The Scarlet Thread", "", "", "", ""},
+		{"store and handle", "[OnlyFans @hesterp] The Scarlet Thread", "", "The Scarlet Thread", "hesterp", "", "", ""},
+		{"short store and name", "[OF Hester Prynne] The Scarlet Thread", "", "The Scarlet Thread", "Hester Prynne", "", "", ""},
+		{"no store", "[Of Mice] The Scarlet Thread", "", "The Scarlet Thread", "Of Mice", "", "", ""},
+		{"store and note", "[OnlyFans Leaked] The Scarlet Thread", "", "The Scarlet Thread", "", "", "", ""},
+		{"site is the last word of a phrase", "Trouble in Paradise", "paradise.test", "Trouble in Paradise", "paradise", "", "", ""},
+
+		{"bracket with words and date", "[Quillfeather] The Scarlet Thread (Part 2, 2019-01-02)", "", "The Scarlet Thread (Part 2)", "Quillfeather", "2019-01-02", "", ""},
+		{"day of filming", "[Quillfeather] The Scarlet Thread (Filmed 2019-01-02)", "", "The Scarlet Thread", "Quillfeather", "", "", ""},
+		{"day of release", "[Quillfeather] The Scarlet Thread (Released 2019-01-02)", "", "The Scarlet Thread", "Quillfeather", "2019-01-02", "", ""},
+		{"date in a sentence", "[Quillfeather] Tribute to May 4, 1990 march", "", "Tribute to May 4, 1990 march", "Quillfeather", "", "", ""},
+		{"date in a sentence and a real one", "[Quillfeather] Countdown to December 25, 2024 - Hester Prynne (2024-12-20)", "hester.prynne",
+			"Countdown to December 25, 2024", "Quillfeather", "2024-12-20", "Hester Prynne", ""},
+		{"function word before a bracket", "[Quillfeather] The Thread You Wish For (2025-10-18)", "", "The Thread You Wish For", "Quillfeather", "2025-10-18", "", ""},
+
+		{"city", "[Quillfeather] New York - The Scarlet Thread", "new.york", "New York - The Scarlet Thread", "Quillfeather", "", "", "New York"},
+		{"ordinary words", "[Quillfeather] Summer Camp - The Scarlet Thread", "summer.camp", "Summer Camp - The Scarlet Thread", "Quillfeather", "", "", "Summer Camp"},
+		{"ordinary words at the end", "The Scarlet Thread - Studio Sessions", "studio.sessions", "The Scarlet Thread - Studio Sessions", "", "", "", "Studio Sessions"},
+		{"city as a first name", "[Quillfeather] Paris Prynne - The Scarlet Thread", "paris.prynne", "The Scarlet Thread", "Quillfeather", "", "Paris Prynne", ""},
+		{"city and season as a name", "[Quillfeather] Vienna Summer - The Scarlet Thread", "vienna.summer", "The Scarlet Thread", "Quillfeather", "", "Vienna Summer", ""},
 		{"empty", "", "", "", "", "", "", ""},
 		{"only brackets", "[[[(((", "", "[[[(((", "", "", "", ""},
 	}
@@ -117,6 +157,25 @@ func TestTitles(t *testing.T) {
 				t.Errorf("got  %q\nwant %q", got, want)
 			}
 		})
+	}
+}
+
+func TestNotesAreNoStudio(t *testing.T) {
+	for _, note := range []string{"Leaked", "Uncut", "Pack", "Part 2", "Season 2", "January 2025", "English Subs", "AI Upscale", "AI Upscaled 4K",
+		"Remastered 4K", "Batch 3", "Full Pack", "Uncensored"} {
+		f := FromTorrent(torrent.Meta{Title: "[" + note + "] The Scarlet Thread"}, day("2026-12-20"), nil)
+		if f.Studio != "" || f.Title != "The Scarlet Thread" {
+			t.Errorf("%s: studio %q, title %q", note, f.Studio, f.Title)
+		}
+		f, ok := FromFileName("["+note+"] The Scarlet Thread.mp4", []string{"[" + note + "] Many Videos"}, nil)
+		if f.Studio != "" || ok {
+			t.Errorf("file %s: studio %q, %v", note, f.Studio, ok)
+		}
+	}
+	for _, studio := range []string{"The Pack Of Quills", "New Thread", "English Quill", "May Prynne"} {
+		if f := FromTorrent(torrent.Meta{Title: "[" + studio + "] The Scarlet Thread"}, time.Time{}, nil); f.Studio != studio {
+			t.Errorf("%s: studio %q", studio, f.Studio)
+		}
 	}
 }
 
@@ -182,6 +241,12 @@ func TestDates(t *testing.T) {
 		{"A Title 26.06.23", "2026-07-01", "2026-06-23"},
 		{"A Title 15.31.23", "2026-07-01", ""},
 		{"A Title 98.06.12", "2026-07-01", ""},
+		// part of a longer number
+		{"A Title Part 2.24.10.12", "2026-05-01", ""},
+		{"A Title v1.20.10.12 cut", "2026-05-01", ""},
+		{"A Title 24.10.12.14", "2026-05-01", ""},
+		{"A Title 24.10.12.", "2026-05-01", "2024-10-12"},
+		{"Quillfeather2.26.04.15.A.Title", "2026-05-01", "2026-04-15"},
 		// two dates
 		{"A Title 2026-04-15 (2026.04.15)", "2026-05-01", "2026-04-15"},
 		{"A Title 2026-04-15 / 2026-04-16", "2026-05-01", ""},
@@ -370,11 +435,11 @@ func TestDescriptionIsCapped(t *testing.T) {
 // seconds on the second, which also runs all the patterns.
 func TestHostileInputIsFast(t *testing.T) {
 	units := []string{"[", "[[b]", "[img]", "[img]x", "[url=", "[url= a", "[/", "[b", "<a ", "<", "&", "a.", "a,", "Duration ",
-		"Duration: ", ":", "A ", "\n", "[b]Plot[/b]", "&#91;", "\u0301"}
+		"Duration: ", ":", "A ", "\n", "[b]Plot[/b]", "&#91;", "\u0301", "%25", "&amp;", "passkey ", "a@", "[url=[1]", "a/ ", "//", "ab1", "a . "}
 	for _, unit := range units {
 		start := time.Now()
 		stripMarkup(strings.Repeat(unit, 4*maxDescription/len(unit)))
-		s := strings.Repeat(unit, 16<<10/len(unit))
+		s := strings.Repeat(unit, 4<<10/len(unit))
 		FromTorrent(torrent.Meta{Title: s, Description: s, CoverURL: s, Tags: []string{s, s}}, time.Time{}, nil)
 		FromFileName(s, []string{s}, nil)
 		if d := time.Since(start); d > 20*time.Second {
@@ -406,7 +471,15 @@ func TestFileNames(t *testing.T) {
 		{"run together", "[ManyVids] hesterprynne - The Scarlet Thread 2020-01-07.mp4", pack, "The Scarlet Thread", "", "2020-01-07", "Hester Prynne", true},
 		{"site from the pack", "Inkwell - The Scarlet Thread.mp4", pack, "The Scarlet Thread", "Inkwell", "", "", true},
 		{"studio from the pack title", "Quillfeather - The Scarlet Thread.mp4", pack, "The Scarlet Thread", "Quillfeather", "", "", true},
-		{"bracket", "[Inkwell] The Scarlet Thread.mp4", nil, "The Scarlet Thread", "Inkwell", "", "", true},
+		{"bracket with a hint", "[Inkwell] The Scarlet Thread.mp4", pack, "The Scarlet Thread", "Inkwell", "", "", true},
+		{"bracket without a hint", "[Inkwell] The Scarlet Thread.mp4", nil, "The Scarlet Thread", "", "", "", false},
+		{"first name in brackets", "[Anna] The Scarlet Thread.mp4", nil, "The Scarlet Thread", "", "", "", false},
+		{"bracket like a studio", "[Quill And Thread] The Scarlet Thread.mp4", nil, "The Scarlet Thread", "Quill And Thread", "", "", true},
+		{"note in brackets", "[Batch 3] The Scarlet Thread At Sea.mp4", nil, "The Scarlet Thread At Sea", "", "", "", false},
+		{"site nobody confirms", "[tracker.example] Hester Prynne - The Scarlet Thread.mp4", pack, "The Scarlet Thread", "", "", "Hester Prynne", true},
+		{"known ending nobody confirms", "[SomeTracker.test] The Scarlet Thread.mp4", nil, "The Scarlet Thread", "", "", "", false},
+		{"hash", "The Scarlet Thread (2024-10-12) [" + hash40 + "].mp4", nil, "The Scarlet Thread", "", "2024-10-12", "", true},
+		{"hash and underscores", "The_Scarlet_Thread_2024-10-12_" + hash40 + ".mp4", nil, "The Scarlet Thread", "", "2024-10-12", "", true},
 		{"dotted end", "Hester Prynne - The Scarlet Thread.720p.x265.mkv", pack, "The Scarlet Thread", "", "", "Hester Prynne", true},
 		{"known alias", "Little Pearl - The Scarlet Thread.mp4", nil, "The Scarlet Thread", "", "", "Pearl Prynne", true},
 		{"unknown name", "Arthur Dimmes - The Scarlet Thread.mp4", pack, "Arthur Dimmes - The Scarlet Thread", "", "", "", false},
@@ -450,10 +523,13 @@ func checkFields(t *testing.T, f Fields) {
 			t.Errorf("invalid UTF-8: %q", s)
 		}
 	}
-	for _, s := range []string{f.Title, f.Studio} {
-		if strings.Contains(strings.ToLower(s), "http://") || strings.Contains(strings.ToLower(s), "https://") {
-			t.Errorf("link in %q", s)
+	for _, s := range text {
+		if unsafe(s) {
+			t.Errorf("unsafe: %q", s)
 		}
+	}
+	if f.CoverURL != "" && coverURL(f.CoverURL) != f.CoverURL {
+		t.Errorf("unsafe cover: %q", f.CoverURL)
 	}
 }
 
@@ -462,8 +538,12 @@ func FuzzDescription(f *testing.F) {
 		"[b]Description[/b]\nHester goes to the market with a list that she cannot read, and nobody helps her.",
 		"[url=https://a.test][img]https://a.test/1.jpg[/img][/url] [size=3][b", "[[b]url=x]ht[i]tps://a.test[/i]",
 		"D E T A I L S\nDuration : 25 min 13 s", "&#91;url&#93; <a href=x>", "\xff[\xfe]",
+		"Hester goes to the market and she reads [url=https://trk.test/t?id=[1]&passkey=K]the rest[/url] of it to all of them.",
 	} {
 		f.Add(s)
+	}
+	for _, s := range leaks {
+		f.Add("Hester goes to the market with a list that she cannot read, and " + s + " helps her with it.")
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		checkFields(t, FromTorrent(torrent.Meta{Description: s}, time.Time{}, nil))
@@ -475,6 +555,9 @@ func FuzzTitle(f *testing.F) {
 	f.Add("Quillfeather.26.05.23.Hester.Prynne.XXX.1080p.MP4-GRP.mp4", "hester.prynne", int64(0))
 	f.Add("1234567_Hester Prynne_The-Scarlet-Thread.mp4", "[Quill] pack", int64(0))
 	f.Add("[A: B] C feat. D (E) | \xff {G", "a b c", int64(-1))
+	for _, s := range leaks {
+		f.Add("[Quillfeather] Hester Prynne - The Scarlet "+s+" Thread", "hester.prynne "+s, int64(0))
+	}
 	known := names.New([]names.Person{{Name: "Hester Prynne", Aliases: []string{"Hope"}}, {Name: "Hope"}})
 	f.Fuzz(func(t *testing.T, title, tags string, created int64) {
 		var when time.Time

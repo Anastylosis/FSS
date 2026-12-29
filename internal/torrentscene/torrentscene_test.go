@@ -278,7 +278,7 @@ func TestSinglesAreAmbiguous(t *testing.T) {
 	want(t, resolve(t, New(set, nil), local("x.mp4", b)), StatusAmbiguous, torrent.MethodPiece, reasonSingles)
 }
 
-const goodName = "[Quillfeather] Hester Prynne - Lantern At Midnight (2026-03-04).mp4"
+const goodName = "[Quill And Feather] Hester Prynne - Lantern At Midnight (2026-03-04).mp4"
 
 func TestPack(t *testing.T) {
 	good, poor, shared := body(1), body(2), body(3)
@@ -294,7 +294,7 @@ func TestPack(t *testing.T) {
 			out := resolve(t, r, v)
 			reason := map[torrent.Method]string{torrent.MethodExact: reasonExact, torrent.MethodPiece: reasonPiece}[out.Method]
 			want(t, out, StatusMatched, out.Method, reason+reasonPackSuffix)
-			wantScene(t, out, "Lantern At Midnight", "Quillfeather", "2026-03-04", "Hester Prynne")
+			wantScene(t, out, "Lantern At Midnight", "Quill And Feather", "2026-03-04", "Hester Prynne")
 			if !out.Pack || out.Scene.Tags != nil || out.Scene.Description != "" || out.Scene.Thumbnail != "" {
 				t.Errorf("fields of the pack: %+v", out.Scene)
 			}
@@ -307,7 +307,7 @@ func TestPack(t *testing.T) {
 			t.Error("not marked as a pack")
 		}
 		// The present name is not used: it came later.
-		want(t, resolve(t, r, local("[Quillfeather] Hester Prynne - Renamed Much Later.mp4", poor)), StatusPack, torrent.MethodPiece, reasonPack)
+		want(t, resolve(t, r, local("[Quill And Feather] Hester Prynne - Renamed Much Later.mp4", poor)), StatusPack, torrent.MethodPiece, reasonPack)
 	})
 	t.Run("a single torrent wins", func(t *testing.T) {
 		out := resolve(t, r, local("shared.mp4", shared))
@@ -325,11 +325,11 @@ func TestSeveralPacks(t *testing.T) {
 		r := New(load(t, pack("one", goodName, packMeta()), pack("two", goodName, nil)), names.New([]names.Person{{Name: "Hester Prynne"}}))
 		out := resolve(t, r, local(goodName, b))
 		want(t, out, StatusMatched, torrent.MethodExact, reasonExact+reasonPackSuffix)
-		wantScene(t, out, "Lantern At Midnight", "Quillfeather", "2026-03-04", "Hester Prynne")
+		wantScene(t, out, "Lantern At Midnight", "Quill And Feather", "2026-03-04", "Hester Prynne")
 	})
 	t.Run("different names", func(t *testing.T) {
 		r := New(load(t, pack("one", goodName, packMeta()),
-			pack("two", "[Quillfeather] Hester Prynne - Something Else (2026-03-04).mp4", packMeta())), nil)
+			pack("two", "[Quill And Feather] Hester Prynne - Something Else (2026-03-04).mp4", packMeta())), nil)
 		want(t, resolve(t, r, local("x.mp4", b)), StatusAmbiguous, torrent.MethodPiece, reasonPacksDisagree)
 	})
 	t.Run("one is too short", func(t *testing.T) {
@@ -351,7 +351,7 @@ func TestWithoutMetadata(t *testing.T) {
 	), names.New([]names.Person{{Name: "Hester Prynne"}}))
 	out := resolve(t, r, Video{Name: goodName, Size: 5000})
 	want(t, out, StatusMatched, torrent.MethodExact, reasonExact+reasonPackSuffix)
-	wantScene(t, out, "Lantern At Midnight", "Quillfeather", "2026-03-04", "Hester Prynne")
+	wantScene(t, out, "Lantern At Midnight", "Quill And Feather", "2026-03-04", "Hester Prynne")
 	out = resolve(t, r, Video{Name: "scan0001.mp4", Size: 6000})
 	want(t, out, StatusPack, torrent.MethodExact, reasonNoText)
 	if out.Pack {
@@ -369,7 +369,7 @@ func TestEmptyTitle(t *testing.T) {
 	), nil)
 	out := resolve(t, r, Video{Name: goodName, Size: 5000})
 	want(t, out, StatusMatched, torrent.MethodExact, reasonExact)
-	wantScene(t, out, "Lantern At Midnight", "Quillfeather", "2026-03-04", "Hester Prynne")
+	wantScene(t, out, "Lantern At Midnight", "Quill And Feather", "2026-03-04", "Hester Prynne")
 	if out.Scene.Description == "" || out.Scene.Thumbnail == "" || slices.Contains(out.Scene.Tags, "hester prynne") {
 		t.Errorf("got %+v", out.Scene)
 	}
@@ -385,7 +385,7 @@ func TestDateAfterTheTorrent(t *testing.T) {
 		{name: goodName, size: 5000}, {name: "Lantern At Midnight 2026-03-04.mp4", size: 6000},
 	}}), nil)
 	out := resolve(t, r, Video{Name: goodName, Size: 5000})
-	wantScene(t, out, "Hester Prynne - Lantern At Midnight", "Quillfeather", "")
+	wantScene(t, out, "Hester Prynne - Lantern At Midnight", "Quill And Feather", "")
 	// The date was all there was beside the title.
 	want(t, resolve(t, r, Video{Name: "Lantern At Midnight 2026-03-04.mp4", Size: 6000}), StatusPack, torrent.MethodExact, reasonPack)
 }
@@ -453,7 +453,7 @@ func TestSizeInPack(t *testing.T) {
 	}}), nil)
 	out := resolve(t, r, Video{Name: "hester prynne lantern midnight.mp4", Size: 1000, DurationSec: 5})
 	want(t, out, StatusMatched, torrent.MethodSize, reasonName+reasonPackSuffix)
-	wantScene(t, out, "Lantern At Midnight", "Quillfeather", "2026-03-04", "Hester Prynne")
+	wantScene(t, out, "Lantern At Midnight", "Quill And Feather", "2026-03-04", "Hester Prynne")
 	// The duration in the pack's text is not that of a file.
 	want(t, resolve(t, r, Video{Name: "x.mp4", Size: 1000, DurationSec: 1867}), StatusUnverified, torrent.MethodSize, reasonNoEvidence)
 	want(t, resolve(t, r, Video{Name: "clip 07 b.mp4", Size: 2000}), StatusUnverified, torrent.MethodSize, reasonNoEvidence)

@@ -17,8 +17,6 @@ const maxLine = 500
 // Input is cleared of private-use runes first.
 const mark = '\uE000'
 
-var linkRE = lazyre.New(`(?i)(?:[a-z][a-z0-9+.-]{1,20}://|www\.|magnet:|mailto:)[^\s<>"\]]*`)
-
 // plainText drops what could hide a link or a mark: invalid UTF-8, control,
 // format and private-use runes.
 func plainText(s string) string {
@@ -40,10 +38,42 @@ func plainText(s string) string {
 
 func cleanLine(s string) string {
 	// Cut before the work, with room for entities and runes of any length.
-	s = truncate(s, 8*maxLine)
-	s = linkRE.Regexp().ReplaceAllString(plainText(s), " ")
-	return strings.TrimSpace(truncate(collapse(s), maxLine))
+	s = dropUnsafe(plainText(cutAtSpace(s, 8*maxLine)))
+	return strings.TrimSpace(cutAtSpace(collapse(s), maxLine))
 }
+
+// cutAtSpace truncates without leaving half a word, which could be the half of
+// a link or hash that is no longer recognised.
+func cutAtSpace(s string, runes int) string {
+	cut := truncate(s, runes)
+	if cut == s {
+		return s
+	}
+	if i := strings.LastIndexAny(cut, " \t\n"); i > 0 {
+		return cut[:i]
+	}
+	if unsafe(s[:min(len(s), 4*len(cut))]) {
+		return ""
+	}
+	return cut
+}
+
+// trimName cuts punctuation around a name. The full stop of an initial and a
+// closing bracket stay.
+func trimName(s string) string {
+	s = strings.TrimLeftFunc(s, notWord)
+	t := strings.TrimRightFunc(s, notWord)
+	rest := s[len(t):]
+	switch {
+	case strings.HasPrefix(rest, ".") && initialRE.MatchString(t):
+		return t + "."
+	case strings.HasPrefix(rest, ")") && strings.Contains(t, "("):
+		return t + ")"
+	}
+	return t
+}
+
+func notWord(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) }
 
 func truncate(s string, runes int) string {
 	n := 0
@@ -55,6 +85,8 @@ func truncate(s string, runes int) string {
 	}
 	return s
 }
+
+var initialRE = lazyre.New(`(?:^|[\s.])\p{L}$`)
 
 func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }
 

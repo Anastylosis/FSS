@@ -39,7 +39,8 @@ var (
 	starredRE   = lazyre.New(`\*{2,}([^*]+)\*{2,}`)
 	mixedRE     = lazyre.New(`_+`)
 	featRE      = lazyre.New(`(?i)^(.*\S)\s+[(\[]?(?:feat\.?|ft\.?|featuring)\s+([^()\[\]]+)[)\]]?$`)
-	partRE      = lazyre.New(`(?i)\s*[,;&/]\s*(?:and\s+)?|\s+and\s+`)
+	partRE      = lazyre.New(`(?i)\s+w/\s*|\s*[,;&/]\s*(?:and\s+)?|\s+(?:and|x|\+)\s+`)
+	looseRE     = lazyre.New(`(?i)\s(?:w/|x\s)`)
 	ageRE       = lazyre.New(`(?i)\s*\(\d{2}(?: ?y\.?o\.?)?\)$`)
 	codeRE      = lazyre.New(`^[A-Z]{2,6}(?:-[A-Z]?|[- ]?)\d{2,5}$`)
 	storeRE     = lazyre.New(`^([\p{L}\p{N}. ]+?)\s*[:/|\x{2013}-]\s*(.+)$`)
@@ -49,8 +50,11 @@ var (
 	dottedRE     = lazyre.New(`(?:\.[\p{L}\p{N}-]+)+$`)
 	idRE         = lazyre.New(`^\d{5,}[_ ]+|[_ ]+\d{5,}$`)
 	// noiseRE is a request mark, or a date in a form that is not read.
-	noiseRE = lazyre.New(`(?i)^(?:req|request(?:ed)?|re-?up|repost|unknown date|\d{1,2}[-./]\d{1,2}[-./]\d{2}(?:\d{2})?)$`)
-	emptyRE = lazyre.New(`[(\[]\s*[)\]]|\*{2,}`)
+	noiseRE = lazyre.New(`(?i)^(?:req|request(?:ed)?|re-?up|repost|unknown date|\d{1,2}[-./]\d{1,2}[-./]\d{2}(?:\d{2})?|[a-z]{3}-\d{1,2}-\d{4}|\d{1,2}-[a-z]{3}-\d{4})$`)
+	// hostRE is a site with an ending that siteRE does not know.
+	hostRE   = lazyre.New(`(?i)^[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.[a-z]{2,12}$`)
+	titledRE = lazyre.New(`^\p{Lu}[\p{Ll}'\x{2019}]*(?: ?\p{Lu}[\p{L}'\x{2019}]*| (?:of|the|and|a|to))+$`)
+	emptyRE  = lazyre.New(`[(\[]\s*[)\]]|\*{2,}`)
 )
 
 func (p parser) parse(s string) parsed {
@@ -70,7 +74,7 @@ func (p parser) parse(s string) parsed {
 
 	var bracketNames []string
 	s, bracketNames = p.takeBrackets(&r, s)
-	s, r.date = takeDate(s, p.created, ordered)
+	s, r.date = takeDate(openDates(s), p.created, ordered)
 	if ordered {
 		s = releaseEndRE.Regexp().ReplaceAllString(s, " ")
 	}
@@ -92,12 +96,16 @@ func (p parser) parse(s string) parsed {
 	segs := p.takeSites(&r, p.split(s))
 	segs = p.takeStudioPrefix(&r, segs, ordered)
 	p.takePerformers(&r, segs, bracketNames, ordered)
+	r.studio = trimStudio(r.studio)
 	return r
 }
 
-// takeBrackets reads the leading [..] groups: the first that can be a studio is
-// it. The names in "[Name One, Name Two]" are returned.
+// takeBrackets reads the leading [..] groups. The studio is the first that a
+// tag confirms as a site, or else the first that can be one. The names in
+// "[Name One, Name Two]" are returned.
 func (p parser) takeBrackets(r *parsed, s string) (rest string, people []string) {
+	var studios []bracketStudio
+	defer func() { r.studio, r.group = p.chooseStudio(studios, r.group) }()
 	for {
 		s = strings.TrimSpace(s)
 		if !strings.HasPrefix(s, "[") {
@@ -124,13 +132,67 @@ func (p parser) takeBrackets(r *parsed, s string) (rest string, people []string)
 			continue
 		}
 		s = s[end+1:]
-		if r.studio == "" && !isTech(inner, true) {
-			name := studioIn(inner)
-			if !p.isCategory(name) {
-				r.studio = name
-			}
+		if q := p.qualify(inner, false); len(q.sure) > 1 && len(q.unsure) == 0 {
+			people = append(people, q.sure...)
+			continue
+		}
+		if isTech(inner, true) || isNote(inner) {
+			continue
+		}
+		if name := studioIn(inner); name != "" && !isNote(name) && !p.isCategory(name) {
+			studios = append(studios, bracketStudio{name, siteRE.MatchString(inner) || hostRE.MatchString(inner)})
 		}
 	}
+}
+
+type bracketStudio struct {
+	name string
+	host bool // written as a site
+}
+
+func (p parser) chooseStudio(studios []bracketStudio, group string) (studio, label string) {
+	for _, s := range studios {
+		if p.tags.site(s.name) {
+			return s.name, group
+		}
+	}
+	if len(studios) == 0 {
+		return "", group
+	}
+	name := studios[0].name
+	_, tagged := p.tags.byKey[key(name)]
+	switch {
+	case hostRE.MatchString(name):
+		return "", group // the site it came from, for all we know
+	case p.file && !tagged && (studios[0].host || !isTitled(name)):
+		return "", group
+	case p.tags.upscaled && p.tags.otherSite(name):
+		// Whoever upscales a scene puts their own name first.
+		return "", name
+	}
+	return name, group
+}
+
+// isTitled reports whether s is several words with capitals, also run together:
+// "Some Studio", "SomeStudio". Without a hint a file's bracket needs that.
+func isTitled(s string) bool {
+	return titledRE.MatchString(s) && !doubtful(key(s))
+}
+
+// isNote reports whether a bracket is only about the release: "Part 2",
+// "English Subs", "January 2025".
+func isNote(s string) bool {
+	found := false
+	for w := range strings.FieldsSeq(key(s)) {
+		switch {
+		case noteWords[w]:
+			found = true
+		case isDigits(w), noteHelpers[w], strongTechRE.MatchString(w), weakTech[w]:
+		default:
+			return false
+		}
+	}
+	return found
 }
 
 // isCategory reports whether a bracket holds a category: a word on its own, or
@@ -156,6 +218,11 @@ func studioIn(s string) string {
 		if isStore(key(siteName(s))) || isStore(key(s)) {
 			return ""
 		}
+		// "OnlyFans @name", but "Of" is a word.
+		if first, rest, ok := strings.Cut(s, " "); ok && isStore(key(siteName(first))) && first != "Of" && first != "of" {
+			s = strings.TrimSpace(rest)
+			continue
+		}
 		m := storeRE.FindStringSubmatch(s)
 		if m == nil || !isStore(key(siteName(m[1]))) {
 			break
@@ -165,11 +232,21 @@ func studioIn(s string) string {
 	// "Site / Network": the first is as good as the other, unless it is a store.
 	first, _, _ := strings.Cut(s, "/")
 	first, _, _ = strings.Cut(first, " - ")
-	first = strings.Trim(siteName(strings.ReplaceAll(first, "_", " ")), " .,-")
+	first = trimStudio(siteName(strings.ReplaceAll(first, "_", " ")))
 	if !strings.ContainsFunc(first, isLetter) || len([]rune(first)) > 60 {
 		return ""
 	}
 	return collapse(first)
+}
+
+// trimStudio cuts punctuation. "!" and "?" at the end may belong to the name.
+func trimStudio(s string) string {
+	const around = " .,;:-_*@#=~|/\\\"'&+"
+	s = strings.Trim(s, around)
+	if strings.Count(s, "(") != strings.Count(s, ")") || strings.Count(s, "[") != strings.Count(s, "]") {
+		s = strings.Trim(s, around+"()[]")
+	}
+	return s
 }
 
 // dropBrackets removes brackets about the encoding, stores and sites.
@@ -320,7 +397,7 @@ func (p parser) takeSites(r *parsed, segs []segment) []segment {
 	// "Some Title SiteName"
 	if n := len(out); r.studio == "" && n > 0 && !out[n-1].isDate {
 		words := strings.Fields(out[n-1].text)
-		if last := len(words) - 1; last > 0 && p.tags.site(words[last]) && !isStore(key(siteName(words[last]))) {
+		if last := len(words) - 1; last > 0 && p.tags.site(words[last]) && !functionWords[key(words[last-1])] && !isStore(key(siteName(words[last]))) {
 			r.studio = siteName(words[last])
 			out[n-1].text = tidy(strings.Join(words[:last], " "))
 		}
@@ -388,6 +465,9 @@ func (p parser) resolve(s string) (string, status) {
 	if k := key(s); !strings.Contains(k, " ") && p.tags.partOfLonger(k) {
 		return name, statusPossible
 	}
+	if doubtful(key(s)) {
+		return name, statusPossible
+	}
 	return name, statusSure
 }
 
@@ -415,7 +495,7 @@ func (p parser) qualify(s string, position bool) qualified {
 			if !looksLikeName(part) {
 				return qualified{}
 			}
-			missed = append(missed, nameCase(part))
+			missed = append(missed, nameCase(trimName(part)))
 			continue
 		}
 		for _, one := range found {
@@ -429,13 +509,14 @@ func (p parser) qualify(s string, position bool) qualified {
 					q.known = q.known || len(p.known.Find("", nil, []string{one}).Certain) > 0
 				}
 			case statusPossible:
+				q.single = q.single && !doubtful(key(one))
 				q.unsure = append(q.unsure, name)
 			case statusAmbiguous:
 				q.ambiguous = append(q.ambiguous, name)
 			}
 		}
 	}
-	if len(q.sure)+len(q.unsure)+len(q.ambiguous) == 0 || len(missed) > 0 && q.single || q.single && !position {
+	if len(q.sure)+len(q.unsure)+len(q.ambiguous) == 0 || len(missed) > 0 && (q.single || looseRE.MatchString(s)) || q.single && !position {
 		return qualified{}
 	}
 	q.unsure = append(q.unsure, missed...)
@@ -579,7 +660,7 @@ func (p parser) leadingNames(r *parsed, s string) string {
 next:
 	for i < len(words) {
 		start := i
-		if found && strings.EqualFold(words[i], "and") {
+		if found && (strings.EqualFold(words[i], "and") || words[i] == "&" || words[i] == "+") {
 			start++
 		}
 		for n := min(4, len(words)-start); n >= 2; n-- {

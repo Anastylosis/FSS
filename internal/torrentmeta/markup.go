@@ -34,6 +34,7 @@ var htmlRE = lazyre.New(`(?i)</?([a-z][a-z0-9]{0,15})(?:\s[^<>\n]*)?/?>`)
 func stripMarkup(s string) string {
 	if len(s) > maxDescription {
 		s = s[:maxDescription]
+		s = s[:max(0, strings.LastIndexAny(s, " \n"))]
 	}
 	s = plainText(s)
 	s = replaceFunc(htmlRE, s, func(m []string) string {
@@ -144,14 +145,26 @@ func readTag(s string) (t bbTag, size int) {
 	}
 	t.arg = true
 	// Without its bracket, only the word that belongs to the tag goes.
-	word := -1
+	word, depth, inner := -1, 0, -1
 	for j := i; j < len(s) && j-i < maxTagArg; j++ {
 		switch s[j] {
 		case ']':
-			return t, j + 1
+			if depth == 0 {
+				return t, j + 1
+			}
+			depth--
+			inner = j + 1
 		case '[', '\n':
+			// A link may have brackets of its own: "[url=https://site.test/?id=[1]]".
+			if s[j] == '[' && word < 0 && s[i] == '=' && !startsTag(s[j:]) {
+				depth++
+				continue
+			}
 			if word < 0 {
 				word = j
+			}
+			if inner >= 0 && inner < word {
+				word = inner
 			}
 			return t, word
 		case ' ':
@@ -163,7 +176,21 @@ func readTag(s string) (t bbTag, size int) {
 	if word < 0 {
 		word = min(len(s), i+maxTagArg)
 	}
+	if inner >= 0 && inner < word {
+		word = inner
+	}
 	return t, word
+}
+
+// startsTag reports whether s starts with "[b", "[/url" or the like.
+func startsTag(s string) bool {
+	s = strings.TrimPrefix(s[1:], "/")
+	n := 0
+	for n < len(s) && n < maxTagName && isTagByte(s[n]) {
+		n++
+	}
+	name := strings.ToLower(s[:n])
+	return inline[name] || blocks[name] || dropped[name] || name == "td"
 }
 
 func isTagByte(c byte) bool {

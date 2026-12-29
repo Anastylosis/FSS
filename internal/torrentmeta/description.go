@@ -1,6 +1,7 @@
 package torrentmeta
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -39,7 +40,7 @@ var headings = func() map[string]headingKind {
 		"previews|preview|preview gifs|gifs|images|image|thumbnails|thumbs|thumbnail|video captures|captures|cover|"+
 		"covers|poster|links|link|mediainfo|media info|technical information|technical info|technical details|"+
 		"technical|file info|file information|file details|video info|general information|general|information|"+
-		"cast|starring|performers|performer|actors|actress|actresses|models|"+
+		"cast|starring|performers|performer|performer list|actors|actress|actresses|models|"+
 		"model|tags|genres|genre|categories|sex acts|sex acts keywords|sex acts and keywords|includes|"+
 		"scene includes|keywords|video|audio|specs|other|notes|note|menu|studio|title|download|personal description|"+
 		"personal summary|release description|release notes|uploader notes|release info|encode info|encoding|"+
@@ -86,6 +87,9 @@ var (
 	hiddenRE = lazyre.New(`(?i)[\p{L}\p{N}]\s?[\[({]\s?(?:\.|dot|,)\s?[\])}]\s?\p{L}|\p{L} (?:dot|\.) (?:com|net|org)\b`)
 	schemeRE = lazyre.New(`(?i)(?:[a-z][a-z0-9+.-]*:/|hxxp|magnet:|mailto:|www\d?\.|\[url|\[img|[\p{L}\p{N}.]@[\p{L}\p{N}])`)
 
+	// "site . example" would end a sentence.
+	spacedDotRE = lazyre.New(`([\p{L}\p{N}]) \. (\p{L}[\p{L}\p{N}-]+\s*/)`)
+
 	sentenceRE = lazyre.New(`[.!?\x{2026}]+["'\x{201d}\x{2019})]*\s+`)
 	smileyRE   = lazyre.New(`(^|\s):[a-z][a-z0-9_]*:`)
 	bbLeftRE   = lazyre.New(`(?i)\[/?(?:(?:b|i|u|s|\*|#)\]|[a-z]+\d?=[^\]\s]*|/?(?:size|colou?r|font|align|center|quote|spoiler|table|td|tr|bg|url|img)\b[^\]\n]{0,200})\]?`)
@@ -99,7 +103,7 @@ var (
 		`password|screens?|screenshots?|uploader|uploaded[^:.]{0,25}|credits?|note|notes|p\.?s\.?|specs?|v\.?length)\s*[.\s]*(?:[:=\x{2013}]|\s-)`)
 	durationLineRE = lazyre.New(`(?i)^\W*\d+ ?(?:min(?:ute)?s?|mins?|sec(?:ond)?s?|hours?|[mg]i?b)\W*$`)
 	chatterRE      = lazyre.New(`(?i)\b(?:please seed|seeding|re-?seed\w*|seeders?|leech\w*|my (?:other )?uploads?|uploader|uploads|uploaded|` +
-		`re-?uploads?|torrents?|tracker|re-?encod\w*|media ?info|screen ?shots?|screencaps?|contact sheet|thumbnails?|click (?:on|to|here|image|the)|` +
+		`re-?uploads?|torrents?|tracker|pass ?key|auth ?key|info ?hash|re-?encod\w*|media ?info|screen ?shots?|screencaps?|contact sheet|thumbnails?|click (?:on|to|here|image|the)|` +
 		`full[- ]size|higher bitrate|highest quality|best quality|upscaled?|freeleech|bitrate|\d+ ?kbps|crf|hevc|x26[45]|h\.?26[45]|av1|handbrake|ffmpeg|bbcode|` +
 		`(?:thanks|credits?|props|kudos) (?:to|goes|go)|thanks for (?:seeding|sharing|watching|the)|credits? for|all credit|originally (?:posted|released|shared)|request(?:ed)? by|` +
 		`in \d{3,4}p|\d{3,4}p (?:quality|version|resolution)|file ?size|downloads?|downloading|web-?dl|stashdb|private message|pm me|ratio|` +
@@ -139,7 +143,7 @@ func isProse(s string, least int) bool {
 }
 
 func hasLink(s string) bool {
-	return schemeRE.MatchString(s) || domainRE.MatchString(s) || hiddenRE.MatchString(s)
+	return unsafe(s) || schemeRE.MatchString(s) || domainRE.MatchString(s) || hiddenRE.MatchString(s)
 }
 
 // describe picks the description out of text made by stripMarkup.
@@ -284,6 +288,7 @@ func cleanProse(line string) (string, bool) {
 	if strings.ContainsRune(line, mark) && len(strings.Fields(tidyProse(line))) <= 3 {
 		return "", false // the text of a link: "here", "Full size"
 	}
+	line = spacedDotRE.Regexp().ReplaceAllString(line, "$1.$2")
 	if !hasLink(line) && !chatterRE.MatchString(line) {
 		return tidyProse(line), true
 	}
@@ -335,7 +340,13 @@ func finish(s string) string {
 		}
 		s = strings.TrimSpace(strings.ToValidUTF8(cut[:end+1], ""))
 	}
-	if hasLink(s) {
+	if !hasLink(s) {
+		return s
+	}
+	// Rare: what each line hides shows only now.
+	lines := strings.Split(s, "\n")
+	lines = slices.DeleteFunc(lines, hasLink)
+	if s = strings.TrimSpace(strings.Join(lines, "\n")); hasLink(s) {
 		return ""
 	}
 	return s

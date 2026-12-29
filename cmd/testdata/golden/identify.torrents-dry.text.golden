@@ -6,7 +6,7 @@ Found 10 video files
 
   SKIP       0042.mp4                                            (in a pack, and the file name says too little)
   SKIP       7.mp4                                               (no title found)
-  EXACT      [Quillfeather] Hester Prynne - A Letter Home (2023-01-09).mp4  →  "A Letter Home" (Quillfeather, 2023-01-09, Hester Prynne)
+  EXACT      [Quill And Feather] Hester Prynne - A Letter Home (2023-01-09).mp4  →  "A Letter Home" (Quill And Feather, 2023-01-09, Hester Prynne)
              described by its file name only
   SKIP       bare.mp4                                            (the torrent and its file name say too little)
   SKIP       described.mp4                                       (nfo exists)

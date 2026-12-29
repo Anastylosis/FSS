@@ -120,6 +120,65 @@ var categoryTags = wordSet(`
 	marks kiss beach latina busty deep
 `)
 
+// places and thingWords make a tag doubtful as a performer.
+var places = func() map[string]bool {
+	m := wordSet(`
+		africa amsterdam argentina asia athens atlanta australia austria bali bangkok barcelona beijing belgium
+		berlin boston brazil brooklyn budapest california canada chicago china colombia cuba dallas denver detroit
+		dubai dublin england europe florida france geneva germany greece havana hawaii hollywood houston
+		hungary ibiza iceland india ireland istanbul italy japan kyoto lisbon london madrid malibu manhattan
+		mexico miami milan montreal moscow munich naples nashville nevada norway orlando osaka paris philadelphia
+		phoenix poland portugal prague rome russia salem scotland seattle seoul shanghai singapore spain
+		stockholm sweden switzerland sydney taiwan texas thailand tokyo toronto turkey vancouver vegas venice
+		vienna vietnam warsaw zurich
+	`)
+	for p := range strings.SplitSeq("new york|new york city|los angeles|las vegas|san francisco|san diego|hong kong|new orleans|"+
+		"new jersey|new zealand|new mexico|costa rica|puerto rico|rio de janeiro|buenos aires|mexico city|south africa|"+
+		"south beach|venice beach|palm springs|santa monica|santa barbara|beverly hills|cape town|tel aviv|united states|"+
+		"united kingdom|key west|santa fe|el paso|san antonio|st petersburg|saint tropez|monte carlo", "|") {
+		m[p] = true
+	}
+	return m
+}()
+
+// givenPlaces are first names too, so another word makes them a name.
+var givenPlaces = wordSet(`asia brooklyn chicago china dallas denver florence florida geneva havana holland india ireland
+	kenya london madrid malibu miami milan paris phoenix roma salem savannah sydney vegas venice vienna`)
+
+var thingWords = wordSet(`
+	academy adventure affair afternoon agency agent airport apartment archive archives art attic auction audition
+	auditions balcony bank barn basement bet bloopers boat book box break bus business cafe camp campus card castle
+	challenge chance check city class club coffee cottage country court cruise date day days deal delivery desert
+	diaries diary dinner door drive elevator escape evening factory farm favor festival field files fire flight
+	forest friday garage garden gift guest hall hallway heat highlights holidays home hour house household hunt
+	interviews island job journey keys lake late lesson lessons library lights living lunch market meeting
+	memories mission monday moon morning motel mountain movie museum music neighborhood neighbour night nights
+	ocean outtakes package paradise park pie pizza place plan planet present project promise promotion rental
+	report rescue ride river road routine rules sale saturday school sea search season secrets service session
+	sessions shift ship signs sky snow spa space special spring star station storm stories street sunday
+	sunrise sunset surf swim taxi test theater ticket time tour tower town trip truck truth tuesday
+	thursday university vacation village visit water weather wednesday week weekend wine winner work world yacht year zoo
+	double fresh hidden lonely lost old perfect private quick rainy real red dark rich same special stolen
+	strange sunny unexpected warm wild wrong
+`)
+
+// noteWords in a leading bracket say something about the release.
+var noteWords = wordSet(`
+	leak leaks leaked uncut unrated uncensored censored decensored pack packs part parts pt season seasons batch volume
+	volumes vol episode episodes ep disc disk cd dvd set sets collection complete compilation extended extras remaster
+	remastered restored restoration upscale upscaled upscales enhanced interpolated ai fixed fix repack rerip proper
+	update updated reupload sub subs subbed subtitle subtitles subtitled dub dubbed dubs multi hardsub hardsubs softsubs
+	january february march april may june july august september october november december jan feb mar apr jun jul aug
+	sep sept oct nov dec trailer teaser preview sample bonus vip final edition
+	jav amwf
+`)
+
+// noteHelpers only accompany noteWords.
+var noteHelpers = wordSet(`
+	english spanish french german italian japanese chinese korean russian polish portuguese dutch czech eng esp
+	the a of and with in to new no version cut full mega 1st 2nd 3rd first second
+`)
+
 // functionWords occur in titles, and hardly in names.
 var functionWords = wordSet(`
 	a an and the of in on at by with without for to from into onto my your our his her their its
@@ -151,6 +210,8 @@ var (
 		"freeleech": true, "ppv": true, "remux": true, "8k vr": true, "4k vr": true, "vr": true,
 	}
 )
+
+var upscaleRE = lazyre.New(`\b(?:up ?s?cal\w*|ai enhanced|ai|interpolated)\b`)
 
 var siteRE = lazyre.New(`(?i)^(?:www[. ])?([\p{L}\p{N}][\p{L}\p{N}. -]*?)(?: (?:com|net|org)|\.(?:com|net|org|xxx|tv|test|co\.uk|uk|nl|pl|cz|de|ru|fr|eu|jp|co|cc|biz|info))\.?$`)
 

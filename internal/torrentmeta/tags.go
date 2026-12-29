@@ -27,6 +27,8 @@ type tagSet struct {
 	joined map[string]string
 	sites  map[string]string // run together, to the name without its domain
 	byKey  map[string]tagKind
+	// upscaled is set if a tag says that the video is not the studio's own.
+	upscaled bool
 }
 
 func newTagSet(raw []string) *tagSet {
@@ -35,6 +37,9 @@ func newTagSet(raw []string) *tagSet {
 		sites: map[string]string{}, byKey: map[string]tagKind{},
 	}
 	for _, s := range raw {
+		if unsafe(s) || len(s) > 400 {
+			continue
+		}
 		s = cleanTag(s)
 		k := key(s)
 		if k == "" {
@@ -46,6 +51,7 @@ func newTagSet(raw []string) *tagSet {
 		text := collapse(strings.NewReplacer(".", " ", "_", " ").Replace(s))
 		kind := kindOf(s, k)
 		t.byKey[k] = kind
+		t.upscaled = t.upscaled || upscaleRE.MatchString(k)
 		t.list = append(t.list, tag{text, k, kind})
 		switch kind {
 		case tagSite:
@@ -64,7 +70,7 @@ func newTagSet(raw []string) *tagSet {
 }
 
 func cleanTag(s string) string {
-	return strings.TrimSpace(truncate(plainText(truncate(s, 400)), 100))
+	return strings.TrimSpace(cutAtSpace(plainText(s), 100))
 }
 
 // addTitleHints learns the sites in the brackets of a pack's title.
@@ -75,7 +81,7 @@ func (t *tagSet) addTitleHints(hints []string) {
 			continue
 		}
 		inner, _, ok := strings.Cut(h[1:], "]")
-		if name := studioIn(inner); ok && name != "" && !generic(key(name)) {
+		if name := studioIn(inner); ok && name != "" && !generic(key(name)) && !isNote(name) {
 			t.sites[squash(name)] = name
 		}
 	}
@@ -150,11 +156,11 @@ func isLetter(r rune) bool { return unicode.IsLetter(r) }
 func (t *tagSet) person(s string) (string, bool) {
 	k := key(s)
 	if text, ok := t.joined[k]; ok {
-		return nameCase(text), true
+		return nameCase(trimName(text)), true
 	}
 	if _, ok := t.people[k]; ok {
 		if _, site := t.sites[strings.ReplaceAll(k, " ", "")]; !site {
-			return nameCase(collapse(s)), true
+			return nameCase(trimName(collapse(s))), true
 		}
 	}
 	return "", false
@@ -168,7 +174,7 @@ func (t *tagSet) maybePerson(s string) string {
 	if kind, ok := t.byKey[k]; !ok || kind != tagCategory || len(words) != 2 || inVocabulary(words[0]) {
 		return ""
 	}
-	return nameCase(collapse(s))
+	return nameCase(trimName(collapse(s)))
 }
 
 func inVocabulary(w string) bool {
@@ -220,6 +226,37 @@ func (t *tagSet) site(s string) bool {
 	k := squash(siteName(s))
 	_, ok := t.sites[k]
 	return ok && k != ""
+}
+
+// otherSite reports whether a site is tagged that is no store and has nothing
+// in common with name.
+func (t *tagSet) otherSite(name string) bool {
+	k := squash(name)
+	found := false
+	for site := range t.sites {
+		if strings.Contains(site, k) || strings.Contains(k, site) {
+			return false
+		}
+		found = found || !stores[site]
+	}
+	return found
+}
+
+// doubtful reports whether a key is a place or made of ordinary words only:
+// "new york", "summer camp". It may still be a name.
+func doubtful(k string) bool {
+	if places[k] {
+		return true
+	}
+	if first, _, more := strings.Cut(k, " "); more && givenPlaces[first] {
+		return false
+	}
+	for w := range strings.FieldsSeq(k) {
+		if !places[w] && !thingWords[w] && !categoryTags[w] {
+			return false
+		}
+	}
+	return k != ""
 }
 
 // onlySite returns the tagged site if there is exactly one that is no store.

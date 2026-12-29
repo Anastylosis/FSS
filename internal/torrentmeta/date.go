@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/parseutil"
@@ -46,6 +48,12 @@ func takeDate(s string, created time.Time, ordered bool) (string, time.Time) {
 			pos = end
 			continue
 		}
+		start := pos + m[2]
+		if m[14] >= 0 && !ordered && isVersion(s, start, end) || !strings.ContainsRune("([*", rune(s[pos+m[3]])) && inSentence(s[:pos+m[3]], s[end:], m[20] >= 0) {
+			out.WriteString(s[pos:end])
+			pos = end
+			continue
+		}
 		group := func(i int) string {
 			if m[2*i] < 0 {
 				return ""
@@ -84,6 +92,68 @@ func takeDate(s string, created time.Time, ordered bool) (string, time.Time) {
 		found = time.Time{}
 	}
 	return out.String(), found
+}
+
+// isVersion reports whether NN.NN.NN is part of a longer row of numbers.
+func isVersion(s string, start, end int) bool {
+	before := start > 0 && s[start] == '.' && isDigit(s[start-1])
+	after := end+1 < len(s) && s[end] == '.' && isDigit(s[end+1])
+	return before || after
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// inSentence reports whether a date belongs to the words around it: "Tribute
+// to May 4, 1970", or a written month before a word in small letters.
+func inSentence(before, after string, written bool) bool {
+	if before != "" && before == strings.TrimRight(before, " ") {
+		return false
+	}
+	words := strings.Fields(before)
+	if n := len(words); n > 1 && sentenceWords[strings.ToLower(words[n-1])] {
+		return true
+	}
+	next := strings.TrimPrefix(after, " ")
+	r, _ := utf8.DecodeRuneInString(next)
+	word, _, _ := strings.Cut(next, " ")
+	return written && len(words) > 0 && next != after && unicode.IsLower(r) && !isTech(word, true)
+}
+
+var sentenceWords = wordSet(`to of on in from since before after until till by the for and`)
+
+var (
+	datedBracketRE = lazyre.New(`\(([^()]*)\)|\[([^\[\]]*)\]`)
+	releasedRE     = lazyre.New(`(?i)^(?:(?:originally|first|site|scene)?\s*(?:released?|published|aired|air|premiered)?\s*(?:date|on|in)?)$`)
+	madeRE         = lazyre.New(`(?i)^(?:filmed|recorded|shot|made|taken|created|uploaded|added|updated|posted)(?:\s+(?:date|on|in))?$`)
+)
+
+// openDates moves a date out of a bracket it shares with words, so that the
+// bracket stays whole: "(Part 2, 2026-01-02)". The day of filming is no date.
+func openDates(s string) string {
+	return replaceFunc(datedBracketRE, s, func(m []string) string {
+		inner := m[1] + m[2]
+		loc := dateRE.FindStringIndex(inner)
+		if loc == nil {
+			return m[0]
+		}
+		date := strings.TrimLeft(inner[loc[0]:loc[1]], " ,;:|")
+		if strings.ContainsAny(date, "()[]") {
+			return m[0]
+		}
+		if end := inner[loc[1]:]; end != "" && isDigit(end[0]) {
+			return m[0]
+		}
+		rest := strings.Trim(collapse(inner[:loc[0]]+" "+inner[loc[1]:]), " ,;:|-")
+		switch {
+		case rest == "":
+			return m[0]
+		case releasedRE.MatchString(rest):
+			return "(" + date + ")"
+		case madeRE.MatchString(rest):
+			return " "
+		}
+		return m[0][:1] + rest + m[0][len(m[0])-1:] + " (" + date + ")"
+	})
 }
 
 func atoi(s string) int {
