@@ -144,17 +144,12 @@ func unreadableVideo(err error) error {
 	return fmt.Errorf("%w: %w", torrentscene.ErrUnreadable, err)
 }
 
-var hexRunRe = lazyre.New(`[0-9A-Fa-f]+`)
+var hashRunRe = lazyre.New(`[0-9A-Fa-f]{40,}|[A-Z2-7]{32,}`)
 
 // hideInfohash replaces what may be an infohash in a path: some clients name
 // torrent files by it.
 func hideInfohash(s string) string {
-	return hexRunRe.ReplaceAllStringFunc(s, func(run string) string {
-		if len(run) == 40 || len(run) == 64 {
-			return "<infohash>"
-		}
-		return run
-	})
+	return hashRunRe.Regexp().ReplaceAllString(s, "<infohash>")
 }
 
 type hiddenHashError struct{ err error }

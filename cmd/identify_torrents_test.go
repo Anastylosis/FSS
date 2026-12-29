@@ -407,11 +407,13 @@ func TestRenderPerformersToCheck(t *testing.T) {
 func TestHideInfohash(t *testing.T) {
 	h40, h64 := strings.Repeat("aB", 20), strings.Repeat("0f", 32)
 	for in, want := range map[string]string{
-		"/t/" + h40 + ".torrent":       "/t/<infohash>.torrent",
-		"/t/" + h64 + "/x_" + h40:      "/t/<infohash>/x_<infohash>",
-		"/t/" + h40[1:] + ".torrent":   "/t/" + h40[1:] + ".torrent",
-		"/t/Some Title 2024.torrent":   "/t/Some Title 2024.torrent",
-		h40 + ".torrent, " + h40 + "/": "<infohash>.torrent, <infohash>/",
+		"/t/" + h40 + ".torrent":                           "/t/<infohash>.torrent",
+		"/t/" + h64 + "/x_" + h40:                          "/t/<infohash>/x_<infohash>",
+		"/t/" + h40[1:] + ".torrent":                       "/t/" + h40[1:] + ".torrent",
+		"/t/Some Title 2024.torrent":                       "/t/Some Title 2024.torrent",
+		"/t/a" + h40 + ".torrent":                          "/t/<infohash>.torrent",
+		"/t/" + strings.Repeat("ABCDEFG2", 4) + ".torrent": "/t/<infohash>.torrent",
+		h40 + ".torrent, " + h40 + "/":                     "<infohash>.torrent, <infohash>/",
 	} {
 		if got := hideInfohash(in); got != want {
 			t.Errorf("hideInfohash(%q) = %q, want %q", in, got, want)
