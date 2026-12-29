@@ -83,12 +83,40 @@ type MCPConfig struct {
 	// DisabledTools lists tools the server does not register, by tool name.
 	// Empty means every tool is offered.
 	DisabledTools []string `yaml:"disabled_tools"`
+	// Allow lists the groups of tools that change or delete things: see
+	// MCPAllowGroups. Empty means none of them is registered.
+	Allow []string `yaml:"allow"`
 	// IdentifyDirs maps a short library name to an absolute directory that
 	// identify_preview may scan. Empty means the tool is not registered.
 	IdentifyDirs map[string]string `yaml:"identify_dirs"`
 	// TorrentDirs maps a short name to an absolute directory of .torrent files
 	// that the preview tools may read.
 	TorrentDirs map[string]string `yaml:"torrent_dirs"`
+}
+
+// The groups of mcp.allow.
+const (
+	MCPAllowApply       = "apply"
+	MCPAllowForget      = "forget"
+	MCPAllowFullScrape  = "full_scrape"
+	MCPAllowMarketplace = "marketplace"
+)
+
+// MCPAllowGroups is every value mcp.allow takes.
+var MCPAllowGroups = []string{MCPAllowApply, MCPAllowForget, MCPAllowFullScrape, MCPAllowMarketplace}
+
+// Allows reports whether the operator switched a group on.
+func (m MCPConfig) Allows(group string) bool { return slices.Contains(m.Allow, group) }
+
+// CheckAllow rejects a name that is no group, so that a typo is not taken for
+// a group that is on.
+func (m MCPConfig) CheckAllow() error {
+	for _, g := range m.Allow {
+		if !slices.Contains(MCPAllowGroups, g) {
+			return fmt.Errorf("mcp.allow: unknown group %q (valid: %s)", g, strings.Join(MCPAllowGroups, ", "))
+		}
+	}
+	return nil
 }
 
 var mcpDirName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)

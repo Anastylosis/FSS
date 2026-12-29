@@ -90,6 +90,9 @@ func coveRevertCoreOn(ctx context.Context, c *config.Config, target createdInspe
 	var created *createdCleanup
 	if o.deleteCreated {
 		created = newCreatedCleanup(target, entries)
+		if o.planned != nil {
+			created.only = o.planned.deletions()
+		}
 	}
 	return revertOnTarget(ctx, target, path, entries, o.revertOpts, allowed, codeCoveUnreachable, created)
 }

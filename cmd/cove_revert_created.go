@@ -45,6 +45,7 @@ type createdCleanup struct {
 	recorded   map[entityKey]string // every creation in the changelog, with its name
 	candidates map[entityKey]bool
 	freed      map[entityKey]map[string]bool // videos a dry run would take the entity off
+	only       map[changelogCreated]bool     // if not nil, nothing else is deleted
 }
 
 func newCreatedCleanup(target createdInspector, entries []changelogEntry) *createdCleanup {
@@ -165,6 +166,10 @@ func (c *createdCleanup) run(ctx context.Context, apply bool, w io.Writer) (done
 		}
 		if why := st.keepReason(c.recorded[k]); why != "" {
 			note("keep", why)
+			continue
+		}
+		if c.only != nil && !c.only[changelogCreated{Kind: k.kind, ID: k.id, Name: c.recorded[k]}] {
+			note("keep", "the preview did not list it as one to delete")
 			continue
 		}
 		if !apply {

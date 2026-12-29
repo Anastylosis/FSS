@@ -95,9 +95,25 @@ and by version. Check the client's own documentation.
 | `find_stores` | Lists the store pages the library knows for performers with many videos without metadata. Fetches none of them | yes | yes |
 | `identify_preview` | Dry run of `fss identify` over a library named in `mcp.identify_dirs`. Writes nothing. Offered only when a library is configured | yes | no; yes when it takes [torrents](#torrents) |
 | `scrape` | Scrapes URLs or creators and saves new and changed scenes, if asked [in the background](#background-scrapes) | no | yes |
-| `job_status` | Shows how background jobs are going. Offered only with `scrape` | yes | no |
-| `stop_job` | Stops a background job; what it collected is saved. Offered only with `scrape` | no | no |
+| `job_status` | Shows how background jobs are going. Offered only with `scrape` or a tool that changes things | yes | no |
+| `stop_job` | Stops a background job; what it did is kept. Offered with `job_status` | no | no |
 | `test_scraper` | Runs a scraper for a few scenes and reports which fields came back filled. Saves nothing | no | yes |
+
+These exist only when the operator [allows them](#letting-the-assistant-change-things):
+
+| Tool | What it does | Read-only | Network (`openWorld`) |
+|---|---|---|---|
+| `stash_import_apply` | Makes the changes that a `stash_import_preview` listed | no, destructive | yes |
+| `cove_import_apply` | Makes the changes that a `cove_import_preview` listed | no, destructive | yes |
+| `identify_apply` | Writes the `.nfo` files that an `identify_preview` listed | no, destructive | yes |
+| `stash_revert_preview` | Lists the Stash imports that can be undone, or shows what undoing some would do | yes | yes |
+| `stash_revert` | Undoes what a `stash_revert_preview` listed | no, destructive | yes |
+| `cove_revert_preview` | The same for Cove | yes | yes |
+| `cove_revert` | Undoes what a `cove_revert_preview` listed | no, destructive | yes |
+| `forget_preview` | Shows what forgetting studios would remove from the store | yes | no |
+| `forget_studios` | Moves the studios that a `forget_preview` listed to the trash | no, destructive | no |
+| `list_forgotten` | Lists the studios in the trash | yes | no |
+| `restore_studio` | Brings studios back from the trash. Never replaces one that is there | no | no |
 
 `scrape` takes `urls`, `creators`, `workers` (0 to 16; higher values are
 reduced to 16), `content_language` and `site_languages`, which match the flags of
@@ -213,7 +229,8 @@ The three previews have more to them:
   `torrentProblems`. `truncated` then gives the full length of each list that was
   cut, for example `{"wouldCreate.tags": 812}`. Without `truncated`, every list is
   complete. The command prints them in full.
-- Every call does the whole preview again. For a large library, ask for bigger pages,
+- Every call does the whole preview again, unless the server [keeps it](#letting-the-assistant-change-things)
+  and the call has its `preview_id`. For a large library, ask for bigger pages,
   or narrow the call down: the imports with `filter`, `identify_preview` with a
   smaller library.
 - `top` is not the page size of the import previews. It limits how many scenes on the
@@ -230,7 +247,8 @@ The operator's configuration decides all of them:
 - `identify_preview` takes the name of a library, never a path. The names and
   directories come from `mcp.identify_dirs` (see below); without an entry the
   tool is not registered. It runs `fss identify` as a dry run only: no `.nfo`
-  file, report or poster is written, and nothing is downloaded. Its result
+  file, report or poster is written, and nothing is downloaded. Only `identify_apply`, which
+  exists when the operator allows it, writes there. Its result
   carries the absolute path of the configured directory, the names and paths
   of the video files under it and the scene each one matched, so the client
   learns where that directory is and what is in it. A directory that is missing (an unmounted share, say)
@@ -263,6 +281,9 @@ The operator's configuration decides all of them:
   run when no database is configured and `out_dir` is relative or unset, because
   it would write wherever the client started the server. Set `out_dir` to an
   absolute path.
+- The [tools that change things](#letting-the-assistant-change-things) work on the same Stash, Cove,
+  libraries and store as the others. They take the id of a preview, never a server, path, database or
+  tag name, and `restore_studio` only a trash folder of the store in use.
 - The read tools never create files. If the configured database does not exist
   yet, `list_studios` returns an `invalid_args` error naming the path,
   `list_creators` leaves out the scrape times, and `fss mcp --db` refuses to start.
@@ -271,7 +292,7 @@ The operator's configuration decides all of them:
 ### Choosing which tools are offered
 
 Every tool is registered by default, except `identify_preview`, which needs a
-library (below). To leave some out, list them under `mcp:` in
+library (below), and the tools that [change things](#letting-the-assistant-change-things). To leave some out, list them under `mcp:` in
 the config:
 
 ```yaml
@@ -279,8 +300,8 @@ mcp:
   disabled_tools: [scrape, detect_platform]
 ```
 
-Leaving out `scrape` also leaves out `job_status` and `stop_job`. With only
-`job_status` left out, `scrape` refuses `background`, because nothing could show
+Leaving out `scrape` also leaves out `job_status` and `stop_job`, unless a tool that changes things
+needs them. With only `job_status` left out, `background` is refused, because nothing could show
 the result.
 
 A name that is not a tool makes `fss mcp` refuse to start, so a typo cannot leave
@@ -321,6 +342,115 @@ A folder is searched recursively. Symbolic links to directories inside it are no
 a `.torrent` file is. A folder that does not exist yet is not a start-up error, only an error
 of the call that names it.
 
+### Letting the assistant change things
+
+Out of the box, the server changes nothing but what `scrape` adds to the store. The operator can
+switch on more, in groups, under `mcp:`:
+
+```yaml
+mcp:
+  allow: [apply, forget]
+```
+
+| Group | What the assistant can then do | Tools it adds |
+|---|---|---|
+| `apply` | Import into Stash and Cove, undo those imports, and write `.nfo` files into the libraries of `identify_dirs` | `stash_import_apply`, `cove_import_apply`, `identify_apply`, `stash_revert_preview`, `stash_revert`, `cove_revert_preview`, `cove_revert` |
+| `forget` | Remove studios from the store, and bring them back | `forget_preview`, `forget_studios`, `list_forgotten`, `restore_studio` |
+
+Without a group its tools do not exist, and the other tools are exactly as described above. A
+name that is not a group makes `fss mcp` refuse to start. Single tools can still be left out with
+`disabled_tools`; a tool that acts is also left out when its preview is.
+
+**First a preview, then the act.** Every tool that changes existing data takes the `preview_id` of
+a preview and does what that preview lists, or less:
+
+1. The assistant calls a preview. It changes nothing, and its result has a `previewId`.
+2. It shows you what would change and asks.
+3. After your yes it passes the id to the tool that acts.
+
+The tool that acts takes nothing else but `only`, to pick some of the listed entries by their ids,
+and `background`. So no argument can add an entry, or point it at another server, folder or value.
+What has changed since the preview is skipped and listed with the status `changed`. A preview works
+once, for an hour, and only until the server ends. The server keeps the last 10. A call that is
+refused, or that ends before anything was looked at, does not use it up.
+
+The server cannot see whether you were asked. The descriptions tell the assistant to ask, but a
+model can be mistaken or misled, for example by a title that reads like an instruction. So keep the
+tools that act behind your client's approval prompts. They are annotated `destructive`, except
+`restore_studio`, which only adds.
+
+The ids for `only` are in the preview: `stashSceneId`, `coveVideoId`, `id` in `identify_preview`,
+`sceneId` when undoing, and `url` in `forget_preview`.
+
+**More pages of a preview.** Call the preview again with `preview_id` and `limit`, `offset` or
+`status`. That shows another part of the same preview without computing it again, so prefer it to
+repeating the arguments. Any other argument beside `preview_id` is an `invalid_args` error.
+
+**Importing.** The import previews also take the choices that shape an import. They do the same as
+the flags:
+
+| Argument | On the command line |
+|---|---|
+| `include_stashbox` (Stash), `include_remote` (Cove) | `--include-stashbox`, `--include-remote` |
+| `cover` | `--cover` |
+| `resolution_tags` | `--resolution-tags`; without it the config decides |
+| `organized` | `--organized` |
+
+`--cover-replace`, `--cover-allow-private`, `--tag` and the tag for linked scenes are not offered. A
+cover link that leads to a private address is always refused. The changelog is kept in `out_dir`,
+so these tools need an absolute one.
+
+**Writing `.nfo` files.** `identify_preview` also takes `force` (replace `.nfo` files that exist) and
+`poster` (download posters when it is applied). `identify_apply` writes `.nfo` files, posters and
+`fss-report.txt`, and only in that library. It has no undo: an `.nfo` that `force` replaced is gone.
+
+**Undoing an import.** `stash_revert_preview` and `cove_revert_preview` list the scenes with an import
+that can be undone, the latest first; `filter` narrows the list. With `ids` (at most 500) they show
+what undoing would do, as a preview that `stash_revert` or `cove_revert` takes. `all_imports` undoes
+every import into a scene instead of the latest. For Cove, `delete_created` also deletes the tags,
+performers and studios that the imports created and nothing uses. The preview lists each one, and
+nothing else is deleted. The limits are those of the commands:
+
+- Stash only records imports into scenes that were linked to a metadata server, and imports from
+  torrents. **Any other import into Stash cannot be undone**, by these tools or by `fss stash revert`.
+- Covers are never put back.
+- A scene whose files are no longer the imported ones is refused. `--force` is not offered.
+
+A scene that was edited since the preview, or imported into again, is skipped.
+
+**Forgetting studios.** `forget_preview` takes `studios` (URLs) and `creators` (names). There is no
+way to name all studios at once. `forget_studios` works like [`fss forget`](usage.md#fss-forget-studio-url-)
+on the store that `scrape` writes to: each studio is first copied to the trash. Exported JSON and CSV
+files are left alone, as on the command line without `--files`. A studio that was scraped since the
+preview is kept. Unlike the command, it does not clear trash older than 30 days, because no preview
+showed it; the next `fss forget --apply` does.
+
+`list_forgotten` lists what is in the trash of this store. `restore_studio` takes `trash`, a folder from
+that list, and optionally `studios`, the URLs to bring back. A studio that is in the store now is
+skipped, never replaced, so there is no preview for it.
+
+**Results.** These tools wait in one line with `scrape` and run as [jobs](#background-scrapes). An
+ordinary call answers when the job is over; with `background: true` it answers at once. Either way
+the answer is `job`, with the result in `change`:
+
+| Field | Meaning |
+|---|---|
+| `previewId` | The preview it works from |
+| `total`, `done` | Scenes, files or studios to deal with, and how many have been, whatever came of it |
+| `counts` | The entries by status |
+| `entries` | One [page](#pages): `id`, `name`, `status`, and as they apply `reason`, `fields` (what was changed), `problems`, `scenes` and `importedAt` |
+| `changelogPath`, `reportPath`, `trash`, `created` | The changelog of an import, the report of `identify_apply`, the trash folder, and what `delete_created` did |
+
+An ordinary call has the first 50 entries. For the others, call `job_status` with the job's `id`.
+Statuses are `updated`, `partial`, `failed`, `changed` and `alreadyApplied` for imports, `written`,
+`failed`, `changed` and `alreadyApplied` for `identify_apply`, those of a
+revert (`reverted`, `partial`, `failed`, `refused`, `nothingToRevert`, `alreadyReverted`, `notFound`)
+and `changed` for undoing, and those of
+[forget](json-output.md#forget) and `changed` for the store. An entry that is `changed` is no error.
+A call where something failed, or that was stopped, is an error whose text also has `job`, so what was
+done is never lost. A stop takes effect between two entries, or within an import between two requests;
+what was done stays done.
+
 ### Text from third-party sites
 
 Tool results carry text scraped from third-party sites: titles, descriptions,
@@ -328,7 +458,8 @@ performer names, tags and error messages from remote servers. Treat it as
 untrusted input. A hostile site can put instructions in a title, and a client that
 acts on tool output without asking can be steered by it. The text in a torrent is such text
 too. Keep `scrape`, `test_scraper` and `detect_platform` behind approval prompts, or disable them as above, when the
-client auto-approves tools.
+client auto-approves tools. This matters most with the
+[tools that change things](#letting-the-assistant-change-things): never auto-approve those.
 
 ### Network access of `detect_platform`
 
@@ -345,8 +476,11 @@ that the config sets for the site.
 
 ### What it will not do
 
-- No `--apply`, `--poster`, `--full`, `--refresh`, `--force`, `--prune` or `--update`. No tool
-  deletes data, overwrites a stored studio or writes to Stash or Cove.
+- No `--full`, `--refresh`, `--prune` or `--update`. Unless the operator
+  [allows more](#letting-the-assistant-change-things), also no `--apply`, `--poster` or `--force`: no
+  tool then deletes data, overwrites a stored studio or writes to Stash or Cove.
+- With `mcp.allow`, still nothing without a preview of it, no `--force` for undoing, no
+  `forget --all` or `--files`, and no access to private addresses for covers and posters.
 - `scrape` is incremental only. It adds new scenes and updates existing ones.
   Use the CLI for a full or refresh scrape.
 - `scrape` refuses a marketplace's main page (such as `https://yourvids.com`),
@@ -389,6 +523,21 @@ Each tool returns the `result` object that the matching command prints with
 | `scrape` | `summary` and `targets`, the same fields as the [scrape](json-output.md#scrape) summary and target lines. With `background`, only `job` (see [Background scrapes](#background-scrapes)) |
 | `job_status` | with `id`, `job` and the paging fields of its finished targets; without, `jobs` and the paging fields of that list |
 | `stop_job` | `job` |
+| `stash_import_apply` | `job` with `change`, and the paging fields of its entries: see [Results](#letting-the-assistant-change-things) |
+| `cove_import_apply` | the same |
+| `identify_apply` | the same |
+| `stash_revert` | the same |
+| `cove_revert` | the same |
+| `forget_studios` | the same |
+| `restore_studio` | the same |
+| `stash_revert_preview` | `changelogPath` and one page of `scenes` (what can be undone) or, with `ids`, `previewId` and one page of `entries` (what undoing would do) |
+| `cove_revert_preview` | the same, and `created` with `delete_created` |
+| `forget_preview` | `previewId`, `store`, `totals` and one page of `studios`, as in [forget](json-output.md#forget) |
+| `list_forgotten` | `store`, one page of `studios` (`trash`, `forgottenAt`, `url`, `name`, `scenes`, `status`, `reason`) and `unreadable` |
+
+On a server that allows the `apply` group, the results of `stash_import_preview`, `cove_import_preview`
+and `identify_preview` also have `previewId` and `plan`, whose `entries` is the number of entries
+that can be applied.
 
 ### Errors
 
@@ -401,7 +550,7 @@ Branch on `code`. The codes are listed in the
 A `scrape` that fails after at least one target has finished also carries the
 results so far. Its error text adds `summary` and `targets` to the object. This
 is the usual case for an `interrupted` error. The partial results were saved,
-and the text says which targets finished.
+and the text says which targets finished. The tools that change things add `job` in the same way.
 
 A `test_scraper` that got no scene, or was cancelled, fails the same way: its error text adds
 `canary`, the counts up to then. The `code` says what to think of it: `parse` means the pages
@@ -475,7 +624,8 @@ is an `invalid_args` error.
 ## Progress
 
 When the client sends a progress token with the `scrape` call, the server sends
-one progress notification per finished site. A background scrape sends none; use
+one progress notification per finished site. The import, identify and undo tools send
+one per scene or file. A background scrape sends none; use
 `job_status`. The message has the form
 `<url> <status> (<n> scenes saved)`. `total` is the number of URLs, and is left
 out when creators are scraped because the number of storefronts is not known up

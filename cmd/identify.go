@@ -72,6 +72,8 @@ type identifyOpts struct {
 	makePlan bool
 	planned  *identifyPlanFile
 	only     []string // nil means all
+	// onFile hears of each file of a plan as soon as it is done.
+	onFile func(e identifyPlanEntry, r identify.Result, skip planSkip)
 	// prose receives the progress lines of the text output; nil discards them.
 	prose io.Writer
 }

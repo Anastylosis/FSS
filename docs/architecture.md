@@ -471,8 +471,8 @@ pacing is per scrape, so a server must run one scrape at a time.
 
 `cmd/mcp_jobs.go` holds the MCP server's background jobs and knows nothing about
 scraping. A kind of job brings a `jobDetail`, which adds its result to `jobStatus`
-under a field named after the kind, and the function that does the work; scraping is
-the only kind so far (`cmd/mcp_scrape_job.go`). Work that writes goes through the
+under a field named after the kind, and the function that does the work; the kinds
+are scraping (`cmd/mcp_scrape_job.go`) and the tools that change things (below). Work that writes goes through the
 registry's `writeGate`, jobs and ordinary calls alike. `serveMCP` (`cmd/mcp_serve.go`)
 ends the jobs when the client closes stdin or a signal arrives, and gives them a
 bounded time to save. A panic is caught only on the job's own goroutine, so a scraper
@@ -488,6 +488,26 @@ it filters, sorts and pages stored scenes from either store.
 
 The two reverts have cores as well (`stashRevertCore`, `coveRevertCore`). They return a
 `revertResultJSON` that the commands do not print yet, also when a run is cut off.
+
+### MCP tools that change things
+
+**Files:** `cmd/mcp_change.go`, `cmd/mcp_apply.go`, `cmd/mcp_revert.go`, `cmd/mcp_forget.go`,
+`cmd/mcp_previews.go`, `cmd/revert_plan.go`
+
+`registerChangeTools` adds them when their group is in `mcp.allow`, and replaces the three previews
+and the two job tools with versions that know more. Without a group nothing is replaced;
+`TestMCPToolsWithoutAGroupStayAsTheyWere` pins the whole tool list. The rules for a new one:
+
+- **It acts on a kept preview.** The preview puts a plan and its full result into the
+  `previewStore`. The acting tool takes `changeInput` and nothing else, and `actOn` checks it, claims
+  the preview and starts the job. Claiming comes before the job, so two calls cannot share a preview.
+  `errNothingDone` gives it back.
+- **The core compares again.** An import and an identify run use the saved-plan code. A revert has
+  `revertPlan`: the changelog entries and the whole scene as the dry run saw them, and the entities it
+  would delete. A forget has `forgetPlan`: the fingerprint of each studio, checked again under the
+  studio lock. What differs gets the status `changed`. These two exist only as values.
+- **It reports while it runs.** The cores call `onScene` or `onFile` after each entry, and `changeJob`
+  collects them, so a stopped job still says what it did.
 
 ## Saved Plans
 

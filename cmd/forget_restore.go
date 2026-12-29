@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/config"
@@ -58,6 +61,11 @@ func restoreCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetRes
 			chosen.Name, man.Store.Kind, man.Store.Path, ref.Kind, ref.Path, storeHint(man.Store)))
 	}
 	res.Restore.Chosen = chosen.Name
+	if o.restoreOnly != nil {
+		if man.Studios, err = pickTrashed(man.Studios, o.restoreOnly); err != nil {
+			return res, withCode(codeInvalidArgs, fmt.Errorf("trash folder %s: %w", chosen.Name, err))
+		}
+	}
 	rs, err := openRestorer(chosen.Path, man, o.apply)
 	if err != nil {
 		return res, err
@@ -79,6 +87,25 @@ func restoreCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetRes
 		return res, nil
 	}
 	return res, rs.apply(ctx, res.Restore.Studios)
+}
+
+// pickTrashed returns the studios that urls names, in the order of the trash.
+func pickTrashed(all []trashStudio, urls []string) ([]trashStudio, error) {
+	want := map[string]bool{}
+	for _, u := range urls {
+		want[store.KeyFor(normalizeInputURL(u)).String()] = true
+	}
+	var out []trashStudio
+	for _, e := range all {
+		if want[e.URL] {
+			out = append(out, e)
+			delete(want, e.URL)
+		}
+	}
+	if len(want) > 0 || len(out) == 0 {
+		return nil, fmt.Errorf("it does not hold %s", strings.Join(slices.Sorted(maps.Keys(want)), ", "))
+	}
+	return out, nil
 }
 
 func storeHint(ref forgetStoreRef) string {

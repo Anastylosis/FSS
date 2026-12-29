@@ -388,7 +388,7 @@ func TestMCPTorrentDirsValidatedAtStart(t *testing.T) {
 		"bad name":  {map[string]string{"../films": abs}, "mcp.torrent_dirs"},
 		"path name": {map[string]string{abs: abs}, "mcp.torrent_dirs"},
 	} {
-		err := checkMCPDirs(&config.Config{MCP: config.MCPConfig{TorrentDirs: tc.dirs}})
+		err := checkMCPSettings(&config.Config{MCP: config.MCPConfig{TorrentDirs: tc.dirs}})
 		if tc.key == "" && err != nil || tc.key != "" && (err == nil || !strings.Contains(err.Error(), tc.key) || toJSONError(err).Code != codeConfig) {
 			t.Errorf("%s: %v", name, err)
 		}

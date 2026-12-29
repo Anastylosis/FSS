@@ -153,7 +153,7 @@ An entity several videos share goes with the last of them to be reverted. Runnin
 
 `fss doctor` has a Cove section. An unreachable default Cove is a warning; it fails when the config file sets `cove:`, when Cove has authentication on and no token is configured, or when the token is rejected. A version other than the tested one is a warning.
 
-The MCP server exposes `cove_unmatched`, the list of `fss cove unmatched`, and `cove_import_preview`, a dry run of the import. Both only read, from the Cove in your config; see [mcp.md](mcp.md).
+The MCP server exposes `cove_unmatched`, the list of `fss cove unmatched`, and `cove_import_preview`, a dry run of the import. Both only read, from the Cove in your config. When you allow it, an assistant can also run the import and undo it, after a preview; see [mcp.md](mcp.md#letting-the-assistant-change-things).
 
 ## Integration tests
 

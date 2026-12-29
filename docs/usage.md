@@ -316,7 +316,7 @@ fss scenes --db=/tmp/fss-copy.db --title "bohemia" --from-performer "Irene Adler
 
 ### `fss mcp`
 
-Runs a Model Context Protocol server over stdin and stdout, for AI clients that cannot run a shell. It exposes the read-only commands as tools, `fss stash unmatched`, `fss cove unmatched` and [`fss catalog`](#fss-catalog-gaps) among them, plus `scrape`, which only adds or updates scenes. See [mcp.md](mcp.md) for setup and the tool list.
+Runs a Model Context Protocol server over stdin and stdout, for AI clients that cannot run a shell. It exposes the read-only commands as tools, `fss stash unmatched`, `fss cove unmatched` and [`fss catalog`](#fss-catalog-gaps) among them, plus `scrape`, which only adds or updates scenes. With `mcp.allow` in the config, an assistant can also import into Stash and Cove, undo that, write `.nfo` files, and forget and restore studios, always after a preview. See [mcp.md](mcp.md) for setup and the tool list.
 
 ### `fss compare`
 
@@ -995,6 +995,11 @@ mcp:              # `fss mcp` settings (see mcp.md)
                                                 #        No entry = the tool is not offered
   # torrent_dirs:                               # map  — folders of .torrent files the preview tools
   #   films: /srv/torrents/films                #        may read; the same rules for names and paths
+  # allow: [apply, forget]                      # list — groups of tools that change or delete things,
+                                                #        after a preview: apply (import into Stash and
+                                                #        Cove, undo it, write .nfo files) and forget
+                                                #        (studios, with a copy in the trash).
+                                                #        No entry = none is offered
 ```
 
 CLI flags take precedence over config values. Config values take precedence over built-in defaults.

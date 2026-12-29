@@ -678,6 +678,9 @@ func (s *forgetSession) writeTrash(dir string, key store.StudioKey) (trashStudio
 // errStudioGone: the studio was no longer in the store when its turn came.
 var errStudioGone = errors.New("no longer in the store")
 
+// errStudioChanged: the studio is not what the planned dry run saw.
+var errStudioChanged = errors.New(forgetChangedReason)
+
 // apply forgets the present studios in two phases. Phase 1 writes the whole
 // trash and its manifest; any failure there removes the trash and deletes
 // nothing. Phase 2 deletes one studio at a time under its lock, after checking
@@ -786,6 +789,10 @@ func (s *forgetSession) apply(ctx context.Context, res *forgetResult, present []
 			gone++
 			continue
 		}
+		if errors.Is(err, errStudioChanged) {
+			*st = forgetStudio{URL: st.URL, Name: st.Name, Status: forgetChanged, Error: forgetChangedReason}
+			continue
+		}
 		if refreshed {
 			st.Scenes, st.SoftDeleted, st.PriceSnapshots = man.Studios[n].Scenes, man.Studios[n].SoftDeleted, man.Studios[n].PriceSnapshots
 			st.Runs, st.Torrents = len(man.Studios[n].Runs), man.Studios[n].TorrentCount
@@ -833,7 +840,7 @@ func (s *forgetSession) apply(ctx context.Context, res *forgetResult, present []
 		if res.Database != nil {
 			res.Database.Copy = ""
 		}
-		if gone > 0 && firstErr == nil {
+		if gone > 0 && firstErr == nil && s.o.planned == nil {
 			firstErr = withCode(codeInvalidArgs, fmt.Errorf("none of the studios named is in the library at %s; nothing to forget", s.ref.Path))
 		}
 	}
@@ -915,6 +922,9 @@ func (s *forgetSession) forgetOne(ctx context.Context, dir string, man *trashMan
 	nowData, err := s.dataPrint(key)
 	if err != nil {
 		return false, false, err
+	}
+	if s.o.planned.differs(key, nowData) {
+		return false, false, errStudioChanged
 	}
 	nowExports, err := s.exportPrint(key)
 	if err != nil {

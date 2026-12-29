@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -80,6 +81,8 @@ const (
 	// interrupted-scrape mark, which is all there is to clear.
 	forgetWouldClearMark = "would_clear_mark"
 	forgetMarkCleared    = "mark_cleared"
+	// forgetChanged: not what the planned dry run saw, so it was left alone.
+	forgetChanged = "changed"
 
 	refusalNotConfirmed = "not_confirmed"
 	refusalNoSpace      = "insufficient_space"
@@ -121,6 +124,13 @@ type forgetOpts struct {
 	forApply bool
 	db       *string
 	outDir   string
+	// makePlan returns a plan with the result of a dry run. planned is one to
+	// keep to, for the studios in keys: one that differs is left alone.
+	makePlan bool
+	planned  *forgetPlan
+	keys     []store.StudioKey
+	// restoreOnly names the studios of the trash folder to restore; nil is all.
+	restoreOnly []string
 	// argErr is a command-line mistake found while reading the flags.
 	argErr error
 }
@@ -185,7 +195,16 @@ type forgetResult struct {
 	// confirming marks the preview shown before the DELETE prompt.
 	confirming bool
 	withFiles  bool
+	madePlan   *forgetPlan // with makePlan
 }
+
+// forgetPlan is what a dry run saw of each studio, as dataPrint gives it. It
+// exists only as a value.
+type forgetPlan struct {
+	prints map[store.StudioKey]string
+}
+
+const forgetChangedReason = "changed since the preview was made"
 
 type forgetRestoreRe struct {
 	Root      string             `json:"root"`
@@ -413,8 +432,18 @@ func forgetCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetResu
 	}
 	res.Skipped = s.skipped()
 
+	if o.makePlan {
+		res.madePlan = &forgetPlan{prints: map[store.StudioKey]string{}}
+	}
 	var present, orphans []int
 	for _, t := range targets {
+		var state string
+		if o.makePlan || o.planned != nil {
+			// Before the counts: a change in between must not go unnoticed.
+			if state, err = s.dataPrint(t.key); err != nil {
+				return res, err
+			}
+		}
 		entry, ok, err := s.describe(t)
 		if err != nil {
 			return res, err
@@ -430,6 +459,14 @@ func forgetCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetResu
 		} else {
 			entry.Status = forgetWouldRemove
 			present = append(present, len(res.Studios))
+		}
+		if entry.Status != forgetNotFound && o.makePlan {
+			res.madePlan.prints[t.key] = state
+		}
+		if entry.Status != forgetNotFound && o.planned.differs(t.key, state) {
+			entry = forgetStudio{URL: entry.URL, Name: entry.Name, Status: forgetChanged, Error: forgetChangedReason}
+			at := len(res.Studios)
+			present, orphans = dropValue(present, at), dropValue(orphans, at)
 		}
 		res.Studios = append(res.Studios, entry)
 	}
@@ -447,6 +484,9 @@ func forgetCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetResu
 		res.Database = &dbInfo
 	}
 	if len(present) == 0 && len(orphans) == 0 {
+		if o.planned != nil {
+			return res, nil // every studio says why
+		}
 		if o.all {
 			return res, withCode(codeInvalidArgs, fmt.Errorf("the store at %s holds no studios; nothing to forget", s.ref.Path))
 		}
@@ -467,7 +507,9 @@ func forgetCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetResu
 	}
 
 	// Before the space check: freeing old trash may be what makes the copy fit.
-	res.Swept = sweepTrash(forgetTrashRoot(), forgetNow())
+	if o.planned == nil { // a plan does not list what a sweep would delete
+		res.Swept = sweepTrash(forgetTrashRoot(), forgetNow())
+	}
 	if res.Database != nil {
 		dbInfo := databaseInfo(s.ref.Path)
 		res.Database = &dbInfo
@@ -485,8 +527,21 @@ func forgetCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetResu
 	return res, err
 }
 
+// differs is false for a nil plan.
+func (p *forgetPlan) differs(key store.StudioKey, state string) bool {
+	return p != nil && p.prints[key] != state
+}
+
+func dropValue(list []int, n int) []int {
+	return slices.DeleteFunc(list, func(i int) bool { return i == n })
+}
+
 func checkForgetArgs(o forgetOpts) error {
 	switch {
+	case o.planned != nil:
+		if len(o.keys) == 0 || o.all || o.files || len(o.urls)+len(o.creators) > 0 {
+			return withCode(codeInvalidArgs, errors.New("a plan is applied to studios that are in it, and to nothing else"))
+		}
 	case o.all && (len(o.urls) > 0 || len(o.creators) > 0):
 		return withCode(codeInvalidArgs, errors.New("--all cannot be combined with studio URLs or --creator"))
 	case !o.all && len(o.urls) == 0 && len(o.creators) == 0:
@@ -608,16 +663,25 @@ func (s *forgetSession) clearMarks(ctx context.Context, res *forgetResult, idx [
 				err = s.refreshFlatRuns()
 			}
 		}
-		var present bool
+		var present, changed bool
 		if err == nil {
 			_, present, err = s.footprint(key)
 		}
-		if err == nil && !present {
+		if err == nil && s.o.planned != nil {
+			var state string
+			state, err = s.dataPrint(key)
+			changed = s.o.planned.differs(key, state)
+		}
+		if err == nil && !present && !changed {
 			err = s.st.ClearInFlight(key)
 		}
 		_ = unlock.Close()
 		if err != nil {
 			return err
+		}
+		if changed {
+			st.Status, st.Error = forgetChanged, forgetChangedReason
+			continue
 		}
 		if present {
 			st.Status, st.Error = forgetNotRemoved, "stored again since the preview; its interrupted-scrape mark was kept"
@@ -678,6 +742,9 @@ func (s *forgetSession) targets(c *config.Config) ([]forgetTarget, error) {
 			seen[t.key] = true
 			out = append(out, t)
 		}
+	}
+	for _, k := range s.o.keys {
+		add(forgetTarget{key: k})
 	}
 	if s.o.all {
 		keys, err := s.storedKeys()
@@ -831,7 +898,7 @@ func totalsOf(studios []forgetStudio) forgetTotals {
 		case forgetNotFound:
 			t.NotFound++
 			continue
-		case forgetNotRemoved, forgetWouldClearMark, forgetMarkCleared:
+		case forgetNotRemoved, forgetWouldClearMark, forgetMarkCleared, forgetChanged:
 			continue
 		}
 		t.Studios++

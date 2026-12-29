@@ -539,3 +539,18 @@ func TestCoveConfig(t *testing.T) {
 		t.Error("cove.tag alone counts as setting the server")
 	}
 }
+
+func TestMCPAllow(t *testing.T) {
+	m := MCPConfig{Allow: []string{MCPAllowApply, MCPAllowForget}}
+	if err := m.CheckAllow(); err != nil {
+		t.Error(err)
+	}
+	if !m.Allows(MCPAllowApply) || m.Allows(MCPAllowFullScrape) || (MCPConfig{}).Allows(MCPAllowApply) {
+		t.Error("Allows does not follow the setting")
+	}
+	for _, bad := range []string{"", "all", "Apply", "apply "} {
+		if err := (MCPConfig{Allow: []string{bad}}).CheckAllow(); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}

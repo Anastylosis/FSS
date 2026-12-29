@@ -26,12 +26,19 @@ find_scenes, compare_creator, doctor, version, stash_unmatched, cove_unmatched,
 stash_import_preview, cove_import_preview, catalog_gaps, catalog_date_check,
 find_stores, and identify_preview when a video library is configured),
 test_scraper, which runs a scraper for a few scenes and saves nothing, and
-scrape, which only adds or updates scenes, one scrape at a time. Nothing that
-deletes data or writes to Stash or Cove is exposed.
+scrape, which only adds or updates scenes, one scrape at a time. Unless mcp.allow
+in the config names a group, nothing that deletes data or writes to Stash or
+Cove is exposed.
+
+The group apply adds identify_apply, stash_import_apply, cove_import_apply,
+stash_revert_preview, stash_revert, cove_revert_preview and cove_revert. The
+group forget adds forget_preview, forget_studios, list_forgotten and
+restore_studio. What changes or removes existing data does only what a preview
+listed before, once.
 
 A scrape can run in the background: job_status shows how it goes and stop_job
-ends it. When the client closes the server, running scrapes are stopped and what
-they collected is saved.
+ends it, and so can the tools of these groups. When the client closes the
+server, running scrapes are stopped and what they collected is saved.
 
 stdout carries only the protocol; diagnostics go to stderr. Configuration is
 read once at start-up, exactly as for the other commands.
@@ -75,7 +82,7 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	if err := checkMCPToolNames(cfg); err != nil {
 		return err
 	}
-	if err := checkMCPDirs(cfg); err != nil {
+	if err := checkMCPSettings(cfg); err != nil {
 		return err
 	}
 	sceneDB, err := mcpSceneDB(cmd, cfg)
@@ -124,8 +131,9 @@ func newMCPServerJobs(c *config.Config, sceneDB string, jobs *jobRegistry) *mcp.
 	if len(c.MCP.IdentifyDirs) > 0 {
 		registerIdentifyTool(s, c, sceneDB)
 	}
+	registerChangeTools(s, c, sceneDB, jobs)
 	s.RemoveTools(c.MCP.DisabledTools...)
-	if slices.Contains(c.MCP.DisabledTools, "scrape") {
+	if slices.Contains(c.MCP.DisabledTools, "scrape") && !changesAnything(c) {
 		s.RemoveTools(jobStatusTool, stopJobTool)
 	}
 	s.AddReceivingMiddleware(jobs.endCalls)

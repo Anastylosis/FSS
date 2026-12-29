@@ -1,0 +1,6265 @@
+[
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Check library dates"
+  },
+  "description": "Find videos of the Stash or Cove library dated later than the earliest date any store gives for the same work, and videos without a date where a store has one, with each store's date as evidence. Use it to check release dates before correcting them. It reports and changes nothing.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "from_creator": {
+     "description": "whose catalogue: all the stores of these creators, as defined in creators.d (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_performer": {
+     "description": "whose catalogue: scenes featuring these performers (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_studio": {
+     "description": "whose catalogue: a studio URL, a studio name or a sub-brand name (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "in": {
+     "description": "which library: stash or cove; may be left out when the config file sets only one",
+     "type": "string"
+    },
+    "limit": {
+     "description": "page size, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "entries to skip, for paging",
+     "type": "integer"
+    },
+    "one_day": {
+     "description": "also report a date that is one day late, which time zones can explain",
+     "type": "boolean"
+    },
+    "status": {
+     "description": "list only these: later or no_date; the counts stay complete",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "whole_library": {
+     "description": "read every video of the library, not only those of the chosen performer or studio; slower, and finds videos that lack that name",
+     "type": "boolean"
+    }
+   },
+   "type": "object"
+  },
+  "name": "catalog_date_check",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "count": {
+     "type": "integer"
+    },
+    "counts": {
+     "additionalProperties": false,
+     "properties": {
+      "compared": {
+       "type": "integer"
+      },
+      "later": {
+       "type": "integer"
+      },
+      "noDate": {
+       "type": "integer"
+      },
+      "oneDay": {
+       "type": "integer"
+      },
+      "uncertain": {
+       "type": "integer"
+      },
+      "unreadable": {
+       "type": "integer"
+      },
+      "videosRead": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "videosRead",
+      "compared",
+      "later",
+      "noDate",
+      "oneDay",
+      "uncertain",
+      "unreadable"
+     ],
+     "type": "object"
+    },
+    "hasMore": {
+     "type": "boolean"
+    },
+    "library": {
+     "type": "string"
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "notices": {
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "offset": {
+     "type": "integer"
+    },
+    "source": {
+     "additionalProperties": false,
+     "properties": {
+      "kind": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "kind",
+      "path"
+     ],
+     "type": "object"
+    },
+    "stores": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "gone": {
+        "type": "integer"
+       },
+       "lastScraped": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "listings": {
+        "type": "integer"
+       },
+       "status": {
+        "type": "string"
+       },
+       "url": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "url",
+       "status",
+       "lastScraped",
+       "listings",
+       "gone"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "total": {
+     "type": "integer"
+    },
+    "truncated": {
+     "additionalProperties": {
+      "type": "integer"
+     },
+     "type": "object"
+    },
+    "videos": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "date": {
+        "type": "string"
+       },
+       "dates": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "date": {
+           "type": "string"
+          },
+          "gone": {
+           "type": "boolean"
+          },
+          "site": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "site",
+          "url",
+          "date",
+          "gone"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "daysLate": {
+        "type": "integer"
+       },
+       "duration": {
+        "type": "number"
+       },
+       "earliest": {
+        "type": "string"
+       },
+       "file": {
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "linked": {
+        "type": "boolean"
+       },
+       "matchedBy": {
+        "type": "string"
+       },
+       "reason": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "title": {
+        "type": "string"
+       },
+       "url": {
+        "type": "string"
+       },
+       "work": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "status",
+       "id",
+       "url",
+       "linked",
+       "work",
+       "earliest",
+       "dates"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    }
+   },
+   "required": [
+    "library",
+    "source",
+    "stores",
+    "counts",
+    "notices",
+    "total",
+    "offset",
+    "limit",
+    "count",
+    "hasMore",
+    "videos"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Find gaps in the library"
+  },
+  "description": "Compare what a studio, performer or creator published with what the Stash or Cove library holds: which works are owned, missing, gone from every store or uncertain, and which videos fit no known listing. Use it for \"what am I missing\" and \"what do I own that has no metadata\". Give from_studio, from_performer or from_creator. It is only as good as the scraped catalogue: read stores and notices first. It only reads.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "bucket": {
+     "description": "list only these: missing, gone, uncertain, local_only or owned; the counts stay complete",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_creator": {
+     "description": "whose catalogue: all the stores of these creators, as defined in creators.d (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_performer": {
+     "description": "whose catalogue: scenes featuring these performers (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_studio": {
+     "description": "whose catalogue: a studio URL, a studio name or a sub-brand name (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "in": {
+     "description": "which library: stash or cove; may be left out when the config file sets only one",
+     "type": "string"
+    },
+    "limit": {
+     "description": "page size, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "not_linked": {
+     "description": "list only owned works whose videos have no metadata server entry",
+     "type": "boolean"
+    },
+    "offset": {
+     "description": "entries to skip, for paging",
+     "type": "integer"
+    },
+    "whole_library": {
+     "description": "read every video of the library, not only those of the chosen performer or studio; slower, and finds videos that lack that name",
+     "type": "boolean"
+    }
+   },
+   "type": "object"
+  },
+  "name": "catalog_gaps",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "count": {
+     "type": "integer"
+    },
+    "counts": {
+     "additionalProperties": false,
+     "properties": {
+      "gone": {
+       "type": "integer"
+      },
+      "localOnly": {
+       "type": [
+        "null",
+        "integer"
+       ]
+      },
+      "missing": {
+       "type": "integer"
+      },
+      "notVideo": {
+       "type": "integer"
+      },
+      "owned": {
+       "type": "integer"
+      },
+      "ownedNotLinked": {
+       "type": "integer"
+      },
+      "uncertain": {
+       "type": "integer"
+      },
+      "uncertainVideos": {
+       "type": "integer"
+      },
+      "videosRead": {
+       "type": "integer"
+      },
+      "works": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "works",
+      "owned",
+      "ownedNotLinked",
+      "missing",
+      "gone",
+      "uncertain",
+      "localOnly",
+      "videosRead",
+      "uncertainVideos",
+      "notVideo"
+     ],
+     "type": "object"
+    },
+    "entries": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "bucket": {
+        "type": "string"
+       },
+       "candidates": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "date": {
+           "type": "string"
+          },
+          "duration": {
+           "type": "number"
+          },
+          "file": {
+           "type": "string"
+          },
+          "id": {
+           "type": "string"
+          },
+          "linked": {
+           "type": "boolean"
+          },
+          "matchedBy": {
+           "type": "string"
+          },
+          "reason": {
+           "type": "string"
+          },
+          "title": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "url",
+          "linked"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "date": {
+        "type": "string"
+       },
+       "duration": {
+        "type": "integer"
+       },
+       "listings": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "currency": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "gone": {
+           "type": "boolean"
+          },
+          "price": {
+           "type": [
+            "null",
+            "number"
+           ]
+          },
+          "site": {
+           "type": "string"
+          },
+          "store": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "site",
+          "store",
+          "url",
+          "gone"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "moreCandidates": {
+        "type": "integer"
+       },
+       "moreVideos": {
+        "type": "integer"
+       },
+       "reason": {
+        "type": "string"
+       },
+       "title": {
+        "type": "string"
+       },
+       "videos": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "date": {
+           "type": "string"
+          },
+          "duration": {
+           "type": "number"
+          },
+          "file": {
+           "type": "string"
+          },
+          "id": {
+           "type": "string"
+          },
+          "linked": {
+           "type": "boolean"
+          },
+          "matchedBy": {
+           "type": "string"
+          },
+          "reason": {
+           "type": "string"
+          },
+          "title": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "url",
+          "linked"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       }
+      },
+      "required": [
+       "bucket",
+       "title"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "hasMore": {
+     "type": "boolean"
+    },
+    "library": {
+     "type": "string"
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "noLocalOnly": {
+     "type": "string"
+    },
+    "notices": {
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "offset": {
+     "type": "integer"
+    },
+    "source": {
+     "additionalProperties": false,
+     "properties": {
+      "kind": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "kind",
+      "path"
+     ],
+     "type": "object"
+    },
+    "stores": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "gone": {
+        "type": "integer"
+       },
+       "lastScraped": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "listings": {
+        "type": "integer"
+       },
+       "status": {
+        "type": "string"
+       },
+       "url": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "url",
+       "status",
+       "lastScraped",
+       "listings",
+       "gone"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "total": {
+     "type": "integer"
+    },
+    "truncated": {
+     "additionalProperties": {
+      "type": "integer"
+     },
+     "type": "object"
+    }
+   },
+   "required": [
+    "library",
+    "source",
+    "stores",
+    "counts",
+    "notices",
+    "total",
+    "offset",
+    "limit",
+    "count",
+    "hasMore",
+    "entries"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Check URL support"
+  },
+  "description": "Check whether fss has a scraper for a studio or store URL, and which one. Use this first to decide if a URL can be scraped; it makes no network request.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "url": {
+     "description": "a studio, store or creator page URL; a bare domain is accepted",
+     "type": "string"
+    }
+   },
+   "required": [
+    "url"
+   ],
+   "type": "object"
+  },
+  "name": "check_url",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "canary": {
+     "additionalProperties": false,
+     "properties": {
+      "elapsedSeconds": {
+       "type": "number"
+      },
+      "failures": {
+       "additionalProperties": false,
+       "properties": {
+        "absent": {
+         "type": "integer"
+        },
+        "parse": {
+         "type": "integer"
+        },
+        "transport": {
+         "type": "integer"
+        },
+        "unknown": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "transport",
+        "parse",
+        "absent",
+        "unknown"
+       ],
+       "type": "object"
+      },
+      "fillRates": {
+       "additionalProperties": false,
+       "properties": {
+        "date": {
+         "type": "number"
+        },
+        "description": {
+         "type": "number"
+        },
+        "duration": {
+         "type": "number"
+        },
+        "performers": {
+         "type": "number"
+        },
+        "price": {
+         "type": "number"
+        },
+        "tags": {
+         "type": "number"
+        },
+        "thumbnail": {
+         "type": "number"
+        },
+        "title": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "title",
+        "date",
+        "performers",
+        "tags",
+        "duration",
+        "thumbnail",
+        "description",
+        "price"
+       ],
+       "type": "object"
+      },
+      "language": {
+       "type": "string"
+      },
+      "limitReached": {
+       "type": "boolean"
+      },
+      "requested": {
+       "type": "integer"
+      },
+      "scenes": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "requested",
+      "scenes",
+      "limitReached",
+      "fillRates",
+      "failures",
+      "elapsedSeconds"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "patterns": {
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "requestSupportUrl": {
+     "type": "string"
+    },
+    "retired": {
+     "additionalProperties": false,
+     "properties": {
+      "date": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "reason": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "name",
+      "date",
+      "reason"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "scraper": {
+     "type": "string"
+    },
+    "supported": {
+     "type": "boolean"
+    },
+    "url": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "url",
+    "supported"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Compare creator stores"
+  },
+  "description": "Compare one creator's prices and catalogue across the stores defined for them in creators.d. Use it to find the cheapest store or titles sold in only one.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "exclusives": {
+     "description": "also list titles sold in only one store",
+     "type": "boolean"
+    },
+    "from_creator": {
+     "description": "only scenes from these creators' storefronts, as defined in creators.d (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_performer": {
+     "description": "only scenes featuring these performers (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_studio": {
+     "description": "only scenes from these studios: a studio URL, a studio name or a sub-brand name (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "include_deleted": {
+     "description": "also include scenes marked as removed from the site",
+     "type": "boolean"
+    },
+    "top": {
+     "description": "how many cheapest and widest-gap titles to list per creator (default 10, at most 100)",
+     "type": "integer"
+    }
+   },
+   "type": "object"
+  },
+  "name": "compare_creator",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "creators": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "cheapest": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "mixedCurrency": {
+           "type": "boolean"
+          },
+          "savingsTotal": {
+           "type": "number"
+          },
+          "store": {
+           "type": "string"
+          },
+          "titles": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "store",
+          "titles",
+          "savingsTotal"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "exclusives": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "store": {
+           "type": "string"
+          },
+          "titles": {
+           "items": {
+            "type": "string"
+           },
+           "type": [
+            "null",
+            "array"
+           ]
+          }
+         },
+         "required": [
+          "store",
+          "titles"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "heuristicGrouping": {
+        "type": "boolean"
+       },
+       "mixedCurrencyTitles": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "stores": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "avgPrice": {
+           "type": [
+            "null",
+            "number"
+           ]
+          },
+          "currency": {
+           "type": "string"
+          },
+          "exclusive": {
+           "type": "integer"
+          },
+          "label": {
+           "type": "string"
+          },
+          "mixedCurrency": {
+           "type": "boolean"
+          },
+          "scenes": {
+           "type": "integer"
+          },
+          "shared": {
+           "type": "integer"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "url",
+          "label",
+          "scenes",
+          "shared",
+          "exclusive",
+          "avgPrice"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "widestGaps": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "gap": {
+           "type": "number"
+          },
+          "high": {
+           "additionalProperties": false,
+           "properties": {
+            "currency": {
+             "type": "string"
+            },
+            "price": {
+             "type": "number"
+            },
+            "store": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "store",
+            "price"
+           ],
+           "type": "object"
+          },
+          "low": {
+           "additionalProperties": false,
+           "properties": {
+            "currency": {
+             "type": "string"
+            },
+            "price": {
+             "type": "number"
+            },
+            "store": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "store",
+            "price"
+           ],
+           "type": "object"
+          },
+          "title": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "title",
+          "low",
+          "high",
+          "gap"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       }
+      },
+      "required": [
+       "name",
+       "heuristicGrouping",
+       "stores",
+       "cheapest",
+       "widestGaps",
+       "mixedCurrencyTitles"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "csvPath": {
+     "type": "string"
+    },
+    "message": {
+     "type": "string"
+    },
+    "notices": {
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    }
+   },
+   "required": [
+    "creators"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Preview Cove import"
+  },
+  "description": "Dry-run matching scraped scenes to files in a Cove server and show what an import would change. It only reads from Cove and writes nothing; use it before telling the user to run the import themselves. With torrents or db_torrents it only fills fields that are empty on the server, and status can also be upToDate, skipped or unverified. Torrent folders: films.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "db_torrents": {
+     "description": "use the torrent data kept in the database, always together with the stored scenes there; needs a server started with --db",
+     "type": "boolean"
+    },
+    "fields": {
+     "description": "limit the preview to these fields, for example title, date, performers, tags",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "filter": {
+     "description": "only consider Cove files whose path contains this text",
+     "type": "string"
+    },
+    "from_creator": {
+     "description": "only scenes from these creators' storefronts, as defined in creators.d (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_performer": {
+     "description": "only scenes featuring these performers (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_studio": {
+     "description": "only scenes from these studios: a studio URL, a studio name or a sub-brand name (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "include_deleted": {
+     "description": "also include scenes marked as removed from the site",
+     "type": "boolean"
+    },
+    "limit": {
+     "description": "page size, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "entries to skip, for paging",
+     "type": "integer"
+    },
+    "status": {
+     "description": "list only entries with these statuses: wouldUpdate or ambiguous; stats still count everything",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "top": {
+     "description": "limit the number of Cove videos examined; limit is what cuts the list",
+     "type": "integer"
+    },
+    "torrent_new_tags": {
+     "description": "with torrents or db_torrents, create the torrent tags the server does not have (default: leave them out and list them in droppedTags)",
+     "type": "boolean"
+    },
+    "torrents": {
+     "description": "describe the videos by the .torrent files in these configured folders, by name; the tool description lists the names",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "with_stored_scenes": {
+     "description": "with torrents, also use the stored scenes: their values are preferred and the torrents fill the gaps (default false: the torrents alone, and from_studio, from_performer, from_creator and include_deleted do not apply)",
+     "type": "boolean"
+    }
+   },
+   "type": "object"
+  },
+  "name": "cove_import_preview",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "apply": {
+     "type": "boolean"
+    },
+    "changelogPath": {
+     "type": "string"
+    },
+    "count": {
+     "type": "integer"
+    },
+    "droppedStudios": {
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "droppedTags": {
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "failures": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "error": {
+        "type": "string"
+       },
+       "filename": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "op": {
+        "type": "string"
+       },
+       "sceneId": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "sceneId",
+       "filename",
+       "op",
+       "error"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "hasMore": {
+     "type": "boolean"
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "offset": {
+     "type": "integer"
+    },
+    "plan": {
+     "additionalProperties": false,
+     "properties": {
+      "createdAt": {
+       "type": "string"
+      },
+      "entries": {
+       "type": "integer"
+      },
+      "fssVersion": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "entries",
+      "fssVersion",
+      "createdAt"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "scenes": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "ambiguousPerformers": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "candidates": {
+        "type": "integer"
+       },
+       "changes": {
+        "additionalProperties": {
+         "additionalProperties": false,
+         "properties": {
+          "added": {
+           "items": {
+            "type": "string"
+           },
+           "type": [
+            "null",
+            "array"
+           ]
+          },
+          "from": true,
+          "to": true
+         },
+         "type": "object"
+        },
+        "type": "object"
+       },
+       "conflicts": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "dropped": {
+           "items": {
+            "type": "string"
+           },
+           "type": [
+            "null",
+            "array"
+           ]
+          },
+          "field": {
+           "type": "string"
+          },
+          "kept": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "field",
+          "kept",
+          "dropped"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "coveVideoId": {
+        "type": "string"
+       },
+       "coverKept": {
+        "type": "boolean"
+       },
+       "filename": {
+        "type": "string"
+       },
+       "fromStored": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "fromTorrent": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "matchedTo": {
+        "type": "string"
+       },
+       "method": {
+        "type": "string"
+       },
+       "notInPlan": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "possiblePerformers": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "reason": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "storedMatch": {
+        "type": "string"
+       },
+       "storedNote": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "coveVideoId",
+       "filename",
+       "status"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "stats": {
+     "additionalProperties": false,
+     "properties": {
+      "alreadyApplied": {
+       "type": "integer"
+      },
+      "ambiguous": {
+       "type": "integer"
+      },
+      "changed": {
+       "type": "integer"
+      },
+      "coverKept": {
+       "type": "integer"
+      },
+      "failed": {
+       "type": "integer"
+      },
+      "matched": {
+       "type": "integer"
+      },
+      "partial": {
+       "type": "integer"
+      },
+      "skipped": {
+       "type": "integer"
+      },
+      "total": {
+       "type": "integer"
+      },
+      "upToDate": {
+       "type": "integer"
+      },
+      "updated": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "total",
+      "matched",
+      "updated",
+      "skipped",
+      "ambiguous",
+      "upToDate",
+      "partial",
+      "failed",
+      "coverKept"
+     ],
+     "type": "object"
+    },
+    "torrentProblems": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "error": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "path",
+       "error"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "total": {
+     "type": "integer"
+    },
+    "truncated": {
+     "additionalProperties": {
+      "type": "integer"
+     },
+     "type": "object"
+    },
+    "wouldCreate": {
+     "additionalProperties": false,
+     "properties": {
+      "performers": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "null",
+        "array"
+       ]
+      },
+      "studios": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "null",
+        "array"
+       ]
+      },
+      "tags": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "null",
+        "array"
+       ]
+      }
+     },
+     "required": [
+      "performers",
+      "tags",
+      "studios"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    }
+   },
+   "required": [
+    "apply",
+    "stats",
+    "scenes",
+    "failures",
+    "total",
+    "offset",
+    "limit",
+    "count",
+    "hasMore"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "List unmatched Cove videos"
+  },
+  "description": "List the videos in the configured Cove server that are not linked to a metadata server such as StashDB. It only reads from Cove; use it to see what still needs metadata.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "filter": {
+     "description": "only entries whose file path contains this text",
+     "type": "string"
+    },
+    "limit": {
+     "description": "page size, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "entries to skip, for paging",
+     "type": "integer"
+    },
+    "performer": {
+     "description": "only entries with this performer: the exact name on the server",
+     "type": "string"
+    },
+    "studio": {
+     "description": "only entries of this studio: the exact name on the server",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "name": "cove_unmatched",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "count": {
+     "type": "integer"
+    },
+    "hasMore": {
+     "type": "boolean"
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "offset": {
+     "type": "integer"
+    },
+    "scenes": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "coveVideoId": {
+        "type": "string"
+       },
+       "filename": {
+        "type": "string"
+       },
+       "performers": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "coveVideoId",
+       "filename",
+       "title",
+       "performers"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "total": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "total",
+    "offset",
+    "limit",
+    "count",
+    "hasMore",
+    "scenes"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": false,
+   "title": "Detect site platform"
+  },
+  "description": "Fetch one page and identify the platform or CMS behind a site that check_url does not support. Use it to see whether a related scraper might work; it makes a single network request.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "url": {
+     "description": "a studio, store or creator page URL; a bare domain is accepted",
+     "type": "string"
+    }
+   },
+   "required": [
+    "url"
+   ],
+   "type": "object"
+  },
+  "name": "detect_platform",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "patterns": {
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "platforms": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "detail": {
+        "type": "string"
+       },
+       "package": {
+        "type": "string"
+       },
+       "platform": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "platform",
+       "package"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "scraper": {
+     "type": "string"
+    },
+    "supported": {
+     "type": "boolean"
+    },
+    "url": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "url",
+    "supported",
+    "platforms"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Run diagnostics"
+  },
+  "description": "Run fss's self-checks: config file, scrapers, database consistency and network egress; each check is ok, warn or fail, and only fail is a problem. Use it to diagnose why something is not working; it repairs nothing.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "type": "object"
+  },
+  "name": "doctor",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "allOk": {
+     "type": "boolean"
+    },
+    "checks": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "acknowledged": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "detail": {
+        "type": "string"
+       },
+       "duplicates": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "reason": {
+           "type": "string"
+          },
+          "shared": {
+           "type": "integer"
+          },
+          "urls": {
+           "items": {
+            "type": "string"
+           },
+           "type": [
+            "null",
+            "array"
+           ]
+          }
+         },
+         "required": [
+          "reason",
+          "urls"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "interrupted": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "since": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "url",
+          "since"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "name": {
+        "type": "string"
+       },
+       "notes": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "ok": {
+        "type": "boolean"
+       },
+       "section": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "section",
+       "name",
+       "ok",
+       "status"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    }
+   },
+   "required": [
+    "allOk",
+    "checks"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Find scraped scenes"
+  },
+  "description": "Search and page through the scenes already scraped locally, filtered by studio, performer, title, tag, site or date. Use it to answer questions about collected data; it never scrapes. Results are brief by default.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "added_since": {
+     "description": "only scenes first scraped on or after this date",
+     "type": "string"
+    },
+    "asc": {
+     "description": "sort ascending (default is descending)",
+     "type": "boolean"
+    },
+    "brief": {
+     "description": "omit description, price history, tags, categories and preview (default true; pass false for full records)",
+     "type": [
+      "null",
+      "boolean"
+     ]
+    },
+    "from_creator": {
+     "description": "only scenes from these creators' storefronts, as defined in creators.d (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_performer": {
+     "description": "only scenes featuring these performers (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_studio": {
+     "description": "only scenes from these studios: a studio URL, a studio name or a sub-brand name (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "include_deleted": {
+     "description": "also include scenes marked as removed from the site",
+     "type": "boolean"
+    },
+    "limit": {
+     "description": "page size, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "scenes to skip, for paging",
+     "type": "integer"
+    },
+    "only_deleted": {
+     "description": "only scenes marked as removed from the site",
+     "type": "boolean"
+    },
+    "removed_since": {
+     "description": "only scenes removed from the site on or after this date (implies only_deleted)",
+     "type": "string"
+    },
+    "since": {
+     "description": "only scenes released on or after this date (YYYY-MM-DD or RFC3339)",
+     "type": "string"
+    },
+    "site": {
+     "description": "only scenes from this site ID",
+     "type": "string"
+    },
+    "sort": {
+     "description": "sort key: date (default), added, scraped, removed or title",
+     "type": "string"
+    },
+    "tags": {
+     "description": "only scenes with any of these tags",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "title": {
+     "description": "only scenes whose title contains this text (case-insensitive)",
+     "type": "string"
+    },
+    "until": {
+     "description": "only scenes released on or before this date; a plain date includes that whole day",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "name": "find_scenes",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "count": {
+     "type": "integer"
+    },
+    "hasMore": {
+     "type": "boolean"
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "offset": {
+     "type": "integer"
+    },
+    "scenes": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "categories": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "comments": {
+        "type": "integer"
+       },
+       "date": {
+        "type": "string"
+       },
+       "deletedAt": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "description": {
+        "type": "string"
+       },
+       "detailMissing": {
+        "type": "boolean"
+       },
+       "director": {
+        "type": "string"
+       },
+       "duration": {
+        "type": "integer"
+       },
+       "externalIds": {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       "firstSeenAt": {
+        "type": "string"
+       },
+       "format": {
+        "type": "string"
+       },
+       "height": {
+        "type": "integer"
+       },
+       "id": {
+        "type": "string"
+       },
+       "likes": {
+        "type": "integer"
+       },
+       "lowestPrice": {
+        "type": "number"
+       },
+       "lowestPriceDate": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "performers": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "preview": {
+        "type": "string"
+       },
+       "priceHistory": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "currency": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "discountPercent": {
+           "type": "integer"
+          },
+          "discounted": {
+           "type": "number"
+          },
+          "isFree": {
+           "type": "boolean"
+          },
+          "isOnSale": {
+           "type": "boolean"
+          },
+          "regular": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "date",
+          "regular",
+          "isFree",
+          "isOnSale"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "resolution": {
+        "type": "string"
+       },
+       "scrapedAt": {
+        "type": "string"
+       },
+       "series": {
+        "type": "string"
+       },
+       "seriesPart": {
+        "type": "integer"
+       },
+       "siteId": {
+        "type": "string"
+       },
+       "studio": {
+        "type": "string"
+       },
+       "studioUrl": {
+        "type": "string"
+       },
+       "tags": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "thumbnail": {
+        "type": "string"
+       },
+       "title": {
+        "type": "string"
+       },
+       "url": {
+        "type": "string"
+       },
+       "views": {
+        "type": "integer"
+       },
+       "width": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "id",
+       "siteId",
+       "studioUrl",
+       "title",
+       "url",
+       "scrapedAt"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "source": {
+     "additionalProperties": false,
+     "properties": {
+      "kind": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "kind",
+      "path"
+     ],
+     "type": "object"
+    },
+    "total": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "source",
+    "total",
+    "offset",
+    "limit",
+    "count",
+    "hasMore",
+    "scenes"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Find stores to scrape"
+  },
+  "description": "List store and profile pages the Stash or Cove library itself knows for performers with many videos without metadata, each marked as scraped, supported or unsupported. Use it to decide what to scrape next. It fetches none of the pages.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "in": {
+     "description": "which library: stash or cove; may be left out when the config file sets only one",
+     "type": "string"
+    },
+    "limit": {
+     "description": "page size, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "min_videos": {
+     "description": "only performers with at least this many videos without metadata (default 10)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "entries to skip, for paging",
+     "type": "integer"
+    },
+    "performer": {
+     "description": "only this performer, however few videos: a name or an alias on the server",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "name": "find_stores",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "count": {
+     "type": "integer"
+    },
+    "hasMore": {
+     "type": "boolean"
+    },
+    "library": {
+     "type": "string"
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "minVideos": {
+     "type": "integer"
+    },
+    "notices": {
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "offset": {
+     "type": "integer"
+    },
+    "performers": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "disambiguation": {
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "mainPages": {
+        "type": "integer"
+       },
+       "morePages": {
+        "type": "integer"
+       },
+       "name": {
+        "type": "string"
+       },
+       "pages": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "lastScraped": {
+           "type": [
+            "null",
+            "string"
+           ]
+          },
+          "onPerformer": {
+           "type": "boolean"
+          },
+          "onVideos": {
+           "type": "integer"
+          },
+          "scraper": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string"
+          },
+          "storedAs": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "url",
+          "status",
+          "onPerformer",
+          "onVideos"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "singleVideos": {
+        "type": "integer"
+       },
+       "videosNotLinked": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "videosNotLinked",
+       "pages",
+       "singleVideos",
+       "mainPages"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "source": {
+     "additionalProperties": false,
+     "properties": {
+      "kind": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "kind",
+      "path"
+     ],
+     "type": "object"
+    },
+    "total": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "library",
+    "source",
+    "minVideos",
+    "notices",
+    "total",
+    "offset",
+    "limit",
+    "count",
+    "hasMore",
+    "performers"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Preview video identification"
+  },
+  "description": "Dry-run matching the video files in one of the operator's configured libraries against scraped scenes, and show which scene each file would be matched to. Use it to see what fss identify would do; it writes nothing, no .nfo files included. The result lists file names under the library. With torrents, the metadata comes from .torrent files instead of scraped scenes, or together with them. Torrent folders: films.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "from_creator": {
+     "description": "only scenes from these creators' storefronts, as defined in creators.d (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_performer": {
+     "description": "only scenes featuring these performers (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_studio": {
+     "description": "only scenes from these studios: a studio URL, a studio name or a sub-brand name (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "include_deleted": {
+     "description": "also include scenes marked as removed from the site",
+     "type": "boolean"
+    },
+    "library": {
+     "description": "name of a configured video library; may be left out when exactly one is configured",
+     "type": "string"
+    },
+    "limit": {
+     "description": "page size, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "entries to skip, for paging",
+     "type": "integer"
+    },
+    "performers_from": {
+     "description": "with torrent data, also recognise the performers and aliases of the configured server: stash or cove (only read)",
+     "type": "string"
+    },
+    "status": {
+     "description": "list only files with these statuses: matched, unmatched, ambiguous or skipped; stats still count everything",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "top": {
+     "description": "older name of limit: how many files to list, 1 to 500 (default 50); stats always count every video found",
+     "type": "integer"
+    },
+    "torrents": {
+     "description": "describe the videos by the .torrent files in these configured folders, by name; the tool description lists the names",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "with_stored_scenes": {
+     "description": "with torrents, also use the stored scenes: their values are preferred and the torrents fill the gaps (default false: the torrents alone, and from_studio, from_performer, from_creator and include_deleted do not apply)",
+     "type": "boolean"
+    }
+   },
+   "type": "object"
+  },
+  "name": "identify_preview",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "apply": {
+     "type": "boolean"
+    },
+    "count": {
+     "type": "integer"
+    },
+    "directory": {
+     "type": "string"
+    },
+    "files": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "ambiguousPerformers": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "confidence": {
+        "type": "string"
+       },
+       "file": {
+        "type": "string"
+       },
+       "fromStored": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "fromTorrent": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "id": {
+        "type": "string"
+       },
+       "method": {
+        "type": "string"
+       },
+       "nfoPath": {
+        "type": "string"
+       },
+       "nfoWritten": {
+        "type": "boolean"
+       },
+       "notInPlan": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "possiblePerformers": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "posterError": {
+        "type": "string"
+       },
+       "posterPath": {
+        "type": "string"
+       },
+       "reason": {
+        "type": "string"
+       },
+       "skipReason": {
+        "type": "string"
+       },
+       "sources": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "sceneId": {
+           "type": "string"
+          },
+          "studioUrl": {
+           "type": "string"
+          },
+          "title": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "studioUrl",
+          "sceneId",
+          "title"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "status": {
+        "type": "string"
+       },
+       "storedMatch": {
+        "type": "string"
+       },
+       "storedNote": {
+        "type": "string"
+       },
+       "title": {
+        "type": "string"
+       },
+       "writeError": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "file",
+       "status",
+       "nfoWritten"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "found": {
+     "type": "integer"
+    },
+    "hasMore": {
+     "type": "boolean"
+    },
+    "interrupted": {
+     "type": "boolean"
+    },
+    "library": {
+     "type": "string"
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "offset": {
+     "type": "integer"
+    },
+    "omitted": {
+     "type": "integer"
+    },
+    "performersFrom": {
+     "additionalProperties": false,
+     "properties": {
+      "count": {
+       "type": "integer"
+      },
+      "server": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "server",
+      "count"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "plan": {
+     "additionalProperties": false,
+     "properties": {
+      "createdAt": {
+       "type": "string"
+      },
+      "entries": {
+       "type": "integer"
+      },
+      "fssVersion": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "entries",
+      "fssVersion",
+      "createdAt"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "posters": {
+     "additionalProperties": false,
+     "properties": {
+      "saved": {
+       "type": "integer"
+      },
+      "unavailable": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "saved",
+      "unavailable"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "processed": {
+     "type": "integer"
+    },
+    "reportPath": {
+     "type": "string"
+    },
+    "source": {
+     "additionalProperties": false,
+     "properties": {
+      "kind": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "kind",
+      "path"
+     ],
+     "type": "object"
+    },
+    "stats": {
+     "additionalProperties": false,
+     "properties": {
+      "alreadyApplied": {
+       "type": "integer"
+      },
+      "ambiguous": {
+       "type": "integer"
+      },
+      "changed": {
+       "type": "integer"
+      },
+      "failed": {
+       "type": "integer"
+      },
+      "matched": {
+       "type": "integer"
+      },
+      "skipped": {
+       "type": "integer"
+      },
+      "total": {
+       "type": "integer"
+      },
+      "unmatched": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "total",
+      "matched",
+      "unmatched",
+      "ambiguous",
+      "skipped"
+     ],
+     "type": "object"
+    },
+    "storedSource": {
+     "additionalProperties": false,
+     "properties": {
+      "kind": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "kind",
+      "path"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "torrentProblems": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "error": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "path",
+       "error"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "total": {
+     "type": "integer"
+    },
+    "truncated": {
+     "additionalProperties": {
+      "type": "integer"
+     },
+     "type": "object"
+    }
+   },
+   "required": [
+    "directory",
+    "source",
+    "apply",
+    "found",
+    "processed",
+    "interrupted",
+    "stats",
+    "files",
+    "total",
+    "offset",
+    "limit",
+    "count",
+    "hasMore",
+    "library"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Show background jobs"
+  },
+  "description": "Show how background jobs are going, such as a scrape started with background: true. With an id it reports that job and one page of its finished targets; without one it lists all jobs of this server, newest first.\nTo follow a job, pass wait_seconds (at most 25) instead of calling again and again. A first scrape can take an hour, so tell the user it is running and look again later or when they ask.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "description": "the job to look at; without it every job this server knows is listed, newest first",
+     "type": "string"
+    },
+    "limit": {
+     "description": "page size, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "entries to skip, for paging",
+     "type": "integer"
+    },
+    "wait_seconds": {
+     "description": "with id: answer when the job has ended, or after this many seconds, at most 25 (default 0: answer at once)",
+     "type": "integer"
+    }
+   },
+   "type": "object"
+  },
+  "name": "job_status",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "count": {
+     "type": "integer"
+    },
+    "hasMore": {
+     "type": "boolean"
+    },
+    "job": {
+     "additionalProperties": false,
+     "properties": {
+      "createdAt": {
+       "type": "string"
+      },
+      "elapsedSeconds": {
+       "description": "how long the job has run, without the time it waited",
+       "type": "integer"
+      },
+      "endedAt": {
+       "type": "string"
+      },
+      "error": {
+       "additionalProperties": false,
+       "properties": {
+        "code": {
+         "type": "string"
+        },
+        "httpStatus": {
+         "type": "integer"
+        },
+        "message": {
+         "type": "string"
+        },
+        "reason": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "code",
+        "message"
+       ],
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "id": {
+       "type": "string"
+      },
+      "kind": {
+       "description": "what the job does: scrape",
+       "type": "string"
+      },
+      "scrape": {
+       "additionalProperties": false,
+       "properties": {
+        "creators": {
+         "description": "the first 5 creators the call named",
+         "items": {
+          "type": "string"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        },
+        "currentTarget": {
+         "additionalProperties": false,
+         "properties": {
+          "scenesFetched": {
+           "description": "not saved yet: a studio is saved when it is finished or stopped",
+           "type": "integer"
+          },
+          "scenesTotal": {
+           "description": "as the site reports it; absent when it does not",
+           "type": "integer"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "url",
+          "scenesFetched"
+         ],
+         "type": [
+          "null",
+          "object"
+         ]
+        },
+        "scenesSaved": {
+         "description": "scenes stored for the finished studios, older ones included",
+         "type": "integer"
+        },
+        "summary": {
+         "additionalProperties": false,
+         "properties": {
+          "failed": {
+           "type": "integer"
+          },
+          "interrupted": {
+           "type": "boolean"
+          },
+          "marketplace": {
+           "additionalProperties": false,
+           "properties": {
+            "creatorsFound": {
+             "type": "integer"
+            },
+            "database": {
+             "type": "string"
+            },
+            "delayMs": {
+             "type": "integer"
+            },
+            "due": {
+             "type": "integer"
+            },
+            "empty": {
+             "type": "integer"
+            },
+            "limit": {
+             "type": "integer"
+            },
+            "queued": {
+             "type": "integer"
+            },
+            "repairs": {
+             "type": "integer"
+            },
+            "siteId": {
+             "type": "string"
+            },
+            "stopped": {
+             "additionalProperties": false,
+             "properties": {
+              "blocked": {
+               "type": "integer"
+              },
+              "cutOff": {
+               "type": "string"
+              },
+              "finished": {
+               "type": "integer"
+              },
+              "reason": {
+               "type": "string"
+              },
+              "remaining": {
+               "type": "integer"
+              }
+             },
+             "required": [
+              "reason",
+              "finished",
+              "remaining"
+             ],
+             "type": [
+              "null",
+              "object"
+             ]
+            },
+            "suggestedDelayMs": {
+             "type": "integer"
+            },
+            "upToDate": {
+             "type": "integer"
+            },
+            "url": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "url",
+            "siteId",
+            "creatorsFound",
+            "upToDate",
+            "due",
+            "queued",
+            "suggestedDelayMs",
+            "delayMs",
+            "database"
+           ],
+           "type": [
+            "null",
+            "object"
+           ]
+          },
+          "refused": {
+           "type": "integer"
+          },
+          "saved": {
+           "type": "integer"
+          },
+          "skipped": {
+           "type": "integer"
+          },
+          "targets": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "targets",
+          "saved",
+          "failed",
+          "refused",
+          "skipped",
+          "interrupted"
+         ],
+         "type": [
+          "null",
+          "object"
+         ]
+        },
+        "targets": {
+         "description": "one page of the finished studios",
+         "items": {
+          "additionalProperties": false,
+          "properties": {
+           "complete": {
+            "type": [
+             "null",
+             "boolean"
+            ]
+           },
+           "coverage": {
+            "additionalProperties": false,
+            "properties": {
+             "dropped": {
+              "type": "integer"
+             },
+             "fresh": {
+              "type": "integer"
+             },
+             "seen": {
+              "type": "integer"
+             },
+             "stored": {
+              "type": "integer"
+             }
+            },
+            "required": [
+             "stored",
+             "seen",
+             "dropped",
+             "fresh"
+            ],
+            "type": [
+             "null",
+             "object"
+            ]
+           },
+           "creator": {
+            "type": "string"
+           },
+           "detailMissingScenes": {
+            "type": "integer"
+           },
+           "elapsedSeconds": {
+            "type": "number"
+           },
+           "failures": {
+            "additionalProperties": false,
+            "properties": {
+             "absent": {
+              "type": "integer"
+             },
+             "parse": {
+              "type": "integer"
+             },
+             "transport": {
+              "type": "integer"
+             },
+             "unknown": {
+              "type": "integer"
+             }
+            },
+            "required": [
+             "transport",
+             "parse",
+             "absent",
+             "unknown"
+            ],
+            "type": "object"
+           },
+           "filled": {
+            "additionalProperties": false,
+            "properties": {
+             "date": {
+              "type": "integer"
+             },
+             "description": {
+              "type": "integer"
+             },
+             "duration": {
+              "type": "integer"
+             },
+             "performers": {
+              "type": "integer"
+             },
+             "price": {
+              "type": "integer"
+             },
+             "tags": {
+              "type": "integer"
+             },
+             "thumbnail": {
+              "type": "integer"
+             },
+             "title": {
+              "type": "integer"
+             }
+            },
+            "required": [
+             "title",
+             "date",
+             "performers",
+             "tags",
+             "duration",
+             "thumbnail",
+             "description",
+             "price"
+            ],
+            "type": [
+             "null",
+             "object"
+            ]
+           },
+           "guardWarnings": {
+            "items": {
+             "type": "string"
+            },
+            "type": [
+             "null",
+             "array"
+            ]
+           },
+           "language": {
+            "type": "string"
+           },
+           "mode": {
+            "type": "string"
+           },
+           "refusalReason": {
+            "type": "string"
+           },
+           "repair": {
+            "type": "boolean"
+           },
+           "scenesSaved": {
+            "type": "integer"
+           },
+           "siteId": {
+            "type": "string"
+           },
+           "status": {
+            "type": "string"
+           },
+           "stoppedEarly": {
+            "type": "boolean"
+           },
+           "url": {
+            "type": "string"
+           },
+           "written": {
+            "items": {
+             "type": "string"
+            },
+            "type": [
+             "null",
+             "array"
+            ]
+           }
+          },
+          "required": [
+           "url",
+           "mode",
+           "status",
+           "scenesSaved",
+           "stoppedEarly",
+           "failures",
+           "written",
+           "elapsedSeconds"
+          ],
+          "type": "object"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        },
+        "targetsDone": {
+         "description": "studios finished so far, whatever their status, skipped ones included",
+         "type": "integer"
+        },
+        "targetsTotal": {
+         "description": "studios this job scrapes",
+         "type": "integer"
+        },
+        "urls": {
+         "description": "the first 5 URLs the call named",
+         "items": {
+          "type": "string"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        }
+       },
+       "required": [
+        "targetsTotal",
+        "targetsDone",
+        "scenesSaved"
+       ],
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "startedAt": {
+       "type": "string"
+      },
+      "state": {
+       "description": "waiting, running, stopping, done, failed or stopped; the last three are final",
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "kind",
+      "state",
+      "createdAt",
+      "elapsedSeconds"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "jobs": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "createdAt": {
+        "type": "string"
+       },
+       "elapsedSeconds": {
+        "description": "how long the job has run, without the time it waited",
+        "type": "integer"
+       },
+       "endedAt": {
+        "type": "string"
+       },
+       "error": {
+        "additionalProperties": false,
+        "properties": {
+         "code": {
+          "type": "string"
+         },
+         "httpStatus": {
+          "type": "integer"
+         },
+         "message": {
+          "type": "string"
+         },
+         "reason": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "code",
+         "message"
+        ],
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "id": {
+        "type": "string"
+       },
+       "kind": {
+        "description": "what the job does: scrape",
+        "type": "string"
+       },
+       "scrape": {
+        "additionalProperties": false,
+        "properties": {
+         "creators": {
+          "description": "the first 5 creators the call named",
+          "items": {
+           "type": "string"
+          },
+          "type": [
+           "null",
+           "array"
+          ]
+         },
+         "currentTarget": {
+          "additionalProperties": false,
+          "properties": {
+           "scenesFetched": {
+            "description": "not saved yet: a studio is saved when it is finished or stopped",
+            "type": "integer"
+           },
+           "scenesTotal": {
+            "description": "as the site reports it; absent when it does not",
+            "type": "integer"
+           },
+           "url": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "url",
+           "scenesFetched"
+          ],
+          "type": [
+           "null",
+           "object"
+          ]
+         },
+         "scenesSaved": {
+          "description": "scenes stored for the finished studios, older ones included",
+          "type": "integer"
+         },
+         "summary": {
+          "additionalProperties": false,
+          "properties": {
+           "failed": {
+            "type": "integer"
+           },
+           "interrupted": {
+            "type": "boolean"
+           },
+           "marketplace": {
+            "additionalProperties": false,
+            "properties": {
+             "creatorsFound": {
+              "type": "integer"
+             },
+             "database": {
+              "type": "string"
+             },
+             "delayMs": {
+              "type": "integer"
+             },
+             "due": {
+              "type": "integer"
+             },
+             "empty": {
+              "type": "integer"
+             },
+             "limit": {
+              "type": "integer"
+             },
+             "queued": {
+              "type": "integer"
+             },
+             "repairs": {
+              "type": "integer"
+             },
+             "siteId": {
+              "type": "string"
+             },
+             "stopped": {
+              "additionalProperties": false,
+              "properties": {
+               "blocked": {
+                "type": "integer"
+               },
+               "cutOff": {
+                "type": "string"
+               },
+               "finished": {
+                "type": "integer"
+               },
+               "reason": {
+                "type": "string"
+               },
+               "remaining": {
+                "type": "integer"
+               }
+              },
+              "required": [
+               "reason",
+               "finished",
+               "remaining"
+              ],
+              "type": [
+               "null",
+               "object"
+              ]
+             },
+             "suggestedDelayMs": {
+              "type": "integer"
+             },
+             "upToDate": {
+              "type": "integer"
+             },
+             "url": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "url",
+             "siteId",
+             "creatorsFound",
+             "upToDate",
+             "due",
+             "queued",
+             "suggestedDelayMs",
+             "delayMs",
+             "database"
+            ],
+            "type": [
+             "null",
+             "object"
+            ]
+           },
+           "refused": {
+            "type": "integer"
+           },
+           "saved": {
+            "type": "integer"
+           },
+           "skipped": {
+            "type": "integer"
+           },
+           "targets": {
+            "type": "integer"
+           }
+          },
+          "required": [
+           "targets",
+           "saved",
+           "failed",
+           "refused",
+           "skipped",
+           "interrupted"
+          ],
+          "type": [
+           "null",
+           "object"
+          ]
+         },
+         "targets": {
+          "description": "one page of the finished studios",
+          "items": {
+           "additionalProperties": false,
+           "properties": {
+            "complete": {
+             "type": [
+              "null",
+              "boolean"
+             ]
+            },
+            "coverage": {
+             "additionalProperties": false,
+             "properties": {
+              "dropped": {
+               "type": "integer"
+              },
+              "fresh": {
+               "type": "integer"
+              },
+              "seen": {
+               "type": "integer"
+              },
+              "stored": {
+               "type": "integer"
+              }
+             },
+             "required": [
+              "stored",
+              "seen",
+              "dropped",
+              "fresh"
+             ],
+             "type": [
+              "null",
+              "object"
+             ]
+            },
+            "creator": {
+             "type": "string"
+            },
+            "detailMissingScenes": {
+             "type": "integer"
+            },
+            "elapsedSeconds": {
+             "type": "number"
+            },
+            "failures": {
+             "additionalProperties": false,
+             "properties": {
+              "absent": {
+               "type": "integer"
+              },
+              "parse": {
+               "type": "integer"
+              },
+              "transport": {
+               "type": "integer"
+              },
+              "unknown": {
+               "type": "integer"
+              }
+             },
+             "required": [
+              "transport",
+              "parse",
+              "absent",
+              "unknown"
+             ],
+             "type": "object"
+            },
+            "filled": {
+             "additionalProperties": false,
+             "properties": {
+              "date": {
+               "type": "integer"
+              },
+              "description": {
+               "type": "integer"
+              },
+              "duration": {
+               "type": "integer"
+              },
+              "performers": {
+               "type": "integer"
+              },
+              "price": {
+               "type": "integer"
+              },
+              "tags": {
+               "type": "integer"
+              },
+              "thumbnail": {
+               "type": "integer"
+              },
+              "title": {
+               "type": "integer"
+              }
+             },
+             "required": [
+              "title",
+              "date",
+              "performers",
+              "tags",
+              "duration",
+              "thumbnail",
+              "description",
+              "price"
+             ],
+             "type": [
+              "null",
+              "object"
+             ]
+            },
+            "guardWarnings": {
+             "items": {
+              "type": "string"
+             },
+             "type": [
+              "null",
+              "array"
+             ]
+            },
+            "language": {
+             "type": "string"
+            },
+            "mode": {
+             "type": "string"
+            },
+            "refusalReason": {
+             "type": "string"
+            },
+            "repair": {
+             "type": "boolean"
+            },
+            "scenesSaved": {
+             "type": "integer"
+            },
+            "siteId": {
+             "type": "string"
+            },
+            "status": {
+             "type": "string"
+            },
+            "stoppedEarly": {
+             "type": "boolean"
+            },
+            "url": {
+             "type": "string"
+            },
+            "written": {
+             "items": {
+              "type": "string"
+             },
+             "type": [
+              "null",
+              "array"
+             ]
+            }
+           },
+           "required": [
+            "url",
+            "mode",
+            "status",
+            "scenesSaved",
+            "stoppedEarly",
+            "failures",
+            "written",
+            "elapsedSeconds"
+           ],
+           "type": "object"
+          },
+          "type": [
+           "null",
+           "array"
+          ]
+         },
+         "targetsDone": {
+          "description": "studios finished so far, whatever their status, skipped ones included",
+          "type": "integer"
+         },
+         "targetsTotal": {
+          "description": "studios this job scrapes",
+          "type": "integer"
+         },
+         "urls": {
+          "description": "the first 5 URLs the call named",
+          "items": {
+           "type": "string"
+          },
+          "type": [
+           "null",
+           "array"
+          ]
+         }
+        },
+        "required": [
+         "targetsTotal",
+         "targetsDone",
+         "scenesSaved"
+        ],
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "startedAt": {
+        "type": "string"
+       },
+       "state": {
+        "description": "waiting, running, stopping, done, failed or stopped; the last three are final",
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "kind",
+       "state",
+       "createdAt",
+       "elapsedSeconds"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "offset": {
+     "type": "integer"
+    },
+    "total": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "total",
+    "offset",
+    "limit",
+    "count",
+    "hasMore"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "List creators"
+  },
+  "description": "List the creators defined in creators.d, with the stores each one sells in and when each store was last scraped. Use it to find the names that from_creator and compare_creator take.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "limit": {
+     "description": "page size, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "name": {
+     "description": "only creators whose name or an alias contains this text (case-insensitive)",
+     "type": "string"
+    },
+    "offset": {
+     "description": "entries to skip, for paging",
+     "type": "integer"
+    }
+   },
+   "type": "object"
+  },
+  "name": "list_creators",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "count": {
+     "type": "integer"
+    },
+    "creators": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "aliases": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "file": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "stores": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "delay": {
+           "type": [
+            "null",
+            "integer"
+           ]
+          },
+          "enabled": {
+           "type": "boolean"
+          },
+          "language": {
+           "type": "string"
+          },
+          "lastScrapedAt": {
+           "type": [
+            "null",
+            "string"
+           ]
+          },
+          "note": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "url",
+          "enabled"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       }
+      },
+      "required": [
+       "name",
+       "aliases",
+       "file",
+       "stores"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "dir": {
+     "type": "string"
+    },
+    "hasMore": {
+     "type": [
+      "null",
+      "boolean"
+     ]
+    },
+    "limit": {
+     "type": [
+      "null",
+      "integer"
+     ]
+    },
+    "offset": {
+     "type": [
+      "null",
+      "integer"
+     ]
+    },
+    "total": {
+     "type": [
+      "null",
+      "integer"
+     ]
+    }
+   },
+   "required": [
+    "dir",
+    "count",
+    "creators"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "List scrapers"
+  },
+  "description": "Find the scrapers matching a URL, domain or ID fragment, with their URL patterns. Use it to look up what fss supports; a match is required.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "match": {
+     "description": "a URL or domain, or a case-insensitive substring of a scraper ID; required because the full list is about 2000 entries",
+     "type": "string"
+    }
+   },
+   "required": [
+    "match"
+   ],
+   "type": "object"
+  },
+  "name": "list_scrapers",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "count": {
+     "type": "integer"
+    },
+    "scrapers": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "languages": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "patterns": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "patterns"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    }
+   },
+   "required": [
+    "count",
+    "scrapers"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "List scraped studios"
+  },
+  "description": "Search and page through the studios already scraped into the SQLite database, with their last scrape time. Use it to see what data is available locally.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "asc": {
+     "description": "sort ascending (default is descending)",
+     "type": "boolean"
+    },
+    "filter": {
+     "description": "only studios whose name or URL contains this text (case-insensitive)",
+     "type": "string"
+    },
+    "limit": {
+     "description": "page size, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "entries to skip, for paging",
+     "type": "integer"
+    },
+    "sort": {
+     "description": "sort key: added (default), name or scraped",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "name": "list_studios",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "count": {
+     "type": "integer"
+    },
+    "hasMore": {
+     "type": [
+      "null",
+      "boolean"
+     ]
+    },
+    "limit": {
+     "type": [
+      "null",
+      "integer"
+     ]
+    },
+    "offset": {
+     "type": [
+      "null",
+      "integer"
+     ]
+    },
+    "studios": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "interrupted": {
+        "type": "boolean"
+       },
+       "lastScrapedAt": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "name": {
+        "type": "string"
+       },
+       "siteId": {
+        "type": "string"
+       },
+       "url": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "url",
+       "siteId",
+       "lastScrapedAt"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "total": {
+     "type": [
+      "null",
+      "integer"
+     ]
+    }
+   },
+   "required": [
+    "count",
+    "studios"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": false,
+   "title": "Scrape studios"
+  },
+  "description": "Scrape studio or store URLs, or every storefront of named creators from creators.d, and save the scenes to the operator's configured output directory (and database, if one is configured).\nThis is incremental only: it adds new scenes and updates existing ones, and never deletes anything. The first run for a studio fetches its whole catalogue, which can take many minutes; later runs only fetch what is new.\nUse background: true for a first run, for several studios, or whenever the client may give up on a long call: the call then answers at once with a job, job_status shows how it goes and stop_job ends it. Background jobs end when the client closes the server.\nOnly one scrape runs at a time per server; a second one waits for the first, in the background or not. Use check_url first to see whether a URL is supported.\nWithout background it returns a summary and one result per target (status saved, partial, failed, refused, interrupted or skipped, scenesSaved, files written). If the call is cancelled, the running target is saved as far as it got and the call fails with code \"interrupted\"; the error text still lists the per-target results.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "background": {
+     "description": "answer at once with a job and scrape in the background; follow it with job_status, end it with stop_job",
+     "type": "boolean"
+    },
+    "content_language": {
+     "description": "language to scrape content in, for sites that offer several (default: the configured value)",
+     "type": "string"
+    },
+    "creators": {
+     "description": "creator names as defined in creators.d; every storefront of each is scraped",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "site_languages": {
+     "description": "per-scraper content language as SITE_ID=LANG, overriding content_language",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "urls": {
+     "description": "studio, store or creator page URLs to scrape",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "workers": {
+     "description": "scenes fetched in parallel per studio (default: the configured value)",
+     "type": "integer"
+    }
+   },
+   "type": "object"
+  },
+  "name": "scrape",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "job": {
+     "additionalProperties": false,
+     "properties": {
+      "createdAt": {
+       "type": "string"
+      },
+      "elapsedSeconds": {
+       "description": "how long the job has run, without the time it waited",
+       "type": "integer"
+      },
+      "endedAt": {
+       "type": "string"
+      },
+      "error": {
+       "additionalProperties": false,
+       "properties": {
+        "code": {
+         "type": "string"
+        },
+        "httpStatus": {
+         "type": "integer"
+        },
+        "message": {
+         "type": "string"
+        },
+        "reason": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "code",
+        "message"
+       ],
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "id": {
+       "type": "string"
+      },
+      "kind": {
+       "description": "what the job does: scrape",
+       "type": "string"
+      },
+      "scrape": {
+       "additionalProperties": false,
+       "properties": {
+        "creators": {
+         "description": "the first 5 creators the call named",
+         "items": {
+          "type": "string"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        },
+        "currentTarget": {
+         "additionalProperties": false,
+         "properties": {
+          "scenesFetched": {
+           "description": "not saved yet: a studio is saved when it is finished or stopped",
+           "type": "integer"
+          },
+          "scenesTotal": {
+           "description": "as the site reports it; absent when it does not",
+           "type": "integer"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "url",
+          "scenesFetched"
+         ],
+         "type": [
+          "null",
+          "object"
+         ]
+        },
+        "scenesSaved": {
+         "description": "scenes stored for the finished studios, older ones included",
+         "type": "integer"
+        },
+        "summary": {
+         "additionalProperties": false,
+         "properties": {
+          "failed": {
+           "type": "integer"
+          },
+          "interrupted": {
+           "type": "boolean"
+          },
+          "marketplace": {
+           "additionalProperties": false,
+           "properties": {
+            "creatorsFound": {
+             "type": "integer"
+            },
+            "database": {
+             "type": "string"
+            },
+            "delayMs": {
+             "type": "integer"
+            },
+            "due": {
+             "type": "integer"
+            },
+            "empty": {
+             "type": "integer"
+            },
+            "limit": {
+             "type": "integer"
+            },
+            "queued": {
+             "type": "integer"
+            },
+            "repairs": {
+             "type": "integer"
+            },
+            "siteId": {
+             "type": "string"
+            },
+            "stopped": {
+             "additionalProperties": false,
+             "properties": {
+              "blocked": {
+               "type": "integer"
+              },
+              "cutOff": {
+               "type": "string"
+              },
+              "finished": {
+               "type": "integer"
+              },
+              "reason": {
+               "type": "string"
+              },
+              "remaining": {
+               "type": "integer"
+              }
+             },
+             "required": [
+              "reason",
+              "finished",
+              "remaining"
+             ],
+             "type": [
+              "null",
+              "object"
+             ]
+            },
+            "suggestedDelayMs": {
+             "type": "integer"
+            },
+            "upToDate": {
+             "type": "integer"
+            },
+            "url": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "url",
+            "siteId",
+            "creatorsFound",
+            "upToDate",
+            "due",
+            "queued",
+            "suggestedDelayMs",
+            "delayMs",
+            "database"
+           ],
+           "type": [
+            "null",
+            "object"
+           ]
+          },
+          "refused": {
+           "type": "integer"
+          },
+          "saved": {
+           "type": "integer"
+          },
+          "skipped": {
+           "type": "integer"
+          },
+          "targets": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "targets",
+          "saved",
+          "failed",
+          "refused",
+          "skipped",
+          "interrupted"
+         ],
+         "type": [
+          "null",
+          "object"
+         ]
+        },
+        "targets": {
+         "description": "one page of the finished studios",
+         "items": {
+          "additionalProperties": false,
+          "properties": {
+           "complete": {
+            "type": [
+             "null",
+             "boolean"
+            ]
+           },
+           "coverage": {
+            "additionalProperties": false,
+            "properties": {
+             "dropped": {
+              "type": "integer"
+             },
+             "fresh": {
+              "type": "integer"
+             },
+             "seen": {
+              "type": "integer"
+             },
+             "stored": {
+              "type": "integer"
+             }
+            },
+            "required": [
+             "stored",
+             "seen",
+             "dropped",
+             "fresh"
+            ],
+            "type": [
+             "null",
+             "object"
+            ]
+           },
+           "creator": {
+            "type": "string"
+           },
+           "detailMissingScenes": {
+            "type": "integer"
+           },
+           "elapsedSeconds": {
+            "type": "number"
+           },
+           "failures": {
+            "additionalProperties": false,
+            "properties": {
+             "absent": {
+              "type": "integer"
+             },
+             "parse": {
+              "type": "integer"
+             },
+             "transport": {
+              "type": "integer"
+             },
+             "unknown": {
+              "type": "integer"
+             }
+            },
+            "required": [
+             "transport",
+             "parse",
+             "absent",
+             "unknown"
+            ],
+            "type": "object"
+           },
+           "filled": {
+            "additionalProperties": false,
+            "properties": {
+             "date": {
+              "type": "integer"
+             },
+             "description": {
+              "type": "integer"
+             },
+             "duration": {
+              "type": "integer"
+             },
+             "performers": {
+              "type": "integer"
+             },
+             "price": {
+              "type": "integer"
+             },
+             "tags": {
+              "type": "integer"
+             },
+             "thumbnail": {
+              "type": "integer"
+             },
+             "title": {
+              "type": "integer"
+             }
+            },
+            "required": [
+             "title",
+             "date",
+             "performers",
+             "tags",
+             "duration",
+             "thumbnail",
+             "description",
+             "price"
+            ],
+            "type": [
+             "null",
+             "object"
+            ]
+           },
+           "guardWarnings": {
+            "items": {
+             "type": "string"
+            },
+            "type": [
+             "null",
+             "array"
+            ]
+           },
+           "language": {
+            "type": "string"
+           },
+           "mode": {
+            "type": "string"
+           },
+           "refusalReason": {
+            "type": "string"
+           },
+           "repair": {
+            "type": "boolean"
+           },
+           "scenesSaved": {
+            "type": "integer"
+           },
+           "siteId": {
+            "type": "string"
+           },
+           "status": {
+            "type": "string"
+           },
+           "stoppedEarly": {
+            "type": "boolean"
+           },
+           "url": {
+            "type": "string"
+           },
+           "written": {
+            "items": {
+             "type": "string"
+            },
+            "type": [
+             "null",
+             "array"
+            ]
+           }
+          },
+          "required": [
+           "url",
+           "mode",
+           "status",
+           "scenesSaved",
+           "stoppedEarly",
+           "failures",
+           "written",
+           "elapsedSeconds"
+          ],
+          "type": "object"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        },
+        "targetsDone": {
+         "description": "studios finished so far, whatever their status, skipped ones included",
+         "type": "integer"
+        },
+        "targetsTotal": {
+         "description": "studios this job scrapes",
+         "type": "integer"
+        },
+        "urls": {
+         "description": "the first 5 URLs the call named",
+         "items": {
+          "type": "string"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        }
+       },
+       "required": [
+        "targetsTotal",
+        "targetsDone",
+        "scenesSaved"
+       ],
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "startedAt": {
+       "type": "string"
+      },
+      "state": {
+       "description": "waiting, running, stopping, done, failed or stopped; the last three are final",
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "kind",
+      "state",
+      "createdAt",
+      "elapsedSeconds"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "summary": {
+     "additionalProperties": false,
+     "properties": {
+      "failed": {
+       "type": "integer"
+      },
+      "interrupted": {
+       "type": "boolean"
+      },
+      "marketplace": {
+       "additionalProperties": false,
+       "properties": {
+        "creatorsFound": {
+         "type": "integer"
+        },
+        "database": {
+         "type": "string"
+        },
+        "delayMs": {
+         "type": "integer"
+        },
+        "due": {
+         "type": "integer"
+        },
+        "empty": {
+         "type": "integer"
+        },
+        "limit": {
+         "type": "integer"
+        },
+        "queued": {
+         "type": "integer"
+        },
+        "repairs": {
+         "type": "integer"
+        },
+        "siteId": {
+         "type": "string"
+        },
+        "stopped": {
+         "additionalProperties": false,
+         "properties": {
+          "blocked": {
+           "type": "integer"
+          },
+          "cutOff": {
+           "type": "string"
+          },
+          "finished": {
+           "type": "integer"
+          },
+          "reason": {
+           "type": "string"
+          },
+          "remaining": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "reason",
+          "finished",
+          "remaining"
+         ],
+         "type": [
+          "null",
+          "object"
+         ]
+        },
+        "suggestedDelayMs": {
+         "type": "integer"
+        },
+        "upToDate": {
+         "type": "integer"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "url",
+        "siteId",
+        "creatorsFound",
+        "upToDate",
+        "due",
+        "queued",
+        "suggestedDelayMs",
+        "delayMs",
+        "database"
+       ],
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "refused": {
+       "type": "integer"
+      },
+      "saved": {
+       "type": "integer"
+      },
+      "skipped": {
+       "type": "integer"
+      },
+      "targets": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "targets",
+      "saved",
+      "failed",
+      "refused",
+      "skipped",
+      "interrupted"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "targets": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "complete": {
+        "type": [
+         "null",
+         "boolean"
+        ]
+       },
+       "coverage": {
+        "additionalProperties": false,
+        "properties": {
+         "dropped": {
+          "type": "integer"
+         },
+         "fresh": {
+          "type": "integer"
+         },
+         "seen": {
+          "type": "integer"
+         },
+         "stored": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "stored",
+         "seen",
+         "dropped",
+         "fresh"
+        ],
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "creator": {
+        "type": "string"
+       },
+       "detailMissingScenes": {
+        "type": "integer"
+       },
+       "elapsedSeconds": {
+        "type": "number"
+       },
+       "failures": {
+        "additionalProperties": false,
+        "properties": {
+         "absent": {
+          "type": "integer"
+         },
+         "parse": {
+          "type": "integer"
+         },
+         "transport": {
+          "type": "integer"
+         },
+         "unknown": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "transport",
+         "parse",
+         "absent",
+         "unknown"
+        ],
+        "type": "object"
+       },
+       "filled": {
+        "additionalProperties": false,
+        "properties": {
+         "date": {
+          "type": "integer"
+         },
+         "description": {
+          "type": "integer"
+         },
+         "duration": {
+          "type": "integer"
+         },
+         "performers": {
+          "type": "integer"
+         },
+         "price": {
+          "type": "integer"
+         },
+         "tags": {
+          "type": "integer"
+         },
+         "thumbnail": {
+          "type": "integer"
+         },
+         "title": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "title",
+         "date",
+         "performers",
+         "tags",
+         "duration",
+         "thumbnail",
+         "description",
+         "price"
+        ],
+        "type": [
+         "null",
+         "object"
+        ]
+       },
+       "guardWarnings": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "language": {
+        "type": "string"
+       },
+       "mode": {
+        "type": "string"
+       },
+       "refusalReason": {
+        "type": "string"
+       },
+       "repair": {
+        "type": "boolean"
+       },
+       "scenesSaved": {
+        "type": "integer"
+       },
+       "siteId": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "stoppedEarly": {
+        "type": "boolean"
+       },
+       "url": {
+        "type": "string"
+       },
+       "written": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       }
+      },
+      "required": [
+       "url",
+       "mode",
+       "status",
+       "scenesSaved",
+       "stoppedEarly",
+       "failures",
+       "written",
+       "elapsedSeconds"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    }
+   },
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Preview Stash import"
+  },
+  "description": "Dry-run matching scraped scenes to files in a Stash server and show what an import would change. It only reads from Stash and writes nothing; use it before telling the user to run the import themselves. With torrents or db_torrents it only fills fields that are empty on the server, and status can also be upToDate, skipped or unverified. Torrent folders: films.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "db_torrents": {
+     "description": "use the torrent data kept in the database, always together with the stored scenes there; needs a server started with --db",
+     "type": "boolean"
+    },
+    "fields": {
+     "description": "limit the preview to these fields, for example title, date, performers, tags",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "filter": {
+     "description": "only consider Stash files whose path contains this text",
+     "type": "string"
+    },
+    "from_creator": {
+     "description": "only scenes from these creators' storefronts, as defined in creators.d (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_performer": {
+     "description": "only scenes featuring these performers (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "from_studio": {
+     "description": "only scenes from these studios: a studio URL, a studio name or a sub-brand name (any match)",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "include_deleted": {
+     "description": "also include scenes marked as removed from the site",
+     "type": "boolean"
+    },
+    "limit": {
+     "description": "page size, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "entries to skip, for paging",
+     "type": "integer"
+    },
+    "status": {
+     "description": "list only entries with these statuses: wouldUpdate or ambiguous; stats still count everything",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "top": {
+     "description": "limit the number of Stash scenes examined; limit is what cuts the list",
+     "type": "integer"
+    },
+    "torrent_new_tags": {
+     "description": "with torrents or db_torrents, create the torrent tags the server does not have (default: leave them out and list them in droppedTags)",
+     "type": "boolean"
+    },
+    "torrents": {
+     "description": "describe the videos by the .torrent files in these configured folders, by name; the tool description lists the names",
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "with_stored_scenes": {
+     "description": "with torrents, also use the stored scenes: their values are preferred and the torrents fill the gaps (default false: the torrents alone, and from_studio, from_performer, from_creator and include_deleted do not apply)",
+     "type": "boolean"
+    }
+   },
+   "type": "object"
+  },
+  "name": "stash_import_preview",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "apply": {
+     "type": "boolean"
+    },
+    "changelogPath": {
+     "type": "string"
+    },
+    "count": {
+     "type": "integer"
+    },
+    "droppedStudios": {
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "droppedTags": {
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "failures": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "error": {
+        "type": "string"
+       },
+       "filename": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "op": {
+        "type": "string"
+       },
+       "sceneId": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "sceneId",
+       "filename",
+       "op",
+       "error"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "hasMore": {
+     "type": "boolean"
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "offset": {
+     "type": "integer"
+    },
+    "plan": {
+     "additionalProperties": false,
+     "properties": {
+      "createdAt": {
+       "type": "string"
+      },
+      "entries": {
+       "type": "integer"
+      },
+      "fssVersion": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "entries",
+      "fssVersion",
+      "createdAt"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "scenes": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "ambiguousPerformers": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "candidates": {
+        "type": "integer"
+       },
+       "changes": {
+        "additionalProperties": {
+         "additionalProperties": false,
+         "properties": {
+          "added": {
+           "items": {
+            "type": "string"
+           },
+           "type": [
+            "null",
+            "array"
+           ]
+          },
+          "from": true,
+          "to": true
+         },
+         "type": "object"
+        },
+        "type": "object"
+       },
+       "conflicts": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "dropped": {
+           "items": {
+            "type": "string"
+           },
+           "type": [
+            "null",
+            "array"
+           ]
+          },
+          "field": {
+           "type": "string"
+          },
+          "kept": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "field",
+          "kept",
+          "dropped"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "filename": {
+        "type": "string"
+       },
+       "fromStored": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "fromTorrent": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "matchedTo": {
+        "type": "string"
+       },
+       "method": {
+        "type": "string"
+       },
+       "notInPlan": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "possiblePerformers": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "reason": {
+        "type": "string"
+       },
+       "stashSceneId": {
+        "type": "string"
+       },
+       "status": {
+        "type": "string"
+       },
+       "storedMatch": {
+        "type": "string"
+       },
+       "storedNote": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "stashSceneId",
+       "filename",
+       "status"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "stats": {
+     "additionalProperties": false,
+     "properties": {
+      "alreadyApplied": {
+       "type": "integer"
+      },
+      "ambiguous": {
+       "type": "integer"
+      },
+      "changed": {
+       "type": "integer"
+      },
+      "failed": {
+       "type": "integer"
+      },
+      "matched": {
+       "type": "integer"
+      },
+      "partial": {
+       "type": "integer"
+      },
+      "skipped": {
+       "type": "integer"
+      },
+      "total": {
+       "type": "integer"
+      },
+      "upToDate": {
+       "type": "integer"
+      },
+      "updated": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "total",
+      "matched",
+      "updated",
+      "skipped",
+      "ambiguous",
+      "upToDate",
+      "partial",
+      "failed"
+     ],
+     "type": "object"
+    },
+    "torrentProblems": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "error": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "path",
+       "error"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "total": {
+     "type": "integer"
+    },
+    "truncated": {
+     "additionalProperties": {
+      "type": "integer"
+     },
+     "type": "object"
+    },
+    "wouldCreate": {
+     "additionalProperties": false,
+     "properties": {
+      "performers": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "null",
+        "array"
+       ]
+      },
+      "studios": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "null",
+        "array"
+       ]
+      },
+      "tags": {
+       "items": {
+        "type": "string"
+       },
+       "type": [
+        "null",
+        "array"
+       ]
+      }
+     },
+     "required": [
+      "performers",
+      "tags",
+      "studios"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    }
+   },
+   "required": [
+    "apply",
+    "stats",
+    "scenes",
+    "failures",
+    "total",
+    "offset",
+    "limit",
+    "count",
+    "hasMore"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "List unmatched Stash scenes"
+  },
+  "description": "List the scenes in the configured Stash server that have no StashDB metadata. It only reads from Stash; use it to see what still needs metadata.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "filter": {
+     "description": "only entries whose file path contains this text",
+     "type": "string"
+    },
+    "limit": {
+     "description": "page size, 1 to 500 (default 50)",
+     "type": "integer"
+    },
+    "offset": {
+     "description": "entries to skip, for paging",
+     "type": "integer"
+    },
+    "performer": {
+     "description": "only entries with this performer: the exact name on the server",
+     "type": "string"
+    },
+    "studio": {
+     "description": "only entries of this studio: the exact name on the server",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "name": "stash_unmatched",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "count": {
+     "type": "integer"
+    },
+    "hasMore": {
+     "type": "boolean"
+    },
+    "limit": {
+     "type": "integer"
+    },
+    "offset": {
+     "type": "integer"
+    },
+    "scenes": {
+     "items": {
+      "additionalProperties": false,
+      "properties": {
+       "filename": {
+        "type": "string"
+       },
+       "performers": {
+        "items": {
+         "type": "string"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
+       "stashSceneId": {
+        "type": "string"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "stashSceneId",
+       "filename",
+       "title",
+       "performers"
+      ],
+      "type": "object"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "total": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "total",
+    "offset",
+    "limit",
+    "count",
+    "hasMore",
+    "scenes"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Stop a background job"
+  },
+  "description": "Stop a background job. A running scrape saves the target it is on as far as it got and skips the rest; a job that is still waiting never starts. It answers at once, while the job may still be stopping: job_status says when it has ended.\nStopping a job that has already ended changes nothing.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "description": "the job to stop",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "type": "object"
+  },
+  "name": "stop_job",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "job": {
+     "additionalProperties": false,
+     "properties": {
+      "createdAt": {
+       "type": "string"
+      },
+      "elapsedSeconds": {
+       "description": "how long the job has run, without the time it waited",
+       "type": "integer"
+      },
+      "endedAt": {
+       "type": "string"
+      },
+      "error": {
+       "additionalProperties": false,
+       "properties": {
+        "code": {
+         "type": "string"
+        },
+        "httpStatus": {
+         "type": "integer"
+        },
+        "message": {
+         "type": "string"
+        },
+        "reason": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "code",
+        "message"
+       ],
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "id": {
+       "type": "string"
+      },
+      "kind": {
+       "description": "what the job does: scrape",
+       "type": "string"
+      },
+      "scrape": {
+       "additionalProperties": false,
+       "properties": {
+        "creators": {
+         "description": "the first 5 creators the call named",
+         "items": {
+          "type": "string"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        },
+        "currentTarget": {
+         "additionalProperties": false,
+         "properties": {
+          "scenesFetched": {
+           "description": "not saved yet: a studio is saved when it is finished or stopped",
+           "type": "integer"
+          },
+          "scenesTotal": {
+           "description": "as the site reports it; absent when it does not",
+           "type": "integer"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "url",
+          "scenesFetched"
+         ],
+         "type": [
+          "null",
+          "object"
+         ]
+        },
+        "scenesSaved": {
+         "description": "scenes stored for the finished studios, older ones included",
+         "type": "integer"
+        },
+        "summary": {
+         "additionalProperties": false,
+         "properties": {
+          "failed": {
+           "type": "integer"
+          },
+          "interrupted": {
+           "type": "boolean"
+          },
+          "marketplace": {
+           "additionalProperties": false,
+           "properties": {
+            "creatorsFound": {
+             "type": "integer"
+            },
+            "database": {
+             "type": "string"
+            },
+            "delayMs": {
+             "type": "integer"
+            },
+            "due": {
+             "type": "integer"
+            },
+            "empty": {
+             "type": "integer"
+            },
+            "limit": {
+             "type": "integer"
+            },
+            "queued": {
+             "type": "integer"
+            },
+            "repairs": {
+             "type": "integer"
+            },
+            "siteId": {
+             "type": "string"
+            },
+            "stopped": {
+             "additionalProperties": false,
+             "properties": {
+              "blocked": {
+               "type": "integer"
+              },
+              "cutOff": {
+               "type": "string"
+              },
+              "finished": {
+               "type": "integer"
+              },
+              "reason": {
+               "type": "string"
+              },
+              "remaining": {
+               "type": "integer"
+              }
+             },
+             "required": [
+              "reason",
+              "finished",
+              "remaining"
+             ],
+             "type": [
+              "null",
+              "object"
+             ]
+            },
+            "suggestedDelayMs": {
+             "type": "integer"
+            },
+            "upToDate": {
+             "type": "integer"
+            },
+            "url": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "url",
+            "siteId",
+            "creatorsFound",
+            "upToDate",
+            "due",
+            "queued",
+            "suggestedDelayMs",
+            "delayMs",
+            "database"
+           ],
+           "type": [
+            "null",
+            "object"
+           ]
+          },
+          "refused": {
+           "type": "integer"
+          },
+          "saved": {
+           "type": "integer"
+          },
+          "skipped": {
+           "type": "integer"
+          },
+          "targets": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "targets",
+          "saved",
+          "failed",
+          "refused",
+          "skipped",
+          "interrupted"
+         ],
+         "type": [
+          "null",
+          "object"
+         ]
+        },
+        "targets": {
+         "description": "one page of the finished studios",
+         "items": {
+          "additionalProperties": false,
+          "properties": {
+           "complete": {
+            "type": [
+             "null",
+             "boolean"
+            ]
+           },
+           "coverage": {
+            "additionalProperties": false,
+            "properties": {
+             "dropped": {
+              "type": "integer"
+             },
+             "fresh": {
+              "type": "integer"
+             },
+             "seen": {
+              "type": "integer"
+             },
+             "stored": {
+              "type": "integer"
+             }
+            },
+            "required": [
+             "stored",
+             "seen",
+             "dropped",
+             "fresh"
+            ],
+            "type": [
+             "null",
+             "object"
+            ]
+           },
+           "creator": {
+            "type": "string"
+           },
+           "detailMissingScenes": {
+            "type": "integer"
+           },
+           "elapsedSeconds": {
+            "type": "number"
+           },
+           "failures": {
+            "additionalProperties": false,
+            "properties": {
+             "absent": {
+              "type": "integer"
+             },
+             "parse": {
+              "type": "integer"
+             },
+             "transport": {
+              "type": "integer"
+             },
+             "unknown": {
+              "type": "integer"
+             }
+            },
+            "required": [
+             "transport",
+             "parse",
+             "absent",
+             "unknown"
+            ],
+            "type": "object"
+           },
+           "filled": {
+            "additionalProperties": false,
+            "properties": {
+             "date": {
+              "type": "integer"
+             },
+             "description": {
+              "type": "integer"
+             },
+             "duration": {
+              "type": "integer"
+             },
+             "performers": {
+              "type": "integer"
+             },
+             "price": {
+              "type": "integer"
+             },
+             "tags": {
+              "type": "integer"
+             },
+             "thumbnail": {
+              "type": "integer"
+             },
+             "title": {
+              "type": "integer"
+             }
+            },
+            "required": [
+             "title",
+             "date",
+             "performers",
+             "tags",
+             "duration",
+             "thumbnail",
+             "description",
+             "price"
+            ],
+            "type": [
+             "null",
+             "object"
+            ]
+           },
+           "guardWarnings": {
+            "items": {
+             "type": "string"
+            },
+            "type": [
+             "null",
+             "array"
+            ]
+           },
+           "language": {
+            "type": "string"
+           },
+           "mode": {
+            "type": "string"
+           },
+           "refusalReason": {
+            "type": "string"
+           },
+           "repair": {
+            "type": "boolean"
+           },
+           "scenesSaved": {
+            "type": "integer"
+           },
+           "siteId": {
+            "type": "string"
+           },
+           "status": {
+            "type": "string"
+           },
+           "stoppedEarly": {
+            "type": "boolean"
+           },
+           "url": {
+            "type": "string"
+           },
+           "written": {
+            "items": {
+             "type": "string"
+            },
+            "type": [
+             "null",
+             "array"
+            ]
+           }
+          },
+          "required": [
+           "url",
+           "mode",
+           "status",
+           "scenesSaved",
+           "stoppedEarly",
+           "failures",
+           "written",
+           "elapsedSeconds"
+          ],
+          "type": "object"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        },
+        "targetsDone": {
+         "description": "studios finished so far, whatever their status, skipped ones included",
+         "type": "integer"
+        },
+        "targetsTotal": {
+         "description": "studios this job scrapes",
+         "type": "integer"
+        },
+        "urls": {
+         "description": "the first 5 URLs the call named",
+         "items": {
+          "type": "string"
+         },
+         "type": [
+          "null",
+          "array"
+         ]
+        }
+       },
+       "required": [
+        "targetsTotal",
+        "targetsDone",
+        "scenesSaved"
+       ],
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "startedAt": {
+       "type": "string"
+      },
+      "state": {
+       "description": "waiting, running, stopping, done, failed or stopped; the last three are final",
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "kind",
+      "state",
+      "createdAt",
+      "elapsedSeconds"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    }
+   },
+   "required": [
+    "job"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": false,
+   "title": "Test a scraper"
+  },
+  "description": "Run the real scraper for a URL until it has a few scenes, and report how many of them have each field filled and which fetches failed. Nothing is saved.\nUse it when a scrape failed or returned odd data, to see whether the site changed: an error with code \"parse\", or a fill rate of 0 for a field the site shows, points at a scraper that no longer fits the site; \"transport\" means pages could not be fetched. To see whether a URL is supported at all, use check_url, which makes no request.\nIt makes real requests at the configured pace, so it can take a minute or more. Only one test runs at a time per server.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "scenes": {
+     "description": "stop after this many scenes, 1 to 50 (default 20)",
+     "type": "integer"
+    },
+    "url": {
+     "description": "the studio, store or creator page URL to test, as given to scrape",
+     "type": "string"
+    }
+   },
+   "required": [
+    "url"
+   ],
+   "type": "object"
+  },
+  "name": "test_scraper",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "canary": {
+     "additionalProperties": false,
+     "properties": {
+      "elapsedSeconds": {
+       "type": "number"
+      },
+      "failures": {
+       "additionalProperties": false,
+       "properties": {
+        "absent": {
+         "type": "integer"
+        },
+        "parse": {
+         "type": "integer"
+        },
+        "transport": {
+         "type": "integer"
+        },
+        "unknown": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "transport",
+        "parse",
+        "absent",
+        "unknown"
+       ],
+       "type": "object"
+      },
+      "fillRates": {
+       "additionalProperties": false,
+       "properties": {
+        "date": {
+         "type": "number"
+        },
+        "description": {
+         "type": "number"
+        },
+        "duration": {
+         "type": "number"
+        },
+        "performers": {
+         "type": "number"
+        },
+        "price": {
+         "type": "number"
+        },
+        "tags": {
+         "type": "number"
+        },
+        "thumbnail": {
+         "type": "number"
+        },
+        "title": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "title",
+        "date",
+        "performers",
+        "tags",
+        "duration",
+        "thumbnail",
+        "description",
+        "price"
+       ],
+       "type": "object"
+      },
+      "language": {
+       "type": "string"
+      },
+      "limitReached": {
+       "type": "boolean"
+      },
+      "requested": {
+       "type": "integer"
+      },
+      "scenes": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "requested",
+      "scenes",
+      "limitReached",
+      "fillRates",
+      "failures",
+      "elapsedSeconds"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "patterns": {
+     "items": {
+      "type": "string"
+     },
+     "type": [
+      "null",
+      "array"
+     ]
+    },
+    "requestSupportUrl": {
+     "type": "string"
+    },
+    "retired": {
+     "additionalProperties": false,
+     "properties": {
+      "date": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "reason": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "name",
+      "date",
+      "reason"
+     ],
+     "type": [
+      "null",
+      "object"
+     ]
+    },
+    "scraper": {
+     "type": "string"
+    },
+    "supported": {
+     "type": "boolean"
+    },
+    "url": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "url",
+    "supported"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Show version"
+  },
+  "description": "Report the installed fss version and whether a newer release exists. It never installs an update.",
+  "inputSchema": {
+   "additionalProperties": false,
+   "type": "object"
+  },
+  "name": "version",
+  "outputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "channel": {
+     "type": "string"
+    },
+    "commit": {
+     "type": "string"
+    },
+    "date": {
+     "type": "string"
+    },
+    "latest": {
+     "type": [
+      "null",
+      "string"
+     ]
+    },
+    "updateAvailable": {
+     "type": "boolean"
+    },
+    "updateCheckError": {
+     "type": "string"
+    },
+    "version": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "version",
+    "commit",
+    "date",
+    "latest",
+    "updateAvailable"
+   ],
+   "type": "object"
+  }
+ }
+]

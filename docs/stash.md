@@ -92,7 +92,7 @@ fss stash unmatched --top 50 --offset 100               # the third page of 50
 fss stash unmatched --top 0 --format json               # all of them, for a script
 ```
 
-Lists scenes in Stash with `stash_id_count == 0` (no StashDB metadata), ordered by path. Output is a table with ID, filename, title, and performers. With `--offset`, only the pages of Stash's list that are needed are read. The MCP server offers the same list as `stash_unmatched`; see [mcp.md](mcp.md).
+Lists scenes in Stash with `stash_id_count == 0` (no StashDB metadata), ordered by path. Output is a table with ID, filename, title, and performers. With `--offset`, only the pages of Stash's list that are needed are read. The MCP server offers the same list as `stash_unmatched`; see [mcp.md](mcp.md), also for letting an assistant import and undo imports.
 
 ## Importing metadata
 

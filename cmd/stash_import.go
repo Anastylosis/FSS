@@ -204,6 +204,9 @@ type stashImportOpts struct {
 	makePlan bool
 	planned  *importPlanFile
 	only     []string // nil means all
+
+	// onScene hears of each scene as soon as it is done.
+	onScene func(importSceneJSON, []importFailure)
 }
 
 // stashImportOptsFrom copies flag values without validating them; prose and
@@ -967,7 +970,7 @@ func runImportCore(ctx context.Context, c *config.Config, d pushDest, in stashIm
 func newImportRun(ctx context.Context, d pushDest, in stashImportOpts, o importOpts, total int, w io.Writer) *importRun {
 	return &importRun{
 		o: o, lookup: newTargetLookup(ctx, d.target), clw: &changelogWriter{dir: d.clDir, name: d.clName, label: d.clLabel},
-		stats: importStats{total: total}, w: w, quiet: in.quiet,
+		stats: importStats{total: total}, w: w, quiet: in.quiet, onScene: in.onScene,
 	}
 }
 
@@ -987,7 +990,13 @@ func (r *importRun) execute(ctx context.Context, d pushDest, each func(i int)) (
 		if ctx.Err() != nil || r.markerErr != nil {
 			break
 		}
+		records, failures := len(r.records), len(r.failures)
 		each(i)
+		if r.onScene != nil {
+			for _, rec := range r.records[records:] {
+				r.onScene(rec, r.failures[failures:])
+			}
+		}
 	}
 	r.dropUnusedMarker()
 	r.journalLeftovers()
@@ -1085,6 +1094,7 @@ type importRun struct {
 	w           io.Writer
 	quiet       bool // --format json: no prose, collect records
 	records     []importSceneJSON
+	onScene     func(importSceneJSON, []importFailure) // may be nil
 
 	saver    *importPlanSaver // nil without --save-plan
 	fromPlan *planApplier     // nil without --apply-plan

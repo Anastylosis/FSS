@@ -123,6 +123,8 @@ type jobRegistry struct {
 	prefix string
 	after  func(time.Duration) <-chan time.Time
 	wg     sync.WaitGroup
+	// previews lives as long as the jobs that use them.
+	previews *previewStore
 
 	mu       sync.Mutex
 	last     int
@@ -133,7 +135,7 @@ type jobRegistry struct {
 func newJobRegistry() *jobRegistry {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &jobRegistry{
-		ctx: ctx, cancel: cancel, after: time.After,
+		ctx: ctx, cancel: cancel, after: time.After, previews: newPreviewStore(),
 		// An id from an earlier server must not name a job of this one.
 		prefix: strings.ToLower(rand.Text()[:6]),
 	}
@@ -141,10 +143,15 @@ func newJobRegistry() *jobRegistry {
 
 // start queues work as a job and returns without waiting for it.
 func (r *jobRegistry) start(kind string, detail jobDetail, work func(context.Context) error) (*jobStatus, error) {
+	_, s, err := r.launch(kind, detail, work)
+	return s, err
+}
+
+func (r *jobRegistry) launch(kind string, detail jobDetail, work func(context.Context) error) (*job, *jobStatus, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.ctx.Err() != nil {
-		return nil, withCode(codeInterrupted, errors.New("the server is shutting down"))
+		return nil, nil, withCode(codeInterrupted, errors.New("the server is shutting down"))
 	}
 	waiting := 0
 	for _, j := range r.jobs {
@@ -153,7 +160,7 @@ func (r *jobRegistry) start(kind string, detail jobDetail, work func(context.Con
 		}
 	}
 	if waiting >= maxWaitingJobs {
-		return nil, withReason(codeRefused, reasonTooManyJobs, fmt.Errorf(
+		return nil, nil, withReason(codeRefused, reasonTooManyJobs, fmt.Errorf(
 			"%d jobs are already waiting, which is the limit; try again when one has finished, or stop one with stop_job", waiting))
 	}
 	r.last++
@@ -169,7 +176,7 @@ func (r *jobRegistry) start(kind string, detail jobDetail, work func(context.Con
 	r.jobs = append(r.jobs, j)
 	r.wg.Go(func() { r.run(j, begun, work) })
 	s, _ := r.viewLocked(j, nil)
-	return s, nil
+	return j, s, nil
 }
 
 func (r *jobRegistry) run(j *job, begun bool, work func(context.Context) error) {
@@ -219,6 +226,9 @@ func (r *jobRegistry) finishLocked(j *job, err error, panicked bool) {
 		return
 	}
 	j.ended = time.Now()
+	if d, ok := j.detail.(interface{ neverRan() }); ok && j.state == jobWaiting {
+		d.neverRan()
+	}
 	je := toJSONError(err)
 	switch {
 	case panicked, je != nil && j.ctx.Err() == nil:
@@ -289,6 +299,8 @@ type jobStatus struct {
 	ElapsedSeconds int              `json:"elapsedSeconds" jsonschema:"how long the job has run, without the time it waited"`
 	Error          *jsonError       `json:"error,omitempty"`
 	Scrape         *scrapeJobResult `json:"scrape,omitempty"`
+
+	change *changeJobResult // see changeJobStatus
 }
 
 func (r *jobRegistry) view(j *job, page *pageInput) (*jobStatus, pageJSON) {

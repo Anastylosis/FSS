@@ -315,6 +315,21 @@ func (a *identifyPlanApplier) Lookup(_ context.Context, videoPath string) (ident
 	}, nil
 }
 
+// skip says why the run left an entry out. It is zero for one that was not.
+func (a *identifyPlanApplier) skip(r identify.Result, e *identifyPlanEntry) planSkip {
+	if !r.Skipped {
+		return planSkip{}
+	}
+	skip, known := a.skipped[r.VideoPath]
+	if !known { // there is an .nfo, so it was not asked
+		if skip = a.check(r.VideoPath, e); skip.status == "" {
+			skip = planSkip{"changed", r.SkipReason}
+		}
+		a.skipped[r.VideoPath] = skip
+	}
+	return skip
+}
+
 // check compares an entry with the disk. The zero planSkip means go ahead.
 func (a *identifyPlanApplier) check(videoPath string, e *identifyPlanEntry) planSkip {
 	changed := func(what string) planSkip {
@@ -451,9 +466,21 @@ func applyIdentifyPlan(ctx context.Context, o identifyOpts, absDir string, w io.
 		fmt.Fprintln(os.Stderr, "warning: the plan was saved with --poster-allow-private, which a plan cannot grant: pass it here too, or posters on private addresses are refused")
 	}
 
-	results := identify.RunContext(ctx, videos, nil, identify.Options{
+	run := identify.Options{
 		Apply: o.apply, Force: file.Options.Force, Poster: file.Options.Poster, PosterAllowPrivate: o.posterAllowPrivate, Lookup: a,
-	})
+	}
+	var results []identify.Result
+	if o.onFile == nil {
+		results = identify.RunContext(ctx, videos, nil, run)
+	} else {
+		// No two entries write the same .nfo, so they do not need one run.
+		for i := range videos {
+			for _, r := range identify.RunContext(ctx, videos[i:i+1], nil, run) {
+				results = append(results, r)
+				o.onFile(entries[i], r, a.skip(r, &entries[i]))
+			}
+		}
+	}
 	for i := range results {
 		r, e := &results[i], &entries[i]
 		if r.Skipped {
@@ -497,12 +524,7 @@ func applyIdentifyPlan(ctx context.Context, o identifyOpts, absDir string, w io.
 			report = append(report, r)
 			continue
 		}
-		skip, known := a.skipped[r.VideoPath]
-		if !known { // there is an .nfo, so it was not asked
-			if skip = a.check(r.VideoPath, &e); skip.status == "" {
-				skip = planSkip{"changed", r.SkipReason}
-			}
-		}
+		skip := a.skip(r, &e)
 		f.Status, f.SkipReason, res.raw[i].SkipReason = skip.status, skip.reason, skip.reason
 		res.Stats.Skipped--
 		if skip.status == "alreadyApplied" {

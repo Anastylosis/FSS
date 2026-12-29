@@ -36,6 +36,10 @@ var mcpToolNames = []string{
 	"stash_import_preview", "cove_import_preview", catalogGapsTool, catalogDatesTool, findStoresTool,
 	"scrape", jobStatusTool, stopJobTool, testScraperTool,
 	identifyPreviewTool,
+	// Only with their group in mcp.allow: see changeToolGroups.
+	identifyApplyTool, stashApplyTool, coveApplyTool,
+	stashRevertPreviewTool, stashRevertTool, coveRevertPreviewTool, coveRevertTool,
+	forgetPreviewTool, forgetTool, listForgottenTool, restoreTool,
 }
 
 // identifyPreviewTool is registered only when mcp.identify_dirs has an entry.
@@ -52,10 +56,10 @@ func checkMCPToolNames(c *config.Config) error {
 	return nil
 }
 
-// checkMCPDirs rejects a malformed mcp.identify_dirs or mcp.torrent_dirs at
-// start-up.
-func checkMCPDirs(c *config.Config) error {
-	for _, check := range []func() error{c.MCP.CheckIdentifyDirs, c.MCP.CheckTorrentDirs} {
+// checkMCPSettings rejects a malformed mcp.identify_dirs, mcp.torrent_dirs or
+// mcp.allow at start-up.
+func checkMCPSettings(c *config.Config) error {
+	for _, check := range []func() error{c.MCP.CheckIdentifyDirs, c.MCP.CheckTorrentDirs, c.MCP.CheckAllow} {
 		if err := check(); err != nil {
 			return withCode(codeConfig, err)
 		}

@@ -88,6 +88,7 @@ func TestMCPIdentifyPreviewRegisteredOnlyWhenConfigured(t *testing.T) {
 		t.Errorf("identify_preview rejected in disabled_tools: %v", err)
 	}
 	all := &config.Config{OutDir: t.TempDir(), MCP: config.MCPConfig{IdentifyDirs: map[string]string{"movies": t.TempDir()}}}
+	allowAll(all)
 	got := toolNames(t, connectMCP(t, all))
 	want := slices.Clone(mcpToolNames)
 	slices.Sort(got)
@@ -168,7 +169,7 @@ func TestMCPIdentifyDirsValidatedAtStart(t *testing.T) {
 		{"slash in name", map[string]string{"a/b": abs}, "mcp.identify_dirs", true},
 		{"name too long", map[string]string{strings.Repeat("a", 33): abs}, "mcp.identify_dirs", true},
 	} {
-		err := checkMCPDirs(&config.Config{MCP: config.MCPConfig{IdentifyDirs: tc.dirs}})
+		err := checkMCPSettings(&config.Config{MCP: config.MCPConfig{IdentifyDirs: tc.dirs}})
 		if !tc.bad {
 			if err != nil {
 				t.Errorf("%s: %v", tc.name, err)

@@ -71,6 +71,13 @@ type revertOpts struct {
 	dir               string // of the changelog; "" is the configured one
 	apply, all, force bool
 	prose             io.Writer // nil discards
+
+	// makePlan returns a plan with the result of a dry run. planned is one to
+	// keep to: what differs from it is left alone.
+	makePlan bool
+	planned  *revertPlan
+	// onScene hears of each scene's entries as soon as they are done.
+	onScene func([]revertEntryJSON)
 }
 
 func revertOptsFrom(cmd *cobra.Command, args []string) revertOpts {
@@ -125,6 +132,8 @@ type revertResultJSON struct {
 	Entries     []revertEntryJSON   `json:"entries"`
 	Created     []revertCreatedJSON `json:"created,omitempty"` // only with --delete-created
 	Interrupted bool                `json:"interrupted,omitempty"`
+
+	madePlan *revertPlan // with makePlan
 }
 
 type revertEntryJSON struct {
@@ -133,7 +142,8 @@ type revertEntryJSON struct {
 	ImportedAt *time.Time `json:"importedAt,omitempty"`
 	// Status is planned, reverted, partial, failed, nothingToRevert,
 	// alreadyReverted or refused (another file by now). noEntry and notFound
-	// are about the scene: not in the changelog, or not on the server.
+	// are about the scene: not in the changelog, or not on the server. So is
+	// changed: it is not what the planned dry run saw.
 	Status string `json:"status"`
 	Reason string `json:"reason,omitempty"`
 	// Changes describes what is reverted, NotReverted what is not, and Notes
@@ -162,6 +172,8 @@ type revertRun struct {
 	created *createdCleanup // nil without --delete-created
 	w       io.Writer
 	res     *revertResultJSON
+	planned *revertPlan // see revertOpts
+	saver   *revertPlan // nil without makePlan
 }
 
 // revertOnTarget reverts the given scenes' changelog entries on target,
@@ -187,7 +199,13 @@ func revertOnTarget(ctx context.Context, target pushTarget, path string, entries
 	defer func() { res.Interrupted = ctx.Err() != nil }()
 	run := &revertRun{
 		target: target, lookup: newTargetLookup(ctx, target), path: path, allowed: allowed,
-		apply: o.apply, force: o.force, created: created, w: w, res: res,
+		apply: o.apply, force: o.force, created: created, w: w, res: res, planned: o.planned,
+	}
+	if o.makePlan {
+		run.saver = &revertPlan{all: o.all, deleteCreated: created != nil}
+	}
+	if o.planned != nil {
+		return run.fromPlan(ctx, entries, o)
 	}
 	for _, sceneID := range o.sceneIDs {
 		matches := entriesForScene(entries, sceneID)
@@ -204,6 +222,10 @@ func revertOnTarget(ctx context.Context, target pushTarget, path string, entries
 	var cleanupFailed int
 	if created != nil {
 		res.Created, cleanupFailed = created.run(ctx, o.apply, w)
+	}
+	if run.saver != nil {
+		run.saver.created = res.Created
+		res.madePlan = run.saver
 	}
 
 	_, _ = fmt.Fprintln(w)
@@ -235,6 +257,16 @@ func (r *revertRun) scene(ctx context.Context, sceneID string, ordered []changel
 		fmt.Fprintf(os.Stderr, "warning: %s %s not found in %s, skipping\n", one, sceneID, target.Label())
 		res.Entries = append(res.Entries, revertEntryJSON{SceneID: sceneID, Status: "notFound"})
 		return nil
+	}
+	if r.planned != nil {
+		if why := r.planned.differs(sceneID, ordered, current); why != "" {
+			r.changed(sceneID, why)
+			return nil
+		}
+	}
+	if r.saver != nil {
+		first := len(res.Entries)
+		defer func() { r.saver.add(sceneID, ordered, current, res.Entries[first:]) }()
 	}
 
 	// revertOrder applies the entries newest-first. Each entry is computed

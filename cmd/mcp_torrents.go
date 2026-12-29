@@ -68,15 +68,19 @@ const importTorrentsNote = " With torrents or db_torrents it only fills fields t
 // addPreviewTool registers a preview with the torrent arguments (Full) or
 // without them (Plain), so that a client is not told about what cannot work.
 func addPreviewTool[Plain, Full, Out any](s *mcp.Server, t *mcp.Tool, full bool, widen func(Plain) Full, run func(context.Context, Full) (Out, error)) {
+	addPreviewToolFor(s, t, full, widen, func(ctx context.Context, _ *mcp.CallToolRequest, in Full) (Out, error) { return run(ctx, in) })
+}
+
+func addPreviewToolFor[Plain, Full, Out any](s *mcp.Server, t *mcp.Tool, full bool, widen func(Plain) Full, run func(context.Context, *mcp.CallToolRequest, Full) (Out, error)) {
 	if full {
-		mcp.AddTool(s, t, guard(t.Name, func(ctx context.Context, _ *mcp.CallToolRequest, in Full) (*mcp.CallToolResult, Out, error) {
-			out, err := run(ctx, in)
+		mcp.AddTool(s, t, guard(t.Name, func(ctx context.Context, req *mcp.CallToolRequest, in Full) (*mcp.CallToolResult, Out, error) {
+			out, err := run(ctx, req, in)
 			return nil, out, mcpToolError(err)
 		}))
 		return
 	}
-	mcp.AddTool(s, t, guard(t.Name, func(ctx context.Context, _ *mcp.CallToolRequest, in Plain) (*mcp.CallToolResult, Out, error) {
-		out, err := run(ctx, widen(in))
+	mcp.AddTool(s, t, guard(t.Name, func(ctx context.Context, req *mcp.CallToolRequest, in Plain) (*mcp.CallToolResult, Out, error) {
+		out, err := run(ctx, req, widen(in))
 		return nil, out, mcpToolError(err)
 	}))
 }
