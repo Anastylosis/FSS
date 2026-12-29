@@ -41,7 +41,7 @@ func revertCreated(t *testing.T, f *fakeCove, c *config.Config, apply bool, ids 
 	t.Helper()
 	var err error
 	out := captureStdout(t, func() {
-		err = coveRevertCoreOn(context.Background(), c, f.target(), coveRevertOpts{videoIDs: ids, apply: apply, deleteCreated: true})
+		err = printCoveRevert(context.Background(), c, f.target(), coveRevertOpts{revertOpts: revertOpts{sceneIDs: ids, apply: apply}, deleteCreated: true})
 	})
 	return out, err
 }
@@ -103,7 +103,7 @@ func TestCoveDeleteCreatedWithTheLastVideo(t *testing.T) {
 func TestCoveRevertWithoutTheFlagThenCleanUp(t *testing.T) {
 	f, c := createdFixture(t)
 	captureStdout(t, func() {
-		if err := coveRevertCoreOn(context.Background(), c, f.target(), coveRevertOpts{videoIDs: []string{"7", "8"}, apply: true}); err != nil {
+		if err := printCoveRevert(context.Background(), c, f.target(), coveRevertOpts{revertOpts: revertOpts{sceneIDs: []string{"7", "8"}, apply: true}}); err != nil {
 			t.Error(err)
 		}
 	})

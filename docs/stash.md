@@ -73,6 +73,9 @@ Pass `--format json` for a machine-readable result on stdout (matched scenes, pe
 | `--cover-allow-private` | bool | `false` | Allow cover URLs that resolve to private/loopback IPs (for personal media servers) |
 | `--fields` | []string | _(all)_ | Only update these fields: `title`,`details`,`date`,`urls`,`tags`,`performers`,`studio`,`cover`,`organized` |
 | `--apply` | bool | `false` | Actually write changes to Stash |
+| `--save-plan` | string | _(none)_ | Also save the outcome of this dry run to a file, to be applied with `--apply-plan` (see [Saved plans](#saved-plans)). Not with `--apply` |
+| `--apply-plan` | string | _(none)_ | Work from a file written by `--save-plan` instead of matching again. Shows what would be done, and does it with `--apply` |
+| `--only` | []string | _(none)_ | With `--apply-plan`, only these entries: the IDs that the saving run shows, separated by commas |
 | `--performer` | string | _(none)_ | Filter Stash scenes by performer name |
 | `--studio` | string | _(none)_ | Filter Stash scenes by studio name |
 | `--filter` | string | _(none)_ | Filter Stash scenes by substring in file path |
@@ -138,6 +141,19 @@ Would create on apply:
 
 Dry-run: 12 would match, 38 already up-to-date, 5 skipped, 0 ambiguous
 ```
+
+## Saved plans
+
+`--save-plan` keeps the outcome of a dry run, and `--apply-plan` writes exactly that, without matching again:
+
+```bash
+fss stash import --save-plan plan.json
+fss stash import --apply-plan plan.json --only 42,87 --apply
+```
+
+The IDs for `--only` are those of the Stash scenes. FSS reads each scene again before it writes. If someone changed a field that the plan is about, the scene is skipped and listed as `CHANGED`. `fss stash revert` works as after a direct import. The rules are in [usage.md](usage.md#saved-plans).
+
+Stash does not say whether a scene has a cover of its own. So a cover is set only if the scene was not edited since the plan was made.
 
 ## Importing from torrents
 

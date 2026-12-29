@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"reflect"
 	"slices"
@@ -114,13 +115,13 @@ func (c *createdCleanup) addPlanned(e changelogEntry, in revertInput, current ta
 	}
 }
 
-// run deletes the candidates nothing uses, or lists them when apply is false,
-// and returns how many could not be checked or deleted.
-func (c *createdCleanup) run(ctx context.Context, apply bool) (failed int) {
-	fmt.Println("\nCreated by these imports:")
+// run deletes the candidates nothing uses, or lists them when apply is false.
+// failed counts those that could not be checked or deleted.
+func (c *createdCleanup) run(ctx context.Context, apply bool, w io.Writer) (done []revertCreatedJSON, failed int) {
+	_, _ = fmt.Fprintln(w, "\nCreated by these imports:")
 	if len(c.candidates) == 0 {
-		fmt.Println("  nothing recorded (changelogs of fss 1.37 and older do not say what was created)")
-		return 0
+		_, _ = fmt.Fprintln(w, "  nothing recorded (changelogs of fss 1.37 and older do not say what was created)")
+		return nil, 0
 	}
 	keys := make([]entityKey, 0, len(c.candidates))
 	for k := range c.candidates {
@@ -135,38 +136,49 @@ func (c *createdCleanup) run(ctx context.Context, apply bool) (failed int) {
 	for _, k := range keys {
 		if ctx.Err() != nil {
 			fmt.Fprintln(os.Stderr, "interrupted: the remaining created entities were not checked")
-			return failed + 1
+			return done, failed + 1
 		}
 		label := fmt.Sprintf("%s %q", k.kind, c.recorded[k])
+		note := func(status, reason string) {
+			done = append(done, revertCreatedJSON{Kind: k.kind, ID: k.id, Name: c.recorded[k], Status: status, Reason: reason})
+			if status == "failed" {
+				failed++
+				return
+			}
+			if reason != "" {
+				reason = ": " + reason
+			}
+			_, _ = fmt.Fprintf(w, "  %-7s %s%s\n", status, label, reason)
+		}
 		st, found, err := c.target.inspectCreated(ctx, k)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error checking %s: %v\n", label, err)
-			failed++
+			note("failed", err.Error())
 			continue
 		}
 		if !found {
-			fmt.Printf("  gone    %s\n", label)
+			note("gone", "")
 			continue
 		}
 		if !apply {
 			st.videos -= len(c.freed[k])
 		}
 		if why := st.keepReason(c.recorded[k]); why != "" {
-			fmt.Printf("  keep    %s: %s\n", label, why)
+			note("keep", why)
 			continue
 		}
 		if !apply {
-			fmt.Printf("  delete  %s\n", label)
+			note("delete", "")
 			continue
 		}
 		if err := c.delete(ctx, k); err != nil {
 			fmt.Fprintf(os.Stderr, "error deleting %s: %v\n", label, err)
-			failed++
+			note("failed", err.Error())
 			continue
 		}
-		fmt.Printf("  deleted %s\n", label)
+		note("deleted", "")
 	}
-	return failed
+	return done, failed
 }
 
 func (c *createdCleanup) delete(ctx context.Context, k entityKey) error {

@@ -164,7 +164,7 @@ func TestCoveImportApplyJournalsAndRevertRestores(t *testing.T) {
 	}
 
 	stdout := captureStdout(t, func() {
-		if err := coveRevertCoreOn(context.Background(), c, f.target(), coveRevertOpts{videoIDs: []string{"7"}, apply: true}); err != nil {
+		if err := printCoveRevert(context.Background(), c, f.target(), coveRevertOpts{revertOpts: revertOpts{sceneIDs: []string{"7"}, apply: true}}); err != nil {
 			t.Error(err)
 		}
 	})
@@ -197,7 +197,7 @@ func TestCoveRevertClearsDetailsThatWereEmpty(t *testing.T) {
 		t.Fatal("details not written")
 	}
 	captureStdout(t, func() {
-		if err := coveRevertCoreOn(context.Background(), c, f.target(), coveRevertOpts{videoIDs: []string{"7"}, apply: true, fields: []string{"details"}}); err != nil {
+		if err := printCoveRevert(context.Background(), c, f.target(), coveRevertOpts{revertOpts: revertOpts{sceneIDs: []string{"7"}, apply: true, fields: []string{"details"}}}); err != nil {
 			t.Error(err)
 		}
 	})
@@ -212,11 +212,11 @@ func TestCoveRevertClearsDetailsThatWereEmpty(t *testing.T) {
 
 func TestCoveRevertFieldsAndMissingChangelog(t *testing.T) {
 	f, c, _ := coveFixture(t, nil)
-	err := coveRevertCoreOn(context.Background(), c, f.target(), coveRevertOpts{videoIDs: []string{"7"}})
+	err := printCoveRevert(context.Background(), c, f.target(), coveRevertOpts{revertOpts: revertOpts{sceneIDs: []string{"7"}}})
 	if err == nil || !strings.Contains(err.Error(), "fss cove import --apply") {
 		t.Errorf("missing changelog: %v", err)
 	}
-	err = coveRevertCoreOn(context.Background(), c, f.target(), coveRevertOpts{videoIDs: []string{"7"}, fields: []string{"cover"}})
+	err = printCoveRevert(context.Background(), c, f.target(), coveRevertOpts{revertOpts: revertOpts{sceneIDs: []string{"7"}, fields: []string{"cover"}}})
 	if err == nil || toJSONError(err).Code != codeInvalidArgs || !strings.Contains(err.Error(), "details") {
 		t.Errorf("--fields cover: %v", err)
 	}
@@ -665,7 +665,7 @@ func TestCoveKeptCoverIsANoteAndNotJournaled(t *testing.T) {
 		t.Fatalf("changelog has %d entries, want 1", len(e))
 	}
 	captureStdout(t, func() {
-		if err := coveRevertCoreOn(context.Background(), c, f.target(), coveRevertOpts{videoIDs: []string{"7"}, apply: true}); err != nil {
+		if err := printCoveRevert(context.Background(), c, f.target(), coveRevertOpts{revertOpts: revertOpts{sceneIDs: []string{"7"}, apply: true}}); err != nil {
 			t.Error(err)
 		}
 	})

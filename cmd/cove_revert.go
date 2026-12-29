@@ -51,53 +51,45 @@ func init() {
 }
 
 type coveRevertOpts struct {
-	cove              coveOpts
-	dir               string
-	apply, all, force bool
-	deleteCreated     bool
-	fields            []string
-	videoIDs          []string
-}
-
-func coveRevertOptsFrom(cmd *cobra.Command, args []string) coveRevertOpts {
-	o := coveRevertOpts{cove: coveOptsFrom(cmd), videoIDs: args}
-	fl := cmd.Flags()
-	o.dir, _ = fl.GetString("dir")
-	o.apply, _ = fl.GetBool("apply")
-	o.all, _ = fl.GetBool("all")
-	o.force, _ = fl.GetBool("force")
-	o.deleteCreated, _ = fl.GetBool("delete-created")
-	o.fields, _ = fl.GetStringSlice("fields")
-	return o
+	cove coveOpts
+	revertOpts
+	deleteCreated bool
 }
 
 func runCoveRevert(cmd *cobra.Command, args []string) error {
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	o := coveRevertOptsFrom(cmd, args)
-	return coveRevertCoreOn(ctx, cfg, newCoveTargetFor(cfg, o.cove), o)
+	o := coveRevertOpts{cove: coveOptsFrom(cmd), revertOpts: revertOptsFrom(cmd, args)}
+	o.deleteCreated, _ = cmd.Flags().GetBool("delete-created")
+	o.prose = os.Stdout
+	_, err := coveRevertCore(ctx, cfg, o)
+	return err
 }
 
-// coveRevertCoreOn prints the plan and outcome to stdout, as stash revert does.
-func coveRevertCoreOn(ctx context.Context, c *config.Config, target createdInspector, o coveRevertOpts) error {
+// coveRevertCore is stashRevertCore for Cove.
+func coveRevertCore(ctx context.Context, c *config.Config, o coveRevertOpts) (*revertResultJSON, error) {
+	return coveRevertCoreOn(ctx, c, newCoveTargetFor(c, o.cove), o)
+}
+
+func coveRevertCoreOn(ctx context.Context, c *config.Config, target createdInspector, o coveRevertOpts) (*revertResultJSON, error) {
 	allowed, err := parseRevertFields(o.fields)
 	if err != nil {
-		return withCode(codeInvalidArgs, err)
+		return nil, withCode(codeInvalidArgs, err)
 	}
 	path := filepath.Join(changelogDirFor(c, o.dir), coveChangelogName)
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("no changelog at %s — has `fss cove import --apply` been run with this --dir or out_dir?", path)
+		return nil, fmt.Errorf("no changelog at %s — has `fss cove import --apply` been run with this --dir or out_dir?", path)
 	}
 	entries, err := loadChangelog(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(entries) == 0 {
-		return fmt.Errorf("changelog at %s is empty", path)
+		return nil, fmt.Errorf("changelog at %s is empty", path)
 	}
 	var created *createdCleanup
 	if o.deleteCreated {
 		created = newCreatedCleanup(target, entries)
 	}
-	return revertOnTarget(ctx, target, path, entries, o.videoIDs, allowed, o.apply, o.all, o.force, created)
+	return revertOnTarget(ctx, target, path, entries, o.revertOpts, allowed, codeCoveUnreachable, created)
 }

@@ -110,6 +110,8 @@ type torrentLookup struct {
 
 	// saved holds the torrents stored in the database.
 	saved []*torrent.Torrent
+	// torrentCover holds the videos whose cover link comes from a torrent.
+	torrentCover map[string]bool
 	// storedFirst: the run goes by the stored scenes, as one without torrents
 	// does, and torrent data only completes them. stored is then not nil.
 	storedFirst bool
@@ -201,6 +203,12 @@ func (l *torrentLookup) found(videoPath string, out torrentscene.Outcome) identi
 	byTorrent := !l.storedFirst || out.Method != ""
 	found.KeepName = l.storedFirst && (out.Method == "" || out.Status == torrentscene.StatusUnverified)
 	found.ScrapedCover = out.Stored != "" && !out.FromTorrent["cover"]
+	if !found.ScrapedCover {
+		if l.torrentCover == nil {
+			l.torrentCover = map[string]bool{}
+		}
+		l.torrentCover[videoPath] = true
+	}
 	switch out.Status {
 	case torrentscene.StatusMatched:
 		found.Status = identify.FoundScene

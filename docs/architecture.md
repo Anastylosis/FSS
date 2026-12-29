@@ -486,6 +486,37 @@ like a real run, so `cmd/main_test.go` points XDG at a temp directory; without t
 test once wrote into the operator's real database. `fss scenes` is the read side:
 it filters, sorts and pages stored scenes from either store.
 
+The two reverts have cores as well (`stashRevertCore`, `coveRevertCore`). They return a
+`revertResultJSON` that the commands do not print yet, also when a run is cut off.
+
+## Saved Plans
+
+**Files:** `cmd/plan.go`, `cmd/import_plan.go`, `cmd/identify_plan.go`
+
+`--save-plan` and `--apply-plan` are a thin layer around the cores. `importCore` and
+`identifyCore` read or write the file. Below them, `runImportCore` and `runIdentifyCore` know
+plans only as values: `makePlan` puts one into the result of a dry run (`madePlan`), and
+`planned` with `only` applies one. A caller without files, such as the MCP server, sets
+those options, and turns a plan into bytes and back with `encodePlan` and `parsePlan`.
+
+There is one path that writes. An import from a plan compares each entry with a fresh read
+of the scene (`planApplier`), turns what is left into a `MergedScene`, and hands it to
+`importRun.push` as a direct import does. `identify` runs `identify.RunContext` with a
+`Lookup` that answers from the plan.
+
+- **Nothing in a plan is trusted.** `checkPlan` runs before anything else, for plans given
+  as values too. IDs must be numbers, paths must stay below the directory, also through links,
+  and unknown fields are refused. Any change to the layout therefore needs a new
+  `planFormatVersion`. A plan cannot grant `--cover-allow-private`, and the changelog
+  folder it names must be the configured one or an existing local one.
+- **A value that is already the planned one is no change.** So a run that was cut off can be
+  repeated. A value that is neither the old nor the planned one skips the whole entry.
+- **New flags are refused beside `--apply-plan`** unless `planOptsFrom` is told otherwise.
+- **Two plans may be applied at once** in one process. `changelogMu` and a file lock guard
+  the changelog. Nothing guards a scene or a directory, though: between the comparison and the
+  write, another run could change the same scene. Two runs that touch the same scenes, or
+  the same video directory, must be serialised by the caller.
+
 ## Torrent Metadata
 
 **Files:** `internal/torrent/`, `internal/torrentmeta/`, `internal/names/`, `internal/torrentscene/`, `cmd/torrents.go`, `cmd/identify_torrents.go`, `cmd/stash_import_torrents.go`, `cmd/known_performers.go`, `cmd/saved_torrents.go`, `internal/store/torrents.go`

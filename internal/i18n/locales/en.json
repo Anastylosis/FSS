@@ -89,6 +89,7 @@
   "also propose creators whose catalogue is on a single storefront": "also propose creators whose catalogue is on a single storefront",
   "also remove the studios' exported JSON/CSV files from the output directory": "also remove the studios' exported JSON/CSV files from the output directory",
   "also report a date that is one day late": "also report a date that is one day late",
+  "also save the outcome of this dry run to a file, to be applied with --apply-plan": "also save the outcome of this dry run to a file, to be applied with --apply-plan",
   "also scrape the studio URLs listed in this file, one per line (blank lines and lines starting with # are ignored)": "also scrape the studio URLs listed in this file, one per line (blank lines and lines starting with # are ignored)",
   "also use scenes a --refresh marked as removed from the site (skipped by default)": "also use scenes a --refresh marked as removed from the site (skipped by default)",
   "also write every shared title to this CSV file": "also write every shared title to this CSV file",
@@ -217,6 +218,7 @@
   "videos to skip": "videos to skip",
   "which library to read: stash or cove (default: the one set in the config file)": "which library to read: stash or cove (default: the one set in the config file)",
   "with --all --apply: skip typing DELETE (required with --format json or without a terminal)": "with --all --apply: skip typing DELETE (required with --format json or without a terminal)",
+  "with --apply-plan, only these entries: the IDs that the saving run shows, separated by commas": "with --apply-plan, only these entries: the IDs that the saving run shows, separated by commas",
   "with --canary, stop after this many scenes": "with --canary, stop after this many scenes",
   "with --db, use the torrent data that fss import --torrents stored there, as --torrents would: only fields that are empty on the server are filled": "with --db, use the torrent data that fss import --torrents stored there, as --torrents would: only fields that are empty on the server are filled",
   "with --due, the window within which a creator counts as up to date, e.g. 12h, 7d, 2w (default 30d)": "with --due, the window within which a creator counts as up to date, e.g. 12h, 7d, 2w (default 30d)",
@@ -226,5 +228,6 @@
   "with --write, overwrite creator files that already exist": "with --write, overwrite creator files that already exist",
   "with a marketplace's main page, scrape at most this many of the creators due": "with a marketplace's main page, scrape at most this many of the creators due",
   "with torrent data, also recognise the performers and aliases of a server: stash or cove (only read, never changed)": "with torrent data, also recognise the performers and aliases of a server: stash or cove (only read, never changed)",
+  "work from a file written by --save-plan instead of matching again; shows what would be done, and does it with --apply": "work from a file written by --save-plan instead of matching again; shows what would be done, and does it with --apply",
   "write the proposals into the creators directory instead of printing them": "write the proposals into the creators directory instead of printing them"
 }

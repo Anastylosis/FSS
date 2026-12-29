@@ -59,6 +59,7 @@ jobs:
         ./output/... FuzzWriteCSVNeverEmitsAFormula
         ./nfo/... FuzzMarshalProducesWellFormedXML
         ./cmd/... FuzzWriteCompareCSVNeverEmitsAFormula
+        ./cmd/... FuzzParsePlan
         ./internal/torrent/... FuzzParse
         ./internal/torrentmeta/... FuzzDescription
         ./internal/torrentmeta/... FuzzTitle

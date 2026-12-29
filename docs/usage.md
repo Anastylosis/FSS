@@ -521,6 +521,39 @@ The changelog directory that `fss stash revert` reads is resolved separately fro
 
 Note `--from-studio`/`--from-performer`/`--from-creator` filter the **FSS metadata**, while `fss stash import`'s `--studio`/`--performer` filter which **Stash scenes** are queried. They apply to opposite sides of the match and combine as AND.
 
+### Saved plans
+
+A dry run and a run with `--apply` each match on their own. If you scrape or edit something in between, the second can do something else than the first showed. A saved plan avoids that, and lets you leave out single entries. It works the same for `fss identify`, `fss stash import` and `fss cove import`:
+
+```bash
+# A dry run that also saves its outcome
+fss stash import --db --save-plan plan.json
+
+# Show what the plan would do now, then do it
+fss stash import --apply-plan plan.json
+fss stash import --apply-plan plan.json --apply
+
+# Only some entries
+fss stash import --apply-plan plan.json --only 42,87 --apply
+```
+
+`--apply-plan` does not match again and does not read the scenes or torrents. What to write is in the plan, so options that decide that (such as `--db`, `--fields`, `--cover` or `--force`) are refused beside it. Only these can be given: `--apply`, `--only`, `--format`, the address and key of the server, `--no-report` for `identify`, and `--cover-allow-private` or `--poster-allow-private`. The last two must be given again if you need them, because a plan cannot grant access to private addresses.
+
+`--only` takes the IDs of the entries: for the imports the scene or video ID of the server, for `identify` the `id` that the saving run prints below each file. An ID that is not in the plan is an error, and nothing is written.
+
+**What changed since is left alone.** Before it writes an entry, FSS compares it with the present state:
+
+- `identify` checks the size and modification time of the video, and the `.nfo` beside it. An `.nfo` that appeared since is never replaced. One that was there is replaced only if the plan was saved with `--force` and the file is still the same.
+- The imports read the scene again. They compare its files, whether it is linked to a metadata server, and the old value of every field the plan changes. The tags, performers and studio that the plan names must still exist under these names.
+
+An entry that differs is listed as `CHANGED` with the reason, and the others go on. Make a new plan for it. This does not affect the exit code.
+
+**Applying a plan twice is harmless.** What is already done is listed as `APPLIED`. After an interrupted or partly failed run, apply the same plan again to do the rest.
+
+Everything else is as with a direct `--apply`: the changelog and `revert`, the import tag, covers, exit codes. The changelog goes to the folder that the saving run would have used, so `revert` needs the same `--dir` as after a direct import. Cover and poster links from shops often expire, so do not keep such a plan for long.
+
+A plan is a JSON file. It names the server or folder it was made for and works only there. It holds no API key, and nothing about trackers. It does hold titles, file names and image links, so only you can read it (mode `0600`). A cover link from a torrent that has a query, which may be personal, is left out of the plan with a warning. An existing file is replaced only if it is a plan of the same command. FSS checks the whole plan before it writes anything, and refuses one that is damaged, was saved by a newer version of the format, or names files outside its folder.
+
 ### `fss check <url>`
 
 Checks whether a URL is supported by any registered scraper. Prints the scraper ID and its URL patterns if matched. If unsupported, prints a pre-filled link to open a new-scraper request issue on GitHub.

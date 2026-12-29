@@ -128,6 +128,14 @@ The MCP preview tools take the names of configured torrent folders in `torrents`
 that argument only when the user set `mcp.torrent_dirs`. It uses the torrents alone unless
 `with_stored_scenes` is true.
 
+**Apply exactly what the user saw.** For `fss identify`, `fss stash import` and
+`fss cove import`, add `--save-plan plan.json` to the dry run, show the user the result,
+and after their yes run the same command with `--apply-plan plan.json --apply` (for
+`identify` also the directory) and no source flags. If the user refuses some entries, name
+the others with `--only ID,ID`: `stashSceneId`, `coveVideoId`, or `id` for `identify`.
+Entries with status `changed` were edited in the meantime and left alone. Tell the user,
+and make a new plan for them. Applying a plan again is safe and does only what is left.
+
 **Check the setup.** `fss doctor --format json` checks the config, database,
 output directory, Stash connection and network. Each check has a `status` of
 `ok`, `warn` or `fail`; only `fail` is a problem and makes the exit code 1.
@@ -144,7 +152,8 @@ happen and wait for a yes.
   far less than was stored. That is usually a broken scraper or a site change,
   not a shrunken catalogue. `--force` overrides the guard and can wipe the stored
   catalogue. Show the user the `coverage` numbers and let them decide.
-- `stash import --apply`, `identify --apply`, `fss stash revert`.
+- `stash import --apply`, `cove import --apply`, `identify --apply`, also with a saved
+  plan (`--apply-plan`), and `fss stash revert` or `fss cove revert`.
 - `fss doctor --prune`, which deletes unused performer, tag and category rows.
 - `fss version --update`, which replaces the fss binary.
 - `--site-cookie`. Only use a cookie the user gives you. Do not take one from a

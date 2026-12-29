@@ -494,7 +494,7 @@ func TestLiveCoveImportApplyRevert(t *testing.T) {
 		apply bool
 	}{{"delete  ", false}, {"deleted ", true}} {
 		revertOut := captureStdout(t, func() {
-			err = coveRevertCoreOn(ctx, c, tg, coveRevertOpts{videoIDs: updated, apply: step.apply, all: true, deleteCreated: true})
+			err = printCoveRevert(ctx, c, tg, coveRevertOpts{revertOpts: revertOpts{sceneIDs: updated, apply: step.apply, all: true}, deleteCreated: true})
 		})
 		if err != nil {
 			t.Fatalf("revert: %v\n%s", err, revertOut)

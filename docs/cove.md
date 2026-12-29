@@ -67,6 +67,9 @@ The scene-source flags (`--dir`, `--json`, `--db`, `--from-studio`, `--include-d
 | `--cover-replace` | bool | `false` | Replace a cover already uploaded to Cove |
 | `--fields` | []string | _(all)_ | Only update these fields: `title`,`details`,`date`,`urls`,`tags`,`performers`,`studio`,`cover`,`organized` |
 | `--apply` | bool | `false` | Actually write changes to Cove |
+| `--save-plan` | string | _(none)_ | Also save the outcome of this dry run to a file, to be applied with `--apply-plan` (see [Saved plans](#saved-plans)). Not with `--apply` |
+| `--apply-plan` | string | _(none)_ | Work from a file written by `--save-plan` instead of matching again. Shows what would be done, and does it with `--apply` |
+| `--only` | []string | _(none)_ | With `--apply-plan`, only these entries: the IDs that the saving run shows, separated by commas |
 | `--performer` | string | _(none)_ | Filter Cove videos by performer name |
 | `--studio` | string | _(none)_ | Filter Cove videos by studio name |
 | `--filter` | string | _(none)_ | Filter Cove videos by substring in file path |
@@ -84,6 +87,17 @@ Undoes an import from the changelog. Dry-run by default.
 | `--force` | bool | `false` | Revert even if the video's files no longer include the recorded filename |
 | `--delete-created` | bool | `false` | Also delete tags, performers and studios the import created, when unused and unedited |
 | `--fields` | []string | _(all revertible)_ | Restrict to `title`,`details`,`date`,`urls`,`tags`,`performers`,`studio`,`organized` |
+
+## Saved plans
+
+`--save-plan` keeps the outcome of a dry run, and `--apply-plan` writes exactly that, without matching again:
+
+```bash
+fss cove import --save-plan plan.json
+fss cove import --apply-plan plan.json --only 42,87 --apply
+```
+
+The IDs for `--only` are those of the Cove videos. A video that was changed since is skipped and listed as `CHANGED`. A cover is set only if the video still has none, or, with a plan saved with `--cover-replace`, if the video was not edited since. The rules are in [usage.md](usage.md#saved-plans).
 
 ## Importing from torrents
 

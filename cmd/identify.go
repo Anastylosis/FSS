@@ -43,6 +43,7 @@ func init() {
 	addSceneSourceFlags(identifyCmd)
 	addFormatFlag(identifyCmd)
 	addTorrentsFlag(identifyCmd)
+	addPlanFlags(identifyCmd)
 	identifyCmd.Flags().String("performers-from", "", "with torrent data, also recognise the performers and aliases of a server: stash or cove (only read, never changed)")
 	identifyCmd.Flags().Bool("apply", false, "actually write .nfo files (default is dry-run)")
 	identifyCmd.Flags().Bool("force", false, "overwrite existing .nfo files")
@@ -65,6 +66,12 @@ type identifyOpts struct {
 	storeFlags []string
 	// performersFrom is nil unless --performers-from was given.
 	performersFrom *string
+	plan           planOpts
+	// Plans as values. makePlan returns one with the result of a dry run;
+	// planned is one to use instead of matching, all of it or the IDs in only.
+	makePlan bool
+	planned  *identifyPlanFile
+	only     []string // nil means all
 	// prose receives the progress lines of the text output; nil discards them.
 	prose io.Writer
 }
@@ -81,6 +88,7 @@ func identifyOptsFrom(cmd *cobra.Command, dir string) identifyOpts {
 		from, _ := cmd.Flags().GetString("performers-from")
 		o.performersFrom = &from
 	}
+	o.plan = planOptsFrom(cmd, "no-report", "poster-allow-private")
 	return o
 }
 
@@ -124,6 +132,39 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 		return nil, withCode(codeError, fmt.Errorf("resolving video directory: %w", err))
 	}
 
+	if err := o.plan.check("identify", o.apply); err != nil {
+		return nil, err
+	}
+	if o.plan.applying() {
+		o.planned, o.only = &identifyPlanFile{}, o.plan.only
+		if err := readPlan(o.plan.apply, "identify", o.planned); err != nil {
+			return nil, err
+		}
+	}
+	o.makePlan = o.makePlan || o.plan.saving()
+	res, err := runIdentifyCore(ctx, c, o, absDir, w)
+	if res != nil && res.Plan != nil {
+		res.Plan.Path = o.plan.apply
+	}
+	if err != nil || !o.plan.saving() {
+		return res, err
+	}
+	if err := writePlan(o.plan.save, "identify", res.madePlan, &identifyPlanFile{}); err != nil {
+		return res, err
+	}
+	res.Plan.Path = o.plan.save
+	return res, nil
+}
+
+// runIdentifyCore is identifyCore without plan files.
+func runIdentifyCore(ctx context.Context, c *config.Config, o identifyOpts, absDir string, w io.Writer) (*identifyResultJSON, error) {
+	if o.makePlan && (o.apply || o.planned != nil) {
+		return nil, withCode(codeInvalidArgs, errors.New("a plan is made by a dry run that matches"))
+	}
+	if o.planned != nil {
+		return applyIdentifyPlan(ctx, o, absDir, w)
+	}
+
 	if err := checkPerformersFrom(o); err != nil {
 		return nil, withCode(codeInvalidArgs, err)
 	}
@@ -133,6 +174,7 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 		idx    *match.SceneIndex
 		lookup identify.Lookup
 		tor    identifyTorrents
+		err    error
 	)
 	if len(o.torrents) > 0 {
 		tor, err = loadTorrents(ctx, w, c, o)
@@ -200,7 +242,20 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 	if tor.lookup != nil {
 		res.addJoined(tor.lookup)
 	}
+	if o.makePlan && ctx.Err() == nil {
+		var torrentCover map[string]bool
+		if tor.lookup != nil {
+			torrentCover = tor.lookup.torrentCover
+		}
+		addIdentifyPlan(o, res, torrentCover)
+	}
+	return finishIdentify(ctx, res, results, o)
+}
 
+// finishIdentify writes the report on results, and turns what went wrong into
+// the error of the run.
+func finishIdentify(ctx context.Context, res *identifyResultJSON, results []identify.Result, o identifyOpts) (*identifyResultJSON, error) {
+	absDir := res.absDir
 	if ctx.Err() != nil {
 		// A partial report would read as a complete one.
 		res.Interrupted = true
@@ -215,7 +270,7 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 			}
 			return res, withCode(codeError, fmt.Errorf("writing report: %w", err))
 		}
-		if n := res.Stats; n.Unmatched+n.Ambiguous+n.Skipped+n.Failed > 0 {
+		if n := res.Stats; n.Unmatched+n.Ambiguous+n.Skipped+n.Failed+n.Changed > 0 {
 			res.ReportPath = filepath.Join(absDir, "fss-report.txt")
 		}
 	}
@@ -243,7 +298,7 @@ func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
 		case r.Failed:
 			_, _ = fmt.Fprintf(w, "  FAILED     %-50s  (write error: %v)\n", rel, r.WriteError)
 		case r.Skipped:
-			_, _ = fmt.Fprintf(w, "  SKIP       %-50s  (%s)\n", rel, r.SkipReason)
+			_, _ = fmt.Fprintf(w, "  %-10s %-50s  (%s)\n", res.skipLabel(i), rel, r.SkipReason)
 			joined.render(w)
 			renderPerformersToCheck(w, r.PossiblePerformers, r.AmbiguousPerformers)
 			continue
@@ -265,6 +320,9 @@ func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
 			_, _ = fmt.Fprintln(w)
 		}
 		renderPerformersToCheck(w, r.PossiblePerformers, r.AmbiguousPerformers)
+		if i < len(res.Files) && res.Files[i].ID != "" {
+			_, _ = fmt.Fprintf(w, "             id: %s\n", res.Files[i].ID)
+		}
 
 		switch {
 		case r.PosterError != nil:
@@ -276,10 +334,11 @@ func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
 	}
 
 	stats := res.Stats
+	poster := o.poster || res.poster
 	_, _ = fmt.Fprintln(w)
-	if o.poster && o.apply {
+	if poster && o.apply {
 		_, _ = fmt.Fprintf(w, "%d poster(s) saved, %d unavailable\n", postersSaved, posterFailed)
-	} else if o.poster {
+	} else if poster {
 		_, _ = fmt.Fprintln(w, "(--poster downloads nothing during a dry run)")
 	}
 	if o.apply {
@@ -292,6 +351,12 @@ func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
 	} else {
 		_, _ = fmt.Fprintf(w, "Dry-run: %d would match, %d unmatched, %d skipped, %d ambiguous\n",
 			stats.Matched, stats.Unmatched, stats.Skipped, stats.Ambiguous)
+	}
+	switch {
+	case res.Plan != nil && o.plan.applying():
+		_, _ = fmt.Fprintf(w, "Plan: %d already applied, %d changed since and left alone\n", stats.AlreadyApplied, stats.Changed)
+	case res.Plan != nil:
+		_, _ = fmt.Fprintf(w, "Plan saved to %s: %d .nfo files to write. Apply it with --apply-plan and --apply.\n", res.Plan.Path, res.Plan.Entries)
 	}
 	if res.Interrupted {
 		_, _ = fmt.Fprintf(w, "Interrupted: %d of %d video files processed\n", res.Processed, res.Found)

@@ -539,6 +539,40 @@ With `--torrents` and stored scenes (`--json`, `--dir` or `--db`,
   when the torrents are what is ambiguous. `conflicts` is as without `--torrents`, for
   the fields in `fromStored`.
 
+### Saved plans
+
+With `--save-plan` and `--apply-plan` ([usage.md](usage.md#saved-plans)), the results of
+`stash import`, `cove import` and `identify` have these additional fields:
+
+```json
+{
+  "stats": {"total": 3, "matched": 1, "updated": 1, "changed": 1, "alreadyApplied": 1},
+  "scenes": [
+    {"stashSceneId": "42", "filename": "a.mp4", "matchedTo": "Market Day", "status": "changed",
+     "reason": "changed since the plan was made: title"}
+  ],
+  "plan": {"path": "plan.json", "entries": 3, "fssVersion": "1.38.0", "createdAt": "2026-12-29T10:00:00Z"}
+}
+```
+
+- `plan` describes the file that was written or applied. `entries` counts all entries in
+  it, also with `--only`. It is absent when no plan was written.
+- `stats.changed` and `stats.alreadyApplied` appear only with `--apply-plan`, and only
+  above zero. `status` can be `changed` or `alreadyApplied` too. Such an entry was left
+  alone and is no failure. The why is in `reason`, or in `skipReason` for `identify`.
+- `notInPlan` lists the fields of an entry that `--save-plan` left out: `cover`, when the
+  link comes from a torrent and may be personal.
+- `--only` takes `stashSceneId`, `coveVideoId`, or the `id` that a file of `identify` has.
+  `id` is there for every file that is in the plan.
+- `stats.total` counts the entries that were looked at, not the scenes on the server.
+- A plan that is damaged, too large, of another command, for another server or directory,
+  or of a newer format is `invalid_args`, with `result: null`. So is an option that cannot
+  go with `--apply-plan`, and an unknown ID in `--only`. Nothing was written then.
+- An interrupted saving run writes no plan and exits 3.
+
+The plan file has its own `formatVersion`, `type` (`fss-plan`) and `command`. Its other
+fields can change between versions of FSS, so do not write such files yourself.
+
 ## cove import
 
 `fss cove import --format json` has the same envelope and rules as

@@ -53,6 +53,7 @@
   "allow poster URLs that resolve to private/loopback IPs (for local media servers); disabled by default to prevent SSRF": "사설/루프백 IP로 해석되는 포스터 URL을 허용합니다 (로컬 미디어 서버용). SSRF를 막기 위해 기본은 꺼져 있습니다",
   "also process scenes that have StashDB data": "StashDB 데이터가 있는 장면도 처리합니다",
   "also propose creators whose catalogue is on a single storefront": "카탈로그가 스토어 한 곳에만 있는 크리에이터도 제안합니다",
+  "also save the outcome of this dry run to a file, to be applied with --apply-plan": "이 시험 실행의 결과를 파일로도 저장합니다. 저장한 파일은 --apply-plan으로 적용합니다",
   "also write every shared title to this CSV file": "공통 제목 전체를 이 CSV 파일에도 씁니다",
   "delete performer/tag/category rows no scene references any more": "어떤 장면도 더는 참조하지 않는 performer/tag/category 행을 삭제합니다",
   "directory containing FSS JSON files (default: config out_dir)": "FSS JSON 파일이 있는 디렉터리 (기본값: 설정의 out_dir)",
@@ -107,6 +108,8 @@
   "tag for stashbox overrides (default from config)": "stashbox 재정의용 태그 (기본값은 설정 파일에서)",
   "version for %s": "%s 버전",
   "version for this command": "이 명령의 버전",
+  "with --apply-plan, only these entries: the IDs that the saving run shows, separated by commas": "--apply-plan과 함께 사용하며, 이 항목만 처리합니다. 저장할 때 표시된 ID를 쉼표로 구분해 지정합니다",
   "with --write, overwrite creator files that already exist": "--write와 함께 쓰면 이미 있는 크리에이터 파일을 덮어씁니다",
+  "work from a file written by --save-plan instead of matching again; shows what would be done, and does it with --apply": "다시 대조하지 않고 --save-plan으로 저장한 파일대로 작업합니다. 무엇을 할지 보여 주고, --apply를 함께 넘기면 실제로 적용합니다",
   "write the proposals into the creators directory instead of printing them": "제안을 출력하는 대신 크리에이터 디렉터리에 씁니다"
 }

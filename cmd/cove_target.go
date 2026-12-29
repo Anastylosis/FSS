@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	cove "github.com/Anastylosis/cove-go"
 )
@@ -590,6 +591,9 @@ func fromCoveVideo(v *cove.Video, tagNames map[int]string) targetScene {
 		HasExternalID: v.HasRemoteID(),
 		HasCover:      v.ImagePath != nil,
 		IsClip:        v.ParentVideoID != nil,
+	}
+	if !v.UpdatedAt.IsZero() {
+		out.UpdatedAt = v.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	}
 	if v.StudioID != nil {
 		out.Studio = &targetEntity{ID: strconv.Itoa(*v.StudioID), Name: deref(v.StudioName)}

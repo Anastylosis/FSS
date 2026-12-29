@@ -57,6 +57,9 @@ fss identify /path/to/videos --torrents /path/to/torrents --json studio.json
 | `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. With `--json`, `--dir` or `--db`, the scenes there are preferred and the torrents complete them (see [Torrents](#torrents)) |
 | `--performers-from` | string | _(none)_ | With torrent data, also recognise the performers and aliases of a server: `stash` or `cove`. The server is only read (see [Performers from Stash or Cove](#performers-from-stash-or-cove)) |
 | `--apply` | bool | `false` | Actually write `.nfo` files (default is dry-run) |
+| `--save-plan` | string | _(none)_ | Also save the outcome of this dry run to a file, to be applied with `--apply-plan` (see [Saved plans](#saved-plans)). Not with `--apply` |
+| `--apply-plan` | string | _(none)_ | Work from a file written by `--save-plan` instead of matching again. Shows what would be done, and does it with `--apply` |
+| `--only` | []string | _(none)_ | With `--apply-plan`, only these entries: the IDs that the saving run shows, separated by commas |
 | `--force` | bool | `false` | Overwrite existing `.nfo` files |
 | `--no-report` | bool | `false` | Do not write `fss-report.txt` |
 | `--poster` | bool | `false` | Download each matched scene's thumbnail beside the video and reference it from the `.nfo` (see [Posters and expiring thumbnails](#posters-and-expiring-thumbnails)) |
@@ -389,6 +392,19 @@ Either way the rule is the same: **`<thumb>` is only written when the image is a
 ## Existing `.nfo` files
 
 If an `.nfo` file already exists for a video, the default behavior is to **warn and skip** it. The skipped file is logged in the console output and in the report. Pass `--force` to overwrite.
+
+## Saved plans
+
+`--save-plan` keeps the outcome of a dry run, and `--apply-plan` writes exactly that:
+
+```bash
+fss identify /path/to/videos --json studio.json --save-plan plan.json
+fss identify /path/to/videos --apply-plan plan.json --apply
+```
+
+Below each file the saving run prints an `id`. To write only some of them, pass their IDs: `--only 1f0c9a3be2d47786,77ab01c2d3e4f506`. An ID depends only on the path of the video below the directory, so it is the same in every run.
+
+A video that was changed, moved or removed since, or whose `.nfo` was, is skipped and listed as `CHANGED`. The rules are in [usage.md](usage.md#saved-plans).
 
 ## JSON output
 

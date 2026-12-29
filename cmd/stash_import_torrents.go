@@ -539,7 +539,7 @@ func (r *importRun) oneTorrent(ctx context.Context, ss targetScene) {
 	}
 	r.push(ctx, pushPlan{
 		ss: plan.ss, merged: plan.fill, changes: plan.changes, allTags: plan.allTags, mergedURLs: plan.mergedURLs,
-		rec: rec, o: o, failures: plan.failures,
+		rec: rec, o: o, failures: plan.failures, torrentCover: out.FromTorrent["cover"],
 	})
 }
 

@@ -70,6 +70,10 @@ func (f *fakeCove) addVideo(id int, basename string, mod func(v *fakeVideo)) {
 	if mod != nil {
 		mod(v)
 	}
+	v.UpdatedAt = editTime(0)
+	if old := f.videos[id]; old != nil {
+		v.UpdatedAt = old.UpdatedAt.Add(time.Minute)
+	}
 	f.videos[id] = v
 }
 
@@ -218,6 +222,7 @@ func (f *fakeCove) route(r *http.Request, path string, body []byte) (int, any) {
 			f.covers[id] = body
 			img := fmt.Sprintf("/api/videos/%d/image?v=1&access_token=%s", id, f.token)
 			v.ImagePath = &img
+			v.UpdatedAt = v.UpdatedAt.Add(time.Minute)
 			return 0, nil
 		case tail == "" && r.Method == "GET":
 			return 200, f.full(v)
@@ -549,6 +554,7 @@ func (f *fakeCove) put(v *fakeVideo, body []byte) (int, any) {
 		}
 		*dst = &s
 	}
+	v.UpdatedAt = v.UpdatedAt.Add(time.Minute)
 	str("title", &v.Title)
 	str("details", &v.Details)
 	str("date", &v.Date)
@@ -601,6 +607,7 @@ func (f *fakeCove) bulk(body []byte) (int, any) {
 		n++
 		v.TagIDs = applyMode(v.TagIDs, in.TagIDs, in.TagMode)
 		v.PerfIDs = applyMode(v.PerfIDs, in.PerformerIDs, in.PerformerMode)
+		v.UpdatedAt = v.UpdatedAt.Add(time.Minute)
 	}
 	return 200, map[string]int{"updated": n}
 }

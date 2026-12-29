@@ -33,6 +33,7 @@ func init() {
 
 	addSceneSourceFlags(coveImportCmd)
 	addImportTorrentFlags(coveImportCmd)
+	addPlanFlags(coveImportCmd)
 	f := coveImportCmd.Flags()
 	f.String("tag", "", "import marker tag (default from config)")
 	f.Bool("resolution-tags", false, "add resolution tags (4K/FHD/HD Available)")
@@ -82,6 +83,7 @@ func coveImportOptsFrom(cmd *cobra.Command) coveImportOpts {
 	o.imp.filter, _ = fl.GetString("filter")
 	o.imp.top, _ = fl.GetInt("top")
 	o.imp.torrents = importTorrentOptsFrom(cmd)
+	o.imp.plan = planOptsFrom(cmd, "url", "api-token", "cover-allow-private")
 	return o
 }
 
@@ -118,6 +120,8 @@ func coveImportCoreOn(ctx context.Context, c *config.Config, target pushTarget, 
 		clLabel:     "changelog",
 		unreachable: codeCoveUnreachable,
 		profile:     coveImportProfile(c),
+		command:     "cove import",
+		server:      coveURLFor(c, in.cove),
 	}, in.imp)
 	return coveResult(res), err
 }
@@ -132,6 +136,8 @@ type coveImportResultJSON struct {
 	WouldCreate   *importWouldCreateJSON `json:"wouldCreate,omitempty"`
 	Failures      []importFailureJSON    `json:"failures"`
 	ChangelogPath string                 `json:"changelogPath,omitempty"`
+	Plan          *planInfoJSON          `json:"plan,omitempty"`
+	madePlan      *importPlanFile
 	importTorrentsJSON
 }
 
@@ -149,8 +155,9 @@ type coveImportSceneJSON struct {
 	Changes     map[string]importFieldJSON `json:"changes,omitempty"`
 	Conflicts   []importConflictJSON       `json:"conflicts,omitempty"`
 	CoverKept   bool                       `json:"coverKept,omitempty"`
+	NotInPlan   []string                   `json:"notInPlan,omitempty"`
 
-	// Set only with --torrents.
+	// Set only with --torrents; Reason also with --apply-plan.
 	Method              string   `json:"method,omitempty"`
 	Reason              string   `json:"reason,omitempty"`
 	PossiblePerformers  []string `json:"possiblePerformers,omitempty"`
@@ -164,13 +171,13 @@ func coveResult(r *importResultJSON) *coveImportResultJSON {
 	}
 	out := &coveImportResultJSON{
 		Apply: r.Apply, Stats: coveImportStatsJSON{r.Stats, r.CoverKept}, WouldCreate: r.WouldCreate,
-		Failures: r.Failures, ChangelogPath: r.ChangelogPath,
+		Failures: r.Failures, ChangelogPath: r.ChangelogPath, Plan: r.Plan, madePlan: r.madePlan,
 		Scenes: make([]coveImportSceneJSON, len(r.Scenes)), importTorrentsJSON: r.importTorrentsJSON,
 	}
 	for i, s := range r.Scenes {
 		out.Scenes[i] = coveImportSceneJSON{
 			CoveVideoID: s.StashSceneID, Filename: s.Filename, MatchedTo: s.MatchedTo, Status: s.Status,
-			Candidates: s.Candidates, Changes: s.Changes, Conflicts: s.Conflicts, CoverKept: s.CoverKept,
+			Candidates: s.Candidates, Changes: s.Changes, Conflicts: s.Conflicts, CoverKept: s.CoverKept, NotInPlan: s.NotInPlan,
 			Method: s.Method, Reason: s.Reason, PossiblePerformers: s.PossiblePerformers, AmbiguousPerformers: s.AmbiguousPerformers,
 			joinedJSON: s.joinedJSON,
 		}

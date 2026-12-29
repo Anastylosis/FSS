@@ -16,6 +16,10 @@ type importResultJSON struct {
 	Failures      []importFailureJSON    `json:"failures"`
 	ChangelogPath string                 `json:"changelogPath,omitempty"`
 	CoverKept     int                    `json:"-"` // Cove JSON only
+	// Plan is set with --save-plan and --apply-plan.
+	Plan *planInfoJSON `json:"plan,omitempty"`
+	// madePlan is the plan itself, with makePlan.
+	madePlan *importPlanFile
 	importTorrentsJSON
 }
 
@@ -37,6 +41,10 @@ type importStatsJSON struct {
 	UpToDate  int `json:"upToDate"`
 	Partial   int `json:"partial"`
 	Failed    int `json:"failed"`
+
+	// Only with --apply-plan, and left out when zero.
+	Changed        int `json:"changed,omitempty"`
+	AlreadyApplied int `json:"alreadyApplied,omitempty"`
 }
 
 type importSceneJSON struct {
@@ -48,8 +56,10 @@ type importSceneJSON struct {
 	Changes      map[string]importFieldJSON `json:"changes,omitempty"`
 	Conflicts    []importConflictJSON       `json:"conflicts,omitempty"`
 	CoverKept    bool                       `json:"-"` // Cove JSON only
+	// NotInPlan lists the fields that --save-plan left out.
+	NotInPlan []string `json:"notInPlan,omitempty"`
 
-	// Set only with --torrents.
+	// Set only with --torrents; Reason also with --apply-plan.
 	Method              string   `json:"method,omitempty"`
 	Reason              string   `json:"reason,omitempty"`
 	PossiblePerformers  []string `json:"possiblePerformers,omitempty"`
@@ -125,7 +135,9 @@ func (r *importRun) result() *importResultJSON {
 			Total: r.stats.total, Matched: r.stats.matched, Updated: r.stats.updated,
 			Skipped: r.stats.skipped, Ambiguous: r.stats.ambiguous, UpToDate: r.stats.upToDate,
 			Partial: r.stats.partial, Failed: r.stats.failed,
+			Changed: r.stats.changed, AlreadyApplied: r.stats.alreadyApplied,
 		},
+		Plan:      r.planInfo,
 		Scenes:    r.records,
 		CoverKept: r.stats.coverKept,
 		Failures:  make([]importFailureJSON, 0, len(r.failures)),

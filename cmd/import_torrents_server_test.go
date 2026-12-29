@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/adrg/xdg"
 
@@ -65,6 +66,7 @@ type stashRow struct {
 	srvScene
 	tags, performers []int
 	studio           int
+	edits            int
 }
 
 type stashEntity struct {
@@ -74,6 +76,11 @@ type stashEntity struct {
 	ignored bool
 	// disambiguation is for performers.
 	disambiguation string
+}
+
+// editTime is when a scene was last changed, after n changes.
+func editTime(n int) time.Time {
+	return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).Add(time.Duration(n) * time.Minute)
 }
 
 func newStashDB(t *testing.T) *stashDB {
@@ -135,6 +142,9 @@ func (f *stashDB) add(s srvScene) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	row := &stashRow{srvScene: s}
+	if old := f.scenes[s.ID]; old != nil {
+		row.edits = old.edits + 1
+	}
 	for _, n := range s.Tags {
 		row.tags = append(row.tags, f.named("tag", n))
 	}
@@ -183,7 +193,8 @@ func (f *stashDB) sceneJSON(row *stashRow) map[string]any {
 	out := map[string]any{
 		"id": strconv.Itoa(row.ID), "title": row.Title, "details": row.Details, "date": row.Date,
 		"organized": row.Organized, "files": files, "tags": refs("tag", row.tags), "performers": refs("performer", row.performers),
-		"paths": map[string]any{"screenshot": "always/set"}, "urls": append([]string{}, row.URLs...),
+		"updated_at": editTime(row.edits).Format(time.RFC3339),
+		"paths":      map[string]any{"screenshot": "always/set"}, "urls": append([]string{}, row.URLs...),
 	}
 	if row.studio != 0 {
 		out["studio"] = refs("studio", []int{row.studio})[0]
@@ -293,6 +304,7 @@ func (f *stashDB) answer(q string, vars map[string]any) (string, any) {
 			row.tags = f.bulk(row.tags, in["tag_ids"])
 			row.performers = f.bulk(row.performers, in["performer_ids"])
 			row.URLs = bulkURLs(row.URLs, in["urls"])
+			row.edits++
 		}
 		return "bulkSceneUpdate", []any{}
 	case strings.Contains(q, "sceneUpdate("):
@@ -386,6 +398,7 @@ func bulkURLs(cur []string, spec any) []string {
 
 func (f *stashDB) update(in map[string]any) {
 	row := f.scenes[toID(in["id"])]
+	row.edits++
 	for key, dst := range map[string]*string{"title": &row.Title, "details": &row.Details, "date": &row.Date} {
 		if v, ok := in[key]; ok {
 			*dst, _ = v.(string)

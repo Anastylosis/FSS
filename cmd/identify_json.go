@@ -26,9 +26,14 @@ type identifyResultJSON struct {
 	PerformersFrom  *performersFromJSON  `json:"performersFrom,omitempty"`
 	// StoredSource is set when --torrents goes with stored scenes.
 	StoredSource *scenesSource `json:"storedSource,omitempty"`
+	// Plan is set with --save-plan and --apply-plan.
+	Plan *planInfoJSON `json:"plan,omitempty"`
 
 	raw    []identify.Result
 	absDir string
+	poster bool // of the applied plan
+
+	madePlan *identifyPlanFile // the plan itself, with makePlan
 }
 
 // performersFromJSON says which server --performers-from read, and how many
@@ -51,6 +56,9 @@ type identifyStatsJSON struct {
 	Skipped   int `json:"skipped"`
 	// Failed is omitted when zero so runs without a write failure are unchanged.
 	Failed int `json:"failed,omitempty"`
+	// Only with --apply-plan, and left out when zero.
+	Changed        int `json:"changed,omitempty"`
+	AlreadyApplied int `json:"alreadyApplied,omitempty"`
 }
 
 type identifyPostersJSON struct {
@@ -59,10 +67,13 @@ type identifyPostersJSON struct {
 }
 
 type identifyFileJSON struct {
+	// ID is what --only takes. It is set for what is in a plan.
+	ID   string `json:"id,omitempty"`
 	File string `json:"file"`
 	// Status is matched, unmatched, ambiguous, skipped or failed (matched,
 	// but the .nfo could not be written). On a dry run matched means
-	// "would be written".
+	// "would be written". --apply-plan adds changed and alreadyApplied, with
+	// the reason in SkipReason.
 	Status      string               `json:"status"`
 	Confidence  string               `json:"confidence,omitempty"`
 	SkipReason  string               `json:"skipReason,omitempty"`
@@ -73,6 +84,8 @@ type identifyFileJSON struct {
 	PosterPath  string               `json:"posterPath,omitempty"`
 	PosterError string               `json:"posterError,omitempty"`
 	WriteError  string               `json:"writeError,omitempty"`
+	// NotInPlan lists what --save-plan left out.
+	NotInPlan []string `json:"notInPlan,omitempty"`
 
 	// Set only with --torrents, or a database that holds torrent data.
 	Method              string   `json:"method,omitempty"`
@@ -181,6 +194,19 @@ func (res *identifyResultJSON) joinedAt(i int) joinedJSON {
 		return res.Files[i].joinedJSON
 	}
 	return joinedJSON{}
+}
+
+// skipLabel names why the text output leaves a file out.
+func (res *identifyResultJSON) skipLabel(i int) string {
+	if i < len(res.Files) {
+		switch res.Files[i].Status {
+		case "changed":
+			return "CHANGED"
+		case "alreadyApplied":
+			return "APPLIED"
+		}
+	}
+	return "SKIP"
 }
 
 func newIdentifySource(sc models.Scene) identifySourceJSON {

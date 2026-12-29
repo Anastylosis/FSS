@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/signal"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/Anastylosis/FSS/internal/config"
 )
 
 var stashRevertCmd = &cobra.Command{
@@ -56,167 +59,260 @@ var revertableFields = map[string]bool{
 	"studio": true, "organized": true,
 }
 
+type stashRevertOpts struct {
+	stash stashOpts
+	revertOpts
+}
+
+// revertOpts is what both servers' revert takes.
+type revertOpts struct {
+	sceneIDs          []string
+	fields            []string
+	dir               string // of the changelog; "" is the configured one
+	apply, all, force bool
+	prose             io.Writer // nil discards
+}
+
+func revertOptsFrom(cmd *cobra.Command, args []string) revertOpts {
+	o := revertOpts{sceneIDs: args}
+	fl := cmd.Flags()
+	o.dir, _ = fl.GetString("dir")
+	o.apply, _ = fl.GetBool("apply")
+	o.all, _ = fl.GetBool("all")
+	o.force, _ = fl.GetBool("force")
+	o.fields, _ = fl.GetStringSlice("fields")
+	return o
+}
+
 func runStashRevert(cmd *cobra.Command, args []string) error {
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	o := stashRevertOpts{stash: stashOptsFrom(cmd), revertOpts: revertOptsFrom(cmd, args)}
+	o.prose = os.Stdout
+	_, err := stashRevertCore(ctx, cfg, o)
+	return err
+}
 
-	dir, _ := cmd.Flags().GetString("dir")
-	if dir == "" {
-		dir = cfg.OutDir
-	}
-	apply, _ := cmd.Flags().GetBool("apply")
-	all, _ := cmd.Flags().GetBool("all")
-	force, _ := cmd.Flags().GetBool("force")
-	fieldsList, _ := cmd.Flags().GetStringSlice("fields")
-	allowed, err := parseRevertFields(fieldsList)
+// stashRevertCore reverts what the changelog records for the given scenes. The
+// result holds what was done so far when it returns an error too; it is nil if
+// nothing was looked at.
+func stashRevertCore(ctx context.Context, c *config.Config, o stashRevertOpts) (*revertResultJSON, error) {
+	allowed, err := parseRevertFields(o.fields)
 	if err != nil {
-		return err
+		return nil, withCode(codeInvalidArgs, err)
 	}
-
-	path := changelogFile(dir)
+	path := changelogFile(changelogDirFor(c, o.dir))
 	entries, err := loadChangelog(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(entries) == 0 {
-		return fmt.Errorf("changelog at %s is empty", path)
+		return nil, fmt.Errorf("changelog at %s is empty", path)
 	}
+	target := newStashTarget(stashClientFor(c, o.stash), stashURLFor(c, o.stash))
+	return revertOnTarget(ctx, target, path, entries, o.revertOpts, allowed, codeStashUnreachable, nil)
+}
 
-	target := newStashTarget(newStashClient(cmd), stashURL(cmd))
-	return revertOnTarget(ctx, target, path, entries, args, allowed, apply, all, force, nil)
+// revertResultJSON is the outcome of a revert.
+type revertResultJSON struct {
+	Apply         bool   `json:"apply"`
+	ChangelogPath string `json:"changelogPath"`
+	// Matched counts the entries with something left to revert, Failed those
+	// that failed, were refused or were reverted only in part.
+	Matched     int                 `json:"matched"`
+	Applied     int                 `json:"applied"`
+	Failed      int                 `json:"failed"`
+	Entries     []revertEntryJSON   `json:"entries"`
+	Created     []revertCreatedJSON `json:"created,omitempty"` // only with --delete-created
+	Interrupted bool                `json:"interrupted,omitempty"`
+}
+
+type revertEntryJSON struct {
+	SceneID    string     `json:"sceneId"`
+	Filename   string     `json:"filename,omitempty"`
+	ImportedAt *time.Time `json:"importedAt,omitempty"`
+	// Status is planned, reverted, partial, failed, nothingToRevert,
+	// alreadyReverted or refused (another file by now). noEntry and notFound
+	// are about the scene: not in the changelog, or not on the server.
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+	// Changes describes what is reverted, NotReverted what is not, and Notes
+	// what turned out to be done or gone already.
+	Changes     []string `json:"changes,omitempty"`
+	NotReverted []string `json:"notReverted,omitempty"`
+	Notes       []string `json:"notes,omitempty"`
+}
+
+type revertCreatedJSON struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"` // delete (dry run), deleted, keep, gone or failed
+	Reason string `json:"reason,omitempty"`
+}
+
+// revertRun reverts scenes on one server.
+type revertRun struct {
+	target  pushTarget
+	lookup  *entityLookup
+	path    string // of the changelog
+	allowed map[string]bool
+	apply   bool
+	force   bool
+	created *createdCleanup // nil without --delete-created
+	w       io.Writer
+	res     *revertResultJSON
 }
 
 // revertOnTarget reverts the given scenes' changelog entries on target,
-// printing the plan and outcome to stdout. With created set it then deletes
+// printing the plan and outcome to o.prose. With created set it then deletes
 // what the imports created and nothing uses any more.
 func revertOnTarget(ctx context.Context, target pushTarget, path string, entries []changelogEntry,
-	sceneIDs []string, allowed map[string]bool, apply, all, force bool, created *createdCleanup,
-) error {
+	o revertOpts, allowed map[string]bool, unreachable string, created *createdCleanup,
+) (*revertResultJSON, error) {
+	w := o.prose
+	if w == nil {
+		w = io.Discard
+	}
 	if err := target.Ping(ctx); err != nil {
-		return fmt.Errorf("connecting to %s: %w", strings.ToLower(target.Label()), err)
+		return nil, withCode(unreachable, fmt.Errorf("connecting to %s: %w", strings.ToLower(target.Label()), err))
 	}
-	fmt.Println("Connected to " + target.Label())
+	_, _ = fmt.Fprintln(w, "Connected to "+target.Label())
 
-	if !apply {
-		fmt.Print("\n--- DRY RUN (pass --apply to write changes) ---\n\n")
+	if !o.apply {
+		_, _ = fmt.Fprint(w, "\n--- DRY RUN (pass --apply to write changes) ---\n\n")
 	}
 
-	lookup := newTargetLookup(ctx, target)
-	var anyApplied, anyMatched, anyFailed int
-	for _, sceneID := range sceneIDs {
+	res := &revertResultJSON{Apply: o.apply, ChangelogPath: path, Entries: []revertEntryJSON{}}
+	defer func() { res.Interrupted = ctx.Err() != nil }()
+	run := &revertRun{
+		target: target, lookup: newTargetLookup(ctx, target), path: path, allowed: allowed,
+		apply: o.apply, force: o.force, created: created, w: w, res: res,
+	}
+	for _, sceneID := range o.sceneIDs {
 		matches := entriesForScene(entries, sceneID)
 		if len(matches) == 0 {
 			fmt.Fprintf(os.Stderr, "warning: no changelog entries for %s %s\n", singular(target), sceneID)
+			res.Entries = append(res.Entries, revertEntryJSON{SceneID: sceneID, Status: "noEntry"})
 			continue
 		}
-		ordered := revertOrder(matches, all)
-
-		applied, failed, matched, err := revertScene(ctx, target, lookup, path, sceneID, ordered, allowed, apply, force, created)
-		if err != nil {
-			return err
+		if err := run.scene(ctx, sceneID, revertOrder(matches, o.all)); err != nil {
+			return res, err
 		}
-		anyApplied += applied
-		anyFailed += failed
-		anyMatched += matched
 	}
 
 	var cleanupFailed int
 	if created != nil {
-		cleanupFailed = created.run(ctx, apply)
+		res.Created, cleanupFailed = created.run(ctx, o.apply, w)
 	}
 
-	fmt.Println()
-	if apply {
-		fmt.Printf("Done: %d entries matched, %d applied, %d failed\n", anyMatched, anyApplied, anyFailed)
-		if anyFailed > 0 {
-			return fmt.Errorf("%d entr(ies) failed or were skipped; not everything was reverted", anyFailed)
+	_, _ = fmt.Fprintln(w)
+	if o.apply {
+		_, _ = fmt.Fprintf(w, "Done: %d entries matched, %d applied, %d failed\n", res.Matched, res.Applied, res.Failed)
+		if res.Failed > 0 {
+			return res, fmt.Errorf("%d entr(ies) failed or were skipped; not everything was reverted", res.Failed)
 		}
 	} else {
-		fmt.Printf("Dry-run: %d entries would be reverted\n", anyMatched)
+		_, _ = fmt.Fprintf(w, "Dry-run: %d entries would be reverted\n", res.Matched)
 	}
 	if cleanupFailed > 0 {
-		return fmt.Errorf("%d created entit(ies) could not be checked or deleted; run the same command again", cleanupFailed)
+		return res, fmt.Errorf("%d created entit(ies) could not be checked or deleted; run the same command again", cleanupFailed)
 	}
-	return nil
+	return res, nil
 }
 
-// revertScene reverts one scene's entries in order and returns how many were
-// applied, how many failed or were skipped for a filename mismatch, and how
-// many entries are still to be reverted. A scene that cannot be fetched is an
-// error; one that no longer exists is skipped.
-func revertScene(ctx context.Context, target pushTarget, lookup *entityLookup, clPath, sceneID string,
-	ordered []changelogEntry, allowed map[string]bool, apply, force bool, created *createdCleanup,
-) (applied, failed, matched int, err error) {
+// scene reverts one scene's entries in order and adds them to the result. A
+// scene that cannot be fetched is an error; one that no longer exists is
+// skipped.
+func (r *revertRun) scene(ctx context.Context, sceneID string, ordered []changelogEntry) error {
+	target, w, res := r.target, r.w, r.res
 	one := singular(target)
 	current, found, err := target.GetScene(ctx, sceneID)
 	if err != nil {
-		return 0, 0, 0, fmt.Errorf("fetching scene %s: %w", sceneID, err)
+		return fmt.Errorf("fetching scene %s: %w", sceneID, err)
 	}
 	if !found {
 		fmt.Fprintf(os.Stderr, "warning: %s %s not found in %s, skipping\n", one, sceneID, target.Label())
-		return 0, 0, 0, nil
+		res.Entries = append(res.Entries, revertEntryJSON{SceneID: sceneID, Status: "notFound"})
+		return nil
 	}
 
 	// revertOrder applies the entries newest-first. Each entry is computed
 	// against the current (possibly already partially reverted) state.
 	for i, entry := range ordered {
-		fmt.Printf("%s %s (%s) [entry %s]:\n", one, sceneID, entry.Filename, entry.Timestamp.Format("2006-01-02T15:04:05Z"))
+		_, _ = fmt.Fprintf(w, "%s %s (%s) [entry %s]:\n", one, sceneID, entry.Filename, entry.Timestamp.Format("2006-01-02T15:04:05Z"))
+		at := entry.Timestamp
+		res.Entries = append(res.Entries, revertEntryJSON{SceneID: sceneID, Filename: entry.Filename, ImportedAt: &at})
+		rec := &res.Entries[len(res.Entries)-1]
 		if entry.RevertedAt != nil {
-			fmt.Printf("  already reverted at %s, skipping\n", entry.RevertedAt.Format("2006-01-02T15:04:05Z"))
-			created.add(entry)
+			_, _ = fmt.Fprintf(w, "  already reverted at %s, skipping\n", entry.RevertedAt.Format("2006-01-02T15:04:05Z"))
+			rec.Status = "alreadyReverted"
+			r.created.add(entry)
 			continue
 		}
-		if !force && !filenameMatches(entry.Filename, current) {
-			fmt.Printf("  skipped: the changelog recorded %q but %s %s now has %s (pass --force to revert anyway)\n",
-				entry.Filename, one, sceneID, quoteList(sceneBasenames(current)))
-			failed++
+		if !r.force && !filenameMatches(entry.Filename, current) {
+			why := fmt.Sprintf("the changelog recorded %q but %s %s now has %s", entry.Filename, one, sceneID, quoteList(sceneBasenames(current)))
+			_, _ = fmt.Fprintf(w, "  skipped: %s (pass --force to revert anyway)\n", why)
+			rec.Status, rec.Reason = "refused", why
+			res.Failed++
 			continue
 		}
-		matched++
-		input, plan, skipped := computeRevert(entry, current, allowed)
+		res.Matched++
+		input, plan, skipped := computeRevert(entry, current, r.allowed)
 		if len(plan) == 0 && len(skipped) == 0 {
-			fmt.Println("  nothing to revert")
-			created.add(entry)
+			_, _ = fmt.Fprintln(w, "  nothing to revert")
+			rec.Status = "nothingToRevert"
+			r.created.add(entry)
 			continue
 		}
 		for _, line := range plan {
-			fmt.Printf("  %s\n", line)
+			_, _ = fmt.Fprintf(w, "  %s\n", line)
 		}
 		for _, s := range skipped {
-			fmt.Printf("  (skipped) %s\n", s)
+			_, _ = fmt.Fprintf(w, "  (skipped) %s\n", s)
 		}
+		rec.Status, rec.Changes, rec.NotReverted = "planned", plan, skipped
 
-		if !apply {
-			created.addPlanned(entry, input, current)
+		if !r.apply {
+			r.created.addPlanned(entry, input, current)
 			continue
 		}
 
 		notReverted, gone, err := verifyRevert(ctx, target, &input)
 		for _, s := range gone {
-			fmt.Printf("  note: %s\n", s)
+			_, _ = fmt.Fprintf(w, "  note: %s\n", s)
 		}
 		for _, s := range notReverted {
-			fmt.Printf("  not reverted: %s\n", s)
+			_, _ = fmt.Fprintf(w, "  not reverted: %s\n", s)
 		}
+		rec.Notes = append(rec.Notes, gone...)
+		rec.NotReverted = append(rec.NotReverted, notReverted...)
 		if err == nil {
-			err = applyRevert(ctx, lookup, input, current)
+			r.lookup.warnings = nil
+			err = applyRevert(ctx, r.lookup, input, current)
+			rec.Notes = append(rec.Notes, r.lookup.warnings...)
 		}
 		if err != nil {
 			// Later entries compose on top of this one, so reverting them
 			// against stale state would undo the wrong thing. Other scenes are
 			// independent.
 			fmt.Fprintf(os.Stderr, "error reverting %s %s: %v\n", one, sceneID, err)
-			failed++
+			rec.Status, rec.Reason = "failed", err.Error()
+			res.Failed++
 			break
 		}
-		applied++
-		created.add(entry)
+		rec.Status = "reverted"
+		res.Applied++
+		r.created.add(entry)
 		if len(notReverted) > 0 {
 			// Left unstamped: part of the entry is still on the scene.
-			failed++
-		} else if allowed == nil {
-			if err := markReverted(clPath, entry); err != nil {
-				fmt.Fprintf(os.Stderr, "warning: %s %s was reverted but the changelog entry could not be marked: %v (a second revert would apply it again)\n", one, sceneID, err)
+			rec.Status = "partial"
+			res.Failed++
+		} else if r.allowed == nil {
+			if err := markReverted(r.path, entry); err != nil {
+				note := fmt.Sprintf("was reverted but the changelog entry could not be marked: %v (a second revert would apply it again)", err)
+				fmt.Fprintf(os.Stderr, "warning: %s %s %s\n", one, sceneID, note)
+				rec.Notes = append(rec.Notes, note)
 			}
 		}
 
@@ -224,13 +320,14 @@ func revertScene(ctx context.Context, target pushTarget, lookup *entityLookup, c
 		if err != nil || !ok {
 			if i < len(ordered)-1 {
 				fmt.Fprintf(os.Stderr, "error: re-fetching %s %s after reverting: %v — not reverting its older entries against stale state\n", one, sceneID, err)
-				failed++
+				rec.Notes = append(rec.Notes, "older entries were not reverted: the scene could not be read again")
+				res.Failed++
 			}
 			break
 		}
 		current = refreshed
 	}
-	return applied, failed, matched, nil
+	return nil
 }
 
 // sceneBasenames lists the basename of every file the scene has.
@@ -367,7 +464,9 @@ func parseRevertFields(fields []string) (map[string]bool, error) {
 // error if the file is missing/unreadable. An empty slice is returned for an
 // empty file.
 func loadChangelog(path string) ([]changelogEntry, error) {
+	changelogMu.Lock() // Windows cannot replace a file that is being read
 	data, err := os.ReadFile(path)
+	changelogMu.Unlock()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("no changelog at %s — it is written by imports with --include-stashbox or --torrents", path)
 	}
@@ -715,7 +814,9 @@ func applyRevert(ctx context.Context, l *entityLookup, in revertInput, current t
 			return err
 		}
 		if !found {
-			fmt.Fprintf(os.Stderr, "warning: studio %q no longer exists in %s, leaving the current studio\n", in.studioName, l.target.Label())
+			warning := fmt.Sprintf("studio %q no longer exists in %s, leaving the current studio", in.studioName, l.target.Label())
+			fmt.Fprintln(os.Stderr, "warning: "+warning)
+			l.warnings = append(l.warnings, warning)
 		} else {
 			in.scene.StudioID = &id
 		}

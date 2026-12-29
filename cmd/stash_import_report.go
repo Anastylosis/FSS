@@ -47,6 +47,8 @@ type entityLookup struct {
 	ctx    context.Context
 	target pushTarget
 
+	warnings []string // of applyRevert
+
 	tags       map[string]bool
 	performers map[string]bool
 	studios    map[string]bool

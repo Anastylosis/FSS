@@ -326,6 +326,7 @@ func fromStashScene(s *stash.Scene) targetScene {
 		URLs:          s.URLs,
 		Organized:     s.Organized,
 		HasExternalID: s.HasStashID(),
+		UpdatedAt:     s.UpdatedAt,
 	}
 	if s.Studio != nil {
 		out.Studio = &targetEntity{ID: s.Studio.ID, Name: s.Studio.Name}

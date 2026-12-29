@@ -48,6 +48,7 @@ func init() {
 
 	addSceneSourceFlags(stashImportCmd)
 	addImportTorrentFlags(stashImportCmd)
+	addPlanFlags(stashImportCmd)
 	stashImportCmd.Flags().String("tag", "", "import marker tag (default from config)")
 	stashImportCmd.Flags().Bool("resolution-tags", false, "add resolution tags (4K/FHD/HD Available)")
 	stashImportCmd.Flags().Bool("organized", false, "set organized flag on imported scenes")
@@ -73,6 +74,10 @@ type importStats struct {
 	partial   int // UpdateScene succeeded but one or more Ensure*/cover calls failed
 	failed    int // UpdateScene itself failed
 	coverKept int // an uploaded cover left alone; not a failure
+
+	// Only with --apply-plan.
+	changed        int
+	alreadyApplied int
 }
 
 // importFailure records a per-scene operation that did not complete.
@@ -192,6 +197,13 @@ type stashImportOpts struct {
 	prose             io.Writer // nil discards
 	quiet             bool      // collect records only; skip the report sections
 	torrents          importTorrentOpts
+	plan              planOpts
+
+	// Plans as values. makePlan returns one with the result of a dry run;
+	// planned is one to use instead of matching, all of it or the IDs in only.
+	makePlan bool
+	planned  *importPlanFile
+	only     []string // nil means all
 }
 
 // stashImportOptsFrom copies flag values without validating them; prose and
@@ -217,6 +229,7 @@ func stashImportOptsFrom(cmd *cobra.Command) stashImportOpts {
 	o.filter, _ = cmd.Flags().GetString("filter")
 	o.top, _ = cmd.Flags().GetInt("top")
 	o.torrents = importTorrentOptsFrom(cmd)
+	o.plan = planOptsFrom(cmd, "url", "api-key", "cover-allow-private")
 	return o
 }
 
@@ -818,6 +831,8 @@ func stashImportCore(ctx context.Context, c *config.Config, in stashImportOpts) 
 		clLabel:     "stashbox changelog",
 		unreachable: codeStashUnreachable,
 		profile:     stashImportProfile(c),
+		command:     "stash import",
+		server:      stashURLFor(c, in.stash),
 	}, in)
 }
 
@@ -828,6 +843,8 @@ type pushDest struct {
 	clLabel       string // names the changelog in errors
 	unreachable   string // JSON error code for a failed ping
 	profile       importProfile
+	command       string // names the kind of a saved plan
+	server        string // the address, which a saved plan is bound to
 }
 
 // connectTarget checks that the server answers. unreachable is the JSON error
@@ -850,7 +867,42 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 	if w == nil {
 		w = io.Discard
 	}
+	if err := in.plan.check(d.command, in.apply); err != nil {
+		return nil, err
+	}
+	if in.plan.applying() {
+		in.planned, in.only = &importPlanFile{}, in.plan.only
+		if err := readPlan(in.plan.apply, d.command, in.planned); err != nil {
+			return nil, err
+		}
+	}
+	in.makePlan = in.makePlan || in.plan.saving()
+	res, err := runImportCore(ctx, c, d, in, w)
+	if res != nil && res.Plan != nil {
+		res.Plan.Path = in.plan.apply
+	}
+	if err != nil || !in.plan.saving() {
+		return res, err
+	}
+	if err := writePlan(in.plan.save, d.command, res.madePlan, &importPlanFile{}); err != nil {
+		return res, err
+	}
+	res.Plan.Path = in.plan.save
+	if !in.quiet {
+		_, _ = fmt.Fprintf(w, "Plan saved to %s: %d %s to change. Apply it with --apply-plan and --apply.\n", in.plan.save, res.Plan.Entries, d.target.Noun())
+	}
+	return res, nil
+}
+
+// runImportCore is an import without plan files.
+func runImportCore(ctx context.Context, c *config.Config, d pushDest, in stashImportOpts, w io.Writer) (*importResultJSON, error) {
 	target := d.target
+	if in.makePlan && (in.apply || in.planned != nil) {
+		return nil, withCode(codeInvalidArgs, errors.New("a plan is made by a dry run that matches"))
+	}
+	if in.planned != nil {
+		return applyImportPlan(ctx, c, d, in, w)
+	}
 	if err := checkImportTorrentFlags(in); err != nil {
 		return nil, withCode(codeInvalidArgs, err)
 	}
@@ -871,6 +923,12 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 	if err != nil {
 		return nil, withCode(codeInvalidArgs, err)
 	}
+	var saving *importPlanFile
+	if in.makePlan {
+		if saving, err = newImportPlan(c, d, in, o); err != nil {
+			return nil, err
+		}
+	}
 	var tor *torrentImport
 	if o.fromTorrents {
 		if in.resolutionTags != nil && *in.resolutionTags && !namesSource(in.src) {
@@ -889,6 +947,33 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 		return nil, err
 	}
 
+	run := newImportRun(ctx, d, in, o, len(scenes), w)
+	run.idx, run.tor, run.lookup.foldNames = idx, tor, tor != nil
+	if saving != nil {
+		run.saver = &importPlanSaver{}
+	}
+	res, err := run.execute(ctx, d, func(i int) { run.one(ctx, scenes[i]) })
+	if saving == nil || err != nil {
+		return res, err
+	}
+	if ctx.Err() != nil {
+		return res, &exitError{code: ExitInterrupted, err: errors.New("interrupted: no plan was made")}
+	}
+	saving.Entries = append(saving.Entries, run.saver.entries...)
+	res.madePlan, res.Plan = saving, saving.info(len(saving.Entries))
+	return res, nil
+}
+
+func newImportRun(ctx context.Context, d pushDest, in stashImportOpts, o importOpts, total int, w io.Writer) *importRun {
+	return &importRun{
+		o: o, lookup: newTargetLookup(ctx, d.target), clw: &changelogWriter{dir: d.clDir, name: d.clName, label: d.clLabel},
+		stats: importStats{total: total}, w: w, quiet: in.quiet,
+	}
+}
+
+// execute calls each for every scene, finishes the changelog and reports.
+func (r *importRun) execute(ctx context.Context, d pushDest, each func(i int)) (*importResultJSON, error) {
+	target, o, w, clw := d.target, r.o, r.w, r.clw
 	if !o.apply {
 		_, _ = fmt.Fprint(w, "\n--- DRY RUN (pass --apply to write changes) ---\n")
 		if o.allowedFields != nil {
@@ -897,42 +982,37 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 		_, _ = fmt.Fprintln(w)
 	}
 
-	lookup := newTargetLookup(ctx, target)
-	lookup.foldNames = tor != nil
-	clw := &changelogWriter{dir: d.clDir, name: d.clName, label: d.clLabel}
 	defer func() { _ = clw.flush() }()
-	run := &importRun{
-		o: o, idx: idx, lookup: lookup, clw: clw,
-		stats: importStats{total: len(scenes)}, w: w, quiet: in.quiet, tor: tor,
-	}
-
-	for _, ss := range scenes {
-		if ctx.Err() != nil || run.markerErr != nil {
+	for i := range r.stats.total {
+		if ctx.Err() != nil || r.markerErr != nil {
 			break
 		}
-		run.one(ctx, ss)
+		each(i)
 	}
-	run.dropUnusedMarker()
-	run.journalLeftovers()
-	stats, failures := run.stats, run.failures
+	r.dropUnusedMarker()
+	r.journalLeftovers()
+	stats, failures, tor := r.stats, r.failures, r.tor
 
 	if err := clw.flush(); err != nil {
-		return run.result(), fmt.Errorf("%s not written: %w (changes already applied to %s are NOT recorded, so revert cannot undo them)", d.clLabel, err, target.Label())
+		return r.result(), fmt.Errorf("%s not written: %w (changes already applied to %s are NOT recorded, so revert cannot undo them)", d.clLabel, err, target.Label())
 	}
 
-	if run.markerErr != nil {
+	if r.markerErr != nil {
 		var res *importResultJSON
 		if stats.updated > 0 {
-			res = run.result()
+			res = r.result()
 		}
-		return res, interruptedOr(ctx, fmt.Errorf("ensuring import tag %q: %w", o.tagName, run.markerErr))
+		return res, interruptedOr(ctx, fmt.Errorf("ensuring import tag %q: %w", o.tagName, r.markerErr))
 	}
 
-	if !run.quiet {
+	if !r.quiet {
 		if o.apply {
 			printFailureSummaryFor(singular(target), failures)
 		} else {
-			printWouldCreateSummaryTo(w, lookup)
+			if r.fromPlan != nil {
+				printFailureSummaryFor(singular(target), failures)
+			}
+			printWouldCreateSummaryTo(w, r.lookup)
 		}
 		printImportSummary(w, o.apply, stats)
 		switch {
@@ -944,14 +1024,17 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 		if tor != nil {
 			tor.printSummary(w, target.Label())
 		}
+		if r.fromPlan != nil {
+			_, _ = fmt.Fprintf(w, "Plan: %d already applied, %d changed since and left alone\n", stats.alreadyApplied, stats.changed)
+		}
 	}
-	if (o.apply || tor != nil) && ctx.Err() != nil {
-		return run.result(), &exitError{code: ExitInterrupted, err: errors.New("interrupted"), reported: true}
+	if (o.apply || tor != nil || r.fromPlan != nil) && ctx.Err() != nil {
+		return r.result(), &exitError{code: ExitInterrupted, err: errors.New("interrupted"), reported: true}
 	}
 	if o.apply && stats.failed+stats.partial > 0 {
-		return run.result(), &exitError{code: ExitFailure, err: withCode(codeError, applyFailureError(stats)), reported: true}
+		return r.result(), &exitError{code: ExitFailure, err: withCode(codeError, applyFailureError(stats)), reported: true}
 	}
-	return run.result(), nil
+	return r.result(), nil
 }
 
 // interruptedOr returns err, or the error of an interrupted run if ctx ended.
@@ -1002,6 +1085,10 @@ type importRun struct {
 	w           io.Writer
 	quiet       bool // --format json: no prose, collect records
 	records     []importSceneJSON
+
+	saver    *importPlanSaver // nil without --save-plan
+	fromPlan *planApplier     // nil without --apply-plan
+	planInfo *planInfoJSON    // of the applied plan
 }
 
 // one matches, merges and diffs a single Stash scene, then either prints the
@@ -1071,6 +1158,7 @@ type pushPlan struct {
 	rec                 importSceneJSON
 	o                   importOpts
 	failures            []importFailure // from planning
+	torrentCover        bool            // the cover link comes from a torrent
 }
 
 // push prints the plan of a dry run, or applies it and records the changelog
@@ -1102,6 +1190,9 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 		}
 		if fieldAllowed(p.o.allowedFields, "studio") && merged.Studio != "" && !keepStashboxStudio(ss) {
 			note("studio", merged.Studio, r.lookup.checkStudio(merged.Studio))
+		}
+		if r.saver != nil {
+			r.records[len(r.records)-1].NotInPlan = r.saver.add(r, p)
 		}
 		_, _ = fmt.Fprintln(r.w)
 		return
@@ -1144,7 +1235,7 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 		rec.Changes = jsonChanges(r.landed(changes, sceneFailures))
 	}
 	r.records = append(r.records, rec)
-	if r.tor != nil {
+	if r.tor != nil || r.fromPlan != nil {
 		printFieldChanges(r.w, r.landed(changes, sceneFailures))
 		_, _ = fmt.Fprintln(r.w)
 	}

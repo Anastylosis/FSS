@@ -25,6 +25,8 @@ type targetScene struct {
 	// HasCover is true when the server holds an uploaded cover that a new
 	// upload would destroy. Stash keeps no such distinction and leaves it false.
 	HasCover bool
+	// UpdatedAt is the server's own time of the last change, as text.
+	UpdatedAt string
 	// IsClip is true for a part cut from another video: its files are those of
 	// the whole.
 	IsClip bool
