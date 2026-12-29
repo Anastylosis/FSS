@@ -188,20 +188,29 @@ func (coveTarget) CoverStored(_ context.Context, s targetScene) (bool, error) {
 }
 
 func (t coveTarget) ListPerformers(ctx context.Context, progress func(fetched, total int)) ([]targetPerformer, error) {
-	list, err := t.c.FindAllPerformers(ctx, cove.PerformerFilter{})
+	list, err := completeList(ctx, "performers", func(p cove.Performer) string { return strconv.Itoa(p.ID) }, progress,
+		func(progress func(fetched, total int)) ([]cove.Performer, error) {
+			return coveList(progress, func(o cove.ListOptions) ([]cove.Performer, int, error) {
+				return t.c.FindPerformers(ctx, cove.PerformerFilter{}, o)
+			})
+		})
 	if err != nil {
 		return nil, err
 	}
-	progress(len(list), len(list))
 	out := make([]targetPerformer, len(list))
 	for i, p := range list {
-		out[i] = targetPerformer{ID: strconv.Itoa(p.ID), Name: p.Name, Aliases: p.Aliases}
+		out[i] = targetPerformer{ID: strconv.Itoa(p.ID), Name: p.Name, Disambiguation: deref(p.Disambiguation), Aliases: p.Aliases}
 	}
 	return out, nil
 }
 
 func (t coveTarget) ListStudios(ctx context.Context) ([]targetStudio, error) {
-	list, err := t.c.FindAllStudios(ctx, cove.StudioFilter{})
+	list, err := completeList(ctx, "studios", func(s cove.Studio) string { return strconv.Itoa(s.ID) }, nil,
+		func(progress func(fetched, total int)) ([]cove.Studio, error) {
+			return coveList(progress, func(o cove.ListOptions) ([]cove.Studio, int, error) {
+				return t.c.FindStudios(ctx, cove.StudioFilter{}, o)
+			})
+		})
 	if err != nil {
 		return nil, err
 	}
@@ -210,6 +219,23 @@ func (t coveTarget) ListStudios(ctx context.Context) ([]targetStudio, error) {
 		out[i] = targetStudio{targetEntity{ID: strconv.Itoa(s.ID), Name: s.Name}, s.Aliases}
 	}
 	return out, nil
+}
+
+// coveList reads every page as cove-go's FindAll calls do, and also reports the
+// total, which those keep to themselves.
+func coveList[T any](progress func(fetched, total int), find func(cove.ListOptions) ([]T, int, error)) ([]T, error) {
+	var out []T
+	for page := 1; ; page++ {
+		items, total, err := find(cove.ListOptions{Page: page})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, items...)
+		progress(len(out), total)
+		if len(items) == 0 || len(out) >= total {
+			return out, nil
+		}
+	}
 }
 
 // nonBlank drops a blank value: Cove reads one as "clear the field", and a

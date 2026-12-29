@@ -56,6 +56,8 @@ type entityLookup struct {
 	studioIDs map[string]string
 
 	created []createdEntity
+	// foldNames lists two spellings of one name once in "would create".
+	foldNames bool
 }
 
 // createdEntity records an entity ensureX created this run, so a scene whose
@@ -67,20 +69,25 @@ type createdEntity struct {
 // rollbackCreated deletes the entities created since mark and forgets them, so
 // a failed scene update leaves no orphaned tag, performer or studio behind.
 func (l *entityLookup) rollbackCreated(mark int) {
+	if len(l.created) <= mark {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(l.ctx), readBackTimeout)
+	defer cancel()
 	for i := len(l.created) - 1; i >= mark; i-- {
 		e := l.created[i]
 		var err error
 		switch e.kind {
 		case "tag":
-			err = l.target.DeleteTag(l.ctx, e.id)
+			err = l.target.DeleteTag(ctx, e.id)
 			delete(l.tags, e.name)
 			delete(l.tagIDs, e.name)
 		case "performer":
-			err = l.target.DeletePerformer(l.ctx, e.id)
+			err = l.target.DeletePerformer(ctx, e.id)
 			delete(l.performers, e.name)
 			delete(l.perfIDs, e.name)
 		case "studio":
-			err = l.target.DeleteStudio(l.ctx, e.id)
+			err = l.target.DeleteStudio(ctx, e.id)
 			delete(l.studios, e.name)
 			delete(l.studioIDs, e.name)
 		}
@@ -196,34 +203,42 @@ func (l *entityLookup) ensureStudio(name string) (string, error) {
 	return id, err
 }
 
-func (l *entityLookup) checkTag(name string) {
+// checkTag, checkPerformer and checkStudio look a name up for a dry run. A
+// failure is printed, and returned the first time.
+func (l *entityLookup) checkTag(name string) error {
 	if _, seen := l.tags[name]; seen {
-		return
+		return nil
 	}
 	if _, _, err := l.findTag(name); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: looking up tag %q: %v\n", name, err)
 		l.tags[name] = true // treat as existing so it doesn't appear in the would-create list
+		return err
 	}
+	return nil
 }
 
-func (l *entityLookup) checkPerformer(name string) {
+func (l *entityLookup) checkPerformer(name string) error {
 	if _, seen := l.performers[name]; seen {
-		return
+		return nil
 	}
 	if _, _, err := l.findPerformer(name); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: looking up performer %q: %v\n", name, err)
 		l.performers[name] = true
+		return err
 	}
+	return nil
 }
 
-func (l *entityLookup) checkStudio(name string) {
+func (l *entityLookup) checkStudio(name string) error {
 	if _, seen := l.studios[name]; seen {
-		return
+		return nil
 	}
 	if _, _, err := l.findStudio(name); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: looking up studio %q: %v\n", name, err)
 		l.studios[name] = true
+		return err
 	}
+	return nil
 }
 
 // printWouldCreateSummary writes a sorted, grouped list of entities that
@@ -231,9 +246,9 @@ func (l *entityLookup) checkStudio(name string) {
 func printWouldCreateSummary(l *entityLookup) { printWouldCreateSummaryTo(os.Stdout, l) }
 
 func printWouldCreateSummaryTo(w io.Writer, l *entityLookup) {
-	tags := wouldCreateNames(l.tags)
-	perfs := wouldCreateNames(l.performers)
-	studios := wouldCreateNames(l.studios)
+	tags := l.wouldCreate(l.tags)
+	perfs := l.wouldCreate(l.performers)
+	studios := l.wouldCreate(l.studios)
 
 	if len(tags) == 0 && len(perfs) == 0 && len(studios) == 0 {
 		return
@@ -250,6 +265,14 @@ func printWouldCreateSummaryTo(w io.Writer, l *entityLookup) {
 	for _, s := range studios {
 		_, _ = fmt.Fprintf(w, "  + studio    %q\n", s)
 	}
+}
+
+func (l *entityLookup) wouldCreate(m map[string]bool) []string {
+	names := wouldCreateNames(m)
+	if l.foldNames {
+		names = dedupNames(names)
+	}
+	return names
 }
 
 func wouldCreateNames(m map[string]bool) []string {

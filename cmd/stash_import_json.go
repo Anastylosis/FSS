@@ -139,9 +139,9 @@ func (r *importRun) result() *importResultJSON {
 	}
 	if !r.o.apply {
 		res.WouldCreate = &importWouldCreateJSON{
-			Performers: nonNil(wouldCreateNames(r.lookup.performers)),
-			Tags:       nonNil(wouldCreateNames(r.lookup.tags)),
-			Studios:    nonNil(wouldCreateNames(r.lookup.studios)),
+			Performers: nonNil(r.lookup.wouldCreate(r.lookup.performers)),
+			Tags:       nonNil(r.lookup.wouldCreate(r.lookup.tags)),
+			Studios:    nonNil(r.lookup.wouldCreate(r.lookup.studios)),
 		}
 	}
 	if r.tor != nil {

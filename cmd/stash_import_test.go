@@ -1206,9 +1206,9 @@ func TestEntityLookupTagByNameAndAlias(t *testing.T) {
 	c := lookupServer(t, map[string]bool{"HasName": true}, map[string]bool{"OnlyAlias": true}, "")
 	l := newEntityLookup(context.Background(), c)
 
-	l.checkTag("HasName")
-	l.checkTag("OnlyAlias") // absent by name, present by alias
-	l.checkTag("Missing")
+	_ = l.checkTag("HasName")
+	_ = l.checkTag("OnlyAlias") // absent by name, present by alias
+	_ = l.checkTag("Missing")
 
 	if !l.tags["HasName"] {
 		t.Error("tag found by name recorded as missing")
@@ -1227,7 +1227,7 @@ func TestEntityLookupTreatsErrorsAsExisting(t *testing.T) {
 	c := lookupServer(t, nil, nil, "Explodes")
 	l := newEntityLookup(context.Background(), c)
 
-	stderr := captureStderr(t, func() { l.checkTag("Explodes") })
+	stderr := captureStderr(t, func() { _ = l.checkTag("Explodes") })
 
 	if !l.tags["Explodes"] {
 		t.Error("a failed lookup was recorded as missing; it must be treated as existing")
@@ -1249,9 +1249,9 @@ func TestEntityLookupCachesByName(t *testing.T) {
 	defer ts.Close()
 
 	l := newEntityLookup(context.Background(), stash.NewClient(ts.URL))
-	l.checkTag("Same")
-	l.checkTag("Same")
-	l.checkTag("Same")
+	_ = l.checkTag("Same")
+	_ = l.checkTag("Same")
+	_ = l.checkTag("Same")
 	if queries != 1 {
 		t.Errorf("made %d queries for one name, want 1 (the map is the cache)", queries)
 	}
@@ -1261,10 +1261,10 @@ func TestEntityLookupPerformerAndStudio(t *testing.T) {
 	c := lookupServer(t, map[string]bool{"Known": true}, nil, "")
 	l := newEntityLookup(context.Background(), c)
 
-	l.checkPerformer("Known")
-	l.checkPerformer("Unknown")
-	l.checkStudio("Known")
-	l.checkStudio("Unknown")
+	_ = l.checkPerformer("Known")
+	_ = l.checkPerformer("Unknown")
+	_ = l.checkStudio("Known")
+	_ = l.checkStudio("Unknown")
 
 	if !l.performers["Known"] || l.performers["Unknown"] {
 		t.Errorf("performers = %v", l.performers)

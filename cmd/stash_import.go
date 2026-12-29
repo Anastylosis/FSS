@@ -102,6 +102,17 @@ type changelogEntry struct {
 	index int // position in the file as loaded
 }
 
+// revertible is false for an entry that a revert can do nothing with: a cover
+// cannot be put back.
+func (e changelogEntry) revertible() bool {
+	for field := range e.Changes {
+		if field != "cover" {
+			return true
+		}
+	}
+	return false
+}
+
 type changelogFieldDiff struct {
 	From  any      `json:"from,omitempty"`
 	To    any      `json:"to,omitempty"`
@@ -453,14 +464,21 @@ func applyScene(ctx context.Context, l *entityLookup, ss targetScene, merged mat
 	}
 	if fieldAllowed(o.allowedFields, "cover") && o.setCover && merged.Thumbnail != "" && !coverKept(ss, merged, o) {
 		var coverData string
+		link := merged.Thumbnail
+		if o.fromTorrents {
+			link, _, _ = strings.Cut(link, "#") // never sent, but it would be logged
+		}
 		coverErr := errors.New("the URL signature has expired")
 		// DataURI would advise to scrape the studio again.
 		if !o.fromTorrents || !mediafetch.Expired(merged.Thumbnail, time.Now()) {
-			coverData, coverErr = mediafetch.DataURI(ctx, coverHTTPClient, merged.Thumbnail, o.coverAllowPrivate)
+			coverData, coverErr = mediafetch.DataURI(ctx, coverHTTPClient, link, o.coverAllowPrivate)
+		}
+		if o.fromTorrents {
+			coverErr = mediafetch.HideURL(coverErr, link)
 		}
 		if coverErr != nil {
 			sceneFailures = append(sceneFailures, importFailure{
-				SceneID: ss.ID, Filename: filename, Op: "cover", Name: merged.Thumbnail, Err: coverErr,
+				SceneID: ss.ID, Filename: filename, Op: "cover", Name: shownCover(merged, o), Err: coverErr,
 			})
 		} else {
 			input.CoverImage = &coverData
@@ -472,13 +490,13 @@ func applyScene(ctx context.Context, l *entityLookup, ss targetScene, merged mat
 			var coverErr *coverUploadError
 			if errors.As(err, &coverErr) {
 				sceneFailures = append(sceneFailures, importFailure{
-					SceneID: ss.ID, Filename: filename, Op: "cover", Name: merged.Thumbnail, Err: coverErr.err,
+					SceneID: ss.ID, Filename: filename, Op: "cover", Name: shownCover(merged, o), Err: coverErr.err,
 				})
 			} else if applied, verr := l.updateOutcome(ss, err, input, mark); !applied {
 				return sceneResult{}, verr
 			} else if pending := (*coverPendingError)(nil); errors.As(err, &pending) {
 				sceneFailures = append(sceneFailures, importFailure{
-					SceneID: ss.ID, Filename: filename, Op: "cover", Name: merged.Thumbnail,
+					SceneID: ss.ID, Filename: filename, Op: "cover", Name: shownCover(merged, o),
 					Err: errors.New("not uploaded: the update's outcome had to be verified first; re-run with --cover"),
 				})
 			}
@@ -492,6 +510,15 @@ func applyScene(ctx context.Context, l *entityLookup, ss targetScene, merged mat
 	}, mark)
 	res.failures = append(sceneFailures, res.failures...)
 	return res, nil
+}
+
+// shownCover is the cover link as it may be printed: a torrent's can hold a
+// token of the user.
+func shownCover(merged match.MergedScene, o importOpts) string {
+	if o.fromTorrents {
+		return mediafetch.ShownURL(merged.Thumbnail)
+	}
+	return merged.Thumbnail
 }
 
 // coverKept reports a cover left alone on purpose: the scene already has an
@@ -664,7 +691,10 @@ func (l *entityLookup) updateOutcome(ss targetScene, updateErr error, in sceneUp
 		l.rollbackCreated(mark)
 		return false, updateErr
 	}
-	cur, found, ferr := l.target.GetScene(l.ctx, sceneID)
+	// A cancelled run must still learn whether the update landed.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(l.ctx), readBackTimeout)
+	cur, found, ferr := l.target.GetScene(rctx, sceneID)
+	cancel()
 	if ferr == nil && found {
 		if verified, checked := updateApplied(in, ss, cur); checked {
 			if verified {
@@ -838,6 +868,7 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 	}
 
 	lookup := newTargetLookup(ctx, target)
+	lookup.foldNames = tor != nil
 	var importTagID string
 	if o.apply && fieldAllowed(o.allowedFields, "tags") {
 		importTagID, err = lookup.ensureTag(o.tagName)
@@ -863,6 +894,7 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 		}
 		run.one(ctx, ss)
 	}
+	run.journalLeftovers()
 	stats, failures := run.stats, run.failures
 
 	if err := clw.flush(); err != nil {
@@ -886,11 +918,11 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 			tor.printSummary(w, target.Label())
 		}
 	}
-	if o.apply && stats.failed+stats.partial > 0 {
-		return run.result(), &exitError{code: ExitFailure, err: withCode(codeError, applyFailureError(stats)), reported: true}
-	}
 	if (o.apply || tor != nil) && ctx.Err() != nil {
 		return run.result(), &exitError{code: ExitInterrupted, err: errors.New("interrupted"), reported: true}
+	}
+	if o.apply && stats.failed+stats.partial > 0 {
+		return run.result(), &exitError{code: ExitFailure, err: withCode(codeError, applyFailureError(stats)), reported: true}
 	}
 	return run.result(), nil
 }
@@ -928,7 +960,8 @@ func printImportSummary(w io.Writer, apply bool, stats importStats) {
 
 // importRun carries the state one stash import accumulates across scenes.
 type importRun struct {
-	journaled   int // how many of lookup.created the changelog already has
+	journaled   int             // how many of lookup.created the changelog already has
+	unjournaled *changelogEntry // the last applied scene without an entry
 	o           importOpts
 	idx         *match.SceneIndex // nil with tor
 	tor         *torrentImport    // nil without --torrents
@@ -1023,18 +1056,23 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 		if !r.quiet {
 			printMergeConflicts(r.w, merged, r.lookup.target.Label())
 		}
+		note := func(op, name string, err error) {
+			if err != nil && r.tor != nil {
+				r.failures = append(r.failures, importFailure{SceneID: ss.ID, Filename: filename, Op: op, Name: name, Err: err})
+			}
+		}
 		if fieldAllowed(p.o.allowedFields, "tags") {
 			for _, t := range allTags {
-				r.lookup.checkTag(t)
+				note("tag", t, r.lookup.checkTag(t))
 			}
 		}
 		if fieldAllowed(p.o.allowedFields, "performers") {
 			for _, name := range merged.Performers {
-				r.lookup.checkPerformer(name)
+				note("performer", name, r.lookup.checkPerformer(name))
 			}
 		}
 		if fieldAllowed(p.o.allowedFields, "studio") && merged.Studio != "" && !keepStashboxStudio(ss) {
-			r.lookup.checkStudio(merged.Studio)
+			note("studio", merged.Studio, r.lookup.checkStudio(merged.Studio))
 		}
 		_, _ = fmt.Fprintln(r.w)
 		return
@@ -1075,27 +1113,45 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 			d.FromFull = &prev
 			recorded["details"] = d
 		}
-		if len(recorded) > 0 {
-			e := changelogEntry{
-				Timestamp: time.Now().UTC(),
-				Filename:  filename,
-				MatchedTo: rec.MatchedTo,
-				Changes:   recorded,
-			}
-			if r.o.coveKeys {
-				e.CoveVideoID = ss.ID
-				for _, cr := range r.lookup.created[r.journaled:] {
-					e.Created = append(e.Created, changelogCreated{Kind: cr.kind, ID: cr.id, Name: cr.name})
-				}
-				r.journaled = len(r.lookup.created)
-			} else {
-				e.StashSceneID = ss.ID
-			}
-			r.clw.add(e)
+		e := changelogEntry{
+			Timestamp: time.Now().UTC(),
+			Filename:  filename,
+			MatchedTo: rec.MatchedTo,
+			Changes:   recorded,
+		}
+		if r.o.coveKeys {
+			e.CoveVideoID = ss.ID
+		} else {
+			e.StashSceneID = ss.ID
+		}
+		if e.revertible() {
+			r.journal(e)
+		} else {
+			e.Changes = map[string]changelogFieldDiff{}
+			r.unjournaled = &e
 		}
 	}
 
 	r.stats.updated++
+}
+
+// journal records e with the entities created since the last entry.
+func (r *importRun) journal(e changelogEntry) {
+	if r.o.coveKeys {
+		for _, cr := range r.lookup.created[r.journaled:] {
+			e.Created = append(e.Created, changelogCreated{Kind: cr.kind, ID: cr.id, Name: cr.name})
+		}
+		r.journaled = len(r.lookup.created)
+	}
+	r.clw.add(e)
+}
+
+// journalLeftovers records what the last scenes created when none of them got
+// an entry, so that --delete-created finds it.
+func (r *importRun) journalLeftovers() {
+	if r.o.coveKeys && r.unjournaled != nil && len(r.lookup.created) > r.journaled {
+		r.journal(*r.unjournaled)
+	}
 }
 
 func printFieldChanges(w io.Writer, changes map[string]changelogFieldDiff) {

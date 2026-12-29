@@ -463,11 +463,16 @@ func TestIdentifyTorrentsLeakNothing(t *testing.T) {
 	putFile(t, bad, strings.ToUpper(hex.EncodeToString(v2[:]))+".torrent", []byte(cut+"MARKERTRAILING"))
 
 	defer scraper.SetVerbose(0)
+	hashed := t.TempDir()
+	tor["metadata"].(bdict)["cover url"] = srv.URL + "/" + hex.EncodeToString(v1[:]) + ".jpg"
+	putTorrent(t, hashed, "a.torrent", tor)
 	for _, tc := range []struct {
 		name string
 		args []string
 		fail bool
 	}{
+		{"hash in the cover", []string{"--torrents", hashed, "--apply"}, false},
+		{"hash in the poster", []string{"--torrents", hashed, "--apply", "--poster"}, false},
 		{"dry run", []string{"--torrents", good}, false},
 		{"file", []string{"--torrents", whole}, false},
 		{"apply", []string{"--torrents", good, "--apply"}, false},

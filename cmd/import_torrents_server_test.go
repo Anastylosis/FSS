@@ -31,6 +31,7 @@ type importServer interface {
 	// know adds a tag, performer or studio.
 	know(kind, name string, aliases ...string) int
 	known(kind string) []string
+	disambiguate(performer int, text string)
 }
 
 type srvFile struct {
@@ -71,6 +72,8 @@ type stashEntity struct {
 	name    string
 	aliases []string
 	ignored bool
+	// disambiguation is for performers.
+	disambiguation string
 }
 
 func newStashDB(t *testing.T) *stashDB {
@@ -89,6 +92,12 @@ func (f *stashDB) know(kind, name string, aliases ...string) int {
 	f.next++
 	f.entities[kind] = append(f.entities[kind], &stashEntity{id: f.next, name: name, aliases: aliases})
 	return f.next
+}
+
+func (f *stashDB) disambiguate(performer int, text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.byID("performer", performer).disambiguation = text
 }
 
 func (f *stashDB) known(kind string) []string {
@@ -287,7 +296,11 @@ func (e *stashEntity) json(kind string) map[string]any {
 	if kind == "performer" {
 		field = "alias_list"
 	}
-	return map[string]any{"id": strconv.Itoa(e.id), "name": e.name, field: append([]string{}, e.aliases...), "ignore_auto_tag": e.ignored}
+	out := map[string]any{"id": strconv.Itoa(e.id), "name": e.name, field: append([]string{}, e.aliases...), "ignore_auto_tag": e.ignored}
+	if kind == "performer" {
+		out["disambiguation"] = e.disambiguation
+	}
+	return out
 }
 
 func (f *stashDB) findEntities(q, kind string, vars map[string]any) any {
@@ -393,6 +406,12 @@ func (f coveDB) know(kind, name string, aliases ...string) int {
 		f.studios[id].Aliases = aliases
 	}
 	return id
+}
+
+func (f coveDB) disambiguate(performer int, text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.performers[performer].Disambiguation = &text
 }
 
 func (f coveDB) known(kind string) []string {

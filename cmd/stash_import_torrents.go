@@ -5,10 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
-	"sort"
 	"strings"
 	"syscall"
 
@@ -110,10 +111,9 @@ func serverFileName(f targetFile) string {
 
 // openServerFile returns how to read a file of the server here, or nil when
 // this machine does not have it. The path is the server's word: only a regular
-// file of the right size is opened, and never a network path, which Windows
-// would sign in to.
+// file of the right size is opened, and never a network path.
 func openServerFile(f targetFile) func() (io.ReadSeekCloser, error) {
-	if !filepath.IsAbs(f.Path) || strings.HasPrefix(f.Path, `\\`) || strings.HasPrefix(f.Path, "//") {
+	if !isLocalPath(f.Path, runtime.GOOS == "windows") {
 		return nil
 	}
 	fits := func(info os.FileInfo) bool { return info.Mode().IsRegular() && info.Size() == f.Size }
@@ -132,6 +132,18 @@ func openServerFile(f targetFile) func() (io.ReadSeekCloser, error) {
 		}
 		return file, nil
 	}
+}
+
+// isLocalPath reports whether path is absolute and not on the network: Windows
+// would send a sign-in to the host of any path that starts with two slashes, of
+// either kind. There only "C:\" and the like will do.
+func isLocalPath(path string, windows bool) bool {
+	slash := func(b byte) bool { return b == '/' || b == '\\' }
+	if windows {
+		return len(path) > 2 && path[1] == ':' && slash(path[2]) &&
+			(path[0]|0x20) >= 'a' && (path[0]|0x20) <= 'z'
+	}
+	return len(path) > 1 && path[0] == '/' && !slash(path[1])
 }
 
 // describe asks the torrents about every file of a scene, the primary first.
@@ -223,12 +235,12 @@ func (r *importRun) planTorrent(ctx context.Context, ss targetScene, out torrent
 		}
 	}
 	if want("tags") && !r.hasOwnTags(ss) {
-		p.fill.Tags = r.torrentTags(m.Tags, m.Performers, fail)
+		p.fill.Tags = r.torrentTags(m.Tags, [][]string{m.Performers, out.Possible, out.Ambiguous}, fail)
 	}
 	if want("cover") && r.o.setCover && m.Thumbnail != "" {
 		stored, err := r.lookup.target.CoverStored(ctx, ss)
 		if err != nil {
-			fail("cover", m.Thumbnail, fmt.Errorf("not uploaded: checking for a cover first: %w", err))
+			fail("cover", shownCover(*m, r.o), fmt.Errorf("not uploaded: checking for a cover first: %w", err))
 		} else {
 			p.fill.Thumbnail = m.Thumbnail
 			p.ss.HasCover = stored
@@ -237,6 +249,9 @@ func (r *importRun) planTorrent(ctx context.Context, ss targetScene, out torrent
 
 	p.coverKept = coverKept(p.ss, p.fill, r.o)
 	p.changes, p.allTags, _ = diffScene(p.ss, p.fill, r.o)
+	if _, ok := p.changes["cover"]; ok {
+		p.changes["cover"] = changelogFieldDiff{To: truncate(shownCover(p.fill, r.o), 60)}
+	}
 	r.dropMarkersAlone(p.changes)
 	p.changes = dropAlreadyPresent(p.changes, p.ss, r.lookup)
 	r.dropMarkersAlone(p.changes)
@@ -304,12 +319,12 @@ func (r *importRun) existingTag(name string) (string, bool, error) {
 
 // torrentTags returns the tags to write. A tag whose lookup failed is left
 // out, because adding it could create it.
-func (r *importRun) torrentTags(tags, performers []string, fail func(op, name string, err error)) []string {
+func (r *importRun) torrentTags(tags []string, people [][]string, fail func(op, name string, err error)) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, tag := range tags {
-		if r.isMarker(tag) || r.tor.people.sameAsAny(tag, performers) {
-			continue // the marker, or an alias of a performer
+		if r.isMarker(tag) || r.tor.people.sameAsAny(tag, people...) {
+			continue // the marker, or a name of a performer
 		}
 		id, found, err := r.existingTag(tag)
 		switch {
@@ -414,6 +429,7 @@ func (r *importRun) oneTorrent(ctx context.Context, ss targetScene) {
 		for _, f := range plan.failures {
 			fmt.Fprintf(os.Stderr, "warning: %s %q: %v\n", f.Op, f.Name, f.Err)
 		}
+		r.failures = append(r.failures, plan.failures...)
 	}
 	if len(plan.changes) == 0 {
 		if r.o.apply && len(plan.failures) > 0 {
@@ -489,20 +505,27 @@ func (t *torrentImport) printSummary(w io.Writer, label string) {
 	if len(parts) > 0 {
 		_, _ = fmt.Fprintf(w, "Skipped: %s\n", strings.Join(parts, ", "))
 	}
-	if n := len(t.droppedTags); n > 0 {
-		_, _ = fmt.Fprintf(w, "Tags left out: %d not in %s (--torrent-new-tags creates them): %s\n", n, label, sampleNames(t.droppedTags, maxNamesShown))
+	if n := len(sortedNames(t.droppedTags)); n > 0 {
+		_, _ = fmt.Fprintf(w, "Tags left out: %d not in %s (--torrent-new-tags creates them): %s\n", n, label, sampleNames(foldedSet(t.droppedTags), maxNamesShown))
 	}
 	if n := len(t.droppedStudios); n > 0 {
 		_, _ = fmt.Fprintf(w, "Studios left out: %d: %s\n", n, sampleNames(t.droppedStudios, maxNamesShown))
 	}
 }
 
+// sortedNames lists two spellings of one name once.
 func sortedNames(set map[string]bool) []string {
-	var out []string
-	for name := range set {
-		out = append(out, name)
+	if len(set) == 0 {
+		return nil
 	}
-	sort.Strings(out)
+	return dedupNames(slices.Sorted(maps.Keys(set)))
+}
+
+func foldedSet(set map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for _, name := range sortedNames(set) {
+		out[name] = true
+	}
 	return out
 }
 
@@ -519,12 +542,8 @@ func newKnownStudios(list []targetStudio) *knownStudios {
 	for i := range k.by {
 		k.by[i] = map[string][]int{}
 	}
-	seen := map[string]bool{}
 	for _, s := range list {
-		if !seen[s.ID] { // a page can repeat one when names are equal
-			seen[s.ID] = true
-			k.add(s)
-		}
+		k.add(s)
 	}
 	return k
 }

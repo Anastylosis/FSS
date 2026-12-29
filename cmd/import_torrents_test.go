@@ -680,6 +680,7 @@ func TestImportTorrentsLeakNothing(t *testing.T) {
 	check := leakCheck(info)
 	v1 := sha1.Sum([]byte(bencode(info)))
 	onBothServers(t, func(t *testing.T, r *torrentRig) {
+		tor["metadata"].(bdict)["cover url"] = cover.URL + "/cover.jpg?t=MARKERTOKEN#MARKERFRAGMENT"
 		cut := bencode(tor)
 		putTorrent(t, r.dir, hex.EncodeToString(v1[:])+".torrent", tor)
 		bad := filepath.Join(r.dir, hex.EncodeToString(v1[:]))
@@ -694,12 +695,19 @@ func TestImportTorrentsLeakNothing(t *testing.T) {
 			{"--apply", "--cover", "--cover-allow-private", "--torrent-new-tags"},
 			{"--apply", "--cover", "--cover-allow-private", "--torrent-new-tags", "--format", "json"},
 			{"--apply", "--cover"},
+			{"--apply", "--cover", "--cover-allow-private"},
+			{"--apply", "--cover", "--cover-allow-private", "--format", "json"},
+			{"--cover", "--format", "json"},
 		} {
+			if i == 5 { // the infohash as the file name of the cover
+				tor["metadata"].(bdict)["cover url"] = cover.URL + "/" + strings.ToUpper(hex.EncodeToString(v1[:])) + ".jpg"
+				putTorrent(t, r.dir, hex.EncodeToString(v1[:])+".torrent", tor)
+			}
 			r.srv.add(srvScene{ID: i + 1, files: []srvFile{file}})
 			out, stderr, _ := r.run(append(args, "-ddd")...)
 			check(t, "stdout", out)
 			check(t, "stderr", stderr)
-			if len(args) > 2 {
+			if slices.Contains(args, "--apply") {
 				wantIn(t, r.srv.get(i+1).Title, "The Scarlet Thread")
 			}
 		}

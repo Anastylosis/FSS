@@ -156,19 +156,25 @@ func (t stashTarget) CoverStored(ctx context.Context, s targetScene) (bool, erro
 }
 
 func (t stashTarget) ListPerformers(ctx context.Context, progress func(fetched, total int)) ([]targetPerformer, error) {
-	list, err := t.c.FindAllPerformers(ctx, stash.PerformerFilter{}, progress)
+	list, err := completeList(ctx, "performers", func(p stash.Performer) string { return p.ID }, progress,
+		func(progress func(fetched, total int)) ([]stash.Performer, error) {
+			return t.c.FindAllPerformers(ctx, stash.PerformerFilter{}, progress)
+		})
 	if err != nil {
 		return nil, err
 	}
 	out := make([]targetPerformer, len(list))
 	for i, p := range list {
-		out[i] = targetPerformer{ID: p.ID, Name: p.Name, Aliases: p.Aliases, Ignored: p.IgnoreAutoTag}
+		out[i] = targetPerformer{ID: p.ID, Name: p.Name, Disambiguation: p.Disambiguation, Aliases: p.Aliases, Ignored: p.IgnoreAutoTag}
 	}
 	return out, nil
 }
 
 func (t stashTarget) ListStudios(ctx context.Context) ([]targetStudio, error) {
-	list, err := t.c.FindAllStudios(ctx, stash.StudioFilter{}, nil)
+	list, err := completeList(ctx, "studios", func(s stash.Studio) string { return s.ID }, nil,
+		func(progress func(fetched, total int)) ([]stash.Studio, error) {
+			return t.c.FindAllStudios(ctx, stash.StudioFilter{}, progress)
+		})
 	if err != nil {
 		return nil, err
 	}

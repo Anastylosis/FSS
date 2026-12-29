@@ -18,13 +18,17 @@ type knownPerformers struct {
 	// owners maps every spelling to people. An ignored performer's aliases are
 	// kept apart, so they never make another performer's name ambiguous.
 	owners         map[string][]int
-	ignoredAliases map[string]bool
+	ignoredAliases map[string][]int
+	squashed       map[string][]int // owners by squashName
 	matcher        *names.Matcher
 }
 
 type targetPerformer struct {
 	ID, Name string // ID is empty for one the run has yet to create
 	Aliases  []string
+	// Disambiguation tells this performer from another of the same name, so the
+	// name alone does not say which one is meant.
+	Disambiguation string
 	// Ignored is Stash's "ignore auto tag": never attach by name.
 	Ignored bool
 }
@@ -44,14 +48,9 @@ func loadKnownPerformers(ctx context.Context, t pushTarget, w io.Writer) (*known
 }
 
 func newKnownPerformers(people []targetPerformer) *knownPerformers {
-	k := &knownPerformers{owners: map[string][]int{}, ignoredAliases: map[string]bool{}}
+	k := &knownPerformers{owners: map[string][]int{}, ignoredAliases: map[string][]int{}, squashed: map[string][]int{}}
 	var known []names.Person
-	seen := map[string]bool{}
 	for _, p := range people {
-		if seen[p.ID] { // a page can repeat one when names are equal
-			continue
-		}
-		seen[p.ID] = true
 		k.add(p)
 		if !p.Ignored {
 			known = append(known, names.Person{Name: p.Name, Aliases: p.Aliases})
@@ -64,12 +63,16 @@ func newKnownPerformers(people []targetPerformer) *knownPerformers {
 func (k *knownPerformers) add(p targetPerformer) {
 	n := len(k.people)
 	k.people = append(k.people, p)
+	put := func(m map[string][]int, key string) {
+		if list := m[key]; key != "" && (len(list) == 0 || list[len(list)-1] != n) {
+			m[key] = append(list, n)
+		}
+	}
 	own := func(name string) {
 		for _, key := range performerKeys(name) {
-			if list := k.owners[key]; len(list) == 0 || list[len(list)-1] != n {
-				k.owners[key] = append(list, n)
-			}
+			put(k.owners, key)
 		}
+		put(k.squashed, squashName(name))
 	}
 	own(p.Name)
 	for _, a := range p.Aliases {
@@ -78,8 +81,9 @@ func (k *knownPerformers) add(p targetPerformer) {
 			continue
 		}
 		for _, key := range performerKeys(a) {
-			k.ignoredAliases[key] = true
+			put(k.ignoredAliases, key)
 		}
+		put(k.ignoredAliases, squashName(a))
 	}
 }
 
@@ -103,26 +107,34 @@ func performerKeys(name string) []string {
 	return keys
 }
 
-// owning returns the people a name may mean.
+// owning returns the people a name may mean. Only when none has it does it look
+// for one who has it with the words joined otherwise.
 func (k *knownPerformers) owning(name string) []int {
 	var out []int
-	seen := map[int]bool{}
 	for _, key := range performerKeys(name) {
 		for _, n := range k.owners[key] {
-			if !seen[n] {
-				seen[n] = true
+			if !slices.Contains(out, n) {
 				out = append(out, n)
 			}
 		}
 	}
+	if len(out) == 0 && !k.ignores(name) {
+		out = k.squashed[squashName(name)]
+	}
 	return out
 }
 
-// sameAsAny reports whether a name, such as a tag, may mean one of performers.
-func (k *knownPerformers) sameAsAny(name string, performers []string) bool {
-	owners := k.owning(name)
-	return len(owners) > 0 && slices.ContainsFunc(performers, func(p string) bool {
-		return slices.ContainsFunc(k.owning(p), func(n int) bool { return slices.Contains(owners, n) })
+// sameAsAny reports whether a name, such as a tag, may mean one of the people
+// in lists, whom the server may not know.
+func (k *knownPerformers) sameAsAny(name string, lists ...[]string) bool {
+	squashed := squashName(name)
+	if squashed == "" {
+		return false
+	}
+	owners := append(slices.Clone(k.owning(name)), k.ignoredAliases[squashed]...)
+	return slices.ContainsFunc(slices.Concat(lists...), func(p string) bool {
+		return squashName(p) == squashed ||
+			slices.ContainsFunc(k.owning(p), func(n int) bool { return slices.Contains(owners, n) })
 	})
 }
 
@@ -133,7 +145,8 @@ type settledPerformers struct {
 }
 
 // settle decides which names may be written. A name of two performers is
-// ambiguous, and one the server ignores is only possible. A name it does not
+// ambiguous, and one the server ignores or tells apart by a disambiguation is
+// only possible. A name it does not
 // know keeps an empty ID, and its first spelling for the rest of the run.
 func (k *knownPerformers) settle(found, possible, ambiguous []string) settledPerformers {
 	out := settledPerformers{possible: possible, ambiguous: ambiguous}
@@ -141,8 +154,7 @@ func (k *knownPerformers) settle(found, possible, ambiguous []string) settledPer
 	for _, name := range found {
 		owners := k.owning(name)
 		if len(owners) == 0 {
-			keys := performerKeys(name)
-			if len(keys) == 0 || k.ignores(keys) {
+			if len(performerKeys(name)) == 0 || k.ignores(name) {
 				out.possible = appendName(out.possible, name)
 				continue
 			}
@@ -153,23 +165,24 @@ func (k *knownPerformers) settle(found, possible, ambiguous []string) settledPer
 		switch {
 		case len(owners) > 1:
 			out.ambiguous = appendName(out.ambiguous, name)
-		case k.people[n].Ignored:
+		case k.people[n].Ignored, strings.TrimSpace(k.people[n].Disambiguation) != "":
 			out.possible = appendName(out.possible, name)
 		case !seen[n]:
 			seen[n] = true
 			out.write = append(out.write, k.people[n])
 		}
 	}
+	out.write = slices.DeleteFunc(out.write, func(p targetPerformer) bool {
+		return slices.ContainsFunc(out.ambiguous, func(s string) bool { return match.NormalizeName(s) == match.NormalizeName(p.Name) })
+	})
 	return out
 }
 
-func (k *knownPerformers) ignores(keys []string) bool {
-	for _, key := range keys {
-		if k.ignoredAliases[key] {
-			return true
-		}
-	}
-	return false
+// ignores reports whether a name is an alias of a performer the server ignores.
+func (k *knownPerformers) ignores(name string) bool {
+	return slices.ContainsFunc(append(performerKeys(name), squashName(name)), func(key string) bool {
+		return len(k.ignoredAliases[key]) > 0
+	})
 }
 
 func appendName(list []string, name string) []string {

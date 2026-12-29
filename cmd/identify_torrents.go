@@ -120,10 +120,11 @@ func (l torrentLookup) Lookup(ctx context.Context, videoPath string) (identify.F
 
 // settle decides about the performers as the server imports do.
 func (l torrentLookup) settle(found *identify.Found) {
-	settled := l.people.settle(found.Scene.Performers, found.PossiblePerformers, found.AmbiguousPerformers)
+	names := [][]string{found.Scene.Performers, found.PossiblePerformers, found.AmbiguousPerformers}
+	settled := l.people.settle(names[0], names[1], names[2])
 	scene := *found.Scene
 	scene.Tags = slices.DeleteFunc(slices.Clone(scene.Tags), func(tag string) bool {
-		return l.people.sameAsAny(tag, found.Scene.Performers)
+		return l.people.sameAsAny(tag, names...)
 	})
 	scene.Performers = nil
 	for _, p := range settled.write {

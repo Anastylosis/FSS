@@ -176,6 +176,7 @@ func revertScene(ctx context.Context, target pushTarget, lookup *entityLookup, c
 		input, plan, skipped := computeRevert(entry, current, allowed)
 		if len(plan) == 0 && len(skipped) == 0 {
 			fmt.Println("  nothing to revert")
+			created.add(entry)
 			continue
 		}
 		for _, line := range plan {
@@ -393,12 +394,22 @@ func loadChangelog(path string) ([]changelogEntry, error) {
 // be applied LAST to win — i.e. iterate newest-first. Two imports (title A→B,
 // then B→C) reverted with --all must end at A, not the intermediate B. Additive
 // subtractions (urls/tags/performers) are order-independent, so newest-first is
-// correct for them too. When `all` is false only the most recent entry applies.
+// correct for them too. When `all` is false only the most recent entry with
+// something to revert applies; newer ones are kept if they created something.
 func revertOrder(matches []changelogEntry, all bool) []changelogEntry {
 	if len(matches) == 0 {
 		return nil
 	}
 	if !all {
+		var bare []changelogEntry
+		for i := len(matches) - 1; i >= 0; i-- {
+			if matches[i].revertible() {
+				return append(bare, matches[i])
+			}
+			if len(matches[i].Created) > 0 {
+				bare = append(bare, matches[i])
+			}
+		}
 		return matches[len(matches)-1:]
 	}
 	out := make([]changelogEntry, len(matches))
@@ -450,7 +461,7 @@ func computeRevert(entry changelogEntry, current targetScene, allowed map[string
 				continue
 			}
 			from := stringValue(diff.From)
-			if from == "" {
+			if strings.TrimSpace(from) == "" {
 				in.clearFields = append(in.clearFields, "title")
 				plan = append(plan, fmt.Sprintf("title: %q → (empty)", current.Title))
 				continue
@@ -464,7 +475,7 @@ func computeRevert(entry changelogEntry, current targetScene, allowed map[string
 				continue
 			}
 			from := stringValue(diff.From)
-			if from == "" {
+			if strings.TrimSpace(from) == "" {
 				in.clearFields = append(in.clearFields, "date")
 				plan = append(plan, fmt.Sprintf("date: %q → (empty)", current.Date))
 				continue
@@ -513,7 +524,7 @@ func computeRevert(entry changelogEntry, current targetScene, allowed map[string
 				id := diff.FromID
 				in.scene.StudioID = &id
 				in.studioFromName = from
-			case from != "":
+			case strings.TrimSpace(from) != "":
 				in.studioName = from
 			default:
 				in.clearFields = append(in.clearFields, "studio_id")
@@ -537,7 +548,7 @@ func computeRevert(entry changelogEntry, current targetScene, allowed map[string
 				continue
 			}
 			from := *diff.FromFull
-			if from == "" {
+			if strings.TrimSpace(from) == "" {
 				in.clearFields = append(in.clearFields, "details")
 				plan = append(plan, fmt.Sprintf("details: %q → (empty)", truncate(current.Details, 60)))
 				continue

@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -166,3 +167,39 @@ func (e *coverUploadError) Unwrap() error { return e.err }
 
 // singular is a target's Noun for one: "scene", "video".
 func singular(t pushTarget) string { return strings.TrimSuffix(t.Noun(), "s") }
+
+// completeList reads a whole list from a server without repeated items. A page
+// that repeats one can have skipped another, so a list with fewer items than
+// the server counts is read once more, and is an error if that does not help.
+func completeList[T any](ctx context.Context, what string, id func(T) string, progress func(fetched, total int),
+	read func(progress func(fetched, total int)) ([]T, error),
+) ([]T, error) {
+	var got, want int
+	for range 2 {
+		want = 0
+		list, err := read(func(fetched, total int) {
+			want = total
+			if progress != nil {
+				progress(fetched, total)
+			}
+		})
+		if err != nil {
+			return nil, err
+		}
+		seen := map[string]bool{}
+		out := make([]T, 0, len(list))
+		for _, item := range list {
+			if !seen[id(item)] {
+				seen[id(item)] = true
+				out = append(out, item)
+			}
+		}
+		if got = len(out); got >= want {
+			return out, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return nil, fmt.Errorf("the server listed only %d of its %d %s, twice; try again when nothing else changes them", got, want, what)
+}

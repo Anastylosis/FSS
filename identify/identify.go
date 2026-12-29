@@ -229,7 +229,14 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 				existing := existingPoster(vpath)
 				ref, err := existing, error(nil)
 				if existing == "" || opts.Force {
-					ref, err = savePoster(ctx, client, vpath, merged.Thumbnail, opts.PosterAllowPrivate)
+					link := merged.Thumbnail
+					if opts.Lookup != nil {
+						link, _, _ = strings.Cut(link, "#") // never sent, but it would be logged
+					}
+					ref, err = savePoster(ctx, client, vpath, link, opts.PosterAllowPrivate)
+					if opts.Lookup != nil {
+						err = mediafetch.HideURL(err, link)
+					}
 					if errors.Is(err, errExpired) && opts.Lookup == nil {
 						err = fmt.Errorf("%w — re-scrape the studio for a fresh URL", err)
 					}

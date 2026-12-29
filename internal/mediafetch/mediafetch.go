@@ -372,3 +372,31 @@ func parseUnixTimestamp(s string) (time.Time, bool) {
 	}
 	return t, true
 }
+
+// ShownURL is rawURL without its query and fragment, which can hold a token.
+func ShownURL(rawURL string) string {
+	if i := strings.IndexAny(rawURL, "?#"); i >= 0 {
+		return rawURL[:i]
+	}
+	return rawURL
+}
+
+// HideURL returns err with rawURL shortened by ShownURL wherever its text
+// quotes it, keeping the chain for errors.Is and errors.As.
+func HideURL(err error, rawURL string) error {
+	if err == nil {
+		return nil
+	}
+	if msg := strings.ReplaceAll(err.Error(), rawURL, ShownURL(rawURL)); msg != err.Error() {
+		return &hiddenError{msg, err}
+	}
+	return err
+}
+
+type hiddenError struct {
+	msg string
+	err error
+}
+
+func (e *hiddenError) Error() string { return e.msg }
+func (e *hiddenError) Unwrap() error { return e.err }
