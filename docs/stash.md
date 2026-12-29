@@ -2,6 +2,8 @@
 
 FSS can push scraped metadata into a local [Stash](https://stashapp.cc/) instance, matching scenes by filename against FSS JSON output.
 
+Needs Stash 0.32 or newer; tested against 0.32.1. An older Stash rejects FSS's queries (`Cannot query field "production_date" on type "Scene"`), and `fss doctor` reports it as too old.
+
 ## Workflow
 
 1. Scrape studios as usual: `fss scrape <url>` — produces JSON files

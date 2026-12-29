@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -522,12 +523,37 @@ func stashCheck(ctx context.Context, c *config.Config, o stashOpts) (string, str
 	}
 	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if err := newStashTargetFor(c, o).Ping(pctx); err != nil {
+	client := stashClientFor(c, o)
+	if err := client.Ping(pctx); err != nil {
 		// The built-in default answers only for operators who run Stash.
 		if stashIsBuiltInDefault(c, o, u) {
 			return u + " — not reachable (the default; set stash.url if you use Stash)", statusWarn
 		}
 		return u + " — not reachable", statusFail
+	}
+	// A build from source has no version to compare.
+	if v, err := client.ServerVersion(pctx); err == nil && v.Version != "" {
+		return stashVersionStatus(u, v.Version)
+	}
+	return u, statusOK
+}
+
+// testedStashVersion is the Stash release stash-go's queries are written for.
+const testedStashVersion = "v0.32.1"
+
+// stashVersionStatus fails on a Stash older than the tested release: it
+// rejects a whole query over one field it does not have.
+func stashVersionStatus(u, version string) (string, string) {
+	var major, minor, wantMajor, wantMinor int
+	if _, err := fmt.Sscanf(version, "v%d.%d", &major, &minor); err != nil {
+		return u, statusOK
+	}
+	_, _ = fmt.Sscanf(testedStashVersion, "v%d.%d", &wantMajor, &wantMinor)
+	switch cmp.Or(cmp.Compare(major, wantMajor), cmp.Compare(minor, wantMinor)) {
+	case -1:
+		return fmt.Sprintf("%s — Stash %s is too old; fss needs v%d.%d or newer", u, version, wantMajor, wantMinor), statusFail
+	case 1:
+		return fmt.Sprintf("%s — Stash %s; fss is tested against %s", u, version, testedStashVersion), statusWarn
 	}
 	return u, statusOK
 }

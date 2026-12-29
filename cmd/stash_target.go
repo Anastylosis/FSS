@@ -181,19 +181,19 @@ func (t stashTarget) RemoveScenePerformers(ctx context.Context, perfIDs []string
 }
 
 func (t stashTarget) FindTag(ctx context.Context, name string) (string, bool, error) {
-	return t.c.FindTag(ctx, name)
+	return t.c.FindTagIDByName(ctx, name)
 }
 
 func (t stashTarget) FindTagByAlias(ctx context.Context, alias string) (string, bool, error) {
-	return t.c.FindTagByAlias(ctx, alias)
+	return t.c.FindTagIDByAlias(ctx, alias)
 }
 
 func (t stashTarget) FindPerformer(ctx context.Context, name string) (string, bool, error) {
-	return t.c.FindPerformer(ctx, name)
+	return t.c.FindPerformerIDByName(ctx, name)
 }
 
 func (t stashTarget) FindStudio(ctx context.Context, name string) (string, bool, error) {
-	return t.c.FindStudio(ctx, name)
+	return t.c.FindStudioIDByName(ctx, name)
 }
 
 func (t stashTarget) CreateTag(ctx context.Context, name string) (string, error) {
@@ -219,7 +219,7 @@ func (t stashTarget) DeleteStudio(ctx context.Context, id string) error {
 }
 
 func (t stashTarget) GetTag(ctx context.Context, id string) (string, []string, bool, error) {
-	tag, found, err := t.c.FindTagByID(ctx, id)
+	tag, found, err := t.c.FindTag(ctx, id)
 	if err != nil || !found {
 		return "", nil, found, err
 	}
@@ -227,7 +227,7 @@ func (t stashTarget) GetTag(ctx context.Context, id string) (string, []string, b
 }
 
 func (t stashTarget) GetPerformer(ctx context.Context, id string) (string, []string, bool, error) {
-	p, found, err := t.c.FindPerformerByID(ctx, id)
+	p, found, err := t.c.FindPerformer(ctx, id)
 	if err != nil || !found {
 		return "", nil, found, err
 	}
@@ -235,7 +235,7 @@ func (t stashTarget) GetPerformer(ctx context.Context, id string) (string, []str
 }
 
 func (t stashTarget) GetStudio(ctx context.Context, id string) (string, []string, bool, error) {
-	s, found, err := t.c.FindStudioByID(ctx, id)
+	s, found, err := t.c.FindStudio(ctx, id)
 	if err != nil || !found {
 		return "", nil, found, err
 	}

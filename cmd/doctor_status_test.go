@@ -291,6 +291,30 @@ func TestStashCheckDefaultURLRule(t *testing.T) {
 	}
 }
 
+func TestStashCheckComparesTheVersion(t *testing.T) {
+	cases := []struct{ version, want string }{
+		{testedStashVersion, statusOK},
+		{"v0.32.0", statusOK},
+		{"v0.31.1", statusFail},
+		{"v0.33.0", statusWarn},
+		{"v1.0.0", statusWarn},
+		{"", statusOK},
+		{"develop", statusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.version, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"data":{"systemStatus":{"status":"OK"},"version":{"version":"`+tc.version+`"}}}`)
+			}))
+			defer srv.Close()
+			c := stashConfigFrom(t, "stash:\n  url: "+srv.URL+"\n")
+			if detail, got := stashCheck(context.Background(), c, stashOpts{}); got != tc.want {
+				t.Errorf("status = %s (%s), want %s", got, detail, tc.want)
+			}
+		})
+	}
+}
+
 func TestDoctorConfigFileFoundInConfigDirs(t *testing.T) {
 	t.Cleanup(xdg.Reload)
 	dirs := t.TempDir()

@@ -265,7 +265,7 @@ func TestApplyRevert_removesByRecordedIDAndClearsEmptied(t *testing.T) {
 		if _, ok := input["urls"]; ok {
 			t.Error("urls reached sceneUpdate")
 		}
-		if v, ok := input["title"]; !ok || v != "" {
+		if v, ok := input["title"]; !ok || v != nil {
 			t.Errorf("title not cleared: %v", input)
 		}
 	}

@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/Anastylosis/cove-go v0.1.0
-	github.com/Anastylosis/stash-go v0.11.0
+	github.com/Anastylosis/stash-go v1.1.0
 	github.com/adrg/xdg v0.5.3
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/refraction-networking/utls v1.8.2
@@ -19,6 +19,7 @@ require (
 
 require (
 	github.com/andybalholm/brotli v1.3.0 // indirect
+	github.com/coder/websocket v1.8.15 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
