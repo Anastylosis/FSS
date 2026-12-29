@@ -196,8 +196,11 @@ func TestIdentifyDatabaseIsUnchanged(t *testing.T) {
 	expired := shopScene("77", "Expired Link")
 	expired.StudioURL = "https://other.test/quill"
 	expired.Thumbnail = "https://img.test/a.jpg?Expires=1000000000&Signature=x&Key-Pair-Id=y"
+	market := shopScene("4", "Market Day")
+	market.Thumbnail = "http://127.0.0.1:1/a.jpg" // refused without a lookup, whose error may hold a random port
 	db := newDB(t)
 	mustFSS(t, "import", "--db="+db, stored)
+	mustFSS(t, "import", "--db="+db, putStudio(t, t.TempDir(), market))
 	mustFSS(t, "import", "--db="+db, putStudio(t, t.TempDir(), expired))
 	generated := regexp.MustCompile(`(?m)^# Generated: .*$`)
 	run := func(format string) (string, map[string]string) {
