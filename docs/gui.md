@@ -12,7 +12,7 @@
 
 The FSS desktop app lets you use FSS without a terminal. You paste the address of a studio, press a button, and the app collects its scenes into a library on your computer. It runs on Windows, macOS and Linux.
 
-The app does its work by running `fss`, the command-line program described in [usage.md](usage.md). It needs fss 1.37.0 or newer. Every download of the app includes a copy of fss, so you install nothing else (on Linux you may need two system libraries, see below).
+The app does its work by running `fss`, the command-line program described in [usage.md](usage.md). It needs fss 1.37.0 or newer. If you do not have fss, take a download that includes it and you install nothing else (on Linux you may need two system libraries, see below). If you already have fss, there are downloads without it.
 
 <!-- screenshot: the Library screen with a few studios listed -->
 
@@ -26,11 +26,20 @@ Each release has these files. `<version>` is the app version, such as `1.0.0`.
 
 | File | For |
 |------|-----|
-| `fss-gui-<version>-windows-amd64-setup.exe` | Windows installer. The easiest choice. |
+| `fss-gui-<version>-windows-amd64-setup.exe` | Windows installer. The easiest choice, with or without fss installed. |
 | `fss-gui-<version>-windows-amd64.zip` | Windows, no installer. |
 | `fss-gui-<version>-darwin-universal.zip` | macOS, Apple silicon and Intel. |
 | `fss-gui-<version>-linux-amd64.tar.gz` | Linux, 64-bit Intel/AMD. |
+| The same names ending in `-nofss` | The app without fss, for people who already have it. |
 | `SHA256SUMS` | Checksums, to check a download. See [below](#check-your-download-optional). |
+
+### With or without fss
+
+**Not sure? Take a file without `-nofss` in its name.** It works on its own.
+
+Take a `-nofss` file if you installed fss yourself, for example with Homebrew, the AUR or a .deb or .rpm package. You then have one copy of fss to keep up to date. The app looks for it on your `PATH` and in the usual install folders, such as Homebrew's. If it finds none, it tells you how to install fss.
+
+A new fss release does not need a new version of the app. You update fss on its own, see [Update fss and the app](#update-fss-and-the-app).
 
 The app is not code-signed. Code-signing certificates cost money, and FSS does not use one. Windows and macOS therefore show a warning the first time you open the app. The warning is about the missing signature, not about anything found in the file. The steps below get you past it. Linux shows no warning.
 
@@ -39,7 +48,7 @@ The app is not code-signed. Code-signing certificates cost money, and FSS does n
 1. Download `fss-gui-<version>-windows-amd64-setup.exe`.
 2. Double-click it. Windows shows a blue box titled **Windows protected your PC**. This is SmartScreen, and it appears for any program that is not signed.
 3. Click **More info**, then **Run anyway**.
-4. Follow the installer. It installs for your user only and does not ask for an administrator password. It adds shortcuts to the Start menu and the desktop.
+4. Follow the installer. The list of parts has a tick for fss. It is ticked, unless the installer finds an fss in your `PATH`. If an earlier version of the app installed fss, it stays ticked; untick it to remove that copy. The installer works for your user only and does not ask for an administrator password. It adds shortcuts to the Start menu and the desktop.
 
 <!-- screenshot: the SmartScreen "Windows protected your PC" box with "More info" visible -->
 <!-- screenshot: the same box after More info, with the "Run anyway" button -->
@@ -48,7 +57,7 @@ On Windows 10 the installer also fetches the WebView2 runtime if your computer d
 
 SmartScreen asks again for each new version you download.
 
-**Without the installer:** download the `.zip` and unzip it. You get two files, `fss-gui.exe` and `fss.exe`. Keep them in the same folder and open `fss-gui.exe`. SmartScreen shows the same box, so do the same steps.
+**Without the installer:** download the `.zip` and unzip it. You get two files, `fss-gui.exe` and `fss.exe`. Keep them in the same folder and open `fss-gui.exe`. The `-nofss` zip has only `fss-gui.exe`. SmartScreen shows the same box, so do the same steps.
 
 ### macOS
 
@@ -71,12 +80,12 @@ xattr -dr com.apple.quarantine /Applications/FSS.app
 
 Then open the app as usual.
 
-The first time it starts, the app copies the fss that came with it to `~/Library/Application Support/FSS/bin/`, so that fss can update itself later without touching the app.
+The first time it starts, the app copies the fss that came with it (if you took the file with fss) to `~/Library/Application Support/FSS/bin/`, so that fss can update itself later without touching the app.
 
 ### Linux
 
 1. Download `fss-gui-<version>-linux-amd64.tar.gz`.
-2. The archive holds two files with no folder around them, so unpack it into a new folder:
+2. The archive holds two files (one if you took `-nofss`) with no folder around them, so unpack it into a new folder:
 
    ```bash
    mkdir fss-gui
@@ -130,7 +139,9 @@ A checksum shows that the file arrived intact. The attestation shows that it cam
 
 ## First run
 
-When the app opens, it first looks for fss. It uses the copy that came with the app. If that is missing, it looks for `fss` on your `PATH`. You can also point it at a copy yourself in Settings.
+When the app opens, it first looks for fss. It uses the copy that came with the app. If there is none, it looks for `fss` on your `PATH` and in the usual install folders. You can also point it at a copy yourself in Settings.
+
+**You have two copies of fss.** If the app uses the copy it came with and you also installed fss yourself, the app says so once. **Use the installed fss** switches to yours, and then tells you which file you can delete. **Keep the app's copy** leaves things as they are. The app asks only when the installed fss is as new as its own copy or newer, because an older fss cannot open a library that a newer one has upgraded. You can change your answer in Settings, under **The fss program**.
 
 Then it checks your fss settings and decides what to ask.
 
@@ -259,7 +270,7 @@ Notes:
 - The exact paths for your computer are in **Settings**, under **Library settings**. If you moved the database or the output folder in your config file, those rows show your choice, not the table.
 - If you already had an fss config before using the app, the exported files go wherever its `out_dir` points. A relative `out_dir`, such as `.`, depends on the folder fss is started from, so the app asks you to choose a fixed folder (see [Exported files need a folder](#exported-files-need-a-folder)). The app itself runs fss from your home folder.
 - Each removal makes a folder named after the date and time inside `forgotten`. fss deletes backups older than 30 days the next time something is removed.
-- On macOS, the copy of fss that the app uses is at `~/Library/Application Support/FSS/bin/fss`. On Windows and Linux, the app uses the `fss` next to it.
+- On macOS, the copy of fss that the app uses is at `~/Library/Application Support/FSS/bin/fss`. On Windows and Linux, the app uses the `fss` next to it. A `-nofss` download uses the fss you installed.
 
 Uninstalling the app does not remove your library or settings. To remove those too, delete the folders above.
 
@@ -273,7 +284,9 @@ The app needs fss 1.37.0 or newer, and the copy it found is older. This happens 
 
 ### "FSS needs the fss program" (fss not found)
 
-The app could not find fss. Click **Choose fss…** and pick the file named `fss` (`fss.exe` on Windows). If you used the zip or the tar.gz, check that `fss` is in the same folder as `fss-gui`. If you chose a copy earlier and moved or deleted it, the screen says so. **Get fss** opens the download page.
+The app could not find fss. The screen shows how to install it on your system. When that is done, click **Check again**. If you changed your `PATH` on Windows, close the app and open it again instead.
+
+If you have fss somewhere else, click **Choose fss…** and pick the file named `fss` (`fss.exe` on Windows). If you used a zip or tar.gz that includes fss, check that `fss` is in the same folder as `fss-gui`. If you chose a copy earlier and moved or deleted it, the screen says so, and **Check again** looks for another one. **Get fss** opens the download page.
 
 ### "This app is older than your fss"
 

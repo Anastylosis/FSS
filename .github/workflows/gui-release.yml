@@ -42,6 +42,7 @@ jobs:
       core: ${{ steps.ver.outputs.core }}
       prerelease: ${{ steps.ver.outputs.prerelease }}
       fss_tag: ${{ steps.fss.outputs.tag }}
+      fss_min: ${{ steps.fss.outputs.min }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -128,10 +129,11 @@ jobs:
             echo "::warning::newest fss release $tag is older than the GUI's minimum $min (a real release would stop here)"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "min=$min" >> "$GITHUB_OUTPUT"
           {
             echo "## Bundled fss release: \`$tag\`"
             echo
-            echo "Every GUI build in this run bundles fss $tag, resolved once here."
+            echo "The GUI files with fss in this run include fss $tag, resolved once here."
           } >> "$GITHUB_STEP_SUMMARY"
 
   linux:
@@ -199,6 +201,7 @@ jobs:
           install -m 0755 gui/bin/fss-gui stage/fss-gui
           install -m 0755 "$RUNNER_TEMP/fss/linux-amd64/fss" stage/fss
           tar --owner=0 --group=0 --numeric-owner -czf "dist/$asset" -C stage fss-gui fss
+          tar --owner=0 --group=0 --numeric-owner -czf "dist/fss-gui-${VERSION}-linux-amd64-nofss.tar.gz" -C stage fss-gui
 
       - name: Check the archive
         run: |
@@ -213,6 +216,16 @@ jobs:
           if ldd "$work/fss-gui" | grep 'not found'; then exit 1; fi
           "$work/fss" --version | tee "$work/fss.out"
           grep -qF -- ", release)" "$work/fss.out"
+
+      # The same app as in the other archive, and nothing else.
+      - name: Check the archive without fss
+        run: |
+          asset="fss-gui-${VERSION}-linux-amd64-nofss.tar.gz"
+          work=$(mktemp -d)
+          tar xzf "dist/$asset" -C "$work"
+          [ "$(tar tzf "dist/$asset")" = "fss-gui" ]
+          test -x "$work/fss-gui"
+          cmp "$work/fss-gui" stage/fss-gui
 
       - name: Upload assets
         uses: actions/upload-artifact@v7.0.2
@@ -287,6 +300,7 @@ jobs:
           cp gui/bin/fss-gui.exe stage/fss-gui.exe
           cp "$RUNNER_TEMP/fss/windows-amd64/fss.exe" stage/fss.exe
           (cd stage && 7z a -tzip "../dist/$asset" fss-gui.exe fss.exe >/dev/null)
+          (cd stage && 7z a -tzip "../dist/fss-gui-${VERSION}-windows-amd64-nofss.zip" fss-gui.exe >/dev/null)
 
       # Per-user install (no UAC prompt), so fss can update itself in place.
       # makensis is called directly: the Taskfile target has no way to pass the
@@ -315,6 +329,14 @@ jobs:
           "$work/fss.exe" --version | tee "$work/fss.out"
           grep -qF -- ", release)" "$work/fss.out"
 
+      - name: Check the zip without fss
+        run: |
+          asset="fss-gui-${VERSION}-windows-amd64-nofss.zip"
+          work=$(mktemp -d)
+          7z x -y "-o$work" "dist/$asset" >/dev/null
+          [ "$(7z l -ba -slt "dist/$asset" | grep '^Path = ')" = "Path = fss-gui.exe" ]
+          cmp "$work/fss-gui.exe" stage/fss-gui.exe
+
       - name: Check the installer
         shell: pwsh
         run: |
@@ -334,6 +356,23 @@ jobs:
             if (Test-Path (Join-Path $dir $f)) { throw "$f was not removed" }
           }
           if (-not (Test-Path (Join-Path $dir 'keep.txt'))) { throw 'the uninstaller removed a file the installer did not write' }
+
+      # With an fss.exe in PATH the installer leaves its own out, and the uninstaller
+      # leaves the user's alone.
+      - name: Check the installer when fss is already installed
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:GITHUB_WORKSPACE "dist\fss-gui-$env:VERSION-windows-amd64-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP 'fss-install-nofss'
+          $mine = Join-Path $env:RUNNER_TEMP 'fss\windows-amd64'
+          $env:PATH = "$env:PATH;$mine"
+          $p = Start-Process -FilePath $setup -ArgumentList '/S', "/D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
+          if (-not (Test-Path (Join-Path $dir 'fss-gui.exe'))) { throw 'fss-gui.exe was not installed' }
+          if (Test-Path (Join-Path $dir 'fss.exe')) { throw 'fss.exe was installed although one is in PATH' }
+          $u = Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList '/S', "_?=$dir" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "uninstaller exited with $($u.ExitCode)" }
+          if (-not (Test-Path (Join-Path $mine 'fss.exe'))) { throw 'the installed fss.exe was removed' }
 
       - name: Upload assets
         uses: actions/upload-artifact@v7.0.2
@@ -414,21 +453,26 @@ jobs:
       - name: Assemble FSS.app
         run: |
           app=stage/FSS.app
-          mkdir -p stage dist
+          bare=stage-nofss/FSS.app
+          mkdir -p stage stage-nofss dist
           [ "$(lipo -archs gui/bin/fss-gui.app/Contents/MacOS/fss-gui | tr ' ' '\n' | sort | tr '\n' ' ')" = "arm64 x86_64 " ]
           ditto gui/bin/fss-gui.app "$app"
-          install -m 0755 "$RUNNER_TEMP/fss/fss-universal" "$app/Contents/MacOS/fss"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $CORE" -c "Set :CFBundleVersion $CORE" "$app/Contents/Info.plist"
+          ditto "$app" "$bare"
+          install -m 0755 "$RUNNER_TEMP/fss/fss-universal" "$app/Contents/MacOS/fss"
           # Adding fss and editing the plist broke the seal from the build; ad-hoc
           # sign again (no Developer ID, decision D8).
-          xattr -cr "$app"
-          codesign --force --deep --sign - "$app"
-          codesign --verify --deep --strict --verbose=2 "$app"
+          for a in "$app" "$bare"; do
+            xattr -cr "$a"
+            codesign --force --deep --sign - "$a"
+            codesign --verify --deep --strict --verbose=2 "$a"
+          done
 
       - name: Package
         run: |
           asset="fss-gui-${VERSION}-darwin-universal.zip"
           ditto -c -k --keepParent --norsrc --noextattr --noqtn stage/FSS.app "dist/$asset"
+          ditto -c -k --keepParent --norsrc --noextattr --noqtn stage-nofss/FSS.app "dist/fss-gui-${VERSION}-darwin-universal-nofss.zip"
 
       - name: Check the archive
         run: |
@@ -448,6 +492,18 @@ jobs:
           else
             echo "::notice::Rosetta is not available here; the x86_64 slice was checked with lipo only"
           fi
+
+      - name: Check the archive without fss
+        run: |
+          asset="fss-gui-${VERSION}-darwin-universal-nofss.zip"
+          work=$(mktemp -d)
+          ditto -x -k "dist/$asset" "$work"
+          app="$work/FSS.app"
+          if unzip -Z1 "dist/$asset" | grep -q '^__MACOSX'; then exit 1; fi
+          [ "$(ls "$app/Contents/MacOS")" = "fss-gui" ]
+          test -x "$app/Contents/MacOS/fss-gui"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          .github/scripts/check-stamp.sh "$app/Contents/MacOS/fss-gui" "$VERSION"
 
       - name: Upload assets
         uses: actions/upload-artifact@v7.0.2
@@ -477,8 +533,11 @@ jobs:
       - name: Generate SHA256SUMS
         working-directory: dist
         run: |
-          expected="fss-gui-${VERSION}-darwin-universal.zip
+          expected="fss-gui-${VERSION}-darwin-universal-nofss.zip
+          fss-gui-${VERSION}-darwin-universal.zip
+          fss-gui-${VERSION}-linux-amd64-nofss.tar.gz
           fss-gui-${VERSION}-linux-amd64.tar.gz
+          fss-gui-${VERSION}-windows-amd64-nofss.zip
           fss-gui-${VERSION}-windows-amd64-setup.exe
           fss-gui-${VERSION}-windows-amd64.zip"
           if [ "$(printf '%s\n' * | LC_ALL=C sort)" != "$expected" ]; then
@@ -513,6 +572,7 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       FSS_TAG: ${{ needs.prepare.outputs.fss_tag }}
+      MIN_FSS: ${{ needs.prepare.outputs.fss_min }}
       PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
     steps:
       - name: Download the release files
@@ -539,13 +599,23 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           cat > notes.md <<'EOF'
-          Desktop app for fss. Each download bundles fss @FSS_TAG@ unchanged (on macOS its two architectures are joined into one binary), so nothing else needs installing except WebKitGTK 6 and GTK 4 on Linux.
+          Desktop app for fss, the program that does the work. Take a file with fss in it, or, if you already have fss installed, one without.
+
+          | | Without fss installed | With fss installed |
+          |---|---|---|
+          | **Windows** | `fss-gui-@VERSION@-windows-amd64-setup.exe` | the same installer: it leaves fss out when it finds yours in PATH |
+          | **Windows, no installer** | `fss-gui-@VERSION@-windows-amd64.zip` | `fss-gui-@VERSION@-windows-amd64-nofss.zip` |
+          | **macOS** | `fss-gui-@VERSION@-darwin-universal.zip` | `fss-gui-@VERSION@-darwin-universal-nofss.zip` |
+          | **Linux** | `fss-gui-@VERSION@-linux-amd64.tar.gz` | `fss-gui-@VERSION@-linux-amd64-nofss.tar.gz` |
+
+          The files with fss include fss @FSS_TAG@ unchanged (on macOS its two architectures are joined into one binary). The app needs fss @MIN_FSS@ or newer, and Linux also needs GTK 4 and WebKitGTK 6. A new fss release does not need a new version of the app.
 
           These builds are not code-signed. Windows SmartScreen asks once per version (More info, then Run anyway). On macOS, right-click FSS.app and choose Open, or use System Settings, Privacy & Security, Open Anyway. Linux shows no prompt.
 
           Verify a download against SHA256SUMS (`sha256sum --ignore-missing --check SHA256SUMS`, or `shasum -a 256 -c SHA256SUMS` on macOS), and check where it was built with `gh attestation verify <file> --repo Anastylosis/FSS`.
           EOF
-          sed -i "s/@FSS_TAG@/${FSS_TAG}/g" notes.md
+          sed -i "s/@FSS_TAG@/${FSS_TAG}/g; s/@VERSION@/${VERSION}/g; s/@MIN_FSS@/${MIN_FSS}/g" notes.md
+          if grep -E '@[A-Z_]+@' notes.md; then exit 1; fi
           flags=(--latest=false --verify-tag --title "FSS GUI ${VERSION}" --notes-file notes.md)
           if [ "$PRERELEASE" = true ]; then
             flags+=(--prerelease)

@@ -1030,7 +1030,7 @@ The desktop app in `gui/` has its own version line. It is released by tag, with 
 ### Steps
 
 1. **Release fss first when the app's minimum fss version rises.** The app bundles the newest stable fss release (`vX.Y.Z`, never a pre-release or a `gui/` tag), and `MinFssVersion` in `gui/internal/bridge/service.go` is the oldest fss it accepts. If the newest fss release is older than that minimum, the workflow stops on a tag push, so the fss release has to exist before the GUI tag.
-2. **Try it without publishing.** In **Actions → GUI release**, click *Run workflow* and enter a version such as `0.0.0-dryrun`. This builds all four assets and `SHA256SUMS` on every platform and uploads them as workflow artifacts. It creates no release.
+2. **Try it without publishing.** In **Actions → GUI release**, click *Run workflow* and enter a version such as `0.0.0-dryrun`. This builds all seven assets and `SHA256SUMS` on every platform and uploads them as workflow artifacts. It creates no release.
 3. **Tag and push.**
 
    ```bash
@@ -1044,7 +1044,7 @@ The desktop app in `gui/` has its own version line. It is released by tag, with 
 
 - Builds the app on Linux, Windows and macOS runners, stamping the version into the binary.
 - Downloads the fss release binaries and checks them against that release's `SHA256SUMS`. It bundles them unchanged, so `fss version --update` keeps working inside the app. On macOS the two architectures are joined into one binary.
-- Packages `fss-gui-<version>-windows-amd64-setup.exe`, `fss-gui-<version>-windows-amd64.zip`, `fss-gui-<version>-darwin-universal.zip` and `fss-gui-<version>-linux-amd64.tar.gz`, checks each one, and writes `SHA256SUMS`.
+- Packages `fss-gui-<version>-windows-amd64-setup.exe`, `fss-gui-<version>-windows-amd64.zip`, `fss-gui-<version>-darwin-universal.zip` and `fss-gui-<version>-linux-amd64.tar.gz`, checks each one, and writes `SHA256SUMS`. The zips and the tar.gz also come in a `-nofss` version: the same app without fss, for people who installed fss themselves. The installer needs no second version, because it leaves fss out when it finds one in `PATH`.
 - Attests the build provenance of every file and publishes the release, titled "FSS GUI <version>".
 
 There is no approval gate, so the release is public as soon as the workflow finishes. Nothing is code-signed. The notes tell users about the SmartScreen and Gatekeeper prompts, which [docs/gui.md](docs/gui.md) walks through.

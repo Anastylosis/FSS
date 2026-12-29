@@ -43,8 +43,8 @@ are on the [releases page](https://github.com/Anastylosis/FSS/releases/latest).
 ## Desktop app
 
 Prefer not to use a terminal? There is a desktop app for Windows, macOS and
-Linux. It includes fss, and you add and update studios by clicking. Download it
-from the [releases page](https://github.com/Anastylosis/FSS/releases) (look for
+Linux, with or without fss included. You add and update studios by clicking.
+Download it from the [releases page](https://github.com/Anastylosis/FSS/releases) (look for
 "FSS GUI"). [docs/gui.md](docs/gui.md) covers installing it and using it.
 
 ## Quick start
