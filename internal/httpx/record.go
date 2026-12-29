@@ -159,7 +159,7 @@ func fileName(ex *Exchange) string {
 		host, path = u.Host, u.Path
 	}
 	sum := sha256.Sum256([]byte(ex.Key()))
-	name := fmt.Sprintf("%s_%s_%s_%s", slug(host, 40), ex.Method, slug(path, 48), hex.EncodeToString(sum[:4]))
+	name := fmt.Sprintf("%s_%s_%s_%s", slug(host, 40), slug(ex.Method, 16), slug(path, 48), hex.EncodeToString(sum[:4]))
 	if ex.Sequence > 1 {
 		name += fmt.Sprintf("_%d", ex.Sequence)
 	}
@@ -176,7 +176,12 @@ func (r *recorder) write(ex *Exchange) {
 		fmt.Fprintf(os.Stderr, "fss: recording %s: %v\n", ex.URL, err)
 		return
 	}
-	path := filepath.Join(r.dir, fileName(ex))
+	name := fileName(ex)
+	if !filepath.IsLocal(name) {
+		fmt.Fprintf(os.Stderr, "fss: recording %s: unsafe file name %q\n", ex.URL, name)
+		return
+	}
+	path := filepath.Join(r.dir, name)
 	tmp, err := os.CreateTemp(r.dir, ".tmp-*")
 	if err == nil {
 		_, err = tmp.Write(ex.Marshal())

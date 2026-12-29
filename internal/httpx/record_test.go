@@ -357,3 +357,30 @@ func TestFunnelIsInertByDefault(t *testing.T) {
 		t.Error("hooks installed with no recording or replay requested")
 	}
 }
+
+func TestRecordingStaysInItsDirectory(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "rec")
+	r := newRecorder(dir)
+	urls := []string{
+		"https://example.com/../../../etc/passwd",
+		"https://example.com/%2e%2e%2f%2e%2e%2fetc/passwd",
+		`https://example.com/..\..\windows`,
+		"https://../..",
+		"https://example.com/",
+	}
+	for _, u := range urls {
+		r.write(&Exchange{Method: "GET", URL: u, Status: 200})
+		r.write(&Exchange{Method: "../../GET", URL: u, Status: 200})
+	}
+	got, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2*len(urls) {
+		t.Errorf("%d files recorded, want %d", len(got), 2*len(urls))
+	}
+	if out, _ := os.ReadDir(parent); len(out) != 1 {
+		t.Errorf("files written outside the recording directory: %v", out)
+	}
+}
