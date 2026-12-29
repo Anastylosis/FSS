@@ -149,11 +149,12 @@ When a rule is not sure about a field, the field stays empty.
 | Date | A full date in the title: `2024-03-02`, `2024.03.02`, `24.03.02` or `March 2, 2024` |
 | Tags | The torrent's tags, with dots and underscores turned into spaces, minus those listed below |
 | Description | The text under a heading such as "Description", or else the longest passage of prose |
-| Cover | The cover link, if it is an `http` or `https` address that is not on the tracker's own site |
+| Cover | The cover link, if it is an `http` or `https` address that is not on the tracker's own site and has no passkey or user in it |
 
 Some results of these rules:
 
-- **A store is not a studio.** `[ManyVids: Hester Prynne]` gives the studio `Hester Prynne`, and `[ManyVids]` alone gives none.
+- **A store is not a studio.** `[ManyVids: Hester Prynne]` gives the studio `Hester Prynne`, and `[ManyVids]` alone gives none. Notes such as `[Uncut]` or `[Part 2]` are not studios either.
+- **Links, keys and hashes are removed** from every text, tags and file names included.
 - **A studio known only from a site tag** is written as the tag has it, for example `quillfeather` for `quillfeather.com`.
 - **A year alone is not a date.** It is ignored, and stays in the title.
 - **Two different dates give no date.** So does an impossible date, or one more than a day after the torrent was made. A short date such as `24.03.02` is read as year, month, day, and is dropped when reading it day first or month first gives a later date that is also possible (`02.03.24`).
@@ -164,7 +165,7 @@ Some results of these rules:
 
 A torrent with more than one video is a pack, and so is one whose video comes with a disc image or a larger archive. Its title, description, tags, date and cover describe the whole pack, so they are never copied to a file. Each video is described **by its file name only**. The pack's name, title and tags help to recognise a performer or site in the file name, but nothing is written that the file name does not say.
 
-The file name must give a title of at least two words **and** a studio, a performer or a date. Otherwise the video is skipped: `in a pack, and the file name says too little`. A file name never gives tags, a description or a cover.
+The file name must give a title of at least two words **and** a studio, a performer or a date. A single word in brackets counts as a studio only if the pack's title or tags confirm it. Otherwise the video is skipped: `in a pack, and the file name says too little`. A file name never gives tags, a description or a cover.
 
 If several packs have the file, their descriptions must agree. Otherwise the video is `AMBIGUOUS`.
 
@@ -174,7 +175,7 @@ FSS uses the file name in the torrent, so renaming the video does not change the
 
 ### Performers to check
 
-A name that may be a performer, but is not certain, is listed under the video as `possible performers, not written`. Examples are a name in the title that stands next to a known performer but is not among the tags, and a single first name when a tag has a longer name that starts with it. Such names never reach the `.nfo`; add them yourself if they are right.
+A name that may be a performer, but is not certain, is listed under the video as `possible performers, not written`. Examples are a place that is among the tags (`New York`), a name in the title that stands next to a known performer but is not among the tags, and a single first name when a tag has a longer name that starts with it. Such names never reach the `.nfo`; add them yourself if they are right.
 
 ### Example
 
@@ -187,7 +188,7 @@ Found 6 video files
 --- DRY RUN (pass --apply to write .nfo files) ---
 
   SKIP       0042.mp4                                            (in a pack, and the file name says too little)
-  EXACT      [Quillfeather] Hester Prynne - A Letter Home (2023-01-09).mp4  →  "A Letter Home" (Quillfeather, 2023-01-09, Hester Prynne)
+  EXACT      [Quill And Feather] Hester Prynne - A Letter Home (2023-01-09).mp4  →  "A Letter Home" (Quill And Feather, 2023-01-09, Hester Prynne)
              described by its file name only
   AMBIGUOUS  double.mp4                                          (several torrents have this file)
   EXACT      exact.mp4                                           →  "The Scarlet Thread" (Quillfeather, 2024-03-02, Hester Prynne, Arthur Dimmesdale)
