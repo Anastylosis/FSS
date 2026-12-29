@@ -485,13 +485,17 @@ with these differences. The example is part of a dry run:
 - `possiblePerformers` and `ambiguousPerformers` list names that were not written: the
   first are not certain, the second belong to several performers on the server. Both
   are absent for a scene that already has performers.
+- `failures` can have entries on a dry run too: a tag, performer, studio or cover that
+  could not be looked up. `ok` is still `true`, and the exit code 0.
+- A cover link in `changes` and `failures` has no query or fragment.
 - `droppedTags` lists the tags left out because the server does not have them, and
   `droppedStudios` the studios that were not certain enough to write.
 - `torrentProblems` lists the torrent files and folders that could not be read, as for
   [`identify`](#identify).
 - `matchedTo` is absent when the torrent gives no title. `conflicts` and `candidates`
   are always absent.
-- `changelogPath` appears when `--apply` changed any scene, since each one is recorded.
+- `changelogPath` appears when `--apply` changed anything but covers, since every other
+  change is recorded.
 
 ## cove import
 
@@ -505,7 +509,7 @@ with these differences. The example is part of a dry run:
   Cove already had one and `--cover-replace` was not given.
 - The fields for `--torrents` are the same.
 - `changelogPath` names `fss-cove-changelog.json`, which records every applied
-  video.
+  video, unless only its cover changed.
 - An unreachable Cove is `error.code: "cove_unreachable"`. A missing or
   rejected API token is `config`. A token without permission to read file paths
   is a plain `error`.

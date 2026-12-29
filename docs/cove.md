@@ -101,7 +101,7 @@ It works as for Stash, so read [stash.md](stash.md#importing-from-torrents) for 
 What differs:
 
 - **Clips are skipped.** A video that Cove cut from another one has the file of the whole video, so the torrent would describe the wrong thing.
-- **Performers.** Cove has no "Ignore Auto Tag" setting, so every performer can be recognised.
+- **Performers.** Cove has no "Ignore Auto Tag" setting, so only a performer with a disambiguation is always left for you to check.
 - **Covers.** `--cover` adds one only where Cove has none, and `--cover-replace` cannot be used with `--torrents`.
 - **Linked videos.** The flag for videos with a remote ID is `--include-remote`. They also get only their empty fields filled.
 
@@ -113,7 +113,7 @@ What differs:
 
 **URL lists are not atomic.** Cove adds and removes tags and performers in one call, but a video's URL list can only be replaced whole. FSS re-reads the video immediately before writing, replaces the list, then reads it back. A URL you add in Cove in the gap between that read and the write is lost; the window is short but real.
 
-**Every applied video is journaled.** `fss-cove-changelog.json` (in the `--dir` directory or `out_dir`) records each video an `--apply` changes, not only those with a remote ID as on Stash, and stores the full previous `details`. So `fss cove revert` always restores details, which `fss stash revert` can do only for an import with `--torrents`. The file format, batching and locking follow the Stash changelog (see [stash.md](stash.md#stashdb-override-tracking)); an entry is keyed by `cove_video_id`.
+**Every applied video is journaled.** `fss-cove-changelog.json` (in the `--dir` directory or `out_dir`) records each video an `--apply` changes, except for one that gets only a cover, and not only those with a remote ID as on Stash, and stores the full previous `details`. So `fss cove revert` always restores details, which `fss stash revert` can do only for an import with `--torrents`. The file format, batching and locking follow the Stash changelog (see [stash.md](stash.md#stashdb-override-tracking)); an entry is keyed by `cove_video_id`.
 
 **Covers are kept.** An uploaded cover is never replaced unless you pass `--cover-replace`, because Cove deletes the old one for good. A skipped cover counts as `coverKept` in the stats. Revert cannot restore a cover.
 
@@ -121,7 +121,7 @@ What differs:
 
 **Revert behaviour.** The same-video filename check, per-ID verification and the `reverted_at` stamp work as for Stash; see [stash.md](stash.md#reverting-an-import). Title, date, details and studio are cleared with Cove's clear-field call when they had no value before the import.
 
-**What an import created.** Each changelog entry lists the tags, performers and studios FSS created since the entry before it, under `created`. Revert takes them off the video but leaves them in Cove. With `--delete-created` it also deletes them, and the dry run lists each one as `delete` or `keep` with the reason. One is deleted only when all of these hold:
+**What an import created.** Each changelog entry lists the tags, performers and studios FSS created since the entry before it, under `created`. If the last videos of a run have no entry of their own, for example because they got only a cover, an entry without changes is added for what was created. Revert takes them off the video but leaves them in Cove. With `--delete-created` it also deletes them, and the dry run lists each one as `delete` or `keep` with the reason. One is deleted only when all of these hold:
 
 - the changelog says FSS created it, and it still has the recorded name;
 - nothing in Cove uses it: no video, image, gallery, group, audio, text, performer, studio or segment;

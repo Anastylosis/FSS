@@ -501,7 +501,8 @@ Torrents are untrusted input, and they hold the user's tracker token. Three rule
 follow:
 
 - The parser keeps neither the tracker addresses nor the comment. It only checks
-  whether the cover link is on the same site, and drops the link if so. No exported
+  whether the cover link is on the same site or holds the infohash, and drops the link
+  if so. No exported
   value holds the infohash. Parse errors are fixed texts that never quote the file.
 - File size and nesting depth are capped, and a declared length is checked against
   the bytes that are left. A bad torrent is reported and the run goes on.

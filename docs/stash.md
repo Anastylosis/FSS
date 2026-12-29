@@ -172,10 +172,14 @@ The import marker (`--tag`) is added only to a scene that gets something else as
 ### Tags, performers and studios
 
 - **Tags that Stash does not have are left out**, and the closing lines of the output list them. Aliases count as having the tag. `--torrent-new-tags` creates the missing ones instead. The import marker is created either way.
-- **Performers** are compared with the names and aliases in Stash. An alias links the existing performer. A name or alias that two performers share is listed as `ambiguous performers, not written`. A performer with "Ignore Auto Tag" set is only listed as possible. A certain name that Stash does not have is created.
+- **Performers** are compared with the names and aliases in Stash. An alias links the existing performer. A name or alias that two performers share is listed as `ambiguous performers, not written`. A performer with "Ignore Auto Tag" set is only listed as possible, and so is one with a disambiguation, because the name alone does not say which person is meant. If only the spaces differ (`Mary Jane Doe` and `MaryJane Doe`), the existing performer is used. A certain name that Stash does not have is created.
+- **A name that may be an ordinary phrase is only listed as possible.** When only Stash says that some words are a performer, the title has to use them as a name. An alias `Scarlet Thread` is not taken from the title "The Scarlet Thread", and a one-word alias such as `Angel` counts only among the performers before the title, not as a tag. [identify.md](identify.md#performers-from-stash-or-cove) has the rules.
+- **A performer's name is never written as a tag**, also when the performer is only possible or ambiguous.
 - **Studios** are found by name or alias, with case, spaces and punctuation ignored, so `QuillFeather` finds `Quill Feather`. A name that fits several studios is not written. A studio in the torrent's title that Stash does not have is created. **A studio known only from a site tag** (`quillfeather.com`) **is never created**; it is used only if Stash already has it.
 
-The dry run lists everything that `--apply` would create.
+The dry run lists everything that `--apply` would create. Two spellings of one name are listed once.
+
+FSS reads all performers and studios before it starts. If Stash lists fewer of them than it counts, FSS reads the list once more, and then stops with an error, because a missing performer would be created again.
 
 ### How a scene is matched
 
@@ -187,7 +191,7 @@ Every file of a scene is compared, not only the primary one. If its files match 
 | `PIECE` | The size is the same but the name is not. FSS can read the video on this machine, and a piece of it agrees with the checksum in the torrent |
 | `SIZE` | The size is the same but the name is not, and FSS cannot read the video here. Something else has to confirm it, as described below |
 
-So a renamed file is accepted in two cases. FSS opens a path that Stash reports only if a file of the same size exists at that path on the machine where `fss` runs; network addresses such as `\\server\share` are never opened. If it can open the file, only the checksum decides.
+So a renamed file is accepted in two cases. FSS opens a path that Stash reports only if a file of the same size exists at that path on the machine where `fss` runs; network addresses such as `\\server\share` are never opened, and on Windows only paths with a drive letter are. If it can open the file, only the checksum decides.
 
 If Stash runs elsewhere, for example in a container with other paths, FSS accepts the file by `SIZE` only when exactly one file in all the torrents has that size, and one of these holds:
 
@@ -202,7 +206,7 @@ Otherwise the scene is `UNVERIFIED`, and nothing is written.
 
 `--torrents` cannot be combined with `--json`, `--dir`, `--db`, `--from-studio`, `--from-performer`, `--from-creator`, `--creators-dir` or `--include-deleted`. `--resolution-tags` has no effect. `--fields`, `--top`, `--studio`, `--performer`, `--filter` and `--include-stashbox` work as usual; with `--include-stashbox`, a scene that has StashDB data also gets only its empty fields filled.
 
-An `--apply` run records every scene it changes in the changelog, with or without StashDB data, so [`fss stash revert`](#reverting-an-import) can undo it. A cover is the exception: revert does not remove it.
+An `--apply` run records every scene it changes in the changelog, with or without StashDB data, so [`fss stash revert`](#reverting-an-import) can undo it. A cover is the exception: revert does not remove it, and a scene that got nothing but a cover is not recorded. The output and the changelog show a cover link without its query, which may hold a token.
 
 ## Scene sources and filters
 
@@ -368,7 +372,7 @@ Re-running the import after fixing the underlying issue (e.g. transient Stash hi
 
 By default, scenes with existing StashDB metadata are skipped entirely. Pass `--include-stashbox` to also process them.
 
-An import with `--torrents` records every scene it changes in the same changelog, also those without StashDB data, and with the full previous details (`from_full`).
+An import with `--torrents` records every scene it changes (not one that gets only a cover) in the same changelog, also those without StashDB data, and with the full previous details (`from_full`).
 
 When `--include-stashbox` modifies a scene that has StashDB data:
 
@@ -430,7 +434,7 @@ fss stash revert 42 --fields tags,urls --apply
 |------|------|---------|-------------|
 | `--dir` | string | config `out_dir` | Directory containing `fss-stashbox-changelog.json` |
 | `--apply` | bool | `false` | Actually write changes (default is dry-run) |
-| `--all` | bool | `false` | Revert every changelog entry for each scene; default reverts only the most recent |
+| `--all` | bool | `false` | Revert every changelog entry for each scene; default reverts only the most recent, passing over one that changed only the cover |
 | `--force` | bool | `false` | Revert even if the scene's files no longer include the filename recorded in the changelog |
 | `--fields` | []string | _(all revertable)_ | Restrict to these fields: `title`, `details`, `date`, `urls`, `tags`, `performers`, `studio`, `organized` |
 
@@ -448,7 +452,7 @@ fss stash revert 42 --fields tags,urls --apply
 | `details` | `--torrents` only | An import with `--torrents` records the full previous details, and they are restored. Any other import records only a shortened preview, so the original can't be restored. Skipped with a warning. |
 | `cover` | ✗ | The original cover URL was never recorded. Skipped with a warning. A cover added by a `--torrents` import stays on the scene. |
 
-A list or field that the revert empties (the last URL, tag or performer; a title or date that was empty before) is genuinely emptied. If a recorded tag or performer was deleted in Stash since the import, there is nothing to remove. With `--all`, if re-reading the scene after one entry fails, the remaining older entries for that scene are not applied against stale state and the run exits non-zero. A revert never adds anything — only sets/restores values and removes additions.
+A list or field that the revert empties (the last URL, tag or performer; a title or date that was empty or only spaces before) is genuinely emptied. If a recorded tag or performer was deleted in Stash since the import, there is nothing to remove. With `--all`, if re-reading the scene after one entry fails, the remaining older entries for that scene are not applied against stale state and the run exits non-zero. A revert never adds anything — only sets/restores values and removes additions.
 
 **Same scene check.** Entries are keyed by Stash scene ID, which a rebuilt database or a second Stash instance can reuse for a different video. Before writing, revert compares the filename recorded in the entry with the basenames of all the scene's files; on a mismatch that entry is skipped with a message, counted as failed (so the run exits non-zero), and nothing is written. `--force` reverts it anyway. Entries with no recorded filename cannot be checked and proceed.
 

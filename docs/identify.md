@@ -150,7 +150,7 @@ When a rule is not sure about a field, the field stays empty.
 | Date | A full date in the title: `2024-03-02`, `2024.03.02`, `24.03.02` or `March 2, 2024` |
 | Tags | The torrent's tags, with dots and underscores turned into spaces, minus those listed below |
 | Description | The text under a heading such as "Description", or else the longest passage of prose with at least 12 words |
-| Cover | The cover link, if it is an `http` or `https` address that is not on the tracker's own site and has no passkey or user in it |
+| Cover | The cover link, if it is an `http` or `https` address that is not on the tracker's own site and has no passkey, user or infohash in it |
 
 Some results of these rules:
 
@@ -190,9 +190,19 @@ FSS then decides about performers as `fss stash import --torrents` and `fss cove
 
 - A performer the server has is recognised, also when the surname is a category word.
 - An alias is written as the server's main name.
+- A name whose words are only joined differently is the same performer: `Mary Jane Doe` finds `MaryJane Doe`. If the server has both spellings, the exact one is used.
 - A name or alias that two performers share is listed as `ambiguous performers, not written`.
+- A performer with a disambiguation is only listed as possible, because the name alone does not say which person is meant.
 - A performer with "Ignore Auto Tag" set in Stash is only listed as possible. Cove has no such setting.
+- A tag that is a name or an alias of a listed performer is not written, also when the performer is only possible or ambiguous.
 - A name the server does not have is treated as without the flag.
+
+Names and aliases can be ordinary phrases. So a performer that only the server knows is certain in these cases, and otherwise only possible:
+
+- **A name of two or more words** is one of the torrent's tags, or stands in the title. It does not count when it is the whole title, or the part after the performers ("Hester Prynne - Scarlet Thread"), when it follows "the" or "a", or when the words are a category ("Red Hair Adventure").
+- **A name of one word** stands where the performers are listed, before the title: "Angel - Some Long Title" or "Hester Prynne, Angel - Some Long Title". As a tag, or elsewhere in the title, it is only possible.
+
+An alias that is a whole part of the title counts only at the front ("Scarlet Thread - Some Long Title"), and never when its words are a category. If two parts of a title are each the main name of a performer, both are only possible.
 
 The address and the key come from the config file or the environment, as for `fss stash` and `fss cove`: `stash.url` with `stash.api_key` or `FSS_STASH_API_KEY`, and `cove.url` with `cove.api_token` or `FSS_COVE_API_TOKEN`. `fss identify` has no flags for them. The key is never printed.
 
@@ -233,7 +243,7 @@ After the title come the studio, the date and the performers. An unmatched video
 
 A torrent usually holds your personal tracker token in the tracker address, and often a link to the torrent's page. FSS drops both while reading the file. It does not store, print or write the tracker address, the page link or the infohash. Some clients name torrent files by the infohash; in messages such a name is shown as `<infohash>`.
 
-The cover link is the one address that is kept, and it goes into the `.nfo` as `<thumb>`. FSS opens it only with `--poster --apply`; a media manager that reads the `.nfo` may open it too. A cover on the tracker's own site is dropped, because its link would name the tracker. FSS knows the site from the tracker address and the page link, so it cannot tell when a tracker keeps its covers under another domain.
+The cover link is the one address that is kept, and it goes into the `.nfo` as `<thumb>`. FSS opens it only with `--poster --apply`; a media manager that reads the `.nfo` may open it too. A cover on the tracker's own site is dropped, because its link would name the tracker. FSS knows the site from the tracker address and the page link, so it cannot tell when a tracker keeps its covers under another domain. A cover link that contains the infohash is dropped too. In messages, a cover link is shown without its query, which may hold a token; the `.nfo` has the whole link, because it may not work without.
 
 ## NFO format
 
