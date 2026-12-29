@@ -333,6 +333,7 @@ Loads studio JSON files into the SQLite database. Directories contribute their `
 |------|------|---------|-------------|
 | `--db` | string | _(from config)_ | Target database (`--db` alone uses the default path; `--db=/path` for a custom one) |
 | `--replace` | bool | false | Make each file authoritative: delete stored scenes it does not contain |
+| `--torrents` | []string | _(none)_ | Also keep the metadata in `.torrent` files: a folder, searched recursively, or one file. Repeatable. With it, naming a studio file is optional. Cannot be combined with `--replace` |
 | `--dry-run` | bool | false | Report what would be imported without writing. Creates nothing, including the database itself |
 
 The database schema is a superset of the JSON layout, so nothing is lost. By default the file is *merged* into the database: scenes present in both take the file's values, price history is carried forward (a stored lowest price with no history behind it is kept), fields the file omits keep their stored values, and scenes only in the database are left alone.
@@ -342,7 +343,26 @@ The database schema is a superset of the JSON layout, so nothing is lost. By def
 ```bash
 fss import --db ./out/                      # every studio file in ./out
 fss import --db=/custom/path.db studio.json # one file into a custom database
+fss import --db --torrents ./torrents       # the metadata of .torrent files
 ```
+
+#### Keeping the metadata of torrents
+
+`--torrents` stores what FSS reads from `.torrent` files, so that you can delete them afterwards:
+
+```console
+$ fss import --db --torrents ./torrents
+Loading torrents... from ./torrents
+Torrents: imported 8 video file(s): 8 new, 0 changed, 0 already stored
+The database holds torrent data of 8 video file(s): 5 described, 3 with too little text or several descriptions
+```
+
+- `fss identify --db` then uses it for the videos it belongs to. See [identify.md](identify.md#torrent-data-in-the-database).
+- `fss stash import` and `fss cove import` use it with `--db --db-torrents`. See [stash.md](stash.md#torrent-data-in-the-database).
+
+Importing the same torrents again changes nothing, and new ones are added to what is stored. If a different torrent with one video describes the same file, FSS cannot tell which one is right: that video is no longer described, and the output names it. Importing one of the two again does not decide it. To start over, run `fss forget https://torrents.invalid --apply` and import only the torrents you want. That address is a placeholder for all stored torrent data; it does not exist and is never contacted.
+
+Before you delete the `.torrent` files, note what is lost with them. A video that you renamed can be recognised by its contents only from the `.torrent` file. From the database it needs its original name, or a size no other stored file has together with a length or a file name that agrees. The tracker addresses, page links, comments and infohashes are not stored either, so the database cannot give you the torrents back. What is stored, and where, is described in [storage.md](storage.md#data-from-torrents).
 
 ### `fss export [studio-url ...]`
 
@@ -427,6 +447,8 @@ These commands read previously-scraped scenes. They share one set of flags for c
 **Precedence:** `--json` → `--db` → `--dir` → the config's `out_dir`. Passing `--db` together with `--json` or `--dir` is an error rather than a silent winner. Each run prints the source it resolved to.
 
 **JSON remains the default source**, even if you have `db:` set in your config. That setting says where `fss scrape` *writes*; it does not change where these commands *read*. Reading the database is always an explicit `--db`, so setting `db:` never changes what an existing workflow reads.
+
+A database can also hold metadata from torrents, stored by [`fss import --torrents`](#keeping-the-metadata-of-torrents). It counts as no studio, and the filters in this table do not affect it. `fss identify --db` uses it by itself; the two server imports do so only with `--db-torrents`.
 
 With `--torrents`, `fss identify`, `fss stash import` and `fss cove import` read `.torrent` files instead of stored scenes, and the `out_dir` default does not apply. Add `--json`, `--dir` or `--db` to use both: the stored scenes are preferred, and the torrents complete them. The other flags in this table then work as usual; without one of the three they are an error. See [identify.md](identify.md#together-with-scraped-scenes) and [stash.md](stash.md#together-with-scraped-scenes).
 

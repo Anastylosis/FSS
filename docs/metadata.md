@@ -123,6 +123,10 @@ A round trip is lossless except for sub-second timestamp precision, which SQLite
 has never stored. `import` merges by default and takes `--replace` to make the
 file authoritative; see [usage.md](usage.md).
 
+Metadata that `fss import --torrents` stored is not exported. Its scenes have no
+`url`, and what is uncertain about them is kept beside them; see
+[storage.md](storage.md#data-from-torrents).
+
 Studio rows (`name`, `added_at`) are not in the JSON, so `import` derives them:
 site ID and name from the scenes, `added_at` from the earliest `firstSeenAt`.
 

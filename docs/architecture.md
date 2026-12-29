@@ -474,7 +474,7 @@ it filters, sorts and pages stored scenes from either store.
 
 ## Torrent Metadata
 
-**Files:** `internal/torrent/`, `internal/torrentmeta/`, `internal/names/`, `internal/torrentscene/`, `cmd/torrents.go`, `cmd/identify_torrents.go`, `cmd/stash_import_torrents.go`, `cmd/known_performers.go`
+**Files:** `internal/torrent/`, `internal/torrentmeta/`, `internal/names/`, `internal/torrentscene/`, `cmd/torrents.go`, `cmd/identify_torrents.go`, `cmd/stash_import_torrents.go`, `cmd/known_performers.go`, `cmd/saved_torrents.go`, `internal/store/torrents.go`
 
 `--torrents` describes videos from `.torrent` files, for `fss identify` and for both
 server imports. For what it does, see [identify.md](identify.md#torrents) and
@@ -504,6 +504,25 @@ description or an earlier date.
 written, for the imports and for `fss identify --performers-from` alike, so both give
 a video the same performers.
 
+`fss import --torrents` keeps one `torrentscene.Record` per video in the database (see
+[storage.md](storage.md#data-from-torrents)). `Records` makes them without the names a
+server knows, which can change later, and `Record.Update` merges two imports so that the
+result is that of one import with all the torrents. `Resolver.WithSaved` asks the records
+when no `.torrent` file has the video. They hold no piece hashes, so a renamed video
+needs the same evidence as one that cannot be opened. `internal/store` knows
+nothing about torrents beyond two tables: `cmd/saved_torrents.go` converts between them
+and records.
+
+`store.TorrentKey` is a key without a `studios` row, and `ListStudios`, `SceneCounts` and
+`LiveSceneRefs` leave it out. New code that lists studios or scenes in SQL must do the
+same; otherwise the key could be scraped, exported or counted as a shop.
+
+A plain `fss identify --db` goes by the stored scenes, as it did before torrent data
+existed. `Resolver.Complete` therefore keeps the match by file name whatever a torrent
+says, and lets the torrent fill gaps only if `Join` would have chosen the same scenes. A
+server import needs `--db-torrents`, because a plain `--db` import replaces fields, and
+torrent data may only fill them.
+
 Torrents are untrusted input, and they hold the user's tracker token. Three rules
 follow:
 
@@ -515,9 +534,10 @@ follow:
   the bytes that are left. A bad torrent is reported and the run goes on.
 - A file name from a torrent is only compared, never used to build a path.
 
-`TestIdentifyTorrentsLeakNothing` and `TestImportTorrentsLeakNothing` put markers in the
-private parts of a torrent and check every kind of output, and every request to a
-server, for them. The parser and the text rules have fuzz targets
+`TestIdentifyTorrentsLeakNothing`, `TestImportTorrentsLeakNothing` and
+`TestStoredTorrentsLeakNothing` put markers in the
+private parts of a torrent and check every kind of output, every request to a
+server and the raw database files for them. The parser and the text rules have fuzz targets
 that run in CI.
 
 ## Operator-Supplied URLs

@@ -438,12 +438,12 @@ carries the same facts); warnings still go to stderr. It never prompts. Without
 Failures: an unreachable Stash is `error.code: "stash_unreachable"`; a bad
 `--fields` value or a `--performer`/`--studio` Stash does not have is
 `invalid_args`. So is `--torrents` with a path that does not exist, or with a `--from-*`
-flag but no `--json`, `--dir` or `--db`, and `--torrent-new-tags` without `--torrents`; a run in which
+flag but no `--json`, `--dir` or `--db`, `--torrent-new-tags` without `--torrents` or `--db-torrents`, and `--db-torrents` without `--db` or with a database that holds no torrent data; a run in which
 no usable torrent with a video was found is `error`. When `--apply` finishes with failed or `partial` scenes (error
 code `error`) the exit code is 1, and 3 when it is interrupted (error code `interrupted`); `ok` is `false`,
 and `result` is still filled in; each scene keeps its own `status`.
 
-With `--torrents` ([stash.md](stash.md#importing-from-torrents)) the shape is the same,
+With `--torrents` or `--db-torrents` ([stash.md](stash.md#importing-from-torrents)) the shape is the same,
 with these differences. The example is part of a dry run:
 
 ```json
@@ -540,7 +540,7 @@ With `--torrents` and stored scenes (`--json`, `--dir` or `--db`,
   as strings.
 - `stats` adds `coverKept`: matched videos whose cover was left alone because
   Cove already had one and `--cover-replace` was not given.
-- The fields for `--torrents` are the same.
+- The fields for `--torrents` and `--db-torrents` are the same.
 - `changelogPath` names `fss-cove-changelog.json`, which records every applied
   video, unless only its cover changed.
 - An unreachable Cove is `error.code: "cove_unreachable"`. A missing or
@@ -656,6 +656,9 @@ these differences. The example is one matched and one unmatched file of a dry ru
   `title`, `details`, `date`, `urls`, `tags`, `performers`, `studio` and `cover`. When
   only a stored scene describes the video, `method` is absent, and `confidence` is
   `exact` or `substring`, as without `--torrents`.
+- With `--db` alone and torrent data in the database, `source` is the database. A file
+  that a torrent has carries the fields above, except that a stored scene the torrent adds
+  nothing to is reported as without torrents, with `confidence` and `sources` only.
 - `result.torrentProblems` lists the torrent files and folders that could not be
   read, each with `path` and `error`. It is absent when there are none. A name that
   looks like an infohash is shown as `<infohash>`.
@@ -678,7 +681,7 @@ directory, and a failed write of `fss-report.txt` are `error`. None of them is
 `found`, and no report file. Interrupted while the torrents or the performers are
 loading, both are 0.
 
-`--performers-from` without `--torrents`, or with another value than `stash` or `cove`,
+`--performers-from` without `--torrents` or a `--db` that holds torrent data, or with another value than `stash` or `cove`,
 is `invalid_args`. A server that does not answer is `stash_unreachable` or
 `cove_unreachable`; so is a Stash that refuses the API key, while a missing or rejected
 Cove token is `config`. A failure while the performers are read is `error`. All of them have `result: null`, and no `.nfo` is

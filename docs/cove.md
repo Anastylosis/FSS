@@ -53,7 +53,8 @@ The scene-source flags (`--dir`, `--json`, `--db`, `--from-studio`, `--include-d
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
 | `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. With `--json`, `--dir` or `--db`, the scenes there are preferred and the torrents complete them. Only empty fields are filled (see [Importing from torrents](#importing-from-torrents)) |
-| `--torrent-new-tags` | bool | `false` | With `--torrents`, create the torrent tags Cove does not have. By default they are left out |
+| `--db-torrents` | bool | `false` | With `--db`, use the torrent data that `fss import --torrents` stored there, as `--torrents` would (see [stash.md](stash.md#torrent-data-in-the-database)) |
+| `--torrent-new-tags` | bool | `false` | With `--torrents` or `--db-torrents`, create the torrent tags Cove does not have. By default they are left out |
 | `--tag` | string | `fss_import` | Import marker tag applied to every matched video |
 | `--resolution-tags` | bool | from config | Add resolution tags (`4K Available`, `Full HD Available`, `HD Available`) |
 | `--organized` | bool | `false` | Set the organized flag on imported videos |
@@ -90,6 +91,7 @@ Undoes an import from the changelog. Dry-run by default.
 fss cove import --torrents /path/to/torrents           # dry run
 fss cove import --torrents /path/to/torrents --apply
 fss cove import --torrents /path/to/torrents --json studio.json   # prefer scraped scenes
+fss cove import --db --db-torrents                     # torrents kept with fss import --torrents
 ```
 
 It works as for Stash, so read [stash.md](stash.md#importing-from-torrents) for the rules. In short:
@@ -104,7 +106,7 @@ What differs:
 
 - **Clips are skipped.** A video that Cove cut from another one has the file of the whole video, so the torrent would describe the wrong thing.
 - **Performers.** Cove has no "Ignore Auto Tag" setting, so only a performer with a disambiguation is always left for you to check.
-- **Covers.** `--cover` adds one only where Cove has none, and `--cover-replace` cannot be used with `--torrents`.
+- **Covers.** `--cover` adds one only where Cove has none, and `--cover-replace` cannot be used with `--torrents` or `--db-torrents`.
 - **Linked videos.** The flag for videos with a remote ID is `--include-remote`. They also get only their empty fields filled.
 
 `fss cove revert` undoes the import, except for the cover: it does not remove one.

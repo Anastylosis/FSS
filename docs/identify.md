@@ -55,7 +55,7 @@ fss identify /path/to/videos --torrents /path/to/torrents --json studio.json
 | `--creators-dir` | string | _(from config)_ | Directory of creator YAML files |
 | `--include-deleted` | bool | `false` | Also match scenes a `--refresh` marked as removed from the site (skipped by default) |
 | `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. With `--json`, `--dir` or `--db`, the scenes there are preferred and the torrents complete them (see [Torrents](#torrents)) |
-| `--performers-from` | string | _(none)_ | With `--torrents`, also recognise the performers and aliases of a server: `stash` or `cove`. The server is only read (see [Performers from Stash or Cove](#performers-from-stash-or-cove)) |
+| `--performers-from` | string | _(none)_ | With torrent data, also recognise the performers and aliases of a server: `stash` or `cove`. The server is only read (see [Performers from Stash or Cove](#performers-from-stash-or-cove)) |
 | `--apply` | bool | `false` | Actually write `.nfo` files (default is dry-run) |
 | `--force` | bool | `false` | Overwrite existing `.nfo` files |
 | `--no-report` | bool | `false` | Do not write `fss-report.txt` |
@@ -290,15 +290,38 @@ Under each video the output says where the fields came from:
 
 With `--performers-from`, the rules above for names on the server apply to the performers of scraped scenes too.
 
+### Torrent data in the database
+
+`fss import --torrents` keeps the metadata of torrents in the database (see [usage.md](usage.md#keeping-the-metadata-of-torrents)), so the `.torrent` files are no longer needed. `fss identify --db` then uses it without another flag:
+
+```bash
+fss import --db --torrents /path/to/torrents
+fss identify /path/to/videos --db
+```
+
+The scraped scenes in the database still decide:
+
+- **A video whose file name fits a scraped scene gets that scene**, as without torrent data. The torrent only fills the fields the scene leaves empty, and only if the two agree under the rules [above](#together-with-scraped-scenes).
+- **A video that no scraped scene fits by its name** is treated as with `--torrents` and scraped scenes together. It can be described by the torrent alone. If a torrent knows the video but cannot describe it, the video is listed as skipped or ambiguous.
+
+If the database has no torrent data, nothing changes. If it has, the output has the line `Loaded the torrent data of … video file(s)`. The `--from-*` filters choose among the scraped scenes only.
+
+The differences from using the `.torrent` files themselves:
+
+- There are no checksums to compare, so no `PIECE` match. A renamed video is accepted by `SIZE`: no other stored file may have that size, and the length must agree, or the file name must have a performer and most of the title. The length needs `ffprobe`.
+- Titles were read when the torrents were imported. `--performers-from` still replaces an alias by the performer's name, but it does not find more names in the titles.
+
+With `--torrents` and `--db` together, the files are asked first, and the stored torrent data covers the videos they do not have.
+
 ### Other flags
 
-`--apply`, `--force`, `--no-report`, `--poster`, `--poster-allow-private` and `--format json` work as usual. `--performers-from` needs `--torrents`; alone it is an error.
+`--apply`, `--force`, `--no-report`, `--poster`, `--poster-allow-private` and `--format json` work as usual. `--performers-from` needs `--torrents`, or a `--db` that holds torrent data; otherwise it is an error.
 
 **Be careful with `--force`.** It replaces every existing `.nfo` of a matched video, also a fuller one made from scraped scenes. A video from a pack may then keep only a title and a performer. Name the source of those scenes as well to keep their data.
 
 ### Privacy
 
-A torrent usually holds your personal tracker token in the tracker address, and often a link to the torrent's page. FSS drops both while reading the file. It does not store, print or write the tracker address, the page link or the infohash. Some clients name torrent files by the infohash; in messages such a name is shown as `<infohash>`.
+A torrent usually holds your personal tracker token in the tracker address, and often a link to the torrent's page. FSS drops both while reading the file. It does not store, print or write the tracker address, the page link or the infohash, in the database either. Some clients name torrent files by the infohash; in messages such a name is shown as `<infohash>`.
 
 The cover link is the one address that is kept, and it goes into the `.nfo` as `<thumb>`. FSS opens it only with `--poster --apply`; a media manager that reads the `.nfo` may open it too. A cover on the tracker's own site is dropped, because its link would name the tracker. FSS knows the site from the tracker address and the page link, so it cannot tell when a tracker keeps its covers under another domain. A cover link that contains the infohash is dropped too. In messages, a cover link is shown without its query, which may hold a token; the `.nfo` has the whole link, because it may not work without.
 

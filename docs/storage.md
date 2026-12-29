@@ -302,6 +302,46 @@ clear keeps its mark: the scrape that stored it may be the cut-off one, and
 without the mark its next run would stop early at the stored scenes. It is
 reported as not removed, and the command exits 1.
 
+### Data from torrents
+
+`fss import --torrents` keeps what `.torrent` files say about videos (see
+[usage.md](usage.md#keeping-the-metadata-of-torrents)). Only SQLite can hold it.
+
+A video that a torrent describes is an ordinary row in `scenes`, under the reserved
+studio URL `https://torrents.invalid`, with the site ID `torrent` and an empty `url`.
+Its ID is a hash of the file's name and size. What a scene has no field for is in the table `torrent_files`,
+which is created on first use, like `run_acks`:
+
+| Column | Holds |
+|---|---|
+| `scene_id` | the ID of the scene |
+| `name`, `size` | the file, as the torrent names it |
+| `status` | `matched`, or `pack` (the file name says too little) or `ambiguous` (several torrents disagree). Only `matched` files have a scene |
+| `details` | JSON: whether only a pack has the file, whether its size is shared, how exact the length is, names that are only possible, whether the studio is just a site tag, and a short hash for each torrent |
+
+So nothing uncertain becomes certain by being stored. The hash only tells two torrents
+apart. It is made from the names, sizes and title, and is not the infohash. The
+database holds no tracker address, page link, comment, infohash or name of a
+`.torrent` file.
+
+No schema version is added (the schema stays 13), so an fss that does not know the
+table still opens the database.
+
+The reserved URL is not a studio, and has no row in `studios`:
+
+| Command | What it does with torrent data |
+|---|---|
+| `list-studios`, `scenes`, `compare`, `creators suggest`, `scrape --stale` | Leave it out |
+| `scrape` | Has no scraper for the URL, so nothing is fetched. A scrape of a studio, or `import --replace` of its file, does not touch the torrent data |
+| `export` | Leaves it out, and refuses the URL when it is named: a studio file cannot hold the table's part. Copy the database to move it |
+| `import <file>` | Refuses a studio file with this URL |
+| `doctor` | Leaves it out of the comparison with the JSON files and of the search for duplicates. `--prune` keeps the names it uses |
+| `forget https://torrents.invalid`, `forget --all` | Remove it, from both tables |
+| `forget --restore` | Brings back both parts, if no torrent data is stored by then |
+
+If an fss older than this table forgets the URL, it removes only the scenes. The rows
+left in `torrent_files` are then ignored, and importing the torrents again repairs them.
+
 ### Migration 11 adds `price_history.currency`
 
 Adds a `currency TEXT NOT NULL DEFAULT ''` column; no rows are rewritten.
@@ -528,6 +568,9 @@ fss import --db --replace ./data/        # JSON files → database (authoritativ
 fss export --db --out-dir ./data -o json # database → JSON files
 ```
 
+[Data from torrents](#data-from-torrents) is the exception: it exists only in the
+database and is not exported.
+
 `import` keys on each file's own `studioUrl`, never the filename — `Slugify` is
 lossy and its hash suffix is not reversible. Files are processed oldest-first by
 modification time so a re-scrape wins over the original it sits beside, and two
@@ -584,7 +627,7 @@ What a forget deletes, per store:
 
 | Store | Removed | Kept |
 |---|---|---|
-| SQLite | `scenes`, `scene_performers`, `scene_tags`, `scene_categories`, `scene_external_ids`, `price_history` and `scrape_runs` rows for the studio, its `run_acks` and `scrapes_in_flight` rows if those tables exist, and its `studios` row, in one transaction; then names no studio uses any more (`PruneVocabulary`) | the database file, other studios, shared names |
+| SQLite | `scenes`, `scene_performers`, `scene_tags`, `scene_categories`, `scene_external_ids`, `price_history` and `scrape_runs` rows for the studio, its `run_acks` and `scrapes_in_flight` rows if those tables exist, `torrent_files` for [torrent data](#data-from-torrents), and its `studios` row, in one transaction; then names no studio uses any more (`PruneVocabulary`) | the database file, other studios, shared names |
 | Flat | every `*.json` whose `studioUrl` is the studio (all spellings), its `fss-runs.jsonl` lines, its `fss-run-acks.jsonl` line and its `fss-in-flight.jsonl` line (a missing file is not created) | CSVs (unless `--files`), files that name no studio |
 
 No foreign key reaches the `studios` row, and `price_history` and `scrape_runs`

@@ -60,7 +60,8 @@ Pass `--format json` for a machine-readable result on stdout (matched scenes, pe
 | `--from-creator` | []string | _(none)_ | Only use scenes from this creator's storefronts, as defined in `creators.d`. Repeatable |
 | `--creators-dir` | string | _(from config)_ | Directory of creator YAML files |
 | `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. With `--json`, `--dir` or `--db`, the scenes there are preferred and the torrents complete them. Only empty fields are filled (see [Importing from torrents](#importing-from-torrents)) |
-| `--torrent-new-tags` | bool | `false` | With `--torrents`, create the torrent tags Stash does not have. By default they are left out |
+| `--db-torrents` | bool | `false` | With `--db`, use the torrent data that `fss import --torrents` stored there, as `--torrents` would (see [Torrent data in the database](#torrent-data-in-the-database)) |
+| `--torrent-new-tags` | bool | `false` | With `--torrents` or `--db-torrents`, create the torrent tags Stash does not have. By default they are left out |
 | `--tag` | string | `fss_import` | Import marker tag applied to every matched scene |
 | `--resolution-tags` | bool | from config | Add resolution tags (`4K Available`, `Full HD Available`, `HD Available`) |
 | `--organized` | bool | `false` | Set the organized flag on imported scenes |
@@ -222,6 +223,22 @@ On a server these rules are added:
 - A scene the torrents leave `UNVERIFIED` gets the scraped data alone if a scraped scene fits its file name.
 
 Only a source you name with `--json`, `--dir` or `--db` is read, never the configured `out_dir` or database. With `--dir`, the changelog is written to that directory, so pass the same `--dir` to `fss stash revert`.
+
+### Torrent data in the database
+
+`fss import --torrents` keeps the metadata of torrents in the database, so the `.torrent` files are no longer needed (see [usage.md](usage.md#keeping-the-metadata-of-torrents)). `--db-torrents` uses it:
+
+```bash
+fss import --db --torrents /path/to/torrents
+fss stash import --db --db-torrents            # dry run
+fss stash import --db --db-torrents --apply
+```
+
+The run then follows the rules of this section: scraped scenes in the database are preferred, only empty fields are filled, and every change is recorded in the changelog. A database without torrent data is an error.
+
+**An import with `--db` alone ignores the stored torrent data.** Such an import replaces titles and earlier dates, while torrent data may only fill gaps, so FSS uses it only when you ask.
+
+The data has no checksums, so a renamed file is never matched by `PIECE`, only by `SIZE` with the evidence above. With `--torrents` as well, the files are asked first.
 
 ### Other flags
 

@@ -97,6 +97,9 @@ scenes; no tracker is contacted. Show the user any `possiblePerformers` and
 `fss stash import` and `fss cove import` take `--torrents <dir>` too, and then
 only fill fields that are empty on the server. Add `--json`, `--dir` or `--db` to
 any of the three to prefer stored scenes and let the torrents complete them.
+`fss import --db --torrents <dir>` keeps that metadata in the database, so the files
+are no longer needed (`--dry-run` shows the counts). `fss identify --db` then uses it by
+itself, the two server imports only with `--db --db-torrents`.
 
 **Check the setup.** `fss doctor --format json` checks the config, database,
 output directory, Stash connection and network. Each check has a `status` of
