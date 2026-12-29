@@ -99,7 +99,7 @@ func loadTorrentImport(ctx context.Context, c *config.Config, target pushTarget,
 		set      *torrent.Set
 		problems []torrentProblemJSON
 		stored   *torrentscene.Stored
-		saved    *torrentscene.Saved
+		saved    []*torrent.Torrent
 		err      error
 	)
 	if len(in.torrents.paths) > 0 {
@@ -110,7 +110,7 @@ func loadTorrentImport(ctx context.Context, c *config.Config, target pushTarget,
 	if in.torrents.fromDB {
 		var src sceneSource
 		stored, src, saved, err = loadStoredAndSaved(c, in.src, w)
-		if err == nil && saved == nil {
+		if err == nil && len(saved) == 0 {
 			err = withCode(codeInvalidArgs, fmt.Errorf("%s holds no torrent data: store some with fss import --torrents first", src.desc))
 		}
 	} else {
@@ -135,7 +135,7 @@ func loadTorrentImport(ctx context.Context, c *config.Config, target pushTarget,
 		}
 		t.studios = newKnownStudios(list)
 	}
-	t.resolver = torrentscene.New(set, t.people.matcher).WithSaved(saved)
+	t.resolver = torrentscene.NewWithStored(set, saved, t.people.matcher)
 	return t, nil
 }
 

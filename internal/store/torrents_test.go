@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,15 +14,8 @@ import (
 	"github.com/Anastylosis/FSS/models"
 )
 
-func torrentRow(name string, size int64, title string) (TorrentFile, models.Scene) {
-	f := TorrentFile{Name: name, Size: size, Status: "matched", TorrentDetails: TorrentDetails{
-		SiteStudio: true, Possible: []string{"Pearl"}, Sources: []string{"0011223344556677"},
-	}}
-	at := time.Date(2025, 5, 6, 7, 8, 9, 0, time.UTC)
-	return f, models.Scene{
-		ID: f.SceneID(), SiteID: TorrentSiteID, StudioURL: TorrentKey.String(), Title: title,
-		Performers: []string{"Hester Prynne"}, Tags: []string{"Letters"}, ScrapedAt: at,
-	}
+func torrentRow(id, text string) Torrent {
+	return Torrent{ID: id, Data: json.RawMessage(`{"files":[{"name":"` + text + `","size":7}]}`)}
 }
 
 func openTorrentDB(t *testing.T, path string) *SQLite {
@@ -36,18 +30,16 @@ func openTorrentDB(t *testing.T, path string) *SQLite {
 
 func TestTorrentsRoundTrip(t *testing.T) {
 	db := openTorrentDB(t, filepath.Join(t.TempDir(), "a.db"))
-	files, scenes, err := db.Torrents()
-	if err != nil || files != nil || scenes != nil {
-		t.Fatalf("an unused database gives %v, %v, %v", files, scenes, err)
+	list, err := db.Torrents()
+	if err != nil || list != nil {
+		t.Fatalf("an unused database gives %v, %v", list, err)
 	}
-	if ok, err := tableExists(db.db, torrentFilesName); ok || err != nil {
+	if ok, err := tableExists(db.db, torrentsName); ok || err != nil {
 		t.Fatalf("a read made the table: %v, %v", ok, err)
 	}
 
-	a, sa := torrentRow("a.mp4", 5, "One")
-	b, sb := torrentRow("b.mp4", 6, "Two")
-	bare := TorrentFile{Name: "c.mp4", Size: 7, Status: "pack"}
-	if err := db.SaveTorrents([]TorrentFile{a, b, bare}, []models.Scene{sa, sb}); err != nil {
+	a, b := torrentRow("a", "One"), torrentRow("b", "Two")
+	if err := db.SaveTorrents([]Torrent{b, a}); err != nil {
 		t.Fatal(err)
 	}
 	changed := func() (n int) {
@@ -59,38 +51,39 @@ func TestTorrentsRoundTrip(t *testing.T) {
 	// On one connection, so that total_changes covers both saves.
 	db.db.SetMaxOpenConns(1)
 	before := changed()
-	if err := db.SaveTorrents([]TorrentFile{a, b, bare}, []models.Scene{sa, sb}); err != nil {
+	indented := Torrent{ID: "a", Data: json.RawMessage(strings.ReplaceAll(string(a.Data), ":", ": "))}
+	if err := db.SaveTorrents([]Torrent{indented, b}); err != nil {
 		t.Fatal(err)
 	}
-	if n := changed() - before; n > 2 { // at most scraped_at of each scene
+	if n := changed() - before; n != 0 {
 		t.Errorf("saving the same again changed %d rows", n)
 	}
-	files, scenes, err = db.Torrents()
-	if err != nil || len(files) != 3 || len(scenes) != 2 {
-		t.Fatalf("got %v, %v, %v", files, scenes, err)
-	}
-	if i := slices.IndexFunc(files, func(f TorrentFile) bool { return f.Name == "a.mp4" }); i < 0 || !reflect.DeepEqual(files[i], a) {
-		t.Errorf("files = %+v", files)
+	if list, err = db.Torrents(); err != nil || !reflect.DeepEqual(list, []Torrent{a, b}) {
+		t.Fatalf("got %s, %v", list, err)
 	}
 
-	if err := db.SaveTorrents([]TorrentFile{b}, []models.Scene{sb}); err != nil {
+	b2 := torrentRow("b", "Three")
+	if err := db.SaveTorrents([]Torrent{b2}); err != nil {
 		t.Fatal(err)
 	}
-	if files, scenes, _ = db.Torrents(); len(files) != 1 || len(scenes) != 1 {
-		t.Errorf("what is not passed stays: %v, %v", files, scenes)
+	if list, _ = db.Torrents(); !reflect.DeepEqual(list, []Torrent{b2}) {
+		t.Errorf("what is not passed stays: %s", list)
 	}
 }
 
 func TestTorrentsAreNoStudio(t *testing.T) {
 	db := openTorrentDB(t, filepath.Join(t.TempDir(), "a.db"))
-	f, sc := torrentRow("a.mp4", 5, "One")
-	if err := db.SaveTorrents([]TorrentFile{f}, []models.Scene{sc}); err != nil {
+	if err := db.SaveTorrents([]Torrent{torrentRow("a", "One")}); err != nil {
+		t.Fatal(err)
+	}
+	// An older fss that restores a trash can write rows under the key.
+	sc := models.Scene{ID: "1", SiteID: "torrent", StudioURL: TorrentKey.String(), Title: "One", Performers: []string{"Hester Prynne"}, Tags: []string{"Letters"}, ScrapedAt: time.Now()}
+	if err := db.Save(TorrentKey, []models.Scene{sc}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.UpsertStudio(TorrentKey, models.Studio{URL: TorrentKey.String(), AddedAt: time.Now()}); !errors.Is(err, ErrTorrentKey) {
 		t.Errorf("UpsertStudio: %v", err)
 	}
-	// An older fss can write the row all the same.
 	if _, err := db.db.Exec(`INSERT INTO studios (url, site_id, name, added_at) VALUES (?, 'torrent', 'x', '2025-01-01T00:00:00Z')`, TorrentKey.url); err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +106,7 @@ func TestTorrentsAreNoStudio(t *testing.T) {
 
 func TestForgetTorrents(t *testing.T) {
 	db := openTorrentDB(t, filepath.Join(t.TempDir(), "a.db"))
-	// No described video, so only the table knows about it.
-	if err := db.SaveTorrents([]TorrentFile{{Name: "MARKER.mp4", Size: 7, Status: "pack"}}, nil); err != nil {
+	if err := db.SaveTorrents([]Torrent{torrentRow("a", "One")}); err != nil {
 		t.Fatal(err)
 	}
 	keys, err := db.StoredKeys()
@@ -122,7 +114,7 @@ func TestForgetTorrents(t *testing.T) {
 		t.Fatalf("StoredKeys = %v, %v", keys, err)
 	}
 	fp, err := db.Footprint(TorrentKey)
-	if err != nil || fp.TorrentFiles != 1 || !fp.Present() {
+	if err != nil || fp.Torrents != 1 || !fp.Present() {
 		t.Fatalf("Footprint = %+v, %v", fp, err)
 	}
 	other, err := db.Footprint(KeyFor("https://shop.test"))
@@ -133,7 +125,7 @@ func TestForgetTorrents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SaveTorrents([]TorrentFile{{Name: "MARKER.mp4", Size: 7, Status: "ambiguous"}}, nil); err != nil {
+	if err := db.SaveTorrents([]Torrent{torrentRow("a", "Two")}); err != nil {
 		t.Fatal(err)
 	}
 	if two, err := db.Fingerprint(TorrentKey); err != nil || one == two {
@@ -142,6 +134,24 @@ func TestForgetTorrents(t *testing.T) {
 	present := db.Restore(TorrentKey, func(*RestoreTx) error { t.Error("restore runs over stored data"); return nil })
 	if !errors.Is(present, ErrStudioPresent) {
 		t.Errorf("Restore = %v", present)
+	}
+
+	if err := db.Forget(TorrentKey); err != nil {
+		t.Fatal(err)
+	}
+	// The row says nothing, so it is neither data to forget nor in the way.
+	if _, err := db.db.Exec(`INSERT INTO studios (url, site_id, name, added_at) VALUES (?, 'torrent', 'x', '2025-01-01T00:00:00Z')`, TorrentKey.url); err != nil {
+		t.Fatal(err)
+	}
+	if fp, err := db.Footprint(TorrentKey); err != nil || fp.Present() {
+		t.Errorf("Footprint = %+v, %v", fp, err)
+	}
+	if keys, err := db.StoredKeys(); err != nil || slices.Contains(keys, TorrentKey) {
+		t.Errorf("StoredKeys = %v, %v", keys, err)
+	}
+	ran := false
+	if err := db.Restore(TorrentKey, func(*RestoreTx) error { ran = true; return nil }); err != nil || !ran {
+		t.Errorf("Restore = %v, ran %v", err, ran)
 	}
 }
 
@@ -166,12 +176,11 @@ func TestTorrentsInOldDatabases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f, sc := torrentRow("a.mp4", 5, "One")
-		if err := db.SaveTorrents([]TorrentFile{f}, []models.Scene{sc}); err != nil {
+		if err := db.SaveTorrents([]Torrent{torrentRow("a", "One")}); err != nil {
 			t.Fatalf("schema %d: %v", from, err)
 		}
-		if files, scenes, err := db.Torrents(); err != nil || len(files) != 1 || len(scenes) != 1 {
-			t.Errorf("schema %d: %v, %v, %v", from, files, scenes, err)
+		if list, err := db.Torrents(); err != nil || len(list) != 1 {
+			t.Errorf("schema %d: %v, %v", from, list, err)
 		}
 		if after, err := db.ListStudios(); err != nil || !reflect.DeepEqual(after, studios) {
 			t.Errorf("schema %d: studios changed: %v", from, err)
@@ -186,18 +195,5 @@ func TestTorrentsInOldDatabases(t *testing.T) {
 		if missing, err := db.MissingTables(); err != nil || len(missing) != 0 {
 			t.Errorf("schema %d: missing %v, %v", from, missing, err)
 		}
-	}
-}
-
-func TestSceneIDStandsForNameAndSize(t *testing.T) {
-	composed, decomposed := TorrentFile{Name: "caf\u00e9.mp4", Size: 1}, TorrentFile{Name: "cafe\u0301.mp4", Size: 1}
-	if composed.SceneID() != decomposed.SceneID() {
-		t.Error("two spellings of one name differ")
-	}
-	if (TorrentFile{Name: "a", Size: 11}).SceneID() == (TorrentFile{Name: "a1", Size: 1}).SceneID() {
-		t.Error("name and size run together")
-	}
-	if id := composed.SceneID(); len(id) != 32 || strings.ToLower(id) != id {
-		t.Errorf("id = %q", id)
 	}
 }

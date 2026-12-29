@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/names"
@@ -50,7 +51,6 @@ const (
 	reasonSizeFiles     = "several files in one pack have this size"
 	reasonDurations     = "a torrent has this size, but another duration"
 	reasonNoEvidence    = "a torrent has this size, but nothing else confirms it"
-	reasonDisagree      = "several torrents have this file and describe it differently"
 )
 
 // Video is the video to describe. Name is its base name. DurationSec is zero
@@ -98,21 +98,21 @@ type Outcome struct {
 // Resolver matches videos to a set of torrents. It is safe for concurrent use.
 type Resolver struct {
 	set   *torrent.Set
-	saved *Saved
 	known *names.Matcher
+	kept  sync.Map // of *torrent.Torrent, by the one Keep made it from
 }
 
 // New returns a Resolver. Both arguments may be nil.
 func New(set *torrent.Set, known *names.Matcher) *Resolver {
-	return &Resolver{set: set, known: known}
+	return NewWithStored(set, nil, known)
 }
 
-// WithSaved returns a Resolver that also knows the torrents in saved, for the
-// videos that no torrent of its set has.
-func (r *Resolver) WithSaved(saved *Saved) *Resolver {
-	c := *r
-	c.saved = saved
-	return &c
+// NewWithStored returns a Resolver that also knows torrents stored by Keep. The
+// answers are those for all of them as files, except that the contents of a
+// video cannot be compared with a stored torrent.
+func NewWithStored(set *torrent.Set, stored []*torrent.Torrent, known *names.Matcher) *Resolver {
+	all := append(set.Torrents(), stored...)
+	return &Resolver{set: torrent.NewSet(all, byKeptText), known: known}
 }
 
 // Resolve describes one video. An error is ErrUnreadable or that of ctx.
@@ -122,26 +122,6 @@ func (r *Resolver) Resolve(ctx context.Context, v Video) (Outcome, error) {
 	}
 	if v.Size <= 0 {
 		return Outcome{Status: StatusNone, Reason: reasonNoSize}, nil
-	}
-	out, err := r.resolveSet(ctx, v)
-	if err != nil || r.saved == nil {
-		return out, err
-	}
-	switch out.Status {
-	case StatusNone:
-		return r.resolveSaved(v), nil
-	case StatusUnverified:
-		if s := r.resolveSaved(v); s.Method == torrent.MethodExact {
-			return s, nil
-		}
-	}
-	return out, nil
-}
-
-// resolveSet is Resolve for the torrents that were read from files.
-func (r *Resolver) resolveSet(ctx context.Context, v Video) (Outcome, error) {
-	if r.set == nil {
-		return Outcome{Status: StatusNone, Reason: reasonNone}, nil
 	}
 	hits, err := r.set.Find(ctx, torrent.Query{Name: v.Name, Size: v.Size, Open: v.Open})
 	if err != nil {
@@ -185,13 +165,22 @@ func (r *Resolver) verified(out Outcome, hits []torrent.Hit) Outcome {
 	if anyUsable && !agree {
 		return out.without(StatusAmbiguous, reasonPacksDisagree)
 	}
-	return out.with(first, usable, hits[0].Torrent.Meta == nil)
+	return out.with(first, usable, hits[0])
+}
+
+// keep is Keep, done once per torrent: a pack is asked about many files.
+func (r *Resolver) keep(t *torrent.Torrent) *torrent.Torrent {
+	if kept, ok := r.kept.Load(t); ok {
+		return kept.(*torrent.Torrent)
+	}
+	kept, _ := r.kept.LoadOrStore(t, Keep(t))
+	return kept.(*torrent.Torrent)
 }
 
 // describe reads the fields of a torrent file. The result is false when they
 // are too few to use.
 func (r *Resolver) describe(h torrent.Hit) (torrentmeta.Fields, bool) {
-	t := h.Torrent
+	t := r.keep(h.Torrent)
 	if h.Pack {
 		hints := []string{t.Name}
 		if t.Meta != nil {
@@ -243,9 +232,7 @@ func (o Outcome) without(s Status, reason string) Outcome {
 	return o
 }
 
-// with adds what a torrent says. nameOnly means that it has no metadata, only
-// the name of the file.
-func (o Outcome) with(f torrentmeta.Fields, usable, nameOnly bool) Outcome {
+func (o Outcome) with(f torrentmeta.Fields, usable bool, h torrent.Hit) Outcome {
 	o.Possible, o.Ambiguous, o.text = f.Possible, f.Ambiguous, f
 	if !usable {
 		if o.Pack {
@@ -254,7 +241,7 @@ func (o Outcome) with(f torrentmeta.Fields, usable, nameOnly bool) Outcome {
 		return o.without(StatusPack, reasonNoText)
 	}
 	o.Status = StatusMatched
-	if o.Pack || nameOnly {
+	if o.Pack || h.Torrent.Meta == nil {
 		o.Reason += reasonPackSuffix
 	}
 	o.Scene = &match.MergedScene{}

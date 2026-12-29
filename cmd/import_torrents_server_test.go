@@ -256,7 +256,17 @@ func (f *stashDB) answer(q string, vars map[string]any) (string, any) {
 			return "find" + title + "s", f.findEntities(q, kind, vars)
 		case strings.Contains(q, "find"+title+"("):
 			if e := f.byID(kind, toID(vars["id"])); e != nil {
-				return "find" + title, e.json(kind)
+				out := e.json(kind)
+				if kind == "tag" {
+					uses := 0
+					for _, row := range f.scenes {
+						if slices.Contains(row.tags, e.id) {
+							uses++
+						}
+					}
+					out["scene_count"], out["image_path"] = uses, "http://stash.test/tag/1/image?t=1&default=true"
+				}
+				return "find" + title, out
 			}
 			return "find" + title, nil
 		case strings.Contains(q, kind+"Create("):

@@ -4,10 +4,12 @@ const FoundNothing FoundStatus = "unmatched"
 const FoundScene FoundStatus = "matched"
 const FoundUnusable FoundStatus = "skipped"
 field Found.AmbiguousPerformers []string
+field Found.KeepName bool
 field Found.Method string
 field Found.PossiblePerformers []string
 field Found.Reason string
 field Found.Scene *match.MergedScene
+field Found.ScrapedCover bool
 field Found.Status FoundStatus
 field Options.Apply bool
 field Options.Force bool

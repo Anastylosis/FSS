@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	stash "github.com/Anastylosis/stash-go"
 	"github.com/spf13/cobra"
@@ -264,6 +265,17 @@ func (t stashTarget) DeletePerformer(ctx context.Context, id string) error {
 
 func (t stashTarget) DeleteStudio(ctx context.Context, id string) error {
 	return t.c.DeleteStudio(ctx, id)
+}
+
+func (t stashTarget) TagKept(ctx context.Context, id, name string) (string, error) {
+	tag, found, err := t.c.FindTag(ctx, id)
+	if err != nil || !found {
+		return "", err
+	}
+	if strings.Contains(tag.ImagePath, "default=true") {
+		tag.ImagePath = "" // what Stash draws for a tag without an image
+	}
+	return describeEntity(tag).keepReason(name), nil
 }
 
 func (t stashTarget) GetTag(ctx context.Context, id string) (string, []string, bool, error) {

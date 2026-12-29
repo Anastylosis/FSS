@@ -28,23 +28,11 @@ func (r *Resolver) bySize(out Outcome, v Video, hits []torrent.Hit) Outcome {
 			return out.without(StatusUnverified, reasonSizeTorrents)
 		}
 	}
-	// Counted here because Find lists files of one name only once.
-	same := 0
-	for _, f := range h.Torrent.Videos() {
-		if f.Size == v.Size {
-			same++
-		}
-	}
-	if same > 1 {
+	if len(hits) > 1 {
 		return out.without(StatusUnverified, reasonSizeFiles)
 	}
 
 	f, usable := r.describe(h)
-	return r.weigh(out, v, f, usable, h.Torrent.Meta == nil)
-}
-
-// weigh accepts a file of the same size if its length or its name confirms it.
-func (r *Resolver) weigh(out Outcome, v Video, f torrentmeta.Fields, usable, nameOnly bool) Outcome {
 	switch known, agree := compareDurations(v.DurationSec, f); {
 	case agree:
 		out.Reason = reasonDuration
@@ -56,7 +44,7 @@ func (r *Resolver) weigh(out Outcome, v Video, f torrentmeta.Fields, usable, nam
 		return out.without(StatusUnverified, reasonNoEvidence)
 	}
 	out.evidence = out.Reason
-	return out.with(f, usable, nameOnly)
+	return out.with(f, usable, h)
 }
 
 // compareDurations reports whether both durations are known, and whether they

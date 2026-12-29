@@ -139,6 +139,7 @@ type forgetStudio struct {
 	SoftDeleted    int      `json:"softDeleted"`
 	PriceSnapshots int      `json:"priceSnapshots"`
 	Runs           int      `json:"runs"`
+	Torrents       int      `json:"torrents,omitempty"`
 	Files          []string `json:"files,omitempty"`
 	Exports        []string `json:"exports,omitempty"`
 	TrashFiles     []string `json:"trashFiles,omitempty"`
@@ -150,6 +151,7 @@ type forgetTotals struct {
 	Scenes         int `json:"scenes"`
 	PriceSnapshots int `json:"priceSnapshots"`
 	Runs           int `json:"runs"`
+	Torrents       int `json:"torrents,omitempty"`
 	Exports        int `json:"exports"`
 	NotFound       int `json:"notFound"`
 }
@@ -200,6 +202,7 @@ type forgetTrashEntry struct {
 	All       bool           `json:"all"`
 	Studios   int            `json:"studios"`
 	Scenes    int            `json:"scenes"`
+	Torrents  int            `json:"torrents,omitempty"`
 	Complete  bool           `json:"complete"`
 }
 
@@ -209,6 +212,8 @@ type restoredStudio struct {
 	Status string `json:"status"`
 	Scenes int    `json:"scenes"`
 	Runs   int    `json:"runs"`
+	// Torrents is how many stored torrents come back; only the torrent data has any.
+	Torrents int `json:"torrents,omitempty"`
 	// Reason says why a studio was skipped.
 	Reason string `json:"reason,omitempty"`
 	Error  string `json:"error,omitempty"`
@@ -809,7 +814,7 @@ func (s *forgetSession) describe(t forgetTarget) (forgetStudio, bool, error) {
 	if fp.Studio != nil {
 		e.Name = fp.Studio.Name
 	}
-	e.Scenes, e.SoftDeleted, e.PriceSnapshots, e.Runs = fp.Scenes, fp.SoftDeleted, fp.PriceSnapshots, fp.Runs
+	e.Scenes, e.SoftDeleted, e.PriceSnapshots, e.Runs, e.Torrents = fp.Scenes, fp.SoftDeleted, fp.PriceSnapshots, fp.Runs, fp.Torrents
 	if e.Files, err = s.storeFiles(t.key); err != nil {
 		return e, false, err
 	}
@@ -833,6 +838,7 @@ func totalsOf(studios []forgetStudio) forgetTotals {
 		t.Scenes += s.Scenes
 		t.PriceSnapshots += s.PriceSnapshots
 		t.Runs += s.Runs
+		t.Torrents += s.Torrents
 		t.Exports += len(s.Exports)
 	}
 	return t
@@ -941,6 +947,9 @@ func renderForget(w io.Writer, res forgetResult) {
 	_, _ = fmt.Fprintln(w)
 	if t.Studios > 0 || (t.NotFound == 0 && marks == 0) {
 		_, _ = fmt.Fprintf(w, "%s %d studio(s): %d scene(s), %d price snapshot(s), %d run record(s)", verb, t.Studios, t.Scenes, t.PriceSnapshots, t.Runs)
+		if t.Torrents > 0 {
+			_, _ = fmt.Fprintf(w, ", %d torrent(s)", t.Torrents)
+		}
 		if t.Exports > 0 {
 			_, _ = fmt.Fprintf(w, ", %d exported file(s)", t.Exports)
 		}
@@ -1010,6 +1019,9 @@ func renderForgetStudio(w io.Writer, st forgetStudio) {
 		line += fmt.Sprintf(" (%d soft-deleted)", st.SoftDeleted)
 	}
 	line += fmt.Sprintf(", %d price snapshot(s), %d run record(s)", st.PriceSnapshots, st.Runs)
+	if st.Torrents > 0 {
+		line += fmt.Sprintf(", %d torrent(s)", st.Torrents)
+	}
 	_, _ = fmt.Fprintf(w, "    %s\n", line)
 	for _, f := range st.Files {
 		_, _ = fmt.Fprintf(w, "    store file: %s\n", f)

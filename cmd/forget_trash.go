@@ -82,8 +82,10 @@ type trashStudio struct {
 	// sets it again, since the studio is as partial as it was; trash without
 	// it restores unmarked.
 	InFlight *time.Time `json:"inFlight,omitempty"`
-	// Torrents goes with the scenes of store.TorrentKey, which cannot hold it.
-	Torrents []store.TorrentFile `json:"torrents,omitempty"`
+	// Torrents is what store.TorrentKey holds; --all keeps it in the database
+	// copy and only counts it here.
+	Torrents     []store.Torrent `json:"torrents,omitempty"`
+	TorrentCount int             `json:"torrentCount,omitempty"`
 	// Retrashed: the studio changed after the database copy, so its JSON file
 	// here, not the copy, is what restore uses.
 	Retrashed bool `json:"retrashed,omitempty"`
@@ -622,9 +624,10 @@ func (s *forgetSession) writeTrash(dir string, key store.StudioKey) (trashStudio
 			return e, p, err
 		}
 		if key == store.TorrentKey {
-			if e.Torrents, scenes, err = s.db.Torrents(); err != nil {
+			if e.Torrents, err = s.db.Torrents(); err != nil {
 				return e, p, err
 			}
+			e.TorrentCount = len(e.Torrents)
 		}
 		rel := filepath.Join(trashStudiosDir, output.Slugify(key.String())+".json")
 		sf := models.StudioFile{
@@ -785,7 +788,7 @@ func (s *forgetSession) apply(ctx context.Context, res *forgetResult, present []
 		}
 		if refreshed {
 			st.Scenes, st.SoftDeleted, st.PriceSnapshots = man.Studios[n].Scenes, man.Studios[n].SoftDeleted, man.Studios[n].PriceSnapshots
-			st.Runs = len(man.Studios[n].Runs)
+			st.Runs, st.Torrents = len(man.Studios[n].Runs), man.Studios[n].TorrentCount
 		}
 		if err != nil {
 			st.Status = forgetNotRemoved
@@ -848,7 +851,7 @@ func (s *forgetSession) trashFromBackup(ctx context.Context, dir string, backup 
 		return err
 	}
 	*e = trashStudio{URL: key.String(), Studio: fp.Studio, Scenes: fp.Scenes, SoftDeleted: fp.SoftDeleted, PriceSnapshots: fp.PriceSnapshots,
-		RunCount: fp.Runs, Ack: findAck(acks, key), InFlight: findMark(marks, key)}
+		RunCount: fp.Runs, TorrentCount: fp.Torrents, Ack: findAck(acks, key), InFlight: findMark(marks, key)}
 	dbPrint, err := backup.Fingerprint(key)
 	if err != nil {
 		return err
@@ -1128,6 +1131,7 @@ func listTrash(root string) []forgetTrashEntry {
 			te.CreatedAt, te.Store, te.All, te.Studios = m.CreatedAt, m.Store, m.All, len(m.Studios)
 			for _, s := range m.Studios {
 				te.Scenes += s.Scenes
+				te.Torrents += s.TorrentCount
 			}
 		}
 		out = append(out, te)

@@ -243,8 +243,8 @@ func (t coveTarget) inspectCreated(ctx context.Context, k entityKey) (entityStat
 	return st, true, nil
 }
 
-// describeEntity reads a cove Tag, Performer or Studio by field, so a field a
-// later Cove adds counts as a use or an edit instead of being overlooked.
+// describeEntity reads a cove Tag, Performer or Studio, or a stash Tag, by field,
+// so a field a later version adds counts as a use or an edit instead of being overlooked.
 func describeEntity(entity any) entityState {
 	var st entityState
 	v := reflect.Indirect(reflect.ValueOf(entity))
@@ -254,7 +254,7 @@ func describeEntity(entity any) entityState {
 			continue
 		}
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-		use, isCount := strings.CutSuffix(name, "Count")
+		use, isCount := strings.CutSuffix(strings.Replace(name, "_count", "Count", 1), "Count")
 		switch {
 		case field.Name == "Name":
 			st.name = f.String()

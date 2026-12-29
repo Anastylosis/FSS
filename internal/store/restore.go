@@ -24,7 +24,8 @@ type RestoreTx struct {
 // Restore runs fn on one write transaction for key and commits once, when fn
 // returns nil. It returns ErrStudioPresent without calling fn when the
 // database holds a studios row, a scene or torrent data for key: restore never writes
-// over a studio. Anything else fn returns rolls back everything it wrote.
+// over a studio. A studios row for TorrentKey does not count, since it says
+// nothing. Anything else fn returns rolls back everything it wrote.
 func (s *SQLite) Restore(key StudioKey, fn func(*RestoreTx) error) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -32,11 +33,11 @@ func (s *SQLite) Restore(key StudioKey, fn func(*RestoreTx) error) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	var present bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM studios WHERE url = ?) OR EXISTS(SELECT 1 FROM scenes WHERE studio_url = ?)`,
-		key.url, key.url).Scan(&present); err != nil {
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM studios WHERE url = ? AND url <> ?) OR EXISTS(SELECT 1 FROM scenes WHERE studio_url = ?)`,
+		key.url, TorrentKey.url, key.url).Scan(&present); err != nil {
 		return err
 	}
-	if n, err := torrentFileCount(tx, key); err != nil {
+	if n, err := torrentCount(tx, key); err != nil {
 		return err
 	} else if present || n > 0 {
 		return ErrStudioPresent

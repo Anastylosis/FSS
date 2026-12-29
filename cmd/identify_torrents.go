@@ -61,7 +61,7 @@ func loadTorrents(ctx context.Context, w io.Writer, c *config.Config, o identify
 
 // lookupSaved is loadTorrents for a run without --torrents, on a database that
 // holds torrent data.
-func lookupSaved(ctx context.Context, w io.Writer, c *config.Config, o identifyOpts, scenes []models.Scene, saved *torrentscene.Saved) (identifyTorrents, error) {
+func lookupSaved(ctx context.Context, w io.Writer, c *config.Config, o identifyOpts, scenes []models.Scene, saved []*torrent.Torrent) (identifyTorrents, error) {
 	var t identifyTorrents
 	lookup := &torrentLookup{stored: torrentscene.NewStored(scenes), saved: saved, storedFirst: true, joined: map[string]joinedVideo{}}
 	err := t.finish(ctx, w, c, o, lookup, nil)
@@ -71,7 +71,7 @@ func lookupSaved(ctx context.Context, w io.Writer, c *config.Config, o identifyO
 // finish reads the performers of the server o names, and sets t.lookup.
 func (t *identifyTorrents) finish(ctx context.Context, w io.Writer, c *config.Config, o identifyOpts, lookup *torrentLookup, set *torrent.Set) error {
 	if o.performersFrom == nil {
-		lookup.resolver = torrentscene.New(set, nil).WithSaved(lookup.saved)
+		lookup.resolver = torrentscene.NewWithStored(set, lookup.saved, nil)
 		t.lookup = lookup
 		return nil
 	}
@@ -91,7 +91,7 @@ func (t *identifyTorrents) finish(ctx context.Context, w io.Writer, c *config.Co
 		return err
 	}
 	t.performersFrom = &performersFromJSON{Server: *o.performersFrom, Count: len(people.people)}
-	lookup.resolver, lookup.people = torrentscene.New(set, people.matcher).WithSaved(lookup.saved), people
+	lookup.resolver, lookup.people = torrentscene.NewWithStored(set, lookup.saved, people.matcher), people
 	t.lookup = lookup
 	return nil
 }
@@ -108,8 +108,8 @@ type torrentLookup struct {
 	storedSource sceneSource
 	joined       map[string]joinedVideo
 
-	// saved is the torrent data in the database, nil when there is none.
-	saved *torrentscene.Saved
+	// saved holds the torrents stored in the database.
+	saved []*torrent.Torrent
 	// storedFirst: the run goes by the stored scenes, as one without torrents
 	// does, and torrent data only completes them. stored is then not nil.
 	storedFirst bool
@@ -137,7 +137,7 @@ func (l *torrentLookup) Lookup(ctx context.Context, videoPath string) (identify.
 		Size: info.Size(),
 		Open: func() (io.ReadSeekCloser, error) { return os.Open(videoPath) },
 	}
-	if l.saved != nil {
+	if len(l.saved) > 0 {
 		video.DurationSec = videoprobe.Duration(ctx, videoPath)
 	}
 	out, err := l.resolver.Resolve(ctx, video)
@@ -148,7 +148,7 @@ func (l *torrentLookup) Lookup(ctx context.Context, videoPath string) (identify.
 		return identify.Found{}, unreadableVideo(err)
 	}
 	if l.stored != nil {
-		if l.saved == nil {
+		if len(l.saved) == 0 {
 			video.DurationSec = videoprobe.Duration(ctx, videoPath)
 		}
 		if ctx.Err() != nil {
@@ -199,6 +199,8 @@ func (l *torrentLookup) found(videoPath string, out torrentscene.Outcome) identi
 	}
 	// Otherwise the run reports what one without torrents does.
 	byTorrent := !l.storedFirst || out.Method != ""
+	found.KeepName = l.storedFirst && (out.Method == "" || out.Status == torrentscene.StatusUnverified)
+	found.ScrapedCover = out.Stored != "" && !out.FromTorrent["cover"]
 	switch out.Status {
 	case torrentscene.StatusMatched:
 		found.Status = identify.FoundScene

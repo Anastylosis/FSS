@@ -42,11 +42,11 @@ func bencode(v any) string {
 		}
 		return s + "e"
 	case []bdict:
-		s := "l"
+		var s strings.Builder
 		for _, e := range v {
-			s += bencode(e)
+			s.WriteString(bencode(e))
 		}
-		return s + "e"
+		return "l" + s.String() + "e"
 	case bdict:
 		var keys []string
 		for k := range v {

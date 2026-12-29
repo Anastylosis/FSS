@@ -64,14 +64,14 @@ func restoreCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetRes
 	}
 	defer rs.close()
 	for _, e := range man.Studios {
-		r := restoredStudio{URL: e.URL, Status: forgetWouldRestore, Scenes: e.Scenes, Runs: e.runCount()}
+		r := restoredStudio{URL: e.URL, Status: forgetWouldRestore, Scenes: e.Scenes, Runs: e.runCount(), Torrents: e.TorrentCount}
 		if e.Studio != nil {
 			r.Name = e.Studio.Name
 		}
 		if reason, err := rs.skipReason(e); err != nil {
 			return res, err
 		} else if reason != "" {
-			r.Status, r.Reason, r.Scenes, r.Runs = forgetSkipped, reason, 0, 0
+			r.Status, r.Reason, r.Scenes, r.Runs, r.Torrents = forgetSkipped, reason, 0, 0, 0
 		}
 		res.Restore.Studios = append(res.Restore.Studios, r)
 	}
@@ -183,7 +183,7 @@ func (rs *restorer) present(e trashStudio) (bool, error) {
 	key := store.KeyFor(e.URL)
 	if rs.db != nil {
 		fp, err := rs.db.Footprint(key)
-		return fp.Studio != nil || fp.Scenes > 0 || fp.TorrentFiles > 0, err
+		return fp.Studio != nil || fp.Scenes > 0 || fp.Torrents > 0, err
 	}
 	if rs.flat == nil {
 		return false, nil
@@ -352,7 +352,7 @@ func (rs *restorer) apply(ctx context.Context, out []restoredStudio) error {
 	for n, e := range rs.man.Studios {
 		r := &out[n]
 		if err := ctx.Err(); err != nil {
-			r.Status, r.Error, r.Scenes, r.Runs = forgetFailed, "interrupted", 0, 0
+			r.Status, r.Error, r.Scenes, r.Runs, r.Torrents = forgetFailed, "interrupted", 0, 0, 0
 			if firstErr == nil {
 				firstErr = interruptedForget(err)
 			}
@@ -361,14 +361,14 @@ func (rs *restorer) apply(ctx context.Context, out []restoredStudio) error {
 		res, err := rs.restoreOne(ctx, e)
 		switch {
 		case err != nil:
-			r.Status, r.Error, r.Scenes, r.Runs = forgetFailed, err.Error(), 0, 0
+			r.Status, r.Error, r.Scenes, r.Runs, r.Torrents = forgetFailed, err.Error(), 0, 0, 0
 			if firstErr == nil {
 				firstErr = fmt.Errorf("restoring %s: %w", e.URL, err)
 			}
 		case res.skip != "":
-			r.Status, r.Reason, r.Scenes, r.Runs = forgetSkipped, res.skip, 0, 0
+			r.Status, r.Reason, r.Scenes, r.Runs, r.Torrents = forgetSkipped, res.skip, 0, 0, 0
 		default:
-			r.Status, r.Scenes, r.Runs, r.Reason, r.Warning = forgetRestored, res.scenes, res.runs, "", res.warning
+			r.Status, r.Scenes, r.Runs, r.Torrents, r.Reason, r.Warning = forgetRestored, res.scenes, res.runs, res.torrents, "", res.warning
 		}
 	}
 	return firstErr
@@ -376,6 +376,7 @@ func (rs *restorer) apply(ctx context.Context, out []restoredStudio) error {
 
 type restoreOutcome struct {
 	scenes, runs int
+	torrents     int
 	skip         string
 	warning      string
 }
@@ -437,7 +438,7 @@ func (rs *restorer) restoreRows(key store.StudioKey, e trashStudio) (restoreOutc
 	}
 	torrents := e.Torrents
 	if key == store.TorrentKey && rs.backup != nil && !e.Retrashed {
-		if torrents, _, err = rs.backup.Torrents(); err != nil {
+		if torrents, err = rs.backup.Torrents(); err != nil {
 			return out, err
 		}
 	}
@@ -452,7 +453,7 @@ func (rs *restorer) restoreRows(key store.StudioKey, e trashStudio) (restoreOutc
 				return errNotProven
 			}
 		}
-		if e.Studio != nil {
+		if e.Studio != nil && key != store.TorrentKey {
 			if err := tx.UpsertStudio(key, *e.Studio); err != nil {
 				return err
 			}
@@ -463,8 +464,11 @@ func (rs *restorer) restoreRows(key store.StudioKey, e trashStudio) (restoreOutc
 			for _, sf := range files {
 				scenes = append(scenes, sf.Scenes...)
 			}
-			out.scenes = len(scenes)
-			if err := tx.SaveTorrents(torrents, scenes); err != nil {
+			out.scenes, out.torrents = len(scenes), len(torrents)
+			if err := tx.Save(key, scenes); err != nil {
+				return err
+			}
+			if err := tx.SaveTorrents(torrents); err != nil {
 				return err
 			}
 			return tx.ClearForgotten()
@@ -706,6 +710,9 @@ func renderRestore(w io.Writer, res forgetResult) {
 			continue
 		}
 		what := fmt.Sprintf("%d studio(s), %d scene(s)", e.Studios, e.Scenes)
+		if e.Torrents > 0 {
+			what += fmt.Sprintf(", %d torrent(s)", e.Torrents)
+		}
 		if e.All {
 			what += ", whole store"
 		}
@@ -731,7 +738,11 @@ func renderRestore(w io.Writer, res forgetResult) {
 			_, _ = fmt.Fprintf(w, "  %s: skipped: %s\n", label, s.Reason)
 			skipped++
 		default:
-			_, _ = fmt.Fprintf(w, "  %s  %d scene(s), %d run record(s)\n", label, s.Scenes, s.Runs)
+			line := fmt.Sprintf("%d scene(s), %d run record(s)", s.Scenes, s.Runs)
+			if s.Torrents > 0 {
+				line += fmt.Sprintf(", %d torrent(s)", s.Torrents)
+			}
+			_, _ = fmt.Fprintf(w, "  %s  %s\n", label, line)
 			if s.Warning != "" {
 				_, _ = fmt.Fprintf(w, "    warning: %s\n", s.Warning)
 			}

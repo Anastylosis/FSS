@@ -502,6 +502,14 @@ func named(get func(int) (string, []string, error), id string) (string, []string
 	return name, aliases, true, nil
 }
 
+func (t coveTarget) TagKept(ctx context.Context, id, name string) (string, error) {
+	st, found, err := t.inspectCreated(ctx, entityKey{kind: "tag", id: id})
+	if err != nil || !found {
+		return "", err
+	}
+	return st.keepReason(name), nil
+}
+
 func (t coveTarget) GetTag(ctx context.Context, id string) (string, []string, bool, error) {
 	return named(func(n int) (string, []string, error) {
 		tag, err := t.c.GetTag(ctx, n)

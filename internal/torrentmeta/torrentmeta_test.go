@@ -1,6 +1,7 @@
 package torrentmeta
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -59,6 +60,9 @@ func TestTitles(t *testing.T) {
 		{"two site tags", "The Scarlet Thread", "quillfeather.test inkwell.test", "The Scarlet Thread", "", "", "", ""},
 		{"site word at the end", "The Scarlet Thread QuillFeather 1080p", "quillfeather.test inkwell.test", "The Scarlet Thread", "QuillFeather", "", "", ""},
 		{"site and network", "[Quillfeather / Inkwell.test] The Scarlet Thread", "", "The Scarlet Thread", "Quillfeather", "", "", ""},
+		{"year and store after the resolution", "The Scarlet Thread - 1080p 2021 OnlyFans Exclusive", "", "The Scarlet Thread", "", "", "", ""},
+		{"store without an encoding", "The Scarlet Thread 2021 OnlyFans Exclusive", "", "The Scarlet Thread 2021 OnlyFans Exclusive", "", "", "", ""},
+		{"words after the resolution", "The Scarlet Thread 1080p OnlyFans Letters", "", "The Scarlet Thread 1080p OnlyFans Letters", "", "", "", ""},
 		{"store", "[OnlyFans] The Scarlet Thread", "onlyfans.com", "The Scarlet Thread", "", "", "", ""},
 		{"store with dash", "[OF-HesterPrynne] The Scarlet Thread", "", "The Scarlet Thread", "HesterPrynne", "", "", ""},
 		{"category prefix", "[Threesome] The Scarlet Thread", "threesome", "The Scarlet Thread", "", "", "", ""},
@@ -492,7 +496,7 @@ func TestDescriptionRepeatsNoOtherField(t *testing.T) {
 
 func TestDescriptionIsCapped(t *testing.T) {
 	s := strings.Repeat("Hester goes to the märket and she is not in a hurry. ", 1000)
-	got := describe(stripMarkup(s), func(string) bool { return false })
+	got := describe(cleanText(stripMarkup(s)), func(string) bool { return false })
 	if n := utf8.RuneCountInString(got); n > maxOutput || n < maxOutput/2 {
 		t.Errorf("%d runes", n)
 	}
@@ -603,6 +607,28 @@ func checkFields(t *testing.T, f Fields) {
 	}
 }
 
+// checkClean cleans m and checks what would be stored of it.
+func checkClean(t *testing.T, m torrent.Meta) {
+	t.Helper()
+	c := Clean(m)
+	for _, s := range append([]string{c.Title, c.Description}, c.Tags...) {
+		if unsafe(s) || !utf8.ValidString(s) {
+			t.Errorf("stored text %q", s)
+		}
+	}
+	for _, line := range strings.Split(c.Description, "\n") {
+		if hasLink(line) {
+			t.Errorf("stored line %q", line)
+		}
+	}
+	if c.CoverURL != "" && coverURL(c.CoverURL) != c.CoverURL {
+		t.Errorf("stored cover %q", c.CoverURL)
+	}
+	if again := Clean(c); !reflect.DeepEqual(again, c) {
+		t.Errorf("cleaned twice: %+v, want %+v", again, c)
+	}
+}
+
 func FuzzDescription(f *testing.F) {
 	for _, s := range []string{
 		"[b]Description[/b]\nHester goes to the market with a list that she cannot read, and nobody helps her.",
@@ -617,6 +643,7 @@ func FuzzDescription(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		checkFields(t, FromTorrent(torrent.Meta{Description: s}, time.Time{}, nil))
+		checkClean(t, torrent.Meta{Description: s})
 	})
 }
 
@@ -635,6 +662,7 @@ func FuzzTitle(f *testing.F) {
 			when = time.Unix(created, 0)
 		}
 		list := strings.Fields(tags)
+		checkClean(t, torrent.Meta{Title: title, Tags: list, CoverURL: title})
 		for _, k := range []*names.Matcher{nil, known} {
 			got := FromTorrent(torrent.Meta{Title: title, Tags: list, CoverURL: title}, when, k)
 			checkFields(t, got)

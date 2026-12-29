@@ -69,7 +69,8 @@ func TestFind(t *testing.T) {
 		{"one video beside other files", []dict{multi("S", 16, file("a.mp4", body), file("c.jpg", other))}, "a.mp4", false, "exact:S/a.mp4"},
 		{"single beats pack", []dict{pack("P", file("a.mp4", body)), single("a.mp4", body, 16)}, "a.mp4", false, "exact:a.mp4/a.mp4"},
 		{"exact beats piece", []dict{single("b.mp4", body, 16), single("a.mp4", body, 16)}, "a.mp4", false, "exact:a.mp4/a.mp4"},
-		{"two singles", []dict{single("a.mp4", body, 16), single("a.mp4", body, 32)}, "a.mp4", false, "exact:a.mp4/a.mp4 exact:a.mp4/a.mp4"},
+		{"two singles", []dict{single("a.mp4", body, 16), multi("S", 16, file("a.mp4", body))}, "a.mp4", false, "exact:a.mp4/a.mp4 exact:S/a.mp4"},
+		{"two copies", []dict{single("a.mp4", body, 16), single("a.mp4", body, 32)}, "a.mp4", false, "exact:a.mp4/a.mp4"},
 		{"renamed", []dict{single("b.mp4", other, 16), single("c.mp4", body, 16)}, "a.mp4", false, "piece:c.mp4/c.mp4"},
 		{"renamed, wrong contents", []dict{single("b.mp4", other, 16)}, "a.mp4", false, ""},
 		{"renamed in a padded pack", []dict{padded}, "new.mp4", false, "piece:Padded/a.mp4*"},
@@ -253,9 +254,9 @@ func TestLoadUnreadableFolder(t *testing.T) {
 func TestIndex(t *testing.T) {
 	var torrents []*Torrent
 	for i := range 5000 {
-		torrents = append(torrents, &Torrent{Name: "t", Files: []File{{Name: fmt.Sprintf("%d.mp4", i), Size: int64(i + 1)}}})
+		torrents = append(torrents, &Torrent{ID: fmt.Sprint(i), Name: "t", Files: []File{{Name: fmt.Sprintf("%d.mp4", i), Size: int64(i + 1)}}})
 	}
-	set := newSet(torrents)
+	set := NewSet(torrents, ByText)
 	if len(set.byName) != 5000 || len(set.bySize) != 5000 {
 		t.Fatalf("index sizes %d and %d", len(set.byName), len(set.bySize))
 	}
@@ -270,7 +271,7 @@ func TestSetLen(t *testing.T) {
 	if err != nil || s.Len() != 0 {
 		t.Fatalf("empty: %d, %v", s.Len(), err)
 	}
-	s = newSet([]*Torrent{{Files: []File{{Name: "a.mp4", Size: 1}, {Name: "b.mkv", Size: 0}, {Name: "c.txt", Size: 2}}}})
+	s = NewSet([]*Torrent{{Files: []File{{Name: "a.mp4", Size: 1}, {Name: "b.mkv", Size: 0}, {Name: "c.txt", Size: 2}}}}, ByText)
 	if s.Len() != 1 {
 		t.Errorf("got %d, want 1: empty files and other types do not count", s.Len())
 	}

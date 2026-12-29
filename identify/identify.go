@@ -111,6 +111,14 @@ type Found struct {
 	// PossiblePerformers may be in the video, and AmbiguousPerformers are names
 	// that several people share. They are reported and never written.
 	PossiblePerformers, AmbiguousPerformers []string
+	// KeepName reserves the name of the .nfo for this video even when no scene
+	// is found, so that a later one with the same name is skipped, as in a run
+	// without a Lookup.
+	KeepName bool
+	// ScrapedCover says that the cover link of Scene comes from a scraped
+	// studio. Otherwise it is private: errors do not show it, and do not advise
+	// to scrape the studio again.
+	ScrapedCover bool
 }
 
 // FindVideos recursively lists all video files under dir. An entry below dir
@@ -179,7 +187,7 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 			continue
 		}
 		// With a Lookup, a video that is nothing must not keep the name from one
-		// that is found.
+		// that is found, unless the Lookup says so.
 		if opts.Lookup == nil {
 			claimed[nfoPath] = vpath
 		}
@@ -199,12 +207,17 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 		}
 
 		r := Result{VideoPath: vpath, NFOPath: nfoPath}
+		scrapedCover := opts.Lookup == nil
 		if opts.Lookup != nil {
 			found, err := opts.Lookup.Lookup(ctx, vpath)
 			if err != nil && ctx.Err() != nil {
 				break
 			}
 			r.setFound(found, err)
+			scrapedCover = found.ScrapedCover
+			if found.KeepName {
+				claimed[nfoPath] = vpath
+			}
 		} else {
 			mr := idx.Match(basename, videoprobe.Duration(ctx, vpath))
 			r.Confidence = mr.Confidence
@@ -227,14 +240,14 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 				ref, err := existing, error(nil)
 				if existing == "" || opts.Force {
 					link := merged.Thumbnail
-					if opts.Lookup != nil {
+					if !scrapedCover {
 						link, _, _ = strings.Cut(link, "#") // never sent, but it would be logged
 					}
 					ref, err = savePoster(ctx, client, vpath, link, opts.PosterAllowPrivate)
-					if opts.Lookup != nil {
+					if !scrapedCover {
 						err = mediafetch.HideURL(err, link)
 					}
-					if errors.Is(err, errExpired) && opts.Lookup == nil {
+					if errors.Is(err, errExpired) && scrapedCover {
 						err = fmt.Errorf("%w — re-scrape the studio for a fresh URL", err)
 					}
 					if err == nil && existing != "" && existing != ref {

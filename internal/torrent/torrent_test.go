@@ -25,7 +25,7 @@ func TestParseSingle(t *testing.T) {
 	if got.Name != "Zoë.mp4" || len(got.Files) != 1 || got.Files[0].Name != "Zoë.mp4" || got.Files[0].Size != 100 {
 		t.Errorf("got %+v", got)
 	}
-	want := &Meta{"[Studio] Title", "[b]text[/b]", "https://img.test/1.jpg", []string{"big.tag", "example.test"}}
+	want := &Meta{Title: "[Studio] Title", Description: "[b]text[/b]", CoverURL: "https://img.test/1.jpg", Tags: []string{"big.tag", "example.test"}}
 	if !reflect.DeepEqual(got.Meta, want) {
 		t.Errorf("Meta = %+v", got.Meta)
 	}
@@ -338,7 +338,7 @@ func FuzzParse(f *testing.F) {
 				t.Fatalf("piece %d+%d outside a file of %d", p.offset, p.length, file.Size)
 			}
 		}
-		if set := newSet([]*Torrent{tor}); len(tor.Videos()) > 0 && tor.Videos()[0].Size > 0 {
+		if set := NewSet([]*Torrent{tor}, ByText); len(tor.Videos()) > 0 && tor.Videos()[0].Size > 0 {
 			v := tor.Videos()[0]
 			hits, err := set.Find(t.Context(), Query{Name: v.Name, Size: v.Size})
 			if err != nil || len(hits) == 0 || hits[0].Method != MethodExact {

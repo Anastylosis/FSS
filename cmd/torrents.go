@@ -89,9 +89,9 @@ func loadStored(c *config.Config, o sourceOpts, w io.Writer) (*torrentscene.Stor
 	return torrentscene.NewStored(scenes), src, nil
 }
 
-// loadStoredAndSaved is loadStored that also returns the torrent data in the
-// database of o, nil when there is none.
-func loadStoredAndSaved(c *config.Config, o sourceOpts, w io.Writer) (*torrentscene.Stored, sceneSource, *torrentscene.Saved, error) {
+// loadStoredAndSaved is loadStored that also returns the torrents stored in the
+// database of o.
+func loadStoredAndSaved(c *config.Config, o sourceOpts, w io.Writer) (*torrentscene.Stored, sceneSource, []*torrent.Torrent, error) {
 	if !namesSource(o) {
 		return nil, sceneSource{}, nil, nil
 	}

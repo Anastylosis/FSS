@@ -23,23 +23,60 @@ type Fields struct {
 	Performers, Tags, Possible, Ambiguous []string
 }
 
+// Clean reduces the metadata of a torrent to the text that FromTorrent works
+// from, without links, keys and hashes, so that it can be stored. FromTorrent
+// gives the same for both.
+func Clean(m torrent.Meta) torrent.Meta {
+	if m.Clean {
+		return m
+	}
+	text := stripMarkup(m.Description)
+	out := torrent.Meta{
+		Clean: true, Title: CleanName(m.Title), CoverURL: coverURL(m.CoverURL),
+		Description: cleanText(text),
+	}
+	out.DurationSec, out.DurationExact = findDuration(text)
+	for _, s := range m.Tags {
+		if unsafe(s) || len(s) > 400 {
+			continue
+		}
+		if s = cleanTag(s); s != "" && !unsafe(s) {
+			out.Tags = append(out.Tags, s)
+		}
+	}
+	return out
+}
+
+// CleanName does for one line, like the name of a torrent, what Clean does.
+func CleanName(name string) string {
+	s := cleanLine(name)
+	if unsafe(s) { // rare: it shows only without the rest
+		if s = strings.TrimSpace(dropUnsafe(s)); unsafe(s) {
+			return ""
+		}
+	}
+	return s
+}
+
 // FromTorrent reads the metadata of a torrent that holds a single video.
 // created may be zero, known may be nil.
 func FromTorrent(m torrent.Meta, created time.Time, known *names.Matcher) Fields {
+	m = Clean(m)
 	tags := newTagSet(m.Tags)
 	p := parser{tags: tags, known: known, created: created}
-	r := p.parse(cleanLine(m.Title))
+	r := p.parse(m.Title)
 
-	text := stripMarkup(m.Description)
 	f := Fields{
-		Title:       r.title,
-		Studio:      r.studio,
-		Date:        r.date,
-		Description: describe(text, repeats(r)),
-		CoverURL:    coverURL(m.CoverURL),
-		Performers:  r.performers,
-		Possible:    r.possible,
-		Ambiguous:   r.ambiguous,
+		Title:         r.title,
+		Studio:        r.studio,
+		Date:          r.date,
+		Description:   describe(m.Description, repeats(r)),
+		CoverURL:      m.CoverURL,
+		DurationSec:   m.DurationSec,
+		DurationExact: m.DurationExact,
+		Performers:    r.performers,
+		Possible:      r.possible,
+		Ambiguous:     r.ambiguous,
 	}
 	if countWords(f.Title) < 2 {
 		f.Title = r.original
@@ -48,7 +85,6 @@ func FromTorrent(m torrent.Meta, created time.Time, known *names.Matcher) Fields
 		f.Studio = tags.onlySite()
 		f.StudioFromSite = true
 	}
-	f.DurationSec, f.DurationExact = findDuration(text)
 	f.Tags = tags.output(f, r.group)
 	guard(&f)
 	f.StudioFromSite = f.StudioFromSite && f.Studio != ""

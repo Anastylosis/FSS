@@ -3,8 +3,10 @@ package cmd
 import (
 	"context"
 	"crypto/sha1"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/models"
@@ -50,28 +53,43 @@ func keep(t *testing.T, db string, torrents ...string) string {
 
 func newDB(t *testing.T) string { return filepath.Join(t.TempDir(), "kept.db") }
 
-func torrentRows(t *testing.T, path string) ([]store.TorrentFile, []models.Scene) {
+func torrentRows(t *testing.T, path string) []store.Torrent {
 	t.Helper()
 	db, err := store.OpenSQLiteExisting(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	files, scenes, err := db.Torrents()
+	list, err := db.Torrents()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return files, scenes
+	if scenes, err := db.Load(store.TorrentKey); err != nil || len(scenes) != 0 {
+		t.Fatalf("scenes under the key: %v, %v", scenes, err)
+	}
+	return list
 }
 
 func dump(t *testing.T, path string) string {
 	t.Helper()
-	files, scenes := torrentRows(t, path)
-	b, err := json.Marshal([]any{files, scenes})
+	b, err := json.Marshal(torrentRows(t, path))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// sqlExec changes the database as an older fss or another program could.
+func sqlExec(t *testing.T, path, query string, args ...any) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(query, args...); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestImportTorrentsToDatabase(t *testing.T) {
@@ -85,23 +103,15 @@ func TestImportTorrentsToDatabase(t *testing.T) {
 	}
 
 	out = keep(t, db, torrents)
-	wantIn(t, out, "Torrents: imported", "0 changed, 0 already stored")
-	files, scenes := torrentRows(t, db)
-	if len(files) != 8 || len(scenes) == 0 || len(scenes) >= len(files) {
-		t.Fatalf("%d files, %d scenes\n%s", len(files), len(scenes), out)
-	}
-	for _, sc := range scenes {
-		if sc.URL != "" || sc.SiteID != store.TorrentSiteID || sc.StudioURL != store.TorrentKey.String() {
-			t.Errorf("scene = %+v", sc)
-		}
-	}
+	n := len(torrentRows(t, db))
+	wantIn(t, out, fmt.Sprintf("Torrents: imported %d: %d new, 0 changed, 0 already stored", n, n), "The database holds torrent data of 8 video file(s)")
 
 	before := dump(t, db)
-	wantIn(t, keep(t, db, torrents), "0 new, 0 changed, 8 already stored")
+	wantIn(t, keep(t, db, torrents), fmt.Sprintf("0 new, 0 changed, %d already stored", n))
 	if dump(t, db) != before {
 		t.Error("importing twice changed the data")
 	}
-	wantIn(t, mustFSS(t, "import", "--db="+db, "--torrents", torrents, "--dry-run"), "would import 8 video file(s): 0 new")
+	wantIn(t, mustFSS(t, "import", "--db="+db, "--torrents", torrents, "--dry-run"), fmt.Sprintf("would import %d: 0 new", n))
 	if dump(t, db) != before {
 		t.Error("a dry run changed the data")
 	}
@@ -139,7 +149,7 @@ func TestImportTorrentsArguments(t *testing.T) {
 	}
 	// Both kinds in one run.
 	out := mustFSS(t, "import", "--db="+db, putStudio(t, t.TempDir(), shopScene("1", "Market Day")), "--torrents", torrents)
-	wantIn(t, out, "Torrents: imported 8", "shop.test/quill")
+	wantIn(t, out, "torrent data of 8 video file(s)", "shop.test/quill")
 }
 
 func TestImportTorrentsToDatabaseCancelled(t *testing.T) {
@@ -163,13 +173,9 @@ func TestImportTorrentsAcrossRuns(t *testing.T) {
 	putTorrent(t, two, "b.torrent", bdict{"metadata": torrentMeta("[Quillfeather] Hester Prynne - Another Side of It", ""), "info": torrentInfo("b", video)})
 	db := newDB(t)
 	keep(t, db, one)
-	wantIn(t, keep(t, db, two), "0 new, 1 changed", "describes them differently: 1: video.mp4")
-	files, scenes := torrentRows(t, db)
-	if len(files) != 1 || files[0].Status != "ambiguous" || len(scenes) != 0 {
-		t.Fatalf("got %+v, %+v", files, scenes)
-	}
+	wantIn(t, keep(t, db, two), "1 new, 0 changed", "0 described, 1 with", "describes them differently: 1: video.mp4")
 	// It stays so: which torrent is right is still unknown.
-	wantIn(t, keep(t, db, one), "0 new, 0 changed, 1 already stored")
+	wantIn(t, keep(t, db, one), "0 new, 0 changed, 1 already stored", "0 described")
 	videos := t.TempDir()
 	putFile(t, videos, video.name, video.body)
 	out := mustFSS(t, "identify", videos, "--db="+db)
@@ -182,33 +188,61 @@ func TestImportTorrentsAcrossRuns(t *testing.T) {
 // did before. With none in the database, not even a line is new.
 func TestIdentifyDatabaseIsUnchanged(t *testing.T) {
 	videos, _, stored := joinedFixture(t)
+	// Two files for one .nfo, neither known; two of which one is known.
+	putFile(t, videos, "nothing known.mkv", videoBody(31))
+	putFile(t, videos, "nothing known.mp4", videoBody(32))
+	putFile(t, videos, "Expired Link.mkv", videoBody(33))
+	putFile(t, videos, "Expired Link.mp4", videoBody(34))
+	expired := shopScene("77", "Expired Link")
+	expired.StudioURL = "https://other.test/quill"
+	expired.Thumbnail = "https://img.test/a.jpg?Expires=1000000000&Signature=x&Key-Pair-Id=y"
 	db := newDB(t)
 	mustFSS(t, "import", "--db="+db, stored)
+	mustFSS(t, "import", "--db="+db, putStudio(t, t.TempDir(), expired))
 	generated := regexp.MustCompile(`(?m)^# Generated: .*$`)
 	run := func(format string) (string, map[string]string) {
-		out := mustFSS(t, "identify", videos, "--db="+db, "--format", format, "--apply", "--force")
+		out, stderr, err := fssRun(t, "identify", videos, "--db="+db, "--format", format, "--apply", "--force", "--poster")
+		if err != nil {
+			stderr += err.Error()
+		}
 		nfos := map[string]string{}
 		for _, p := range globAll(t, videos) {
 			if ext := filepath.Ext(p); ext == ".nfo" || ext == ".txt" {
 				nfos[filepath.Base(p)] = generated.ReplaceAllString(readText(t, videos, filepath.Base(p)), "")
 			}
 		}
-		return out, nfos
+		return out + stderr, nfos
 	}
 	elsewhere := t.TempDir()
-	putTorrent(t, elsewhere, "z.torrent", bdict{"metadata": torrentMeta("[Quillfeather] Far Away", ""), "info": torrentInfo("z", torrentVideo{"away.mp4", []byte("other size")})})
+	put := func(name string, v torrentVideo) {
+		putTorrent(t, elsewhere, name+".torrent", bdict{"metadata": torrentMeta("[Quillfeather] Far Away", ""), "info": torrentInfo(name, v)})
+	}
+	put("z", torrentVideo{"away.mp4", []byte("other size")})
+	put("y", torrentVideo{"same size.mp4", videoBody(35)}) // of the unknown videos
 	for _, format := range []string{"text", "json"} {
 		before, files := run(format)
 		if strings.Contains(before, "orrent") {
 			t.Fatalf("torrents in\n%s", before)
 		}
-		keep(t, db, elsewhere)
-		after, filesAfter := run(format)
-		if format == "text" {
-			after = strings.Replace(after, "Loaded the torrent data of 1 video file(s)\n", "", 1)
+		wantIn(t, before, "same NFO name as nothing known.mkv", "re-scrape the studio for a fresh URL")
+		for _, name := range []string{"z", "y"} {
+			keep(t, db, filepath.Join(elsewhere, name+".torrent"))
+			after, filesAfter := run(format)
+			if name == "y" {
+				// A torrent of the same size is worth a note, but changes no result.
+				wantIn(t, after, "same NFO name as nothing known.mkv", "re-scrape the studio for a fresh URL")
+				for p, text := range filesAfter {
+					filesAfter[p] = strings.ReplaceAll(text, " (a torrent has this size, but nothing else confirms it)", "")
+				}
+				same(t, format+" files", filesAfter, files)
+				continue
+			}
+			if format == "text" {
+				after = strings.Replace(after, "Loaded the torrent data of 1 video file(s)\n", "", 1)
+			}
+			same(t, format+" output", after, before)
+			same(t, format+" files", filesAfter, files)
 		}
-		same(t, format+" output", after, before)
-		same(t, format+" files", filesAfter, files)
 		mustFSS(t, "forget", store.TorrentKey.String(), "--db="+db, "--apply")
 	}
 }
@@ -361,6 +395,29 @@ func TestServerImportWithStoredTorrents(t *testing.T) {
 	})
 }
 
+// A name that only the server knows keeps the scene of someone else out, for
+// stored torrents as for files.
+func TestKnownNamesContradictStoredScene(t *testing.T) {
+	onBothServers(t, func(t *testing.T, r *torrentRig) {
+		r.srv.know("performer", "Hester Prynne")
+		r.torrent(1, "The Harbour Letter.mp4", "[Quillfeather] The Harbour Letter with Hester Prynne", "")
+		sc := shopScene("9", "The Harbour Letter")
+		sc.Performers = []string{"Pearl Chilling"}
+		db := putDB(t, sc)
+		keep(t, db, r.dir)
+		for id, args := range [][]string{{"--torrents", r.dir}, {"--db-torrents"}, {"--torrents", r.dir, "--db-torrents"}} {
+			r.srv.add(srvScene{ID: id + 1, files: []srvFile{far("The Harbour Letter.mp4")}})
+			if _, stderr, err := r.command("import", append([]string{"--db=" + db, "--apply"}, args...)...); err != nil {
+				t.Fatal(stderr)
+			}
+			got := r.srv.get(id + 1)
+			if got.Studio != "Quillfeather" || !slices.Equal(got.Performers, []string{"Hester Prynne"}) || len(got.URLs) != 0 {
+				t.Errorf("%v: got %+v", args, got)
+			}
+		}
+	})
+}
+
 func TestForgetAndRestoreTorrents(t *testing.T) {
 	for _, all := range []bool{false, true} {
 		t.Run(fmt.Sprintf("all=%v", all), func(t *testing.T) {
@@ -378,9 +435,11 @@ func TestForgetAndRestoreTorrents(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v: %+v", err, res)
 			}
-			if files, scenes := torrentRows(t, db); len(files)+len(scenes) != 0 {
-				t.Fatalf("left %v, %v", files, scenes)
+			if rows := torrentRows(t, db); len(rows) != 0 {
+				t.Fatalf("left %v", rows)
 			}
+			// As an older fss leaves it when it restores this trash.
+			sqlExec(t, db, `INSERT INTO studios (url, site_id, name, added_at) VALUES (?, 'torrent', 'x', '2025-01-01T00:00:00Z')`, store.TorrentKey.String())
 			if !all && snapshot(t, db, shopURL) != shop {
 				t.Error("another studio changed")
 			}
@@ -395,6 +454,115 @@ func TestForgetAndRestoreTorrents(t *testing.T) {
 				t.Error("the other studio is not back")
 			}
 		})
+	}
+}
+
+// A name that is not valid UTF-8 cannot be written to JSON, neither in the
+// database nor in the trash, and has to be found again all the same.
+func TestTorrentDataWithInvalidNames(t *testing.T) {
+	const name = "Quillfeather - Hester Prynne - The Caf\xe9 Letter \xff.mp4"
+	for _, all := range []bool{false, true} {
+		forgetEnv(t)
+		torrents, videos := t.TempDir(), t.TempDir()
+		putTorrent(t, torrents, "a.torrent", bdict{"metadata": torrentMeta(threadTitle, ""), "info": torrentInfo("a\xff", torrentVideo{name, videoBody(1)})})
+		putTorrent(t, torrents, "b.torrent", bdict{"info": torrentInfo("b", torrentVideo{"x.mp4", videoBody(2)}, torrentVideo{"y\xfe.mp4", videoBody(3)})})
+		if err := os.WriteFile(filepath.Join(videos, name), videoBody(1), 0o600); err != nil {
+			t.Skip("this file system takes no such name")
+		}
+		db := newDB(t)
+		keep(t, db, torrents)
+		wantIn(t, keep(t, db, torrents), "0 new, 0 changed, 2 already stored")
+		before := dump(t, db)
+		found := mustFSS(t, "identify", videos, "--db="+db)
+		wantIn(t, found, "1 would match")
+		o := dbOpts(db, store.TorrentKey.String())
+		if all {
+			o = forgetOpts{db: &db, all: true}
+		}
+		o.apply, o.yes = true, true
+		if _, err := forgetCore(context.Background(), nil, o); err != nil {
+			t.Fatal(err)
+		}
+		same(t, "rows left", len(torrentRows(t, db)), 0)
+		if _, err := forgetCore(context.Background(), nil, forgetOpts{db: &db, restore: true, apply: true}); err != nil {
+			t.Fatal(err)
+		}
+		same(t, "restored", dump(t, db), before)
+		same(t, "identify", mustFSS(t, "identify", videos, "--db="+db), found)
+		wantIn(t, keep(t, db, torrents), "0 new, 0 changed, 2 already stored")
+	}
+}
+
+// Whatever is stored under the reserved key goes to the trash before it is
+// deleted, also scenes that no version of fss should have left there.
+func TestForgetKeepsStrayScenes(t *testing.T) {
+	for _, with := range []bool{false, true} {
+		for _, all := range []bool{false, true} {
+			forgetEnv(t)
+			_, torrents := torrentsFixture(t, "")
+			db := putDB(t, shopScene("1", "Market Day"))
+			if with {
+				keep(t, db, torrents)
+			}
+			stray := shopScene("9", "A Stray Scene")
+			load := func() []models.Scene {
+				st, err := store.OpenSQLiteExisting(db)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = st.Close() }()
+				scenes, err := st.Load(store.TorrentKey)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return scenes
+			}
+			st, err := store.NewSQLite(db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stray.StudioURL = store.TorrentKey.String()
+			if err := errors.Join(st.Save(store.TorrentKey, []models.Scene{stray}), st.Close()); err != nil {
+				t.Fatal(err)
+			}
+			before := load()
+			o := dbOpts(db, store.TorrentKey.String())
+			if all {
+				o = forgetOpts{db: &db, all: true}
+			}
+			o.apply, o.yes = true, true
+			if _, err := forgetCore(context.Background(), nil, o); err != nil {
+				t.Fatal(err)
+			}
+			same(t, "scenes left", len(load()), 0)
+			if _, err := forgetCore(context.Background(), nil, forgetOpts{db: &db, restore: true, apply: true}); err != nil {
+				t.Fatal(err)
+			}
+			after := load()
+			if len(before) != 1 || len(after) != 1 || after[0].Title != "A Stray Scene" || after[0].ID != before[0].ID {
+				t.Errorf("torrents %v, all %v: restored %+v, want %+v", with, all, after, before)
+			}
+		}
+	}
+}
+
+// A pack is read once, not once per video. The limit is far above what it takes.
+func TestImportLargePack(t *testing.T) {
+	isolateXDG(t)
+	const n = 10_000
+	files := make([]bdict, 0, n)
+	for i := range n {
+		files = append(files, bdict{"length": 1000 + i, "path": []string{fmt.Sprintf("Quillfeather - Hester Prynne - The Letter Number %d.mp4", i)}})
+	}
+	dir, db := t.TempDir(), newDB(t)
+	putTorrent(t, dir, "a.torrent", bdict{"metadata": torrentMeta("Everything of Quillfeather", "", "hester.prynne"), "info": bdict{"name": "a", "files": files}})
+	start := time.Now()
+	wantIn(t, keep(t, db, dir), "1 new", fmt.Sprintf("Their %d video file(s): %d described", n, n))
+	wantIn(t, keep(t, db, dir), "0 new, 0 changed, 1 already stored")
+	took := time.Since(start)
+	t.Logf("two imports took %v", took)
+	if took > 90*time.Second {
+		t.Errorf("two imports took %v", took)
 	}
 }
 
@@ -438,7 +606,7 @@ func TestStoredTorrentsLeakNothing(t *testing.T) {
 	info["source"] = "MARKERSOURCE"
 	hash := sha1.Sum([]byte(bencode(info)))
 	name := hex.EncodeToString(hash[:])
-	meta := torrentMeta(threadTitle, "https://img.test/"+name+".jpg?t=MARKERTOKEN", "hester.prynne", "red.hair")
+	meta := torrentMeta(threadTitle+" https://tracker.test/MARKERTITLE", "https://img.test/"+name+".jpg?t=MARKERTOKEN", "hester.prynne", "red.hair", "https://tracker.test/MARKERTAG")
 	meta["description"] = "[b]Description[/b]\n" + threadPlot + " [url=https://tracker.test/MARKERLINK]more[/url] https://tracker.test/MARKERTEXT"
 	tor := bdict{
 		"announce":      "https://tracker.test/MARKERANNOUNCE/announce",
@@ -446,9 +614,15 @@ func TestStoredTorrentsLeakNothing(t *testing.T) {
 		"comment":       "https://tracker.test/details?id=MARKERCOMMENT",
 		"info":          info, "metadata": meta,
 	}
+	// Of a pack, neither the description nor the cover is of use.
+	pack := bdict{
+		"info":     torrentInfo("A Pack https://tracker.test/MARKERPACK", torrentVideo{"one.mp4", videoBody(5)}, torrentVideo{"two.mp4", videoBody(6)}),
+		"metadata": bdict{"title": "A Pack " + name, "description": "MARKERPACKTEXT", "cover url": "https://img.test/MARKERPACKCOVER.jpg", "taglist": []string{name}},
+	}
 	check := leakCheck(info)
 	onBothServers(t, func(t *testing.T, r *torrentRig) {
 		putTorrent(t, r.dir, name+".torrent", tor)
+		putTorrent(t, r.dir, "pack.torrent", pack)
 		path := newDB(t)
 		// Held open, so that the -wal is not folded into the file.
 		hold, err := store.NewSQLite(path)
@@ -457,8 +631,8 @@ func TestStoredTorrentsLeakNothing(t *testing.T) {
 		}
 		defer func() { _ = hold.Close() }()
 		check(t, "the import", keep(t, path, r.dir)+mustFSS(t, "import", "--db="+path, "--torrents", r.dir, "--dry-run", "-ddd"))
-		if _, scenes := torrentRows(t, path); len(scenes) != 1 {
-			t.Fatalf("scenes = %v", scenes)
+		if rows := torrentRows(t, path); len(rows) != 2 {
+			t.Fatalf("rows = %v", rows)
 		}
 		files := globAll(t, filepath.Dir(path))
 		files = slices.DeleteFunc(files, func(p string) bool { return filepath.Base(p) == ".locks" })

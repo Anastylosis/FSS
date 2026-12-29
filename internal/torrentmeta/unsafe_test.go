@@ -78,7 +78,9 @@ func TestLeaks(t *testing.T) {
 			}
 		}
 		for _, title := range []string{"[" + leak + "] The Scarlet Thread", leak + " - Hester Prynne - The Scarlet Thread", "Hester Prynne, " + leak + " - The Scarlet Thread"} {
-			f := FromTorrent(torrent.Meta{Title: title, Tags: []string{leak, "hester.prynne", "solo"}}, time.Time{}, known)
+			m := torrent.Meta{Title: title, Tags: []string{leak, "hester.prynne", "solo"}}
+			checkClean(t, m)
+			f := FromTorrent(m, time.Time{}, known)
 			checkFields(t, f)
 			if !slices.Equal(f.Tags, []string{"solo"}) {
 				t.Errorf("tag %q: %q", leak, f.Tags)
@@ -91,6 +93,7 @@ func TestLeaks(t *testing.T) {
 			prose + " Info hash " + leak + " is the one.", prose + " Use passkey " + leak + " with it.",
 			prose + " [custom=" + leak + "]the rest[/custom]",
 		} {
+			checkClean(t, torrent.Meta{Description: d})
 			f := FromTorrent(torrent.Meta{Description: d}, time.Time{}, nil)
 			checkFields(t, f)
 			if !strings.HasPrefix(f.Description, prose) {
@@ -118,6 +121,7 @@ func TestLeaksInDescriptions(t *testing.T) {
 		"[size=3][url=https://trk.test/[b]x[/b]]" + prose + "[/url][/size]":      "",
 		prose + strings.Repeat(" word", maxDescription/5) + " " + hash40 + "end": "",
 	} {
+		checkClean(t, torrent.Meta{Description: in})
 		f := FromTorrent(torrent.Meta{Description: in}, time.Time{}, nil)
 		checkFields(t, f)
 		if want != "" && f.Description != want {

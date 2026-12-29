@@ -9,12 +9,18 @@ import (
 	"bytes"
 	"crypto/sha1" // BitTorrent v1 piece hashes are SHA-1
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"io"
 	"math"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/Anastylosis/FSS/internal/videoext"
 )
@@ -59,9 +65,14 @@ type pieceCheck struct {
 }
 
 // Meta is the descriptive data some trackers add to their torrents, as found.
+// The other fields are for torrentmeta.Clean, whose result has no raw text left.
 type Meta struct {
 	Title, Description, CoverURL string
 	Tags                         []string
+
+	Clean         bool
+	DurationSec   int
+	DurationExact bool
 }
 
 // Torrent is a parsed torrent. Meta is nil when it has no descriptive data,
@@ -71,6 +82,16 @@ type Torrent struct {
 	Files   []File
 	Meta    *Meta
 	Created time.Time
+
+	// ID is the same for torrents with the same name, file names and sizes. It is
+	// not made from the infohash and does not lead to it.
+	ID string
+	// Pack is set when the torrent holds more than one video, so that its text
+	// is not about a video alone.
+	Pack bool
+	// Stored is set for a torrent that comes from a database: it has only its
+	// videos and nothing to check their contents with.
+	Stored bool
 }
 
 // Videos returns the video files, without padding files.
@@ -114,6 +135,27 @@ func (t *Torrent) isPack() bool {
 	return videos > 1 || archive > size
 }
 
+// structure hashes the names and sizes. The order of the files does not matter.
+func (t *Torrent) structure() string {
+	files := make([]string, 0, len(t.Files))
+	for _, f := range t.Files {
+		if !f.aux {
+			files = append(files, fmt.Sprintf("%q %d\n", norm.NFC.String(f.Name), f.Size))
+		}
+	}
+	slices.Sort(files)
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "%q\n", norm.NFC.String(t.Name))
+	for _, f := range files {
+		_, _ = io.WriteString(h, f)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+// validName is applied to every name before it is compared, on both sides: a
+// database keeps text only if it is valid UTF-8.
+func validName(s string) string { return strings.ToValidUTF8(s, "\uFFFD") }
+
 func (f File) isVideo() bool {
 	return !f.aux && videoext.Is(path.Ext(f.Name))
 }
@@ -121,18 +163,8 @@ func (f File) isVideo() bool {
 // Parse reads one torrent. The result does not alias data. Errors never quote
 // the input.
 func Parse(data []byte) (*Torrent, error) {
-	t, _, err := parse(data)
-	return t, err
-}
-
-// infoID identifies copies of one torrent. It is returned apart from Torrent so
-// that no exported value ever holds it.
-type infoID [sha256.Size]byte
-
-func parse(data []byte) (*Torrent, infoID, error) {
-	var id infoID
 	if len(data) > maxFileSize {
-		return nil, id, errTooLarge
+		return nil, errTooLarge
 	}
 	d := &decoder{data: data}
 	t := &Torrent{}
@@ -150,7 +182,6 @@ func parse(data []byte) (*Torrent, infoID, error) {
 				return err
 			}
 			info = data[start:d.pos]
-			id = sha256.Sum256(info)
 			return nil
 		case "metadata":
 			var err error
@@ -164,16 +195,21 @@ func parse(data []byte) (*Torrent, infoID, error) {
 	})
 	switch {
 	case err != nil:
-		return nil, id, err
+		return nil, err
 	case len(bytes.Trim(data[d.pos:], "\r\n")) > 0:
-		return nil, id, errTrailing
+		return nil, errTrailing
 	case !hasInfo:
-		return nil, id, errNoInfo
+		return nil, errNoInfo
 	}
 	if t.Meta != nil && (tracker.has(t.Meta.CoverURL) || namesTorrent(t.Meta.CoverURL, info)) {
 		t.Meta.CoverURL = ""
 	}
-	return t, id, nil
+	t.Name = validName(t.Name)
+	for i := range t.Files {
+		t.Files[i].Name = validName(t.Files[i].Name)
+	}
+	t.ID, t.Pack = t.structure(), t.isPack()
+	return t, nil
 }
 
 func readDate(d *decoder) (time.Time, error) {

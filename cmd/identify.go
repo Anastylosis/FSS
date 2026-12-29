@@ -15,7 +15,7 @@ import (
 
 	"github.com/Anastylosis/FSS/identify"
 	"github.com/Anastylosis/FSS/internal/config"
-	"github.com/Anastylosis/FSS/internal/torrentscene"
+	"github.com/Anastylosis/FSS/internal/torrent"
 	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
 )
@@ -150,13 +150,13 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 		}
 	} else {
 		var fssScenes []models.Scene
-		var saved *torrentscene.Saved
+		var saved []*torrent.Torrent
 		fssScenes, src, saved, err = loadWithSaved(c, o.src, w)
 		if err != nil {
 			return nil, err
 		}
 		switch {
-		case saved != nil:
+		case len(saved) > 0:
 			if tor, err = lookupSaved(ctx, w, c, o, fssScenes, saved); err != nil {
 				return nil, interruptedOr(ctx, err)
 			}

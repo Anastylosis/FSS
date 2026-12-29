@@ -146,7 +146,63 @@ func hasLink(s string) bool {
 	return unsafe(s) || schemeRE.MatchString(s) || domainRE.MatchString(s) || hiddenRE.MatchString(s)
 }
 
-// describe picks the description out of text made by stripMarkup.
+// cleanText keeps of text made by stripMarkup what describe can use: headings,
+// lines of prose without links, and marks where something else was.
+func cleanText(text string) string {
+	var out []string
+	gap := func() {
+		if n := len(out); n == 0 || out[n-1] != string(mark) {
+			out = append(out, string(mark))
+		}
+	}
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimSpace(smileyRE.Regexp().ReplaceAllString(line, "$1"))
+		if strings.Trim(line, string(mark)+" \t") == "" {
+			if line != "" {
+				gap()
+			} else if n := len(out); n > 0 && out[n-1] != "" {
+				out = append(out, "")
+			}
+			continue
+		}
+		if headingOf(line) != noHeading {
+			if hasLink(line) {
+				gap()
+			} else {
+				out = append(out, line)
+			}
+			continue
+		}
+		if head, rest, ok := strings.Cut(line, ":"); ok && len(head) < 40 {
+			if kind := headingOf(head); (kind == descHeading || kind == plotHeading) && !hasLink(head) {
+				out = append(out, head)
+				line = strings.TrimSpace(rest)
+			}
+		}
+		switch clean, ok := cleanProse(line); {
+		case !ok:
+			gap()
+		case clean != "":
+			out = append(out, clean)
+		}
+	}
+	// What only shows as a link across lines.
+	for n := 2; n <= 3; n++ {
+		for i := 0; i+n <= len(out); i++ {
+			if hasLink(strings.Join(out[i:i+n], "\n")) {
+				for k := i; k < i+n; k++ {
+					out[k] = string(mark)
+				}
+			}
+		}
+	}
+	if text = strings.TrimSpace(strings.Join(out, "\n")); unsafe(text) {
+		return ""
+	}
+	return text
+}
+
+// describe picks the description out of text made by cleanText.
 // Lines for which skip is true are left out.
 func describe(text string, skip func(line string) bool) string {
 	type section struct {
@@ -170,8 +226,7 @@ func describe(text string, skip func(line string) bool) string {
 		s.blocks[len(s.blocks)-1] = append(s.blocks[len(s.blocks)-1], p)
 	}
 	for line := range strings.SplitSeq(text, "\n") {
-		line = strings.TrimSpace(smileyRE.Regexp().ReplaceAllString(line, "$1"))
-		if strings.Trim(line, string(mark)+" \t") == "" {
+		if strings.Trim(line, string(mark)) == "" {
 			// A picture or a gap: only the gap keeps a block together.
 			flush()
 			fresh = fresh || line != ""
@@ -183,28 +238,12 @@ func describe(text string, skip func(line string) bool) string {
 			fresh = true
 			continue
 		}
-		if head, rest, ok := strings.Cut(line, ":"); ok && len(head) < 40 {
-			if kind := headingOf(head); kind == descHeading || kind == plotHeading {
-				flush()
-				sections = append(sections, section{kind: kind})
-				fresh = true
-				line = strings.TrimSpace(rest)
-			}
-		}
 		if skip(line) {
 			flush()
 			fresh = true
 			continue
 		}
-		clean, ok := cleanProse(line)
-		if !ok {
-			flush()
-			fresh = true
-			continue
-		}
-		if clean != "" {
-			para = append(para, clean)
-		}
+		para = append(para, line)
 	}
 	flush()
 

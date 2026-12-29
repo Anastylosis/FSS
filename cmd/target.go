@@ -135,6 +135,9 @@ type pushTarget interface {
 	DeleteTag(ctx context.Context, id string) error
 	DeletePerformer(ctx context.Context, id string) error
 	DeleteStudio(ctx context.Context, id string) error
+	// TagKept says why the tag that a run created under name must stay: it is in
+	// use or was changed since. It is empty for a tag that may be deleted.
+	TagKept(ctx context.Context, id, name string) (reason string, err error)
 	GetTag(ctx context.Context, id string) (name string, aliases []string, found bool, err error)
 	GetPerformer(ctx context.Context, id string) (name string, aliases []string, found bool, err error)
 	GetStudio(ctx context.Context, id string) (name string, aliases []string, found bool, err error)

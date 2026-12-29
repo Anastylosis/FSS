@@ -252,4 +252,18 @@ func TestExpiredPosterAdvice(t *testing.T) {
 	if err := res[0].PosterError; err == nil || strings.Contains(err.Error(), "studio") {
 		t.Errorf("got %v", err)
 	}
+
+	res = RunContext(t.Context(), videos, nil, Options{Apply: true, Force: true, Poster: true,
+		Lookup: &answers{found: map[string]Found{"a.mp4": {Status: FoundScene, Scene: scene, ScrapedCover: true}}}})
+	if err := res[0].PosterError; err == nil || !strings.Contains(err.Error(), "re-scrape the studio") {
+		t.Errorf("a scraped cover: got %v", err)
+	}
+}
+
+func TestLookupKeepName(t *testing.T) {
+	videos := touch(t, t.TempDir(), "Movie.avi", "Movie.mp4")
+	a := &answers{found: map[string]Found{"Movie.avi": {KeepName: true}, "Movie.mp4": {Status: FoundScene, Scene: titled("The Scarlet Thread")}}}
+	if res := RunContext(t.Context(), videos, nil, Options{Lookup: a}); len(res) != 2 || res[0].Skipped || res[1].SkipReason != "same NFO name as Movie.avi" {
+		t.Errorf("got %+v", res)
+	}
 }

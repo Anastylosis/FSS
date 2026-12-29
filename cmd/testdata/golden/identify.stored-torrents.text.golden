@@ -14,7 +14,7 @@ Found 12 video files
              from the torrent: title, date, performers, studio
   SKIP       bare.mp4                                            (the torrent and its file name say too little)
   SKIP       described.mp4                                       (nfo exists)
-  AMBIGUOUS  double.mp4                                          (several torrents have this file and describe it differently)
+  AMBIGUOUS  double.mp4                                          (several torrents have this file)
   EXACT      exact.mp4                                           →  "The Scarlet Thread" (Quill Shop, 2024-03-03, Hester Prynne, Pearl Prynne)
              from the stored scene (quillshop, found by the torrent's title): title, details, date, urls, performers, studio
              from the torrent: tags, cover

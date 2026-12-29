@@ -89,6 +89,69 @@ func TestImportLeavesNoUnusedMarker(t *testing.T) {
 	})
 }
 
+// editTags gives every tag an alias.
+func editTags(srv importServer) {
+	switch f := srv.(type) {
+	case *stashDB:
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, e := range f.entities["tag"] {
+			e.aliases = []string{"Came From FSS"}
+		}
+	case coveDB:
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, e := range f.tags {
+			e.Aliases = []string{"Came From FSS"}
+		}
+	}
+}
+
+// The marker that a run created may be used or changed by someone else before
+// the run ends without a scene.
+func TestImportKeepsMarkerInUse(t *testing.T) {
+	isTagRead := func(key string) bool {
+		return key == "query findTag" || strings.HasPrefix(key, "GET /api/tags/") && !strings.Contains(key, "lookup")
+	}
+	for name, tc := range map[string]struct {
+		meanwhile func(r *torrentRig)
+		refuse    func(key string) bool
+		want      string
+	}{
+		"in use": {
+			meanwhile: func(r *torrentRig) {
+				r.srv.add(srvScene{ID: 2, files: []srvFile{far("other.mp4")}, Tags: []string{"fss_import"}})
+			},
+			want: "is kept: used by 1",
+		},
+		"edited":  {meanwhile: func(r *torrentRig) { editTags(r.srv) }, want: "is kept: edited since: aliases"},
+		"unknown": {refuse: isTagRead, want: "is kept: asking whether it is in use failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bothSources(t, func(t *testing.T, r *torrentRig, args []string) {
+				r.srv.add(srvScene{ID: 1, files: []srvFile{far("Market Day.mp4")}})
+				done := false
+				r.tr.hook(func(key, _ string) bool {
+					if isUpdate(key) && !done && tc.meanwhile != nil {
+						done = true
+						tc.meanwhile(r)
+					}
+					return isUpdate(key) || tc.refuse != nil && tc.refuse(key)
+				})
+				_, stderr, err := r.command("import", append([]string{"--apply"}, args...)...)
+				if exitCodeOf(err) != ExitFailure {
+					t.Errorf("err = %v", err)
+				}
+				wantIn(t, stderr, tc.want)
+				same(t, "tags", r.srv.known("tag"), []string{"fss_import"})
+				if name == "in use" {
+					same(t, "tags of the other scene", r.srv.get(2).Tags, []string{"fss_import"})
+				}
+			})
+		})
+	}
+}
+
 // lateServer passes everything on to srv, but an update of a scene only after
 // cancel and a delay.
 func lateServer(t *testing.T, r *torrentRig, cancel context.CancelFunc, delay time.Duration) (string, <-chan struct{}) {

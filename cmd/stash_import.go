@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1179,12 +1180,28 @@ func (r *importRun) entry(id, filename, matchedTo string, changes map[string]cha
 	return e
 }
 
-// dropUnusedMarker deletes the import marker again if no scene got it. Whatever
-// else was created for a failed scene is gone by then.
+// dropUnusedMarker deletes the import marker again if no scene got it, unless
+// someone else uses it by now. Whatever else was created for a failed scene is
+// gone by then.
 func (r *importRun) dropUnusedMarker() {
-	if r.markerMade && r.stats.updated == 0 && !r.unsure {
-		r.lookup.rollbackCreated(0)
+	if !r.markerMade || r.stats.updated > 0 || r.unsure {
+		return
 	}
+	i := slices.IndexFunc(r.lookup.created, func(e createdEntity) bool { return e.kind == "tag" && e.name == r.o.tagName })
+	if i < 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.lookup.ctx), readBackTimeout)
+	defer cancel()
+	kept, err := r.lookup.target.TagKept(ctx, r.lookup.created[i].id, r.o.tagName)
+	if err != nil {
+		kept = "asking whether it is in use failed: " + err.Error()
+	}
+	if kept != "" {
+		fmt.Fprintf(os.Stderr, "warning: the tag %q, which this run created, is kept: %s\n", r.o.tagName, kept)
+		return
+	}
+	r.lookup.rollbackCreated(0)
 }
 
 // journal records e with the entities created since the last entry.
