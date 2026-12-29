@@ -236,6 +236,53 @@ func TestKnownNames(t *testing.T) {
 	}
 }
 
+// A name that only the server knows may be ordinary words of a title.
+func TestKnownNamesInsideATitle(t *testing.T) {
+	known := names.New([]names.Person{
+		{Name: "Summer Rain"}, {Name: "Candy Cane"}, {Name: "Hope"},
+		{Name: "Una Roe", Aliases: []string{"Lucky Star"}},
+	})
+	const file = true
+	tests := []struct {
+		title, tags          string
+		file                 bool
+		performers, possible string
+	}{
+		{"[Quillfeather] Hester Prynne - Caught in Summer Rain", "hester.prynne", false, "Hester Prynne", "Summer Rain"},
+		{"[Quillfeather] Hester Prynne - Summer Rain Falls Again", "hester.prynne", false, "Hester Prynne", "Summer Rain"},
+		{"[Quillfeather] Hester Prynne - Sucking on Candy Cane Treats", "hester.prynne", false, "Hester Prynne", "Candy Cane"},
+		{"[Quillfeather] Hester Prynne - My Lucky Star Tonight", "hester.prynne", false, "Hester Prynne", "Una Roe"},
+		{"[Quillfeather] Caught in Summer Rain - Hester Prynne", "hester.prynne", false, "Hester Prynne", "Summer Rain"},
+		{"Quillfeather.26.04.15.Hester.Prynne.Caught.In.Summer.Rain.XXX.1080p", "hester.prynne", false, "Hester Prynne", "Summer Rain"},
+		{"[Quillfeather] Summer Rain - An Evening With Candy Cane", "", false, "Summer Rain", "Candy Cane"},
+
+		{"[Quillfeather] Hester Prynne - Sucking on Candy Cane Treats", "hester.prynne candy.cane", false, "Hester Prynne, Candy Cane", ""},
+		{"[Quillfeather] Hester Prynne - My Lucky Star Tonight", "hester.prynne lucky.star", false, "Hester Prynne, Una Roe", ""},
+		{"[Quillfeather] Hester Prynne - My Lucky Star Tonight", "hester.prynne una.roe", false, "Hester Prynne, Una Roe", ""},
+		{"[Quillfeather] Summer Rain - Summer Rain Falls Again", "", false, "Summer Rain", ""},
+
+		{"[Quillfeather] An Evening With Candy Cane", "", false, "Candy Cane", ""},
+		{"[Quillfeather] My Lucky Star Tonight", "", false, "", "Una Roe"},
+		{"[Quillfeather] Born Under Lucky Star Skies", "", false, "", "Una Roe"},
+		{"[Quillfeather] Una Roe Finds Her Lucky Star", "", false, "Una Roe", ""},
+		{"[Quillfeather] Hope - An Evening With Candy Cane", "", false, "Hope, Candy Cane", ""},
+
+		{"[Quillfeather] Hester Prynne - Caught in Summer Rain.mp4", "hester.prynne", file, "Hester Prynne", "Summer Rain"},
+		{"[Quillfeather] Hester Prynne - An Evening With Candy Cane.mp4", "hester.prynne candy.cane", file, "Hester Prynne, Candy Cane", ""},
+		{"[Quillfeather] My Lucky Star Tonight.mp4", "", file, "", "Una Roe"},
+	}
+	for _, tt := range tests {
+		tags := strings.Fields(tt.tags)
+		f := FromTorrent(torrent.Meta{Title: tt.title, Tags: tags}, time.Time{}, known)
+		if tt.file {
+			f, _ = FromFileName(tt.title, tags, known)
+		}
+		if got, possible := strings.Join(f.Performers, ", "), strings.Join(f.Possible, ", "); got != tt.performers || possible != tt.possible {
+			t.Errorf("%q %q: got %q, possible %q", tt.title, tt.tags, got, possible)
+		}
+	}
+}
+
 func TestDates(t *testing.T) {
 	fixNow(t)
 	tests := []struct{ title, created, want string }{

@@ -625,12 +625,33 @@ func (p parser) takePerformers(r *parsed, segs []segment, extra []string, ordere
 	h := p.known.FindInTitle(strings.Join(scan, " | "), p.wholeTags(), positions)
 	if len(h.Certain) > 0 {
 		sure := p.known.FindInTitle(strings.Join(scanSure, " | "), p.wholeTags(), positions).Certain
+		better := len(r.performers) > 0 && (len(taken) == 0 || slices.ContainsFunc(hits, func(i int) bool { return taken[i] && !all[i].single }))
+		sure = unique(sure, p.phrases(sure, r.performers, scanSure, positions, better))
 		h.Possible = append(h.Possible, unique(h.Certain, sure)...)
 		h.Certain = sure
 	}
 	r.performers = unique(append(r.performers, h.Certain...), nil)
 	r.possible = unique(append(r.possible, h.Possible...), r.performers)
 	r.ambiguous = unique(append(r.ambiguous, h.Ambiguous...), nil)
+}
+
+// phrases returns those of the names found inside a title that may be ordinary
+// words there: beside a better performer segment every one that no tag
+// confirms, and without one the aliases.
+func (p parser) phrases(found, performers, texts, positions []string, better bool) []string {
+	var tags []string
+	for _, g := range p.tags.list {
+		tags = append(tags, g.text)
+	}
+	confirmed := append(p.known.Find("", tags, positions).Certain, performers...)
+	var out []string
+	for _, name := range unique(found, confirmed) {
+		main := names.New([]names.Person{{Name: name}}).FindInTitle(strings.Join(texts, " | "), nil, nil)
+		if better || len(main.Certain) == 0 {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // cutPhrases takes ordinary phrases out of a title: "Red Hair Adventure" does
