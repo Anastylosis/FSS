@@ -30,7 +30,9 @@ var (
 	secretWordRE = lazyre.New(`(?i)(?:^|[^\p{L}\p{N}])(?:` + secretNames + `)(?:\s+(?:is|was))?\s+([\p{L}\p{N}_-]{8,})`)
 	hexRE        = lazyre.New(`(?i)[0-9a-f]{32,}|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b`)
 	runRE        = lazyre.New(`[A-Za-z0-9]{32,}`)
-	digitsRE     = lazyre.New(`[0-9]+`)
+	// The key is on the next line.
+	secretEndRE = lazyre.New(`(?i)(?:^|[^\p{L}\p{N}])(?:` + strings.ReplaceAll(secretNames, "_-", " _-") + `)(?:\s+(?:is|was))?[\s:=*\x{2013}-]*$`)
+	digitsRE    = lazyre.New(`[0-9]+`)
 
 	coverSecretRE = lazyre.New(`(?i)(?:^|[^a-z0-9])(?:` + secretNames + `|sid|uid|user(?:[_-]?(?:id|name))?|pass(?:w(?:or)?d)?|pwd|secret)=|` +
 		`(?:^|[^a-z0-9])(?:` + secretNames + `)[/:]|//[^/?#\s]*@`)
@@ -115,7 +117,10 @@ func hasSecretWord(s string) bool {
 	return false
 }
 
-func hasHash(s string) bool {
+func hasHash(s string) bool { return hasRun(s) || len(splitRuns(s)) > 0 }
+
+// hasRun finds a hash or key in one piece.
+func hasRun(s string) bool {
 	if longestRun(s) < 32 && strings.Count(s, "-") < 4 {
 		return false
 	}
@@ -166,6 +171,7 @@ var (
 // dropUnsafe removes the words that are unsafe and keeps the rest.
 func dropUnsafe(s string) string {
 	s = replaceFunc(spacedLinkRE, s, func(m []string) string { return " " + brackets(m[0]) + " " })
+	s = joinSplit(s)
 	if !unsafe(s) {
 		return s
 	}
@@ -239,7 +245,19 @@ func guard(f *Fields) {
 	}
 }
 
-// coverURL returns an ordinary web link without a user or a tracker's key.
+// coverParams are the parameters a cover link may keep: those that choose the
+// size and format of a picture, and the signature of an image server.
+var coverParams = wordSet(`w h width height size fit crop q quality fm format auto dpr v ver version
+	expires expire exp e signature sig sign token hash md5 st hmac policy key-pair-id
+	x-amz-algorithm x-amz-credential x-amz-date x-amz-expires x-amz-security-token x-amz-signature x-amz-signedheaders
+	x-goog-algorithm x-goog-credential x-goog-date x-goog-expires x-goog-signature x-goog-signedheaders
+	se sp sv sr spr skoid sktid skt ske sks skv`)
+
+var pictureRE = lazyre.New(`(?i)\.(?:jpe?g|jfif|png|gif|webp|avif|bmp)$`)
+
+// coverURL returns an ordinary web link without a user or a tracker's key. Other
+// parameters than coverParams are cut off a picture; any other link with them is
+// a page or a script, and refused.
 func coverURL(s string) string {
 	s = strings.TrimSpace(s)
 	u, err := url.Parse(s)
@@ -252,5 +270,16 @@ func coverURL(s string) string {
 	if anyForm(s, coverSecretRE.MatchString) {
 		return ""
 	}
+	var params []string
+	for p := range strings.SplitSeq(u.RawQuery, "&") {
+		name, value, _ := strings.Cut(p, "=")
+		if coverParams[strings.ToLower(name)] && value != "" && !strings.Contains(value, ";") {
+			params = append(params, p)
+		} else if p != "" && !pictureRE.MatchString(u.Path) {
+			return ""
+		}
+	}
+	u.RawQuery, u.ForceQuery = strings.Join(params, "&"), false
+	u.Fragment, u.RawFragment = "", ""
 	return u.String()
 }

@@ -364,7 +364,7 @@ func TestTags(t *testing.T) {
 func TestCover(t *testing.T) {
 	tests := map[string]string{
 		"https://img.test/a.jpg":       "https://img.test/a.jpg",
-		" http://img.test/a.jpg?x=1 ":  "http://img.test/a.jpg?x=1",
+		" http://img.test/a.jpg?x=1 ":  "http://img.test/a.jpg",
 		"HTTPS://img.test/a.jpg":       "https://img.test/a.jpg",
 		"https://me:pw@img.test/a.jpg": "",
 		"ftp://img.test/a.jpg":         "",
@@ -509,7 +509,7 @@ func TestDescriptionIsCapped(t *testing.T) {
 // seconds on the second, which also runs all the patterns.
 func TestHostileInputIsFast(t *testing.T) {
 	units := []string{"[", "[[b]", "[img]", "[img]x", "[url=", "[url= a", "[/", "[b", "<a ", "<", "&", "a.", "a,", "Duration ",
-		"Duration: ", ":", "A ", "\n", "[b]Plot[/b]", "&#91;", "\u0301", "%25", "&amp;", "passkey ", "a@", "[url=[1]", "a/ ", "//", "ab1", "a . "}
+		"Duration: ", ":", "A ", "\n", "[b]Plot[/b]", "&#91;", "\u0301", "%25", "&amp;", "passkey ", "a@", "[url=[1]", "a/ ", "//", "ab1", "a . ", "0a1b ", "0a1b2c3d\n", "passkey\n"}
 	for _, unit := range units {
 		start := time.Now()
 		stripMarkup(strings.Repeat(unit, 4*maxDescription/len(unit)))

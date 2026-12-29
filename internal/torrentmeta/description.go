@@ -155,8 +155,15 @@ func cleanText(text string) string {
 			out = append(out, string(mark))
 		}
 	}
-	for line := range strings.SplitSeq(text, "\n") {
+	keyFollows := false
+	for line := range strings.SplitSeq(joinSplit(text), "\n") {
 		line = strings.TrimSpace(smileyRE.Regexp().ReplaceAllString(line, "$1"))
+		if keyFollows && strings.ContainsFunc(line, func(r rune) bool { return !notWord(r) }) {
+			gap()
+			keyFollows = secretEndRE.MatchString(line)
+			continue
+		}
+		keyFollows = keyFollows || secretEndRE.MatchString(line)
 		if strings.Trim(line, string(mark)+" \t") == "" {
 			if line != "" {
 				gap()
