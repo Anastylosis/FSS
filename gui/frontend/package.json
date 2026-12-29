@@ -9,17 +9,18 @@
     "build": "vite build --mode production",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "tsc src/lib/scrapeModel.ts src/lib/errors.ts src/lib/removalModel.ts src/lib/exportFolderModel.ts src/lib/links.ts src/lib/quitModel.ts src/lib/dialogModel.ts src/lib/timeFormat.ts --outDir node_modules/.cache/fss-test --module es2022 --target es2022 --strict --skipLibCheck && node --test src/lib/scrapeModel.test.mjs src/lib/errors.test.mjs src/lib/removalModel.test.mjs src/lib/exportFolderModel.test.mjs src/lib/links.test.mjs src/lib/quitModel.test.mjs src/lib/dialogModel.test.mjs src/lib/timeFormat.test.mjs"
+    "test": "tsc --ignoreConfig src/lib/scrapeModel.ts src/lib/errors.ts src/lib/removalModel.ts src/lib/exportFolderModel.ts src/lib/links.ts src/lib/quitModel.ts src/lib/dialogModel.ts src/lib/timeFormat.ts --outDir node_modules/.cache/fss-test --module es2022 --target es2022 --strict --skipLibCheck && node --test src/lib/scrapeModel.test.mjs src/lib/errors.test.mjs src/lib/removalModel.test.mjs src/lib/exportFolderModel.test.mjs src/lib/links.test.mjs src/lib/quitModel.test.mjs src/lib/dialogModel.test.mjs src/lib/timeFormat.test.mjs"
   },
   "dependencies": {
     "@wailsio/runtime": "3.1.0"
   },
   "devDependencies": {
+    "@sveltejs/ts-content-mapper": "^0.2.2",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
     "tslib": "^2.6.2",
-    "typescript": "^5.2.2",
+    "typescript": "^7.1.2",
     "vite": "^8.4.6"
   }
 }
