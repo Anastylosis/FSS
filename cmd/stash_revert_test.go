@@ -436,7 +436,7 @@ func TestRevertScene_skipsAndCountsAFilenameMismatch(t *testing.T) {
 
 	var applied, failed int
 	out := captureStdout(t, func() {
-		applied, failed, _, _ = revertScene(context.Background(), tgt(client), newEntityLookup(context.Background(), client), changelogFile(dir), "42", []changelogEntry{e}, nil, true, false)
+		applied, failed, _, _ = revertScene(context.Background(), tgt(client), newEntityLookup(context.Background(), client), changelogFile(dir), "42", []changelogEntry{e}, nil, true, false, nil)
 	})
 	if applied != 0 || failed != 1 {
 		t.Errorf("applied=%d failed=%d, want 0 and 1", applied, failed)
@@ -461,7 +461,7 @@ func TestRevertScene_forceOverridesTheFilenameCheck(t *testing.T) {
 
 	var applied, failed int
 	captureStdout(t, func() {
-		applied, failed, _, _ = revertScene(context.Background(), tgt(client), newEntityLookup(context.Background(), client), changelogFile(dir), "42", []changelogEntry{e}, nil, true, true)
+		applied, failed, _, _ = revertScene(context.Background(), tgt(client), newEntityLookup(context.Background(), client), changelogFile(dir), "42", []changelogEntry{e}, nil, true, true, nil)
 	})
 	if applied != 1 || failed != 0 || len(s.with("sceneUpdate")) != 1 {
 		t.Errorf("applied=%d failed=%d updates=%d", applied, failed, len(s.with("sceneUpdate")))
@@ -479,7 +479,7 @@ func TestRevertScene_marksEntryAndSecondRevertSkipsIt(t *testing.T) {
 		entries, _ = loadChangelog(changelogFile(dir))
 		var applied, matched int
 		captureStdout(t, func() {
-			applied, _, matched, _ = revertScene(context.Background(), tgt(client), newEntityLookup(context.Background(), client), changelogFile(dir), "42", revertOrder(entries, true), allowed, true, false)
+			applied, _, matched, _ = revertScene(context.Background(), tgt(client), newEntityLookup(context.Background(), client), changelogFile(dir), "42", revertOrder(entries, true), allowed, true, false, nil)
 		})
 		return applied, matched
 	}

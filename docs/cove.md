@@ -77,6 +77,7 @@ Undoes an import from the changelog. Dry-run by default.
 | `--apply` | bool | `false` | Actually write changes |
 | `--all` | bool | `false` | Revert every changelog entry for each video; default is the most recent |
 | `--force` | bool | `false` | Revert even if the video's files no longer include the recorded filename |
+| `--delete-created` | bool | `false` | Also delete tags, performers and studios the import created, when unused and unedited |
 | `--fields` | []string | _(all revertible)_ | Restrict to `title`,`details`,`date`,`urls`,`tags`,`performers`,`studio`,`organized` |
 
 ## How Cove differs from Stash
@@ -92,6 +93,14 @@ Undoes an import from the changelog. Dry-run by default.
 **Names.** Cove treats names as unique without regard to case; a create that loses a race is resolved by adopting the entity that now exists.
 
 **Revert behaviour.** The same-video filename check, per-ID verification and the `reverted_at` stamp work as for Stash; see [stash.md](stash.md#reverting-an-import). Title, date, details and studio are cleared with Cove's clear-field call when they had no value before the import.
+
+**What an import created.** Each changelog entry lists the tags, performers and studios FSS created since the entry before it, under `created`. Revert takes them off the video but leaves them in Cove. With `--delete-created` it also deletes them, and the dry run lists each one as `delete` or `keep` with the reason. One is deleted only when all of these hold:
+
+- the changelog says FSS created it, and it still has the recorded name;
+- nothing in Cove uses it: no video, image, gallery, group, audio, text, performer, studio or segment;
+- nobody has edited it: no alias, description, image, parent, child, remote ID or any other field set since.
+
+An entity several videos share goes with the last of them to be reverted. Running the command again on videos already reverted does only the clean-up. Changelogs written by fss 1.37 and older do not record what was created, so nothing is deleted for them. A deletion cannot be undone, and Cove cannot delete "only if unused": something that starts using the entity between the check and the delete loses it.
 
 ## Doctor and MCP
 

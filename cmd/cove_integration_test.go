@@ -140,7 +140,7 @@ func liveCoveSource(t *testing.T, dir string, scenes []targetScene, thumb string
 			Title:       strings.TrimSuffix(name, path.Ext(name)),
 			URL:         "https://example.invalid/fss-it/" + s.ID,
 			Performers:  []string{"FSS IT Performer"},
-			Tags:        []string{"fss-it-tag"},
+			Tags:        []string{"fss-it-tag", "fss-it-edited", "fss-it-used"},
 			Studio:      "FSS IT Studio",
 			Description: "fss integration details " + s.ID,
 			Date:        time.Date(2020, 1, 2, 0, 0, 0, 0, time.UTC),
@@ -468,11 +468,56 @@ func TestLiveCoveImportApplyRevert(t *testing.T) {
 		t.Errorf("second cover run: %v %+v, want every cover kept and no failure\n%s", err, res2.Stats, out)
 	}
 
-	revertOut := captureStdout(t, func() {
-		err = coveRevertCoreOn(ctx, c, tg, coveRevertOpts{videoIDs: updated, apply: true, all: true})
-	})
+	description := "mine now"
+	edited, err := raw.FindTagByName(ctx, "fss-it-edited")
 	if err != nil {
-		t.Fatalf("revert: %v\n%s", err, revertOut)
+		t.Fatal(err)
+	}
+	if _, err := raw.UpdateTag(ctx, edited.ID, cove.TagUpdate{Description: &description}); err != nil {
+		t.Fatal(err)
+	}
+	used, err := raw.FindTagByName(ctx, "fss-it-used")
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder, err := raw.CreateStudio(ctx, cove.StudioCreate{Name: "FSS IT Holder", TagIDs: []int{used.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = raw.DeleteStudio(ctx, holder.ID) })
+
+	want := []string{
+		`performer "FSS IT Performer"`, `studio "FSS IT Studio"`, `tag "fss-it-tag"`, `tag "fss_it_import"`,
+	}
+	for _, step := range []struct {
+		verb  string
+		apply bool
+	}{{"delete  ", false}, {"deleted ", true}} {
+		revertOut := captureStdout(t, func() {
+			err = coveRevertCoreOn(ctx, c, tg, coveRevertOpts{videoIDs: updated, apply: step.apply, all: true, deleteCreated: true})
+		})
+		if err != nil {
+			t.Fatalf("revert: %v\n%s", err, revertOut)
+		}
+		for _, w := range want {
+			if !strings.Contains(revertOut, step.verb+w) {
+				t.Errorf("output lacks %q:\n%s", step.verb+w, revertOut)
+			}
+		}
+		for _, w := range []string{`keep    tag "fss-it-edited": edited since: description`, `keep    tag "fss-it-used": used by 1 studio(s)`} {
+			if !strings.Contains(revertOut, w) {
+				t.Errorf("output lacks %q:\n%s", w, revertOut)
+			}
+		}
+	}
+	left := liveTagIDs(t, raw)
+	for id, name := range left {
+		if _, old := tagsPristine[id]; !old && name != "fss-it-seed" && name != "fss-it-edited" && name != "fss-it-used" {
+			t.Errorf("tag %q left behind", name)
+		}
+	}
+	if left[edited.ID] == "" || left[used.ID] == "" {
+		t.Error("a tag that was edited or used elsewhere was deleted")
 	}
 
 	after := liveSnapshot(t, raw)

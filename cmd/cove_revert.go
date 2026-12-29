@@ -29,6 +29,10 @@ unchanged.
 NOT reverted: cover. Cove deletes an uploaded cover when another is uploaded,
 so the original cannot be brought back.
 
+Tags, performers and studios the import created stay in Cove unless
+--delete-created is passed, which deletes those that nothing uses and nobody has
+edited since. A deletion cannot be undone.
+
 Default is dry-run — pass --apply to actually write changes.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: runCoveRevert,
@@ -42,6 +46,7 @@ func init() {
 	f.Bool("apply", false, "actually write changes (default is dry-run)")
 	f.Bool("all", false, "revert every changelog entry for the video (default: only the most recent)")
 	f.Bool("force", false, "revert even when the video's files no longer match the filename recorded in the changelog")
+	f.Bool("delete-created", false, "also delete tags, performers and studios the import created, when unused and unedited")
 	f.StringSlice("fields", nil, "only revert these fields (title,details,date,urls,tags,performers,studio,organized); default: all revertible")
 }
 
@@ -56,6 +61,7 @@ type coveRevertOpts struct {
 	cove              coveOpts
 	dir               string
 	apply, all, force bool
+	deleteCreated     bool
 	fields            []string
 	videoIDs          []string
 }
@@ -67,6 +73,7 @@ func coveRevertOptsFrom(cmd *cobra.Command, args []string) coveRevertOpts {
 	o.apply, _ = fl.GetBool("apply")
 	o.all, _ = fl.GetBool("all")
 	o.force, _ = fl.GetBool("force")
+	o.deleteCreated, _ = fl.GetBool("delete-created")
 	o.fields, _ = fl.GetStringSlice("fields")
 	return o
 }
@@ -79,7 +86,7 @@ func runCoveRevert(cmd *cobra.Command, args []string) error {
 }
 
 // coveRevertCoreOn prints the plan and outcome to stdout, as stash revert does.
-func coveRevertCoreOn(ctx context.Context, c *config.Config, target pushTarget, o coveRevertOpts) error {
+func coveRevertCoreOn(ctx context.Context, c *config.Config, target createdInspector, o coveRevertOpts) error {
 	allowed, err := parseRevertFieldsIn(o.fields, coveRevertableFields)
 	if err != nil {
 		return withCode(codeInvalidArgs, err)
@@ -95,5 +102,9 @@ func coveRevertCoreOn(ctx context.Context, c *config.Config, target pushTarget, 
 	if len(entries) == 0 {
 		return fmt.Errorf("changelog at %s is empty", path)
 	}
-	return revertOnTarget(ctx, target, path, entries, o.videoIDs, allowed, o.apply, o.all, o.force)
+	var created *createdCleanup
+	if o.deleteCreated {
+		created = newCreatedCleanup(target, entries)
+	}
+	return revertOnTarget(ctx, target, path, entries, o.videoIDs, allowed, o.apply, o.all, o.force, created)
 }

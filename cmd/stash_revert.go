@@ -80,13 +80,14 @@ func runStashRevert(cmd *cobra.Command, args []string) error {
 	}
 
 	target := newStashTarget(newStashClient(cmd), stashURL(cmd))
-	return revertOnTarget(ctx, target, path, entries, args, allowed, apply, all, force)
+	return revertOnTarget(ctx, target, path, entries, args, allowed, apply, all, force, nil)
 }
 
 // revertOnTarget reverts the given scenes' changelog entries on target,
-// printing the plan and outcome to stdout.
+// printing the plan and outcome to stdout. With created set it then deletes
+// what the imports created and nothing uses any more.
 func revertOnTarget(ctx context.Context, target pushTarget, path string, entries []changelogEntry,
-	sceneIDs []string, allowed map[string]bool, apply, all, force bool,
+	sceneIDs []string, allowed map[string]bool, apply, all, force bool, created *createdCleanup,
 ) error {
 	if err := target.Ping(ctx); err != nil {
 		return fmt.Errorf("connecting to %s: %w", strings.ToLower(target.Label()), err)
@@ -107,13 +108,18 @@ func revertOnTarget(ctx context.Context, target pushTarget, path string, entries
 		}
 		ordered := revertOrder(matches, all)
 
-		applied, failed, matched, err := revertScene(ctx, target, lookup, path, sceneID, ordered, allowed, apply, force)
+		applied, failed, matched, err := revertScene(ctx, target, lookup, path, sceneID, ordered, allowed, apply, force, created)
 		if err != nil {
 			return err
 		}
 		anyApplied += applied
 		anyFailed += failed
 		anyMatched += matched
+	}
+
+	var cleanupFailed int
+	if created != nil {
+		cleanupFailed = created.run(ctx, apply)
 	}
 
 	fmt.Println()
@@ -125,6 +131,9 @@ func revertOnTarget(ctx context.Context, target pushTarget, path string, entries
 	} else {
 		fmt.Printf("Dry-run: %d entries would be reverted\n", anyMatched)
 	}
+	if cleanupFailed > 0 {
+		return fmt.Errorf("%d created entit(ies) could not be checked or deleted; run the same command again", cleanupFailed)
+	}
 	return nil
 }
 
@@ -133,7 +142,7 @@ func revertOnTarget(ctx context.Context, target pushTarget, path string, entries
 // many entries are still to be reverted. A scene that cannot be fetched is an
 // error; one that no longer exists is skipped.
 func revertScene(ctx context.Context, target pushTarget, lookup *entityLookup, clPath, sceneID string,
-	ordered []changelogEntry, allowed map[string]bool, apply, force bool,
+	ordered []changelogEntry, allowed map[string]bool, apply, force bool, created *createdCleanup,
 ) (applied, failed, matched int, err error) {
 	one := singular(target)
 	current, found, err := target.GetScene(ctx, sceneID)
@@ -151,6 +160,7 @@ func revertScene(ctx context.Context, target pushTarget, lookup *entityLookup, c
 		fmt.Printf("%s %s (%s) [entry %s]:\n", one, sceneID, entry.Filename, entry.Timestamp.Format("2006-01-02T15:04:05Z"))
 		if entry.RevertedAt != nil {
 			fmt.Printf("  already reverted at %s, skipping\n", entry.RevertedAt.Format("2006-01-02T15:04:05Z"))
+			created.add(entry)
 			continue
 		}
 		if !force && !filenameMatches(entry.Filename, current) {
@@ -173,6 +183,7 @@ func revertScene(ctx context.Context, target pushTarget, lookup *entityLookup, c
 		}
 
 		if !apply {
+			created.addPlanned(entry, input, current)
 			continue
 		}
 
@@ -195,6 +206,7 @@ func revertScene(ctx context.Context, target pushTarget, lookup *entityLookup, c
 			break
 		}
 		applied++
+		created.add(entry)
 		if len(notReverted) > 0 {
 			// Left unstamped: part of the entry is still on the scene.
 			failed++

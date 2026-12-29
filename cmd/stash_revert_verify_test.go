@@ -108,7 +108,7 @@ func revertOnce(t *testing.T, c *stash.Client, dir string, e changelogEntry, app
 	writeChangelog(t, changelogFile(dir), []changelogEntry{e})
 	entries, _ := loadChangelog(changelogFile(dir))
 	out = captureStdout(t, func() {
-		applied, failed, matched, _ = revertScene(context.Background(), tgt(c), newEntityLookup(context.Background(), c), changelogFile(dir), "42", entries, nil, apply, false)
+		applied, failed, matched, _ = revertScene(context.Background(), tgt(c), newEntityLookup(context.Background(), c), changelogFile(dir), "42", entries, nil, apply, false, nil)
 	})
 	return applied, failed, matched, out
 }

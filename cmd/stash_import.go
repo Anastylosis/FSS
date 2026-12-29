@@ -92,6 +92,8 @@ type changelogEntry struct {
 	Changes      map[string]changelogFieldDiff `json:"changes"`
 	// RevertedAt is set by `stash revert` once the entry has been fully applied.
 	RevertedAt *time.Time `json:"reverted_at,omitempty"`
+	// Created is what the import created since the previous entry (Cove only).
+	Created []changelogCreated `json:"created,omitempty"`
 
 	index int // position in the file as loaded
 }
@@ -865,6 +867,7 @@ func printImportSummary(w io.Writer, apply bool, stats importStats) {
 
 // importRun carries the state one stash import accumulates across scenes.
 type importRun struct {
+	journaled   int // how many of lookup.created the changelog already has
 	o           importOpts
 	idx         *match.SceneIndex
 	lookup      *entityLookup
@@ -1003,6 +1006,10 @@ func (r *importRun) one(ctx context.Context, ss targetScene) {
 			}
 			if r.o.coveKeys {
 				e.CoveVideoID = ss.ID
+				for _, cr := range r.lookup.created[r.journaled:] {
+					e.Created = append(e.Created, changelogCreated{Kind: cr.kind, ID: cr.id, Name: cr.name})
+				}
+				r.journaled = len(r.lookup.created)
 			} else {
 				e.StashSceneID = ss.ID
 			}

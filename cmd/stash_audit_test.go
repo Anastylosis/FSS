@@ -347,7 +347,7 @@ func TestRevertScene_failedRefetchStopsOlderEntries(t *testing.T) {
 	writeChangelog(t, filepath.Join(dir, "fss-stashbox-changelog.json"), entries)
 	var applied, failed int
 	stderr := captureStderr(t, func() {
-		applied, failed, _, _ = revertScene(context.Background(), tgt(client), newEntityLookup(context.Background(), client), changelogFile(dir), "42", entries, nil, true, false)
+		applied, failed, _, _ = revertScene(context.Background(), tgt(client), newEntityLookup(context.Background(), client), changelogFile(dir), "42", entries, nil, true, false, nil)
 	})
 	if applied != 1 || failed != 1 {
 		t.Errorf("applied=%d failed=%d, want 1 and 1", applied, failed)

@@ -33,12 +33,13 @@ type fakeCove struct {
 	log        []string // "METHOD /path" for every authorised request
 	bodies     map[string][]string
 
-	failOn     map[string]int           // "METHOD /path" -> status
-	failBody   string                   // message for failOn answers
-	hangOn     map[string]time.Duration // delay the answer, after applying the write
-	hangNoOp   bool                     // a delayed write is not applied at all
-	raceCreate map[string]bool          // name made by "someone else" just before our create
-	blankPaths bool                     // withhold file paths
+	failOn      map[string]int           // "METHOD /path" -> status
+	failBody    string                   // message for failOn answers
+	hangOn      map[string]time.Duration // delay the answer, after applying the write
+	hangNoOp    bool                     // a delayed write is not applied at all
+	raceCreate  map[string]bool          // name made by "someone else" just before our create
+	blankPaths  bool                     // withhold file paths
+	staleCounts bool                     // entities claim no videos use them
 }
 
 type fakeVideo struct {
@@ -283,6 +284,7 @@ func (f *fakeCove) findVideos(body []byte) (int, any) {
 			PathCriterion       *struct{ Value string } `json:"pathCriterion"`
 			PerformersCriterion *struct{ Value []int }  `json:"performersCriterion"`
 			StudiosCriterion    *struct{ Value []int }  `json:"studiosCriterion"`
+			TagsCriterion       *struct{ Value []int }  `json:"tagsCriterion"`
 			RemoteIDCount       *struct {
 				Modifier string
 			} `json:"remoteIdCountCriterion"`
@@ -310,6 +312,9 @@ func (f *fakeCove) findVideos(body []byte) (int, any) {
 			continue
 		}
 		if of.StudiosCriterion != nil && (v.StudioID == nil || !anyIn([]int{*v.StudioID}, of.StudiosCriterion.Value)) {
+			continue
+		}
+		if of.TagsCriterion != nil && !anyIn(v.TagIDs, of.TagsCriterion.Value) {
 			continue
 		}
 		items = append(items, f.list(v))
@@ -464,7 +469,7 @@ func (f *fakeCove) entity(method, kind string, id int) (int, any) {
 	}
 	switch method {
 	case "GET":
-		return 200, v
+		return 200, f.counted(v)
 	case "DELETE":
 		delete(f.tags, id)
 		delete(f.performers, id)
@@ -476,6 +481,33 @@ func (f *fakeCove) entity(method, kind string, id int) (int, any) {
 		return 0, nil
 	}
 	return 405, map[string]string{"message": "method"}
+}
+
+// counted is the entity with its video count, unless staleCounts is set.
+func (f *fakeCove) counted(entity any) any {
+	uses := func(has func(v *fakeVideo) bool) (n int) {
+		for _, v := range f.videos {
+			if !f.staleCounts && has(v) {
+				n++
+			}
+		}
+		return n
+	}
+	switch e := entity.(type) {
+	case *cove.Tag:
+		out := *e
+		out.VideoCount = uses(func(v *fakeVideo) bool { return anyIn(v.TagIDs, []int{e.ID}) })
+		return out
+	case *cove.Performer:
+		out := *e
+		out.VideoCount = uses(func(v *fakeVideo) bool { return anyIn(v.PerfIDs, []int{e.ID}) })
+		return out
+	case *cove.Studio:
+		out := *e
+		out.VideoCount = uses(func(v *fakeVideo) bool { return v.StudioID != nil && *v.StudioID == e.ID })
+		return out
+	}
+	return entity
 }
 
 func without(ids []int, id int) []int {
