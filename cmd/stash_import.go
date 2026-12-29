@@ -150,21 +150,17 @@ type importOpts struct {
 	top               int
 	coverReplace      bool
 	coveKeys          bool // changelog entries keyed cove_video_id
-	journalAll        bool
 	partialDates      bool
 	remoteTagOp       string // failure op for the remote override tag; "" is "tag (stashbox)"
 	fromTorrents      bool
 }
 
 // importProfile is what a target takes from its config section and how its
-// import differs: the defaults for flags left unset, and the journal rule.
+// import differs: the defaults for flags left unset, among others.
 type importProfile struct {
 	tag, remoteTag string
 	resolutionTags bool
 	remoteTagOp    string
-	// journalAll journals every applied scene with its full previous details,
-	// not only the linked ones.
-	journalAll bool
 	// partialDates reads a stored YYYY or YYYY-MM date as its first day.
 	partialDates bool
 	coveKeys     bool
@@ -258,14 +254,10 @@ func resolveImportOptsWith(p importProfile, in stashImportOpts) (importOpts, err
 		pathFilter:        in.filter,
 		top:               in.top,
 		coverReplace:      in.coverReplace,
-		journalAll:        p.journalAll,
 		partialDates:      p.partialDates,
 		coveKeys:          p.coveKeys,
 		remoteTagOp:       p.remoteTagOp,
 		fromTorrents:      in.torrents.used(),
-	}
-	if o.fromTorrents {
-		o.journalAll = true
 	}
 	o.resolutionTags = p.resolutionTags
 	if in.resolutionTags != nil {
@@ -1229,7 +1221,7 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 		r.records = append(r.records, rec)
 		if unknown := (*unknownOutcomeError)(nil); errors.As(updateErr, &unknown) {
 			r.unsure = true
-			if ctx.Err() != nil && (ss.HasExternalID || r.o.journalAll) {
+			if ctx.Err() != nil {
 				e := r.entry(ss.ID, filename, rec.MatchedTo, map[string]changelogFieldDiff{})
 				r.unjournaled = &e
 			}
@@ -1250,22 +1242,20 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 		_, _ = fmt.Fprintln(r.w)
 	}
 
-	if ss.HasExternalID || r.o.journalAll {
-		// Record what actually landed, not the planned diff, so a later
-		// revert doesn't strip what the import never put there.
-		recorded := recordAddedIDs(r.landed(changes, sceneFailures), applied)
-		if d, ok := recorded["details"]; ok && r.o.journalAll {
-			prev := ss.Details
-			d.FromFull = &prev
-			recorded["details"] = d
-		}
-		e := r.entry(ss.ID, filename, rec.MatchedTo, recorded)
-		if e.revertible() {
-			r.journal(e)
-		} else {
-			e.Changes = map[string]changelogFieldDiff{}
-			r.unjournaled = &e
-		}
+	// Record what actually landed, not the planned diff, so a later
+	// revert doesn't strip what the import never put there.
+	recorded := recordAddedIDs(r.landed(changes, sceneFailures), applied)
+	if d, ok := recorded["details"]; ok {
+		prev := ss.Details
+		d.FromFull = &prev
+		recorded["details"] = d
+	}
+	e := r.entry(ss.ID, filename, rec.MatchedTo, recorded)
+	if e.revertible() {
+		r.journal(e)
+	} else {
+		e.Changes = map[string]changelogFieldDiff{}
+		r.unjournaled = &e
 	}
 
 	r.stats.updated++
@@ -1340,12 +1330,11 @@ func printFieldChanges(w io.Writer, changes map[string]changelogFieldDiff) {
 	}
 }
 
-// landed is reconcileChanges plus, under journalAll, no "cover" when the cover
-// failed: a cover-only entry would otherwise become the newest one a plain
+// landed is reconcileChanges without "cover" when the cover failed: a cover-only entry would otherwise become the newest one a plain
 // revert picks, and hide the import behind it.
 func (r *importRun) landed(changes map[string]changelogFieldDiff, failures []importFailure) map[string]changelogFieldDiff {
 	out := reconcileChanges(changes, failures)
-	if _, ok := out["cover"]; !ok || !r.o.journalAll || !hasOp(failures, "cover") {
+	if _, ok := out["cover"]; !ok || !hasOp(failures, "cover") {
 		return out
 	}
 	kept := make(map[string]changelogFieldDiff, len(out))

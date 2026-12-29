@@ -432,8 +432,8 @@ every import into a scene instead of the latest. For Cove, `delete_created` also
 performers and studios that the imports created and nothing uses. The preview lists each one, and
 nothing else is deleted. The limits are those of the commands:
 
-- Stash only records imports into scenes that were linked to a metadata server, and imports from
-  torrents. **Any other import into Stash cannot be undone**, by these tools or by `fss stash revert`.
+- fss 1.37 and older recorded only Stash imports into scenes that were linked to a metadata server.
+  Other Stash imports they made cannot be undone.
 - Covers are never put back.
 - A scene whose files are no longer the imported ones is refused. `--force` is not offered.
 

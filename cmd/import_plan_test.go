@@ -447,12 +447,8 @@ func TestImportPlansAsValues(t *testing.T) {
 			if err != nil || string(after) != string(text) {
 				t.Errorf("applying changed the plan: %v", err)
 			}
-			recorded := 3
-			if r.srv.name() == "stash" {
-				recorded = 1 // only scenes linked to a stash-box are
-			}
-			if n := len(r.changelog()); n != recorded {
-				t.Errorf("%d changelog entries, want %d", n, recorded)
+			if n := len(r.changelog()); n != 3 {
+				t.Errorf("%d changelog entries, want 3", n)
 			}
 
 			shown, err := r.revertCore(t.Context(), revertOpts{sceneIDs: []string{"2", "77"}})

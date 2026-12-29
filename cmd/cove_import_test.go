@@ -630,7 +630,7 @@ func TestCoveImportProfileFromConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.tagName != "ct" || o.stashboxTag != "crt" || o.resolutionTags || !o.journalAll || !o.partialDates || o.remoteTagOp != "tag (remote)" {
+	if o.tagName != "ct" || o.stashboxTag != "crt" || o.resolutionTags || !o.partialDates || o.remoteTagOp != "tag (remote)" {
 		t.Errorf("opts = %+v", o)
 	}
 }

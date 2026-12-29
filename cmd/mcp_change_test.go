@@ -293,7 +293,7 @@ func TestMCPTwoClientsRaceForOnePreview(t *testing.T) {
 		if done.Load() != 1 {
 			t.Errorf("%d calls applied it", done.Load())
 		}
-		if n := len(r.journal()); r.srv.name() == "cove" && n != 3 || r.srv.name() == "stash" && n != 1 {
+		if n := len(r.journal()); n != 3 {
 			t.Errorf("%d entries in the changelog", n)
 		}
 	})
@@ -529,6 +529,30 @@ func TestMCPRevertRestoresTheScene(t *testing.T) {
 		if n := answer[revertPreviewResult](r.changeRig, r.tool("revert_preview"), nil).Total; n != 0 {
 			t.Errorf("%d still listed", n)
 		}
+	})
+}
+
+// An ordinary import is recorded in full on both servers, linked or not.
+func TestMCPRevertUndoesAnOrdinaryImport(t *testing.T) {
+	onBothImportRigs(t, "", func(t *testing.T, r *importRig) {
+		before := r.state()[3:] // the scenes; what was created stays
+		r.act(r.tool("import_apply"), toolArgs{"preview_id": r.previewID(r.tool("import_preview"), r.all())})
+		if reflect.DeepEqual(r.state()[3:], before) {
+			t.Fatal("the import changed nothing")
+		}
+		list := answer[revertPreviewResult](r.changeRig, r.tool("revert_preview"), nil)
+		var ids []string
+		for _, s := range list.Scenes {
+			ids = append(ids, s.SceneID)
+		}
+		if len(ids) != 3 {
+			t.Fatalf("%+v", list)
+		}
+		job := r.act(r.tool("revert"), toolArgs{"preview_id": r.previewID(r.tool("revert_preview"), toolArgs{"ids": ids})})
+		if job.Change.Counts["reverted"] != 3 {
+			t.Errorf("%+v", job.Change)
+		}
+		same(t, "scenes", r.state()[3:], before)
 	})
 }
 

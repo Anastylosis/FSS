@@ -389,7 +389,6 @@ func applyImportPlan(ctx context.Context, c *config.Config, d pushDest, in stash
 		tagName:           file.Options.Tag,
 		stashboxTag:       file.Options.ExternalTag,
 		fromTorrents:      file.Options.FromTorrents,
-		journalAll:        d.profile.journalAll || file.Options.FromTorrents,
 		partialDates:      d.profile.partialDates,
 		coveKeys:          d.profile.coveKeys,
 		remoteTagOp:       d.profile.remoteTagOp,

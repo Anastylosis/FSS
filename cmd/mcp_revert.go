@@ -60,7 +60,7 @@ type revertPreviewResult struct {
 
 func (t *changeTools) registerStashRevert(s *mcp.Server) {
 	t.registerRevert(s, "Stash", stashRevertPreviewTool, stashRevertTool, stashChangelogName,
-		" Only imports into scenes that were linked to a metadata server, and imports from torrents, are recorded for Stash; others are not listed and cannot be undone.",
+		" Of imports made by fss 1.37 or older, only those into scenes linked to a metadata server were recorded for Stash.",
 		func(ctx context.Context, o revertOpts, _ bool) (*revertResultJSON, error) {
 			return stashRevertCore(ctx, t.c, stashRevertOpts{revertOpts: o})
 		})

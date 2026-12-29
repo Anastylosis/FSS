@@ -21,7 +21,7 @@ import (
 
 var stashRevertCmd = &cobra.Command{
 	Use:   "revert <stash-scene-id> [<stash-scene-id> ...]",
-	Short: "Undo a prior --include-stashbox or --torrents import using the changelog",
+	Short: "Undo a prior import using the changelog",
 	Long: `Undo changes recorded in fss-stashbox-changelog.json for one or more scenes.
 
 Reverts: title, date, urls (the added ones), tags (the added ones), performers
@@ -30,11 +30,12 @@ Stash ID recorded at import time (older changelogs fall back to the name, which
 is matched case-insensitively and through tag aliases). A list that ends up
 empty is emptied, not left unchanged.
 
-Details are restored for imports made with --torrents, which record them in
-full.
+fss 1.37 and older recorded only imports with --include-stashbox. Other imports
+they made cannot be undone.
 
 NOT reverted (limitations of what the changelog stores):
-  - details of any other import: only a 60-char preview is recorded.
+  - details of an import by fss 1.37 or older: it recorded only a 60-char
+    preview.
   - cover: the original cover URL was never recorded.
 
 Default is dry-run — pass --apply to actually write changes.`,
@@ -500,7 +501,7 @@ func loadChangelog(path string) ([]changelogEntry, error) {
 	data, err := os.ReadFile(path)
 	changelogMu.Unlock()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("no changelog at %s — it is written by imports with --include-stashbox or --torrents", path)
+		return nil, fmt.Errorf("no changelog at %s — `fss stash import --apply` writes it", path)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading changelog %s: %w", path, err)

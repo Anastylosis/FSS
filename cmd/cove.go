@@ -87,7 +87,7 @@ func newCoveTargetFor(c *config.Config, o coveOpts) coveTarget {
 }
 
 func coveImportProfile(c *config.Config) importProfile {
-	p := importProfile{remoteTagOp: "tag (remote)", journalAll: true, partialDates: true, coveKeys: true}
+	p := importProfile{remoteTagOp: "tag (remote)", partialDates: true, coveKeys: true}
 	if c != nil {
 		p.tag, p.remoteTag, p.resolutionTags = c.Cove.Tag, c.Cove.RemoteTag, c.Cove.ResolutionTags
 	}

@@ -430,18 +430,19 @@ Re-running the import after fixing the underlying issue (e.g. transient Stash hi
 
 By default, scenes with existing StashDB metadata are skipped entirely. Pass `--include-stashbox` to also process them.
 
-An import with `--torrents` records every scene it changes (not one that gets only a cover) in the same changelog, also those without StashDB data, and with the full previous details (`from_full`).
+A scene with StashDB data that `--include-stashbox` modifies is tagged with `fss_stashbox_override` (configurable via `--stashbox-tag`), so you can filter for it in Stash's UI.
 
-When `--include-stashbox` modifies a scene that has StashDB data (a scene that gets nothing but a cover is not recorded, since revert cannot take a cover away):
+## Changelog
 
-1. The scene is tagged with `fss_stashbox_override` (configurable via `--stashbox-tag`) so you can filter and revert in Stash's UI
-2. A JSON changelog entry is appended to `fss-stashbox-changelog.json` in the `--dir` directory (or `out_dir` from config, default `.`), recording:
+An import with `--apply` records every scene it changes, with or without StashDB data, so that [`fss stash revert`](#reverting-an-import) can undo it. A scene that gets nothing but a cover is not recorded, since revert cannot take a cover away. fss 1.37 and older recorded only scenes with StashDB data.
 
-   The changelog location is resolved **independently of where scenes came from**, so `--db` does not move it — `fss stash revert` still finds it in the same place.
+A JSON entry is appended to `fss-stashbox-changelog.json` in the `--dir` directory (or `out_dir` from config, default `.`), recording:
 
-   - Which Stash scene was modified
-   - Which FSS scene it was matched to
-   - What fields changed and their before/after values
+- Which Stash scene was modified
+- Which FSS scene it was matched to
+- What fields changed and their before/after values, with the full previous details in `from_full`
+
+The changelog location is resolved **independently of where scenes came from**, so `--db` does not move it: `fss stash revert` still finds it in the same place.
 
 The changelog is append-only — multiple import runs accumulate history. It is written in batches of 20 scenes (so an interrupted run loses at most one batch), each write is an atomic replace under a lock file (`fss-stashbox-changelog.json.lock`, so concurrent imports do not lose each other's entries), and the directory is created if missing. If the changelog cannot be written the command exits non-zero and says that the changes already applied to Stash are unrecorded.
 
@@ -472,7 +473,7 @@ Example entry:
 
 ## Reverting an import
 
-`fss stash revert <scene-id>` undoes a previous `--include-stashbox` or `--torrents` import using the changelog. Like `import`, it's dry-run by default — pass `--apply` to actually write.
+`fss stash revert <scene-id>` undoes a previous import using the changelog. Like `import`, it's dry-run by default — pass `--apply` to actually write.
 
 ```bash
 # Show what would be reverted for scene 42
@@ -507,7 +508,7 @@ fss stash revert 42 --fields tags,urls --apply
 | `performers` | ✓ | Performers added by the import are removed by recorded ID, checked the same way (older changelogs without IDs: by name) |
 | `studio` | ✓ | The previous studio is restored by recorded ID, once the ID is checked to still name it. A scene that had no studio has its studio cleared |
 | `organized` | ✓ | Set back to unorganized |
-| `details` | `--torrents` only | An import with `--torrents` records the full previous details, and they are restored. Any other import records only a shortened preview, so the original can't be restored. Skipped with a warning. |
+| `details` | ✓ | Restored in full. An import by fss 1.37 or older recorded only a shortened preview, so its details can't be restored: skipped with a warning. |
 | `cover` | ✗ | The original cover URL was never recorded. Skipped with a warning. A cover added by a `--torrents` import stays on the scene. |
 
 A list or field that the revert empties (the last URL, tag or performer; a title or date that was empty or only spaces before) is genuinely emptied. If a recorded tag or performer was deleted in Stash since the import, there is nothing to remove. With `--all`, if re-reading the scene after one entry fails, the remaining older entries for that scene are not applied against stale state and the run exits non-zero. A revert never adds anything — only sets/restores values and removes additions.

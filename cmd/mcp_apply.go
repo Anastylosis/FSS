@@ -155,7 +155,7 @@ func (t *changeTools) registerStashImport(s *mcp.Server) {
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        stashApplyTool,
-		Description: applyImportDescription("stash_import_preview", "Stash", stashRevertPreviewTool) + stashUndoNote,
+		Description: applyImportDescription("stash_import_preview", "Stash", stashRevertPreviewTool) + untrustedNote,
 		Annotations: changeAnnotations("Import into Stash", true, true),
 	}, guard(stashApplyTool, func(ctx context.Context, req *mcp.CallToolRequest, in changeInput) (*mcp.CallToolResult, changeOutput, error) {
 		return actOn(ctx, t, req, stashApplyTool, preview, in,
@@ -224,8 +224,6 @@ func (t *changeTools) registerCoveImport(s *mcp.Server) {
 			})
 	}))
 }
-
-const stashUndoNote = " On Stash only imports into scenes that were linked to a metadata server, and imports from torrents, are recorded and can be undone: say so before the user agrees to any other." + untrustedNote
 
 func applyImportDescription(preview, server, revert string) string {
 	return "Make the changes that a preview from " + preview + " lists in the configured " + server + " server. " + askFirstNote +
