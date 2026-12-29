@@ -1,4 +1,9 @@
 // Package models defines the data types produced by scrapers.
+//
+// A [StudioFile] holds one studio's catalogue as a list of [Scene] values. When
+// a scene is scraped again, the store keeps its FirstSeenAt, and fss scrape
+// combines ExternalIDs, extends PriceHistory, and keeps a stored value where the
+// new one is empty. See docs/metadata.md for the full rules.
 package models
 
 import "time"
@@ -45,11 +50,13 @@ const (
 
 // StudioFile is the top-level JSON structure for a per-studio file.
 type StudioFile struct {
+	// SchemaVersion is the layout version, StoreSchemaVersion when written.
+	// Refuse a file with a greater one.
 	SchemaVersion int       `json:"schemaVersion"`
 	StudioURL     string    `json:"studioUrl"`
-	ScrapedAt     time.Time `json:"scrapedAt"`
+	ScrapedAt     time.Time `json:"scrapedAt"` // when a scrape last wrote the file
 	SceneCount    int       `json:"sceneCount"`
-	Scenes        []Scene   `json:"scenes"`
+	Scenes        []Scene   `json:"scenes"` // soft-deleted ones included
 }
 
 // Scene holds all metadata for a single scraped scene. Fields vary by site —
@@ -106,6 +113,9 @@ type Scene struct {
 	LowestPriceDate *time.Time      `json:"lowestPriceDate,omitempty"`
 
 	// Scraper housekeeping
+
+	// FirstSeenAt is when the scene first entered the store. The store sets it
+	// once and later saves never change it; scrapers leave it zero.
 	FirstSeenAt time.Time  `json:"firstSeenAt,omitzero"`
 	ScrapedAt   time.Time  `json:"scrapedAt"`
 	DeletedAt   *time.Time `json:"deletedAt,omitempty"`

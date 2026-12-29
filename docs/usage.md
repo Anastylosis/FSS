@@ -272,6 +272,42 @@ Dates are `YYYY-MM-DD` or RFC3339; `--until` with a plain date includes that who
 
 Text mode prints `date  siteId  title  url` per scene (`-` for no date) and an `N of total` footer.
 
+#### Look up a scene by title and performer
+
+Combine `--title` and `--from-performer` to find a scene in the catalogues you have already scraped:
+
+```bash
+# JSON files in the configured out_dir (the default source)
+fss scenes --title "bohemia" --from-performer "Irene Adler"
+
+# JSON files in another directory
+fss scenes --dir ./data --title "bohemia" --from-performer "Irene Adler"
+
+# the SQLite database, as JSON for a script
+fss scenes --db --title "bohemia" --from-performer "Irene Adler" --format json --brief
+```
+
+```
+2025-03-10  example  A Scandal in Bohemia  https://example.com/scenes/1001
+1 of 1
+```
+
+- A scene must match both flags. `--title` matches part of the title; `--from-performer` needs the whole name. Both ignore case.
+- Repeating `--from-performer` matches scenes with any of the names.
+- `0 of 0` means nothing matched. Try `--title` alone to see how the performer is spelled in the store, or add `--include-deleted` for scenes the site has removed.
+- A configured `db:` does not change the source: without `--db` the command reads the JSON files.
+
+#### What `fss scenes` writes
+
+Nothing needs switching on to make the lookup read-only: there is no `--apply` or `--dry-run`, because the command has no write mode. It contacts no site, changes no scene, and never creates a missing database.
+
+The one exception is the database layout. If `--db` points at a database last written by an older fss, the first command to open it, `fss scenes` included, upgrades it in place. To look at such a database without touching the original, copy it while no fss is running and read the copy:
+
+```bash
+cp /path/to/fss.db /tmp/fss-copy.db
+fss scenes --db=/tmp/fss-copy.db --title "bohemia" --from-performer "Irene Adler"
+```
+
 ### `fss mcp`
 
 Runs a Model Context Protocol server over stdin and stdout, for AI clients that cannot run a shell. It exposes the read-only commands as tools, plus `scrape`, which only adds or updates scenes. See [mcp.md](mcp.md) for setup and the tool list.

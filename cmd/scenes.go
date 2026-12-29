@@ -26,7 +26,14 @@ one page at a time. Deleted scenes (removed from the site by a --refresh) are
 hidden unless --include-deleted, --only-deleted or --removed-since is given.
 
 Dates accept YYYY-MM-DD or RFC3339. --until with a plain date includes that
-whole day.`,
+whole day.
+
+It reads what earlier scrapes stored: it contacts no site and changes no scene.
+Different filters combine, so a scene must match all of them.
+
+Examples:
+  fss scenes --title "bohemia" --from-performer "Irene Adler"
+  fss scenes --db --title "bohemia" --from-performer "Irene Adler" --format json`,
 	Args: cobra.NoArgs,
 	RunE: runScenes,
 }

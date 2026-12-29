@@ -3,6 +3,88 @@
 How FSS represents scene metadata, what it guarantees across re-scrapes, and how
 the two stores relate.
 
+## The model at a glance
+
+One studio URL is one `StudioFile`, holding a list of `Scene`s. Both are Go types
+in the [`models`](../models/scene.go) package, and their JSON form is the file the
+flat store writes:
+
+```json
+{
+  "schemaVersion": 1,
+  "studioUrl": "https://example.com/studio",
+  "scrapedAt": "2026-02-01T12:00:00Z",
+  "sceneCount": 1,
+  "scenes": [
+    {
+      "id": "1001",
+      "siteId": "example",
+      "studioUrl": "https://example.com/studio",
+      "externalIds": { "stashdb": "0ec8a4bd-0000-4000-8000-000000000000" },
+      "title": "A Scandal in Bohemia",
+      "url": "https://example.com/scenes/1001",
+      "date": "2025-03-10T00:00:00Z",
+      "performers": ["Irene Adler"],
+      "duration": 1800,
+      "firstSeenAt": "2026-01-01T12:00:00Z",
+      "scrapedAt": "2026-02-01T12:00:00Z"
+    }
+  ]
+}
+```
+
+This scene was first stored on 1 January and fetched again on 1 February.
+
+**`StudioFile` fields**
+
+| Field | Meaning |
+|---|---|
+| `schemaVersion` | layout version of the file; see [Schema versioning](#schema-versioning) |
+| `studioUrl` | the studio the file belongs to |
+| `scrapedAt` | when a scrape last wrote the file |
+| `sceneCount` | number of entries in `scenes` |
+| `scenes` | every known scene, including those marked deleted |
+
+**`Scene` fields**
+
+| Group | Fields |
+|---|---|
+| Identity | `id`, `siteId`, `studioUrl`, `externalIds` |
+| Core | `title`, `url`, `date`, `description` |
+| Media | `thumbnail`, `preview` |
+| People and production | `performers`, `director`, `studio` |
+| Classification | `tags`, `categories`, `series`, `seriesPart` |
+| Technical | `duration` (seconds), `resolution`, `width`, `height`, `format` |
+| Engagement | `views`, `likes`, `comments` |
+| Pricing | `priceHistory`, `lowestPrice`, `lowestPriceDate` |
+| Lifetime | `firstSeenAt`, `scrapedAt`, `deletedAt`, `detailMissing` |
+
+**Guarantees**
+
+- `id`, `siteId`, `title`, `url` and `scrapedAt` are always filled. Any other
+  field may be missing, which means unknown.
+- `id` is unique only together with `siteId`, within one studio.
+- `firstSeenAt` is set once by the store and never changes.
+- A file whose `schemaVersion` is newer than the build understands is refused,
+  not guessed at.
+
+**What a re-scrape does to a stored scene**
+
+| Field | Rule |
+|---|---|
+| `firstSeenAt` | the stored value is kept |
+| `scrapedAt` | the new value replaces it |
+| `externalIds` | the two maps are combined; for the same database, the new ID wins |
+| `priceHistory` | a new entry is added only when the price terms changed |
+| `deletedAt` | cleared when the site lists the scene again; set by `--refresh` when it no longer does |
+| most other fields | a new non-empty value wins; an empty one keeps the stored value |
+
+`--no-preserve` turns off the last rule and the combining of `externalIds`. The
+details, and the exceptions for scenes saved without their own page, are in
+[Scene lifetime fields](#scene-lifetime-fields),
+[Price history](#price-history) and
+[Re-scrapes never blank a field](#re-scrapes-never-blank-a-field).
+
 ## Stores
 
 | | Flat (default) | SQLite (`--db`) |
