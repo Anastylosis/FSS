@@ -133,7 +133,7 @@ A torrent's title never decides which video it belongs to. Only the file itself 
 
 So a renamed video still matches. A video that was re-encoded, remuxed or edited does not, because its size changed. A renamed video also stays unmatched when the torrent has no checksum that covers only that file: the file is very small, or the torrent is in the v2-only format.
 
-A torrent that holds one video is preferred to a pack that holds the same file. If two different single-video torrents have the file, the video is `AMBIGUOUS` and nothing is written.
+A torrent that holds one video is preferred to a pack that holds the same file. If two different single-video torrents have the file, the video is `AMBIGUOUS` and nothing is written. At most 16 pieces of a video are compared, so a video that shares its exact size with many files may stay unmatched.
 
 `ffprobe` is not used with `--torrents`.
 
@@ -162,7 +162,7 @@ Some results of these rules:
 
 ### Packs
 
-A torrent with more than one video is a pack. Its title, description, tags, date and cover describe the whole pack, so they are never copied to a file. Each video is described **by its file name only**. The pack's name, title and tags help to recognise a performer or site in the file name, but nothing is written that the file name does not say.
+A torrent with more than one video is a pack, and so is one whose video comes with a disc image or a larger archive. Its title, description, tags, date and cover describe the whole pack, so they are never copied to a file. Each video is described **by its file name only**. The pack's name, title and tags help to recognise a performer or site in the file name, but nothing is written that the file name does not say.
 
 The file name must give a title of at least two words **and** a studio, a performer or a date. Otherwise the video is skipped: `in a pack, and the file name says too little`. A file name never gives tags, a description or a cover.
 
@@ -204,6 +204,8 @@ After the title come the studio, the date and the performers. An unmatched video
 `--torrents` replaces the scraped scenes. It cannot be combined with `--json`, `--dir`, `--db`, `--from-studio`, `--from-performer`, `--from-creator`, `--creators-dir` or `--include-deleted`; using one of them is an error. The configured `out_dir` and database are not read.
 
 `--apply`, `--force`, `--no-report`, `--poster`, `--poster-allow-private` and `--format json` work as usual.
+
+**Be careful with `--force`.** It replaces every existing `.nfo` of a matched video, also a fuller one made from scraped scenes. A video from a pack may then keep only a title and a performer.
 
 ### Privacy
 
