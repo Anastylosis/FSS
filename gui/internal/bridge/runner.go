@@ -65,13 +65,13 @@ func fixedWorkDir() string {
 const (
 	SourceSetting = "setting" // the path chosen in the app
 	SourceBundled = "bundled" // shipped beside the app
-	SourcePath    = "path"    // found on PATH
+	SourcePath    = "path"    // installed on this computer
 )
 
 // Locator finds fss. An explicit path is the saved setting.
 type Locator func(explicit string) (path, source string, err error)
 
-// DefaultLocator is: the setting, else the bundled fss, else PATH.
+// DefaultLocator is: the setting, else the bundled fss, else an installed one.
 func DefaultLocator(logf func(string, ...any)) Locator {
 	return func(explicit string) (string, string, error) {
 		if explicit != "" {
