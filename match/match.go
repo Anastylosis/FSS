@@ -117,19 +117,23 @@ func (si *substringIndex) findCandidateTitles(filenameWords []string, minWordRat
 // as the minWordRatio denominator so release-style filenames don't reject short
 // titles purely because their date inflates the word count.
 func titleWordCount(words []string) int {
+	return len(withoutDates(words))
+}
+
+func withoutDates(words []string) []string {
 	skip := make([]bool, len(words))
 	for i := 0; i+2 < len(words); i++ {
 		if isDateRun(words[i], words[i+1], words[i+2]) {
 			skip[i], skip[i+1], skip[i+2] = true, true, true
 		}
 	}
-	n := 0
-	for i := range words {
+	out := make([]string, 0, len(words))
+	for i, w := range words {
 		if !skip[i] {
-			n++
+			out = append(out, w)
 		}
 	}
-	return n
+	return out
 }
 
 // isDateRun reports whether three consecutive numeric tokens form a plausible
@@ -415,8 +419,10 @@ func (idx *SceneIndex) Match(filename string, fileDurationSec float64) MatchResu
 		return MatchResult{Confidence: MatchNone}
 	}
 
+	numbers := numbersIn(withoutDates(strings.Fields(norm)))
+
 	// Pass 1: match against original titles.
-	if r := matchAgainst(idx.byTitle, idx.titleSubstrIdx, norm, fileDurationSec, titleWordMinRatio, false); r.Confidence != MatchNone {
+	if r := matchAgainst(idx.byTitle, idx.titleSubstrIdx, norm, fileDurationSec, titleWordMinRatio, false, numbers); r.Confidence != MatchNone {
 		return r
 	}
 
@@ -425,7 +431,7 @@ func (idx *SceneIndex) Match(filename string, fileDurationSec float64) MatchResu
 	// sanitized title index might match.
 	sanitized := stripNoise(norm)
 	if sanitized != "" {
-		if r := matchAgainst(idx.byTitleSanitized, idx.sanitizedSubstrIdx, sanitized, fileDurationSec, titleWordMinRatio, false); r.Confidence != MatchNone {
+		if r := matchAgainst(idx.byTitleSanitized, idx.sanitizedSubstrIdx, sanitized, fileDurationSec, titleWordMinRatio, false, numbers); r.Confidence != MatchNone {
 			return r
 		}
 	}
@@ -439,7 +445,7 @@ func (idx *SceneIndex) Match(filename string, fileDurationSec float64) MatchResu
 	// known duration, since a missing one cannot disambiguate.
 	noID := stripTrailingNumber(norm)
 	if noID != "" && noID != norm && fileDurationSec > 0 {
-		if r := matchAgainst(idx.byTitleNoTrailingID, idx.noTrailingIDSubstrIdx, noID, fileDurationSec, 0, true); r.Confidence != MatchNone {
+		if r := matchAgainst(idx.byTitleNoTrailingID, idx.noTrailingIDSubstrIdx, noID, fileDurationSec, 0, true, numbers); r.Confidence != MatchNone {
 			return r
 		}
 	}
@@ -447,9 +453,9 @@ func (idx *SceneIndex) Match(filename string, fileDurationSec float64) MatchResu
 	return MatchResult{Confidence: MatchNone}
 }
 
-func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm string, fileDurationSec float64, minWordRatio float64, needKnownDuration bool) MatchResult {
+func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm string, fileDurationSec float64, minWordRatio float64, needKnownDuration bool, fileNumbers titleNumbers) MatchResult {
 	if scenes, ok := titleMap[norm]; ok {
-		filtered := filterByDuration(scenes, fileDurationSec, needKnownDuration)
+		filtered := filterByNumbers(filterByDuration(scenes, fileDurationSec, needKnownDuration), fileNumbers)
 		if len(filtered) > 0 {
 			// Multiple scenes share this normalized title. Only merge them
 			// (MergeScenes unions casts/URLs onto one Stash scene) when they
@@ -462,9 +468,8 @@ func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm s
 			}
 			return MatchResult{Confidence: MatchAmbiguous, Candidates: len(filtered)}
 		}
-		// An exact title exists but no scene's duration matches the file
-		// (filtered is only empty here when fileDurationSec > 0). Don't declare
-		// NONE — fall through to the substring candidates, where a different
+		// An exact title exists but no scene's duration and numbers fit the
+		// file. Don't declare NONE — fall through to the substring candidates, where a different
 		// indexed title that is a subset of the filename may have the right
 		// duration.
 	}
@@ -476,11 +481,9 @@ func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm s
 	var candidates []candidate
 	for _, title := range si.findCandidateTitles(strings.Fields(norm), minWordRatio) {
 		scenes := titleMap[title]
-		filtered := filterByDuration(scenes, fileDurationSec, needKnownDuration)
+		filtered := filterByNumbers(filterByDuration(scenes, fileDurationSec, needKnownDuration), fileNumbers)
 		if len(filtered) > 0 {
 			candidates = append(candidates, candidate{title: title, scenes: filtered})
-		} else if fileDurationSec == 0 {
-			candidates = append(candidates, candidate{title: title, scenes: scenes})
 		}
 	}
 
