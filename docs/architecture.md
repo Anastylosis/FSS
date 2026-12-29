@@ -26,6 +26,7 @@ main.go                      ← blank-imports each scraper to trigger init()
   ├── cmd/stash_unmatched.go  ← queries Stash for unmatched scenes
   ├── cmd/stash_revert.go     ← undoes a previous stash import
   ├── cmd/identify.go         ← matches video files → NFO sidecars
+  │     └── cmd/identify_torrents.go ← the same, from .torrent files
   └── cmd/version.go          ← prints version and checks for updates
 ```
 
@@ -470,6 +471,39 @@ changes a golden is a behaviour change. Any test that drives `rootCmd` loads con
 like a real run, so `cmd/main_test.go` points XDG at a temp directory; without that a
 test once wrote into the operator's real database. `fss scenes` is the read side:
 it filters, sorts and pages stored scenes from either store.
+
+## Torrent Metadata
+
+**Files:** `internal/torrent/`, `internal/torrentmeta/`, `internal/names/`, `internal/torrentscene/`, `cmd/identify_torrents.go`
+
+`fss identify --torrents` describes videos from `.torrent` files. For what it does,
+see [identify.md](identify.md#torrents). The work is split so that only one package
+reads files and only one decides:
+
+| Package | Job |
+|---------|-----|
+| `internal/torrent` | Parses torrents and finds the ones that hold a video, by name and size or by one piece hash |
+| `internal/torrentmeta` | Turns a torrent's text, or a file name, into scene fields. No I/O |
+| `internal/names` | Finds known performer names in text. Knows nothing about torrents |
+| `internal/torrentscene` | Joins the three: picks the torrent, applies the pack rules, and gives a scene or a reason why there is none |
+| `internal/videoext` | The one list of video file extensions, shared with `identify` |
+
+`cmd` adapts the resolver to the public `identify.Lookup` interface, so `identify`
+does not import any of the torrent packages.
+
+Torrents are untrusted input, and they hold the user's tracker token. Three rules
+follow:
+
+- The parser keeps neither the tracker addresses nor the comment. It only checks
+  whether the cover link is on the same site, and drops the link if so. No exported
+  value holds the infohash. Parse errors are fixed texts that never quote the file.
+- File size and nesting depth are capped, and a declared length is checked against
+  the bytes that are left. A bad torrent is reported and the run goes on.
+- A file name from a torrent is only compared, never used to build a path.
+
+`TestIdentifyTorrentsLeakNothing` puts markers in the private parts of a torrent and
+checks every kind of output for them. The parser and the text rules have fuzz targets
+that run in CI.
 
 ## Operator-Supplied URLs
 

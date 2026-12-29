@@ -46,7 +46,7 @@ Branch on `code`. The `message` is for people and its wording can change.
 
 | `code` | Meaning | Usual next step |
 |---|---|---|
-| `invalid_args` | Bad flag, argument or flag combination; also an input path that does not exist (`identify`'s video directory, or a scene source of `identify`, `compare`, `stash import`, `creators suggest` and `scenes`: a missing `--json` file, `--dir` or default `out_dir`; a missing `--db` file is `error`) | Fix the invocation |
+| `invalid_args` | Bad flag, argument or flag combination; also an input path that does not exist (`identify`'s video directory or `--torrents` path, or a scene source of `identify`, `compare`, `stash import`, `creators suggest` and `scenes`: a missing `--json` file, `--dir` or default `out_dir`; a missing `--db` file is `error`) | Fix the invocation |
 | `config` | The config file could not be loaded; for `creators`, also an unreadable `creators.d` | Check `fss config path`, or the files in `creators.d` |
 | `unsupported_url` | No scraper handles the URL. From `fss discover`, a URL that is not a supported marketplace's main page. From the MCP `scrape` tool also a marketplace's main page, with `reason` `marketplace_root` | `fss check` / `fss detect`; for `marketplace_root`, the CLI |
 | `transport` | A page never arrived (network failure or any HTTP error status, 404 included). See `httpStatus`. On a whole-marketplace `scrape` stopped by its block breaker, `reason` is `blocked` | Retry later, raise `--delay` |
@@ -519,20 +519,61 @@ empty files (shortened to three of its eight files):
   and reports no poster.
 - `reportPath` appears when `--apply` wrote `fss-report.txt`.
 
+With `--torrents` ([identify.md](identify.md#torrents)) the shape is the same, with
+these differences. The example is one matched and one unmatched file of a dry run:
+
+```json
+{
+  "source": {"kind": "torrents", "path": "/torrents"},
+  "files": [
+    {
+      "file": "renamed.mp4",
+      "status": "matched",
+      "confidence": "exact",
+      "title": "Walk in the Forest",
+      "nfoPath": "/videos/renamed.nfo",
+      "nfoWritten": false,
+      "method": "piece",
+      "reason": "same size and content, different name",
+      "possiblePerformers": ["Pearl Prynne"]
+    },
+    {"file": "unknown.mp4", "status": "unmatched", "nfoWritten": false, "reason": "no torrent has this file"}
+  ]
+}
+```
+
+- `source.kind` is `torrents`, and `source.path` lists the paths given.
+- `method` is `exact` (same name and size) or `piece` (same size, and a checksum of
+  the contents agrees). It is absent when no torrent has the file, and when the video
+  was skipped before the torrents were asked or could not be read. `confidence` is
+  `exact` for both methods.
+- `reason` explains a `matched`, `failed`, `unmatched` or `ambiguous` file. A
+  `skipped` file has `skipReason` instead, which can also say that too little is
+  known about the video or that it could not be read.
+- `possiblePerformers` lists names that may be performers and were not written.
+  `ambiguousPerformers` is for names that several known people share; `fss identify`
+  has no list of people to compare with, so it does not appear.
+- `sources` is absent: a torrent is not a stored scene.
+- `result.torrentProblems` lists the torrent files and folders that could not be
+  read, each with `path` and `error`. It is absent when there are none. A name that
+  looks like an infohash is shown as `<infohash>`.
+
 Unmatched, ambiguous and skipped files are results, not failures: the exit code
 is 0. A `failed` file is a failure: every file is still processed and the report
 is written when the directory allows it, then the run exits 1 with `ok: false`,
 `error.code: "error"` and `result` filled in. When the report cannot be written
 either, the error message names the `.nfo` failures first and the report failure
 after them. A bad scene source, a directory with no videos or an unreadable directory
-is an error envelope with `result: null`. `--db` together with `--json`/`--dir`,
+is an error envelope with `result: null`. So is a `--torrents` run in which no usable
+torrent with a video was found (`error`). `--db` together with `--json`/`--dir`,
+`--torrents` together with a flag that selects stored scenes, a `--torrents` path that does not exist,
 a video directory that does not exist and a scene source that does not exist
 (a `--json` file, `--dir` or default `out_dir`; the same for `compare`,
 `stash import`, `creators suggest` and `scenes`) are `invalid_args`; a missing `--db` file, a directory with no videos, any other unreadable source or
 directory, and a failed write of `fss-report.txt` are `error`. None of them is
 `transport`, which is for pages that never arrived. An interrupted run exits 3 with
 `error.code: "interrupted"`, `result.interrupted: true`, `processed` below
-`found`, and no report file.
+`found`, and no report file. Interrupted while the torrents are loading, both are 0.
 
 ## forget
 

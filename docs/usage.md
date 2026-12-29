@@ -12,7 +12,7 @@ Full technical reference. Use the section links to jump to what you need.
 For grouping one person's several storefronts, see [creators.md](creators.md).
 For comparing a creator's catalogue across those storefronts, see [compare.md](compare.md).
 For Stash integration, see [stash.md](stash.md).
-For NFO sidecar file generation, see [identify.md](identify.md).
+For NFO sidecar file generation, from scraped scenes or from `.torrent` files, see [identify.md](identify.md).
 For the metadata model and store contract, see [metadata.md](metadata.md).
 For choosing a store, inspecting a database, and moving between the two, see [storage.md](storage.md).
 
@@ -427,6 +427,8 @@ These commands read previously-scraped scenes. They share one set of flags for c
 **Precedence:** `--json` → `--db` → `--dir` → the config's `out_dir`. Passing `--db` together with `--json` or `--dir` is an error rather than a silent winner. Each run prints the source it resolved to.
 
 **JSON remains the default source**, even if you have `db:` set in your config. That setting says where `fss scrape` *writes*; it does not change where these commands *read*. Reading the database is always an explicit `--db`, so setting `db:` never changes what an existing workflow reads.
+
+`fss identify --torrents` reads `.torrent` files instead of stored scenes. It cannot be combined with any flag in this table. See [identify.md](identify.md#torrents).
 
 **How `--from-studio` resolves**, most specific first:
 

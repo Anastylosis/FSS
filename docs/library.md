@@ -726,7 +726,39 @@ short-lived. Either way `<thumb>` is only written when the image is really there
 `nfo.FromMergedScene` drops a thumbnail whose signed expiry has already passed,
 and a failed poster download drops it too rather than falling back to the URL.
 
-**Key types:** `Result`, `Options`, `Stats`.
+Set `Options.Lookup` to recognise videos by something other than their file name
+and a scene index. The index is then not used and may be nil, and ffprobe is not
+run. `fss identify --torrents` works this way; its torrent reader is internal, so
+an importer supplies its own `Lookup`:
+
+```go
+type byFolder struct{}
+
+func (byFolder) Lookup(ctx context.Context, videoPath string) (identify.Found, error) {
+    title := filepath.Base(filepath.Dir(videoPath))
+    return identify.Found{
+        Status: identify.FoundScene,
+        Scene:  &match.MergedScene{Title: title},
+        Method: "folder",
+    }, nil
+}
+
+results := identify.RunContext(ctx, videos, nil, identify.Options{Lookup: byFolder{}})
+```
+
+- `Lookup` is called once per video, but not for one that is skipped because of
+  its `.nfo`.
+- `Found.Status` is `FoundScene`, `FoundAmbiguous`, `FoundUnusable` (recognised,
+  but too little is known; the file is skipped) or `FoundNothing`. Any other value
+  means `FoundNothing`. A scene without a title is skipped.
+- An error skips that video with the error as the reason, unless `ctx` has ended:
+  then the run stops.
+- `Method`, `Reason`, `PossiblePerformers` and `AmbiguousPerformers` are copied to
+  the `Result`. For a skipped file the reason is in `SkipReason` instead. The names
+  are only reported, never written to the `.nfo`.
+- Every match has the confidence `MatchExact`, and `Result.Matched` is empty.
+
+**Key types:** `Result`, `Options`, `Stats`, `Lookup`, `Found`, `FoundStatus`.
 
 ## Stash Client
 

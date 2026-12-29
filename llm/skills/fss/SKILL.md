@@ -89,7 +89,10 @@ touched, and `--top` limits how many scenes.
 
 **Write .nfo files for Kodi or Jellyfin.** `fss identify <video-dir>` is a dry
 run; `--apply` writes the files. `--format json` lists each file as `matched`,
-`unmatched`, `ambiguous` or `skipped` with the scene it matched.
+`unmatched`, `ambiguous` or `skipped` with the scene it matched. With
+`--torrents <dir>` it uses the metadata in `.torrent` files instead of scraped
+scenes; no tracker is contacted. Show the user any `possiblePerformers`: those
+names are not written.
 
 **Check the setup.** `fss doctor --format json` checks the config, database,
 output directory, Stash connection and network. Each check has a `status` of

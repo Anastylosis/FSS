@@ -2,6 +2,8 @@
 
 FSS can match a directory of video files against scraped metadata and write `.nfo` sidecar files alongside each matched video. The `.nfo` files can be picked up by Stash via the [community NFO scraper](https://github.com/stashapp/CommunityScrapers/tree/master/scrapers/nfo), or by any media manager that reads Kodi-style NFO metadata.
 
+It can also take the metadata from the `.torrent` files the videos came from. See [Torrents](#torrents).
+
 ## Workflow
 
 1. Scrape studios as usual: `fss scrape <url>` — produces JSON files
@@ -30,6 +32,9 @@ fss identify /path/to/videos --json studio.json --apply --force
 
 # Suppress the report file
 fss identify /path/to/videos --json studio.json --apply --no-report
+
+# Use the metadata in .torrent files instead of scraped scenes
+fss identify /path/to/videos --torrents /path/to/torrents
 ```
 
 ## Flags
@@ -46,6 +51,7 @@ fss identify /path/to/videos --json studio.json --apply --no-report
 | `--from-creator` | []string | _(none)_ | Only match against scenes from this creator's storefronts, as defined in `creators.d`. Repeatable |
 | `--creators-dir` | string | _(from config)_ | Directory of creator YAML files |
 | `--include-deleted` | bool | `false` | Also match scenes a `--refresh` marked as removed from the site (skipped by default) |
+| `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. Cannot be combined with the flags above (see [Torrents](#torrents)) |
 | `--apply` | bool | `false` | Actually write `.nfo` files (default is dry-run) |
 | `--force` | bool | `false` | Overwrite existing `.nfo` files |
 | `--no-report` | bool | `false` | Do not write `fss-report.txt` |
@@ -94,6 +100,116 @@ winget install FFmpeg
 The same multi-pass matching engine used by `fss stash import` matches each video filename against FSS scene titles. See [stash.md — Matching strategy](stash.md#matching-strategy) for details.
 
 When multiple JSON files are loaded, **cross-site merging** applies: if the same scene title appears in both ManyVids and Clips4Sale JSON files, the metadata is merged — URLs are unioned, the earliest date is picked, performers and tags are combined. Categories are written as NFO `<tag>`s too, after the tags, the same set `fss stash import` sends.
+
+## Torrents
+
+`--torrents` describes the videos from `.torrent` files instead of scraped scenes. It suits videos you downloaded with a torrent client and still have the `.torrent` files of.
+
+```bash
+# Dry run: what would be written
+fss identify /path/to/videos --torrents /path/to/torrents
+
+# Write the .nfo files
+fss identify /path/to/videos --torrents /path/to/torrents --apply
+
+# Several folders, or single files
+fss identify /path/to/videos --torrents /path/to/torrents --torrents /path/to/one.torrent
+```
+
+A folder is searched recursively for `*.torrent`; symlinked folders inside it are not followed. A path to a file is read whatever its extension. Copies of one torrent count once. A torrent that cannot be read, or is larger than 16 MB, is skipped with a warning. If no torrent with a video is left, the command fails.
+
+The torrent files are only read. FSS does not contact a tracker, download or seed anything, or look a scene up online.
+
+A standard torrent holds only file names, sizes and checksums. Some trackers add a non-standard `metadata` block with a title, description, tags and a cover link, and most of what is described below comes from that block. Without it, FSS can use only the file name.
+
+### How a video is matched
+
+A torrent's title never decides which video it belongs to. Only the file itself does:
+
+| Method | Condition |
+|--------|-----------|
+| `EXACT` | A file in the torrent has the same name and the same size. The contents are not checked |
+| `PIECE` | The size is the same but the name is not. FSS reads one piece of the video, near its middle, and compares it with the checksum in the torrent |
+
+So a renamed video still matches. A video that was re-encoded, remuxed or edited does not, because its size changed. A renamed video also stays unmatched when the torrent has no checksum that covers only that file: the file is very small, or the torrent is in the v2-only format.
+
+A torrent that holds one video is preferred to a pack that holds the same file. If two different single-video torrents have the file, the video is `AMBIGUOUS` and nothing is written.
+
+`ffprobe` is not used with `--torrents`.
+
+### What is taken from a torrent with one video
+
+When a rule is not sure about a field, the field stays empty.
+
+| Field | Rule |
+|-------|------|
+| Title | The torrent's title without the studio, performers, date, resolution, codec and release group. If fewer than two words are left, the original title is kept |
+| Studio | The `[Studio]` at the start of the title, or a name directly followed by a date (`Studio - 24.03.02 - ...`), or a site that is among the tags, if the title names it or it is the only one. A category in brackets is not a studio |
+| Performers | Names in the title that are also among the torrent's tags |
+| Date | A full date in the title: `2024-03-02`, `2024.03.02`, `24.03.02` or `March 2, 2024` |
+| Tags | The torrent's tags, with dots and underscores turned into spaces, minus those listed below |
+| Description | The text under a heading such as "Description", or else the longest passage of prose |
+| Cover | The cover link, if it is an `http` or `https` address that is not on the tracker's own site |
+
+Some results of these rules:
+
+- **A store is not a studio.** `[ManyVids: Hester Prynne]` gives the studio `Hester Prynne`, and `[ManyVids]` alone gives none.
+- **A studio known only from a site tag** is written as the tag has it, for example `quillfeather` for `quillfeather.com`.
+- **A year alone is not a date.** It is ignored, and stays in the title.
+- **Two different dates give no date.** So does an impossible date, or one more than a day after the torrent was made. A short date such as `24.03.02` is read as year, month, day, and is dropped when reading it day first or month first gives a later date that is also possible (`02.03.24`).
+- **Some tags are dropped:** performers, the studio, sites and stores, dates, and tags about the file, such as resolution, codec, container and frame rate. A tag of two or three words that FSS does not know is dropped too, because it is usually a performer the title does not name.
+- **The description is cleaned.** Markup, images, sentences with links, technical details and remarks about the upload are removed. It is cut at 5000 characters. If no prose is left, there is no description.
+
+### Packs
+
+A torrent with more than one video is a pack. Its title, description, tags, date and cover describe the whole pack, so they are never copied to a file. Each video is described **by its file name only**. The pack's name, title and tags help to recognise a performer or site in the file name, but nothing is written that the file name does not say.
+
+The file name must give a title of at least two words **and** a studio, a performer or a date. Otherwise the video is skipped: `in a pack, and the file name says too little`. A file name never gives tags, a description or a cover.
+
+If several packs have the file, their descriptions must agree. Otherwise the video is `AMBIGUOUS`.
+
+A single-video torrent without the `metadata` block is treated in the same way. It has no tags to recognise a performer by, so its file name needs a studio or a date.
+
+FSS uses the file name in the torrent, so renaming the video does not change the result.
+
+### Performers to check
+
+A name that may be a performer, but is not certain, is listed under the video as `possible performers, not written`. Examples are a name in the title that stands next to a known performer but is not among the tags, and a single first name when a tag has a longer name that starts with it. Such names never reach the `.nfo`; add them yourself if they are right.
+
+### Example
+
+```
+$ fss identify /videos --torrents /torrents
+Loading torrents... from /torrents
+Scanning /videos for video files...
+Found 6 video files
+
+--- DRY RUN (pass --apply to write .nfo files) ---
+
+  SKIP       0042.mp4                                            (in a pack, and the file name says too little)
+  EXACT      [Quillfeather] Hester Prynne - A Letter Home (2023-01-09).mp4  →  "A Letter Home" (Quillfeather, 2023-01-09, Hester Prynne)
+             described by its file name only
+  AMBIGUOUS  double.mp4                                          (several torrents have this file)
+  EXACT      exact.mp4                                           →  "The Scarlet Thread" (Quillfeather, 2024-03-02, Hester Prynne, Arthur Dimmesdale)
+  PIECE      renamed.mp4                                         →  "Walk in the Forest" (Quillfeather, 2024-04-05, Hester Prynne)
+             possible performers, not written: Pearl Prynne
+
+Dry-run: 3 would match, 1 unmatched, 1 skipped, 1 ambiguous
+```
+
+After the title come the studio, the date and the performers. An unmatched video is only counted here; the report file and `--format json` name it.
+
+### Flags that cannot be combined
+
+`--torrents` replaces the scraped scenes. It cannot be combined with `--json`, `--dir`, `--db`, `--from-studio`, `--from-performer`, `--from-creator`, `--creators-dir` or `--include-deleted`; using one of them is an error. The configured `out_dir` and database are not read.
+
+`--apply`, `--force`, `--no-report`, `--poster`, `--poster-allow-private` and `--format json` work as usual.
+
+### Privacy
+
+A torrent usually holds your personal tracker token in the tracker address, and often a link to the torrent's page. FSS drops both while reading the file. It does not store, print or write the tracker address, the page link or the infohash. Some clients name torrent files by the infohash; in messages such a name is shown as `<infohash>`.
+
+The cover link is the one address that is kept, and it goes into the `.nfo` as `<thumb>`. FSS opens it only with `--poster --apply`; a media manager that reads the `.nfo` may open it too. A cover on the tracker's own site is dropped, because its link would name the tracker. FSS knows the site from the tracker address and the page link, so it cannot tell when a tracker keeps its covers under another domain.
 
 ## NFO format
 
@@ -163,7 +279,7 @@ If an `.nfo` file already exists for a video, the default behavior is to **warn 
 
 ## JSON output
 
-`--format json` prints one machine-readable envelope instead of the text report: per file the status (`matched`, `unmatched`, `ambiguous`, `skipped`, `failed`), the matched scene's studio URL, scene ID and title, the `.nfo` and poster paths, and the totals. It never prompts, and an interrupted run exits 3 and writes no report. The fields and an example are in [json-output.md](json-output.md#identify).
+`--format json` prints one machine-readable envelope instead of the text report: per file the status (`matched`, `unmatched`, `ambiguous`, `skipped`, `failed`), the matched scene's studio URL, scene ID and title, the `.nfo` and poster paths, and the totals. With `--torrents` there is no studio URL or scene ID; the method and the reason are given instead. It never prompts, and an interrupted run exits 3 and writes no report. The fields and an example are in [json-output.md](json-output.md#identify).
 
 ```bash
 fss identify /path/to/videos --json studio.json --format json
@@ -175,7 +291,9 @@ By default, `fss identify --apply` writes `fss-report.txt` in the video director
 - **Unmatched** — video files with no FSS match
 - **Ambiguous** — video files matching several scenes equally well
 - **Failed** — matched files whose `.nfo` could not be written (for example a read-only directory), with the error. Every file is still processed and the report written when the directory allows it (a read-only directory fails both, and the error names the `.nfo` failures first), then the command exits 1. The text summary adds `, N failed` only when there are any.
-- **Skipped** — video files where an `.nfo` already existed, or whose NFO name is shared with an earlier video in the run (`scene.mp4` and `scene.mkv` both map to `scene.nfo`; only the first is written and the other is skipped as "same NFO name as ...", even with `--force`)
+- **Skipped** — video files where an `.nfo` already existed, or whose NFO name is shared with an earlier video in the run (`scene.mp4` and `scene.mkv` both map to `scene.nfo`; only the first is written and the other is skipped as "same NFO name as ...", even with `--force`). With `--torrents`, also videos about which too little is known, and videos that could not be read
+
+With `--torrents`, unmatched and ambiguous files are listed with the reason.
 
 The report is not written if all files matched successfully, nor on a dry run. Pass `--no-report` to disable.
 
