@@ -2,6 +2,7 @@
 // video. It never contacts a tracker, and it drops the tracker addresses and
 // the comment while parsing, because they carry the user's personal token. They
 // are looked at once, to drop a cover link that would name the tracker's site.
+// A cover link that holds the infohash is dropped as well.
 package torrent
 
 import (
@@ -136,6 +137,7 @@ func parse(data []byte) (*Torrent, infoID, error) {
 	d := &decoder{data: data}
 	t := &Torrent{}
 	hasInfo := false
+	var info []byte
 	var tracker siteSet
 	err := d.fields([]string{"info", "metadata", "creation date", "announce", "announce-list", "comment", "comment.utf-8", "publisher-url"}, func(key string) error {
 		switch key {
@@ -147,7 +149,8 @@ func parse(data []byte) (*Torrent, infoID, error) {
 			if err := t.readInfo(d); err != nil {
 				return err
 			}
-			id = sha256.Sum256(data[start:d.pos])
+			info = data[start:d.pos]
+			id = sha256.Sum256(info)
 			return nil
 		case "metadata":
 			var err error
@@ -167,7 +170,7 @@ func parse(data []byte) (*Torrent, infoID, error) {
 	case !hasInfo:
 		return nil, id, errNoInfo
 	}
-	if t.Meta != nil && tracker.has(t.Meta.CoverURL) {
+	if t.Meta != nil && (tracker.has(t.Meta.CoverURL) || namesTorrent(t.Meta.CoverURL, info)) {
 		t.Meta.CoverURL = ""
 	}
 	return t, id, nil
