@@ -35,6 +35,9 @@ fss identify /path/to/videos --json studio.json --apply --no-report
 
 # Use the metadata in .torrent files instead of scraped scenes
 fss identify /path/to/videos --torrents /path/to/torrents
+
+# Prefer the scraped scenes, and complete them from the torrents
+fss identify /path/to/videos --torrents /path/to/torrents --json studio.json
 ```
 
 ## Flags
@@ -51,7 +54,7 @@ fss identify /path/to/videos --torrents /path/to/torrents
 | `--from-creator` | []string | _(none)_ | Only match against scenes from this creator's storefronts, as defined in `creators.d`. Repeatable |
 | `--creators-dir` | string | _(from config)_ | Directory of creator YAML files |
 | `--include-deleted` | bool | `false` | Also match scenes a `--refresh` marked as removed from the site (skipped by default) |
-| `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. Cannot be combined with the flags above (see [Torrents](#torrents)) |
+| `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. With `--json`, `--dir` or `--db`, the scenes there are preferred and the torrents complete them (see [Torrents](#torrents)) |
 | `--performers-from` | string | _(none)_ | With `--torrents`, also recognise the performers and aliases of a server: `stash` or `cove`. The server is only read (see [Performers from Stash or Cove](#performers-from-stash-or-cove)) |
 | `--apply` | bool | `false` | Actually write `.nfo` files (default is dry-run) |
 | `--force` | bool | `false` | Overwrite existing `.nfo` files |
@@ -104,7 +107,7 @@ When multiple JSON files are loaded, **cross-site merging** applies: if the same
 
 ## Torrents
 
-`--torrents` describes the videos from `.torrent` files instead of scraped scenes. It suits videos you downloaded with a torrent client and still have the `.torrent` files of. To send the same metadata straight to a server, see [stash.md](stash.md#importing-from-torrents) and [cove.md](cove.md#importing-from-torrents).
+`--torrents` describes the videos from `.torrent` files instead of scraped scenes, or [together with them](#together-with-scraped-scenes). It suits videos you downloaded with a torrent client and still have the `.torrent` files of. To send the same metadata straight to a server, see [stash.md](stash.md#importing-from-torrents) and [cove.md](cove.md#importing-from-torrents).
 
 ```bash
 # Dry run: what would be written
@@ -136,7 +139,7 @@ So a renamed video still matches. A video that was re-encoded, remuxed or edited
 
 A torrent that holds one video is preferred to a pack that holds the same file. If two different single-video torrents have the file, the video is `AMBIGUOUS` and nothing is written. At most 16 pieces of a video are compared, so a video that shares its exact size with many files may stay unmatched.
 
-`ffprobe` is not used with `--torrents`.
+`ffprobe` is not used with `--torrents`, unless scraped scenes are given too.
 
 ### What is taken from a torrent with one video
 
@@ -231,13 +234,62 @@ Dry-run: 3 would match, 1 unmatched, 1 skipped, 1 ambiguous
 
 After the title come the studio, the date and the performers. An unmatched video is only counted here; the report file and `--format json` name it.
 
-### Flags that cannot be combined
+### Together with scraped scenes
 
-`--torrents` replaces the scraped scenes. It cannot be combined with `--json`, `--dir`, `--db`, `--from-studio`, `--from-performer`, `--from-creator`, `--creators-dir` or `--include-deleted`; using one of them is an error. The configured `out_dir` and database are not read.
+A torrent knows which file it is, but a shop usually has the better title, date and description. Name a source of scraped scenes to use both:
+
+```bash
+fss identify /path/to/videos --torrents /path/to/torrents --json studio.json
+fss identify /path/to/videos --torrents /path/to/torrents --db --from-studio "Quill Feather"
+```
+
+Only a source you name with `--json`, `--dir` or `--db` is read. The configured `out_dir` and database are not, and `--from-studio`, `--from-performer`, `--from-creator`, `--creators-dir` and `--include-deleted` need one of the three. They choose among the scraped scenes and do not affect the torrents.
+
+**A scraped value always wins**, field by field, also when the torrent has a longer description or an earlier date. The torrent only fills fields the scraped scene leaves empty. Lists are not mixed: the torrent's performers or tags are used only if the scraped scene has none. Its categories count as tags.
+
+FSS looks for the scraped scene in this order:
+
+1. **By the video's file name**, as without `--torrents` (see [Matching](#matching)). A scene is left out if both its date and its performers differ from the torrent's.
+2. **By the title from the torrent.** The titles must be the same, and one of these has to agree as well:
+   - the length, within 2 seconds, or within 60 seconds if one of the two is in whole minutes. The video's length is used if `ffprobe` is installed, otherwise the one in the torrent's description
+   - the date, give or take a day
+   - a performer, unless the two dates are known and differ, or the title is nothing but the performer's name
+
+A title alone is not enough. The scraped scene is then left out, and the output says so.
+
+What happens to a video depends on what was found:
+
+| Torrent | Scraped scene | Result |
+|---------|---------------|--------|
+| yes | yes | The scraped scene, completed from the torrent |
+| yes | no | The torrent alone |
+| no | yes, by file name | The scraped scene alone, shown as `STORED` |
+| in a pack, and the file name says too little | yes | The scraped scene alone |
+| any | several that could be meant | `AMBIGUOUS`, nothing is written, not even what the torrent says |
+| several single-video torrents | any | `AMBIGUOUS`, nothing is written |
+
+If several scraped scenes are the same scene on different sites, they are merged first, as usual. To resolve an ambiguous video, narrow the scraped scenes with the `--from-*` flags.
+
+Under each video the output says where the fields came from:
+
+```
+  EXACT      exact.mp4                                           →  "The Scarlet Thread" (Quill Shop, 2024-03-03, Pearl Prynne)
+             from the stored scene (quillshop, found by the torrent's title): title, details, date, urls, performers, studio
+             from the torrent: tags, cover
+  STORED     Market Day.mp4                                      →  "Market Day" (Quill Shop, 2024-03-03, Pearl Prynne)
+             from the stored scene (quillshop): title, details, date, urls, tags, performers, studio, cover
+  PIECE      renamed.mp4                                         →  "Walk in the Forest" (Quillfeather, 2024-04-05, Hester Prynne)
+             from the torrent: title, date, tags, performers, studio
+             a stored scene was not used: it has the torrent's title, but no length, date or performer confirms it
+```
+
+With `--performers-from`, the rules above for names on the server apply to the performers of scraped scenes too.
+
+### Other flags
 
 `--apply`, `--force`, `--no-report`, `--poster`, `--poster-allow-private` and `--format json` work as usual. `--performers-from` needs `--torrents`; alone it is an error.
 
-**Be careful with `--force`.** It replaces every existing `.nfo` of a matched video, also a fuller one made from scraped scenes. A video from a pack may then keep only a title and a performer.
+**Be careful with `--force`.** It replaces every existing `.nfo` of a matched video, also a fuller one made from scraped scenes. A video from a pack may then keep only a title and a performer. Name the source of those scenes as well to keep their data.
 
 ### Privacy
 
@@ -313,7 +365,7 @@ If an `.nfo` file already exists for a video, the default behavior is to **warn 
 
 ## JSON output
 
-`--format json` prints one machine-readable envelope instead of the text report: per file the status (`matched`, `unmatched`, `ambiguous`, `skipped`, `failed`), the matched scene's studio URL, scene ID and title, the `.nfo` and poster paths, and the totals. With `--torrents` there is no studio URL or scene ID; the method and the reason are given instead. It never prompts, and an interrupted run exits 3 and writes no report. The fields and an example are in [json-output.md](json-output.md#identify).
+`--format json` prints one machine-readable envelope instead of the text report: per file the status (`matched`, `unmatched`, `ambiguous`, `skipped`, `failed`), the matched scene's studio URL, scene ID and title, the `.nfo` and poster paths, and the totals. With `--torrents` the method and the reason are given, and a studio URL and scene ID only if a scraped scene was used. It never prompts, and an interrupted run exits 3 and writes no report. The fields and an example are in [json-output.md](json-output.md#identify).
 
 ```bash
 fss identify /path/to/videos --json studio.json --format json

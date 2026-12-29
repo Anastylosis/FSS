@@ -52,7 +52,7 @@ The scene-source flags (`--dir`, `--json`, `--db`, `--from-studio`, `--include-d
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
-| `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. Cannot be combined with the scene-source flags (see [Importing from torrents](#importing-from-torrents)) |
+| `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. With `--json`, `--dir` or `--db`, the scenes there are preferred and the torrents complete them. Only empty fields are filled (see [Importing from torrents](#importing-from-torrents)) |
 | `--torrent-new-tags` | bool | `false` | With `--torrents`, create the torrent tags Cove does not have. By default they are left out |
 | `--tag` | string | `fss_import` | Import marker tag applied to every matched video |
 | `--resolution-tags` | bool | from config | Add resolution tags (`4K Available`, `Full HD Available`, `HD Available`) |
@@ -89,6 +89,7 @@ Undoes an import from the changelog. Dry-run by default.
 ```bash
 fss cove import --torrents /path/to/torrents           # dry run
 fss cove import --torrents /path/to/torrents --apply
+fss cove import --torrents /path/to/torrents --json studio.json   # prefer scraped scenes
 ```
 
 It works as for Stash, so read [stash.md](stash.md#importing-from-torrents) for the rules. In short:
@@ -96,6 +97,7 @@ It works as for Stash, so read [stash.md](stash.md#importing-from-torrents) for 
 - Only empty fields are filled. Nothing already in Cove is replaced.
 - Tags Cove does not have are left out, unless you pass `--torrent-new-tags`.
 - A studio known only from a site tag is never created.
+- With `--json`, `--dir` or `--db`, a scraped scene that fits goes before the torrent, field by field. The run still only fills empty fields, the list of URLs included. See [stash.md](stash.md#together-with-scraped-scenes).
 - A renamed file is accepted if FSS can read it on this machine and its contents agree with the torrent, or if the size is unique and the length, or the performer and title in the file name, agree as well. A path from Cove is read only if a file of the same size exists there on the machine where `fss` runs.
 
 What differs:

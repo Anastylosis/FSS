@@ -437,8 +437,8 @@ carries the same facts); warnings still go to stderr. It never prompts. Without
 
 Failures: an unreachable Stash is `error.code: "stash_unreachable"`; a bad
 `--fields` value or a `--performer`/`--studio` Stash does not have is
-`invalid_args`. So is `--torrents` with a flag that selects stored scenes or with a
-path that does not exist, and `--torrent-new-tags` without `--torrents`; a run in which
+`invalid_args`. So is `--torrents` with a path that does not exist, or with a `--from-*`
+flag but no `--json`, `--dir` or `--db`, and `--torrent-new-tags` without `--torrents`; a run in which
 no usable torrent with a video was found is `error`. When `--apply` finishes with failed or `partial` scenes (error
 code `error`), or is interrupted, the exit code is non-zero, `ok` is `false`,
 and `result` is still filled in; each scene keeps its own `status`.
@@ -493,9 +493,41 @@ with these differences. The example is part of a dry run:
 - `torrentProblems` lists the torrent files and folders that could not be read, as for
   [`identify`](#identify).
 - `matchedTo` is absent when the torrent gives no title. `conflicts` and `candidates`
-  are always absent.
+  are always absent with torrents alone.
 - `changelogPath` appears when `--apply` changed anything but covers, since every other
   change is recorded.
+
+With `--torrents` and stored scenes (`--json`, `--dir` or `--db`,
+[stash.md](stash.md#together-with-scraped-scenes)), an entry of `scenes` can also have:
+
+```json
+{
+  "stashSceneId": "1",
+  "filename": "exact.mp4",
+  "matchedTo": "The Scarlet Thread",
+  "status": "wouldUpdate",
+  "changes": {
+    "title": {"from": "", "to": "The Scarlet Thread"},
+    "tags": {"added": ["red hair", "fss_import"]},
+    "urls": {"added": ["https://shop.example/quill/1"]}
+  },
+  "method": "exact",
+  "reason": "same name and size",
+  "storedMatch": "torrentTitle",
+  "fromStored": ["title", "urls"],
+  "fromTorrent": ["tags"]
+}
+```
+
+- `storedMatch` says how the stored scene was found: `fileName` or `torrentTitle`. It is
+  absent when none was used.
+- `fromStored` and `fromTorrent` sort the keys of `changes` by where the value came
+  from. `organized` is in neither, nor is `tags` when only the import marker is added.
+- `storedNote` says why a stored scene that seemed to fit was left out.
+- `method` is absent when only a stored scene describes the scene.
+- `candidates` counts the stored scenes that fit an `ambiguous` scene, and is absent
+  when the torrents are what is ambiguous. `conflicts` is as without `--torrents`, for
+  the fields in `fromStored`.
 
 ## cove import
 
@@ -615,6 +647,14 @@ these differences. The example is one matched and one unmatched file of a dry ru
   `cove`, and `count` is how many performers it has, e.g.
   `{"server": "stash", "count": 412}`.
 - `sources` is absent: a torrent is not a stored scene.
+- With stored scenes as well (`--json`, `--dir` or `--db`,
+  [identify.md](identify.md#together-with-scraped-scenes)), `result.storedSource` has
+  the `kind` and `path` of their source, and `sources` lists the stored scenes used. A
+  file can have `storedMatch`, `storedNote`, `fromStored` and `fromTorrent`, as for
+  [`stash import`](#stash-import); the last two list the fields written to the `.nfo`:
+  `title`, `details`, `date`, `urls`, `tags`, `performers`, `studio` and `cover`. When
+  only a stored scene describes the video, `method` is absent, and `confidence` is
+  `exact` or `substring`, as without `--torrents`.
 - `result.torrentProblems` lists the torrent files and folders that could not be
   read, each with `path` and `error`. It is absent when there are none. A name that
   looks like an infohash is shown as `<infohash>`.
@@ -627,7 +667,7 @@ either, the error message names the `.nfo` failures first and the report failure
 after them. A bad scene source, a directory with no videos or an unreadable directory
 is an error envelope with `result: null`. So is a `--torrents` run in which no usable
 torrent with a video was found (`error`). `--db` together with `--json`/`--dir`,
-`--torrents` together with a flag that selects stored scenes, a `--torrents` path that does not exist,
+`--torrents` with a `--from-*` flag but no `--json`, `--dir` or `--db`, a `--torrents` path that does not exist,
 a video directory that does not exist and a scene source that does not exist
 (a `--json` file, `--dir` or default `out_dir`; the same for `compare`,
 `stash import`, `creators suggest` and `scenes`) are `invalid_args`; a missing `--db` file, a directory with no videos, any other unreadable source or

@@ -488,10 +488,16 @@ reads files and only one decides:
 | `internal/names` | Finds known performer names in text. Knows nothing about torrents |
 | `internal/torrentscene` | Joins the three: picks the torrent, applies the pack rules, and gives a scene or a reason why there is none |
 | `internal/videoext` | The one list of video file extensions, shared with `identify` |
+| `internal/videoprobe` | Asks `ffprobe` for a video's length, shared with `identify` |
 
 `cmd` adapts the resolver to the public `identify.Lookup` interface, so `identify`
 does not import any of the torrent packages. The server imports call the resolver
 themselves and keep only the fields that are empty on the server.
+
+With a source of stored scenes, `Resolver.Join` finds the one that belongs to a video,
+merges its sites with `match.MergeScenes`, and only then lets the torrent fill the empty
+fields. Torrent data never goes through `MergeScenes`, which would prefer a longer
+description or an earlier date.
 
 `knownPerformers` holds a server's performers. Its `settle` decides which names are
 written, for the imports and for `fss identify --performers-from` alike, so both give

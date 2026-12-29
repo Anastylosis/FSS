@@ -59,7 +59,7 @@ Pass `--format json` for a machine-readable result on stdout (matched scenes, pe
 | `--from-performer` | []string | _(none)_ | Only use scenes featuring these performers. Repeatable |
 | `--from-creator` | []string | _(none)_ | Only use scenes from this creator's storefronts, as defined in `creators.d`. Repeatable |
 | `--creators-dir` | string | _(from config)_ | Directory of creator YAML files |
-| `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. Cannot be combined with the scene-source flags (see [Importing from torrents](#importing-from-torrents)) |
+| `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. With `--json`, `--dir` or `--db`, the scenes there are preferred and the torrents complete them. Only empty fields are filled (see [Importing from torrents](#importing-from-torrents)) |
 | `--torrent-new-tags` | bool | `false` | With `--torrents`, create the torrent tags Stash does not have. By default they are left out |
 | `--tag` | string | `fss_import` | Import marker tag applied to every matched scene |
 | `--resolution-tags` | bool | from config | Add resolution tags (`4K Available`, `Full HD Available`, `HD Available`) |
@@ -136,7 +136,7 @@ Dry-run: 12 would match, 38 already up-to-date, 5 skipped, 0 ambiguous
 
 ## Importing from torrents
 
-`--torrents` fills in scenes from the `.torrent` files the videos came from, instead of from scraped scenes.
+`--torrents` fills in scenes from the `.torrent` files the videos came from, instead of from scraped scenes or [together with them](#together-with-scraped-scenes).
 
 ```bash
 # Dry run: what would be written
@@ -202,9 +202,30 @@ A length such as `1:06` is not used, because it may mean hours or minutes. `45:1
 
 Otherwise the scene is `UNVERIFIED`, and nothing is written.
 
+### Together with scraped scenes
+
+Name a source of scraped scenes to prefer the shop's data and let the torrents complete it:
+
+```bash
+fss stash import --torrents /path/to/torrents --json studio.json
+fss stash import --torrents /path/to/torrents --db --from-studio "Quill Feather" --apply
+```
+
+How a torrent and a scraped scene are joined, and when a scraped scene is refused, is described in [identify.md](identify.md#together-with-scraped-scenes). In short: a scraped value always wins over the torrent's, a title alone does not join the two, and if several scraped scenes could be meant, nothing is written. The file name looked up is that of the scene's primary file, and its length is the one Stash reports.
+
+On a server these rules are added:
+
+- **The run still only fills empty fields**, with scraped data too. That is stricter than an import without `--torrents`, which replaces a title or an earlier date and adds to the lists. A scene without a torrent, shown as `STORED`, is treated in the same way. For the usual import, run it without `--torrents`.
+- **URLs** come only from scraped scenes, and are added if the scene has none.
+- **Scraped tags that Stash does not have are created**, as in an import without `--torrents`; `--torrent-new-tags` is only about the torrents' tags. Categories are written as tags, and `--resolution-tags` works for scenes that have no tags of their own.
+- **Performers of scraped scenes** are compared with Stash by the rules above, so an ambiguous one is listed and not written.
+- A scene the torrents leave `UNVERIFIED` gets the scraped data alone if a scraped scene fits its file name.
+
+Only a source you name with `--json`, `--dir` or `--db` is read, never the configured `out_dir` or database. With `--dir`, the changelog is written to that directory, so pass the same `--dir` to `fss stash revert`.
+
 ### Other flags
 
-`--torrents` cannot be combined with `--json`, `--dir`, `--db`, `--from-studio`, `--from-performer`, `--from-creator`, `--creators-dir` or `--include-deleted`. `--resolution-tags` has no effect. `--fields`, `--top`, `--studio`, `--performer`, `--filter` and `--include-stashbox` work as usual; with `--include-stashbox`, a scene that has StashDB data also gets only its empty fields filled.
+`--from-studio`, `--from-performer`, `--from-creator`, `--creators-dir` and `--include-deleted` need `--json`, `--dir` or `--db`. `--resolution-tags` has no effect with torrents alone. `--fields`, `--top`, `--studio`, `--performer`, `--filter` and `--include-stashbox` work as usual; with `--include-stashbox`, a scene that has StashDB data also gets only its empty fields filled.
 
 An `--apply` run records every scene it changes in the changelog, with or without StashDB data, so [`fss stash revert`](#reverting-an-import) can undo it. A cover is the exception: revert does not remove it, and a scene that got nothing but a cover is not recorded. The output and the changelog show a cover link without its query, which may hold a token.
 

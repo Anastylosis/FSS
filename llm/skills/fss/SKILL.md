@@ -95,7 +95,8 @@ scenes; no tracker is contacted. Show the user any `possiblePerformers` and
 `ambiguousPerformers`: those names are not written. `--performers-from stash` (or
 `cove`) also recognises the performers that server has; it only reads them.
 `fss stash import` and `fss cove import` take `--torrents <dir>` too, and then
-only fill fields that are empty on the server.
+only fill fields that are empty on the server. Add `--json`, `--dir` or `--db` to
+any of the three to prefer stored scenes and let the torrents complete them.
 
 **Check the setup.** `fss doctor --format json` checks the config, database,
 output directory, Stash connection and network. Each check has a `status` of
