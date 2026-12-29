@@ -30,7 +30,7 @@
   "Load studio JSON files into the SQLite database": "studio JSON 파일을 SQLite 데이터베이스로 불러옵니다",
   "Manage FSS configuration": "FSS 설정을 관리합니다",
   "Match FSS JSON scenes against Stash and push metadata": "FSS JSON 장면을 Stash와 대조해 메타데이터를 전송합니다",
-  "Match FSS JSON scenes against Stash scenes by filename, then push metadata.\n\nDefault is dry-run — shows what would change. Pass --apply to actually write to Stash.": "FSS JSON 장면을 파일 이름으로 Stash 장면과 대조한 뒤 메타데이터를 전송합니다.\n\n기본은 시험 실행으로, 무엇이 바뀔지 보여 줍니다. 실제로 Stash에 쓰려면 --apply를 넘기세요.",
+  "Match FSS JSON scenes against Stash scenes by filename, then push metadata.\n\nDefault is dry-run — shows what would change. Pass --apply to actually write to Stash.\n\nWith --torrents, the metadata comes from .torrent files instead, matched by the\nname and size of each file, and only fills fields that are empty in Stash.": "FSS JSON 장면을 파일 이름으로 Stash 장면과 대조한 뒤 메타데이터를 전송합니다.\n\n기본은 시험 실행으로, 무엇이 바뀔지 보여 줍니다. 실제로 Stash에 쓰려면 --apply를 넘기세요.\n\n--torrents를 지정하면 메타데이터를 .torrent 파일에서 가져옵니다. 각 파일의 이름과 크기로\n일치 여부를 확인하고, Stash에서 비어 있는 필드만 채웁니다.",
   "Match video files against FSS metadata and write NFO sidecar files": "동영상 파일을 FSS 메타데이터와 대조해 NFO 사이드카 파일을 씁니다",
   "Print the config file path": "설정 파일 경로를 출력합니다",
   "Print version and check for updates": "버전을 출력하고 업데이트를 확인합니다",

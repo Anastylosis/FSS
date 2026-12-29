@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 
 	stash "github.com/Anastylosis/stash-go"
 	"github.com/spf13/cobra"
@@ -135,6 +136,47 @@ func (t stashTarget) GetScene(ctx context.Context, id string) (targetScene, bool
 		return targetScene{}, found, err
 	}
 	return fromStashScene(s), true, nil
+}
+
+// CoverStored uses Stash's own filter: a scene has a screenshot URL whether or
+// not a cover is stored.
+func (t stashTarget) CoverStored(ctx context.Context, s targetScene) (bool, error) {
+	id, err := strconv.Atoi(s.ID)
+	if err != nil {
+		return false, fmt.Errorf("%q is not a Stash id", s.ID)
+	}
+	without, _, err := t.c.FindScenesSelecting(ctx, stash.SceneFilter{
+		Missing:  "cover",
+		Criteria: map[string]any{"id": map[string]any{"value": id, "modifier": "EQUALS"}},
+	}, " id", 1, 1)
+	if err != nil {
+		return false, err
+	}
+	return len(without) != 1 || without[0].ID != s.ID, nil
+}
+
+func (t stashTarget) ListPerformers(ctx context.Context, progress func(fetched, total int)) ([]targetPerformer, error) {
+	list, err := t.c.FindAllPerformers(ctx, stash.PerformerFilter{}, progress)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]targetPerformer, len(list))
+	for i, p := range list {
+		out[i] = targetPerformer{ID: p.ID, Name: p.Name, Aliases: p.Aliases, Ignored: p.IgnoreAutoTag}
+	}
+	return out, nil
+}
+
+func (t stashTarget) ListStudios(ctx context.Context) ([]targetStudio, error) {
+	list, err := t.c.FindAllStudios(ctx, stash.StudioFilter{}, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]targetStudio, len(list))
+	for i, s := range list {
+		out[i] = targetStudio{targetEntity{ID: s.ID, Name: s.Name}, s.Aliases}
+	}
+	return out, nil
 }
 
 func (t stashTarget) UpdateScene(ctx context.Context, u sceneUpdate) error {
@@ -270,7 +312,7 @@ func fromStashScene(s *stash.Scene) targetScene {
 	if s.Files != nil {
 		out.Files = make([]targetFile, len(s.Files))
 		for i, f := range s.Files {
-			out.Files[i] = targetFile{Path: f.Path, Basename: f.Basename, Duration: f.Duration}
+			out.Files[i] = targetFile{Path: f.Path, Basename: f.Basename, Duration: f.Duration, Size: f.Size}
 		}
 	}
 	return out

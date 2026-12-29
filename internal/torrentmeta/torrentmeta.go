@@ -19,6 +19,7 @@ type Fields struct {
 	Date                                  time.Time
 	DurationSec                           int
 	DurationExact                         bool // DurationSec includes the seconds
+	StudioFromSite                        bool // Studio is only the name in a site tag, such as "quillfeather"
 	Performers, Tags, Possible, Ambiguous []string
 }
 
@@ -45,10 +46,12 @@ func FromTorrent(m torrent.Meta, created time.Time, known *names.Matcher) Fields
 	}
 	if f.Studio == "" {
 		f.Studio = tags.onlySite()
+		f.StudioFromSite = true
 	}
 	f.DurationSec, f.DurationExact = findDuration(text)
 	f.Tags = tags.output(f, r.group)
 	guard(&f)
+	f.StudioFromSite = f.StudioFromSite && f.Studio != ""
 	return f
 }
 

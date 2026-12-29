@@ -36,6 +36,8 @@ func newImportTestCmd(t *testing.T) *cobra.Command {
 			c.Flags().Int(f.Name, 0, f.Usage)
 		case "stringSlice":
 			c.Flags().StringSlice(f.Name, nil, f.Usage)
+		case "stringArray":
+			c.Flags().StringArray(f.Name, nil, f.Usage)
 		case "count":
 			// --debug: merged in from root's persistent flags once anything
 			// (e.g. cobrai18n.Keys) forces mergePersistentFlags on this command.

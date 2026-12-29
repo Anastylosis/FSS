@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
-	"encoding/base32"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -454,22 +453,8 @@ func TestIdentifyTorrentsLeakNothing(t *testing.T) {
 		},
 	}
 	v1, v2 := sha1.Sum([]byte(bencode(info))), sha256.Sum256([]byte(bencode(info)))
-	secrets := []string{"marker", "tracker.test"}
-	for _, sum := range [][]byte{v1[:], v2[:], v2[:20]} {
-		secrets = append(secrets, hex.EncodeToString(sum),
-			strings.ToLower(strings.TrimRight(base32.StdEncoding.EncodeToString(sum), "=")))
-	}
-	check := func(where, s string) {
-		t.Helper()
-		for _, secret := range secrets {
-			if strings.Contains(strings.ToLower(s), secret) {
-				t.Errorf("%s holds %q:\n%s", where, secret, s)
-			}
-		}
-		if strings.Contains(s, "\x1b") {
-			t.Errorf("%s holds an escape character", where)
-		}
-	}
+	leaks := leakCheck(info)
+	check := func(where, s string) { t.Helper(); leaks(t, where, s) }
 
 	good, bad := t.TempDir(), t.TempDir()
 	whole := putTorrent(t, good, hex.EncodeToString(v1[:])+".torrent", tor)

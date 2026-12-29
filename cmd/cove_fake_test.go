@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -341,6 +343,7 @@ func anyIn(have, want []int) bool {
 
 func (f *fakeCove) findEntities(kind string, body []byte) (int, any) {
 	var q struct {
+		FindFilter   struct{ Page, PerPage int } `json:"findFilter"`
 		ObjectFilter struct {
 			Name             string                  `json:"name"`
 			AliasesCriterion *struct{ Value string } `json:"aliasesCriterion"`
@@ -361,25 +364,33 @@ func (f *fakeCove) findEntities(kind string, body []byte) (int, any) {
 	var items []any
 	switch kind {
 	case "/api/tags":
-		for _, t := range f.tags {
+		for _, id := range slices.Sorted(maps.Keys(f.tags)) {
+			t := f.tags[id]
 			if match(t.Name, t.Aliases) {
 				items = append(items, t)
 			}
 		}
 	case "/api/performers":
-		for _, p := range f.performers {
+		for _, id := range slices.Sorted(maps.Keys(f.performers)) {
+			p := f.performers[id]
 			if match(p.Name, p.Aliases) {
 				items = append(items, p)
 			}
 		}
 	case "/api/studios":
-		for _, s := range f.studios {
+		for _, id := range slices.Sorted(maps.Keys(f.studios)) {
+			s := f.studios[id]
 			if match(s.Name, s.Aliases) {
 				items = append(items, s)
 			}
 		}
 	}
-	return 200, map[string]any{"totalCount": len(items), "items": append([]any{}, items...)}
+	total := len(items)
+	if per := q.FindFilter.PerPage; per > 0 {
+		start := min((q.FindFilter.Page-1)*per, total)
+		items = items[start:min(start+per, total)]
+	}
+	return 200, map[string]any{"totalCount": total, "items": append([]any{}, items...)}
 }
 
 func (f *fakeCove) taken(kind, name, disambiguation string) bool {

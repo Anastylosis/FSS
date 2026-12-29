@@ -1,0 +1,47 @@
+Connected to Stash
+Loading torrents... from <DIRC>
+Loading Stash performers...Loading Stash performers... 3 / 3
+Loading Stash studios...
+Querying Stash scenes...Querying Stash scenes... 9 / 9
+Found 9 Stash scenes to process
+  EXACT      exact.mp4                                           →  "The Scarlet Thread"
+           http://<HOST>/scenes/1
+    date:  → 2024-03-02
+    performers: +[Hester Prynne Arthur Dimmesdale]
+    studio:  → Quillfeather
+    tags: +[red hair fss_import]
+    title:  → The Scarlet Thread
+
+  PIECE      renamed.mp4                                         →  "Walk in the Forest"
+           http://<HOST>/scenes/2
+             ambiguous performers, not written: Pearl Prynne
+    date:  → 2024-04-05
+    performers: +[Hester Prynne]
+    studio:  → Quillfeather
+    tags: +[red hair fss_import]
+    title:  → Walk in the Forest
+
+  EXACT      [Quill And Feather] Hester Prynne - A Letter Ho...  →  "A Letter Home"
+           http://<HOST>/scenes/3
+             described by its file name only
+    date:  → 2023-01-09
+    performers: +[Hester Prynne]
+    studio:  → Quill And Feather
+    tags: +[fss_import]
+    title:  → A Letter Home
+
+  SKIP       0042.mp4                                            (in a pack, and the file name says too little)
+           http://<HOST>/scenes/4
+  AMBIGUOUS  double.mp4                                          (several torrents have this file)
+           http://<HOST>/scenes/5
+  EXACT      7.mp4                                               →  (no title)
+           http://<HOST>/scenes/7
+    tags: +[red hair fss_import]
+
+  EXACT      described.mp4                                       →  "Already Described"
+           http://<HOST>/scenes/8
+  SKIP       bare.mp4                                            (the torrent and its file name say too little)
+           http://<HOST>/scenes/9
+
+Done: 4 matched, 4 updated, 0 partial, 0 failed, 1 already up-to-date, 3 skipped, 1 ambiguous
+Skipped: 1 without a torrent, 2 with too little text

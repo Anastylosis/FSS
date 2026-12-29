@@ -183,6 +183,35 @@ func (t coveTarget) GetScene(ctx context.Context, id string) (targetScene, bool,
 	return fromCoveVideo(v, nil), true, nil
 }
 
+func (coveTarget) CoverStored(_ context.Context, s targetScene) (bool, error) {
+	return s.HasCover, nil
+}
+
+func (t coveTarget) ListPerformers(ctx context.Context, progress func(fetched, total int)) ([]targetPerformer, error) {
+	list, err := t.c.FindAllPerformers(ctx, cove.PerformerFilter{})
+	if err != nil {
+		return nil, err
+	}
+	progress(len(list), len(list))
+	out := make([]targetPerformer, len(list))
+	for i, p := range list {
+		out[i] = targetPerformer{ID: strconv.Itoa(p.ID), Name: p.Name, Aliases: p.Aliases}
+	}
+	return out, nil
+}
+
+func (t coveTarget) ListStudios(ctx context.Context) ([]targetStudio, error) {
+	list, err := t.c.FindAllStudios(ctx, cove.StudioFilter{})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]targetStudio, len(list))
+	for i, s := range list {
+		out[i] = targetStudio{targetEntity{ID: strconv.Itoa(s.ID), Name: s.Name}, s.Aliases}
+	}
+	return out, nil
+}
+
 // nonBlank drops a blank value: Cove reads one as "clear the field", and a
 // merged empty value means "nothing to say", not "erase".
 func nonBlank(s *string) *string {
@@ -498,6 +527,7 @@ func fromCoveVideo(v *cove.Video, tagNames map[int]string) targetScene {
 		Organized:     v.Organized,
 		HasExternalID: v.HasRemoteID(),
 		HasCover:      v.ImagePath != nil,
+		IsClip:        v.ParentVideoID != nil,
 	}
 	if v.StudioID != nil {
 		out.Studio = &targetEntity{ID: strconv.Itoa(*v.StudioID), Name: deref(v.StudioName)}
@@ -525,10 +555,10 @@ func fromCoveVideo(v *cove.Video, tagNames map[int]string) targetScene {
 	}
 	if pf := v.PrimaryFile(); pf != nil {
 		// The primary file first: the import matches on Files[0].
-		out.Files = append(out.Files, targetFile{Path: pf.Path, Basename: pf.Basename, Duration: pf.Duration})
+		out.Files = append(out.Files, targetFile{Path: pf.Path, Basename: pf.Basename, Duration: pf.Duration, Size: pf.Size})
 		for _, f := range v.Files {
 			if f.ID != pf.ID {
-				out.Files = append(out.Files, targetFile{Path: f.Path, Basename: f.Basename, Duration: f.Duration})
+				out.Files = append(out.Files, targetFile{Path: f.Path, Basename: f.Basename, Duration: f.Duration, Size: f.Size})
 			}
 		}
 	}

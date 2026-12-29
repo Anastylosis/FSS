@@ -73,6 +73,9 @@ type Outcome struct {
 	// FromTorrent holds the fields of Scene that the torrent filled, by the
 	// names that --fields uses.
 	FromTorrent map[string]bool
+	// SiteStudio is true when the studio is only the name in a site tag: lower
+	// case and run together, so not a name to create a studio with.
+	SiteStudio bool
 
 	// Possible and Ambiguous are names to report, never to write.
 	Possible, Ambiguous []string
@@ -214,6 +217,7 @@ func (o Outcome) with(f torrentmeta.Fields, usable bool, h torrent.Hit) Outcome 
 	// A scene from a store would be passed to fill here instead of an empty one.
 	o.Scene = &match.MergedScene{}
 	o.FromTorrent = fill(o.Scene, f)
+	o.SiteStudio = f.StudioFromSite && o.FromTorrent["studio"]
 	return o
 }
 

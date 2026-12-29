@@ -50,13 +50,6 @@ func init() {
 	f.StringSlice("fields", nil, "only revert these fields (title,details,date,urls,tags,performers,studio,organized); default: all revertible")
 }
 
-// coveRevertableFields adds details to what Stash can revert: a Cove import
-// records the whole previous value.
-var coveRevertableFields = map[string]bool{
-	"title": true, "details": true, "date": true, "urls": true, "tags": true,
-	"performers": true, "studio": true, "organized": true,
-}
-
 type coveRevertOpts struct {
 	cove              coveOpts
 	dir               string
@@ -87,7 +80,7 @@ func runCoveRevert(cmd *cobra.Command, args []string) error {
 
 // coveRevertCoreOn prints the plan and outcome to stdout, as stash revert does.
 func coveRevertCoreOn(ctx context.Context, c *config.Config, target createdInspector, o coveRevertOpts) error {
-	allowed, err := parseRevertFieldsIn(o.fields, coveRevertableFields)
+	allowed, err := parseRevertFields(o.fields)
 	if err != nil {
 		return withCode(codeInvalidArgs, err)
 	}

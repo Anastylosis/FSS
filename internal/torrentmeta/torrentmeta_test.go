@@ -579,3 +579,19 @@ func FuzzTitle(f *testing.F) {
 		}
 	})
 }
+
+func TestStudioFromSite(t *testing.T) {
+	for _, tt := range []struct {
+		title, tag, studio string
+		fromSite           bool
+	}{
+		{"[Quillfeather] The Scarlet Thread", "quillfeather.com", "Quillfeather", false},
+		{"The Scarlet Thread", "quillfeather.com", "quillfeather", true},
+		{"The Scarlet Thread", "blonde", "", false},
+	} {
+		f := FromTorrent(torrent.Meta{Title: tt.title, Tags: []string{tt.tag}}, time.Time{}, nil)
+		if f.Studio != tt.studio || f.StudioFromSite != tt.fromSite {
+			t.Errorf("%s with %s: studio %q, from a site tag: %v", tt.title, tt.tag, f.Studio, f.StudioFromSite)
+		}
+	}
+}

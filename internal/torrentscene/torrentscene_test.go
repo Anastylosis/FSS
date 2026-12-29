@@ -581,3 +581,14 @@ func TestConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestSiteStudio(t *testing.T) {
+	b := body(1)
+	for title, site := range map[string]bool{"[Quillfeather] The Harbour Lantern Keeper": false, "The Harbour Lantern Keeper": true} {
+		m := &meta{title: title, tags: []string{"quillfeather.com", "blonde"}}
+		out := resolve(t, New(load(t, tor{files: []file{{name: singleName, body: b}}, meta: m}), nil), local(singleName, b))
+		if out.SiteStudio != site || out.Scene.Studio == "" {
+			t.Errorf("%s: studio %q, from a site tag: %v", title, out.Scene.Studio, out.SiteStudio)
+		}
+	}
+}

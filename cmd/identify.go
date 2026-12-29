@@ -210,12 +210,12 @@ func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
 			_, _ = fmt.Fprintf(w, "  FAILED     %-50s  (write error: %v)\n", rel, r.WriteError)
 		case r.Skipped:
 			_, _ = fmt.Fprintf(w, "  SKIP       %-50s  (%s)\n", rel, r.SkipReason)
-			renderPerformersToCheck(w, r)
+			renderPerformersToCheck(w, r.PossiblePerformers, r.AmbiguousPerformers)
 			continue
 		case r.Scene == nil:
 			if r.Confidence == match.MatchAmbiguous && r.Reason != "" {
 				_, _ = fmt.Fprintf(w, "  %-10s %-50s  (%s)\n", r.Confidence, rel, r.Reason)
-				renderPerformersToCheck(w, r)
+				renderPerformersToCheck(w, r.PossiblePerformers, r.AmbiguousPerformers)
 			}
 			continue
 		case r.Method != "":
@@ -227,7 +227,7 @@ func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
 			}
 			_, _ = fmt.Fprintln(w)
 		}
-		renderPerformersToCheck(w, r)
+		renderPerformersToCheck(w, r.PossiblePerformers, r.AmbiguousPerformers)
 
 		switch {
 		case r.PosterError != nil:

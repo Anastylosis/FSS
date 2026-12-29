@@ -16,6 +16,16 @@ type importResultJSON struct {
 	Failures      []importFailureJSON    `json:"failures"`
 	ChangelogPath string                 `json:"changelogPath,omitempty"`
 	CoverKept     int                    `json:"-"` // Cove JSON only
+	importTorrentsJSON
+}
+
+// importTorrentsJSON is set only with --torrents.
+type importTorrentsJSON struct {
+	TorrentProblems []torrentProblemJSON `json:"torrentProblems,omitempty"`
+	// DroppedTags are not on the server, and DroppedStudios are not certain
+	// enough to create.
+	DroppedTags    []string `json:"droppedTags,omitempty"`
+	DroppedStudios []string `json:"droppedStudios,omitempty"`
 }
 
 type importStatsJSON struct {
@@ -38,6 +48,12 @@ type importSceneJSON struct {
 	Changes      map[string]importFieldJSON `json:"changes,omitempty"`
 	Conflicts    []importConflictJSON       `json:"conflicts,omitempty"`
 	CoverKept    bool                       `json:"-"` // Cove JSON only
+
+	// Set only with --torrents.
+	Method              string   `json:"method,omitempty"`
+	Reason              string   `json:"reason,omitempty"`
+	PossiblePerformers  []string `json:"possiblePerformers,omitempty"`
+	AmbiguousPerformers []string `json:"ambiguousPerformers,omitempty"`
 }
 
 type importFieldJSON struct {
@@ -126,6 +142,11 @@ func (r *importRun) result() *importResultJSON {
 			Performers: nonNil(wouldCreateNames(r.lookup.performers)),
 			Tags:       nonNil(wouldCreateNames(r.lookup.tags)),
 			Studios:    nonNil(wouldCreateNames(r.lookup.studios)),
+		}
+	}
+	if r.tor != nil {
+		res.importTorrentsJSON = importTorrentsJSON{
+			TorrentProblems: r.tor.problems, DroppedTags: sortedNames(r.tor.droppedTags), DroppedStudios: sortedNames(r.tor.droppedStudios),
 		}
 	}
 	if r.clw.wrote {

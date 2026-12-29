@@ -24,15 +24,25 @@ type targetScene struct {
 	// HasCover is true when the server holds an uploaded cover that a new
 	// upload would destroy. Stash keeps no such distinction and leaves it false.
 	HasCover bool
+	// IsClip is true for a part cut from another video: its files are those of
+	// the whole.
+	IsClip bool
 }
 
 type targetEntity struct {
 	ID, Name string
 }
 
+// targetStudio is a studio as ListStudios returns it.
+type targetStudio struct {
+	targetEntity
+	Aliases []string
+}
+
 type targetFile struct {
 	Path, Basename string
 	Duration       float64
+	Size           int64
 }
 
 // TagIDs returns an empty, non-nil slice when the scene has no tags.
@@ -96,6 +106,12 @@ type pushTarget interface {
 	// every match when top is 0, reporting progress as it pages.
 	ListScenes(ctx context.Context, f sceneFilter, top int, progress func(fetched, total int)) ([]targetScene, int, error)
 	GetScene(ctx context.Context, id string) (targetScene, bool, error)
+	// CoverStored asks whether the server keeps any cover for s, one it made
+	// itself included.
+	CoverStored(ctx context.Context, s targetScene) (bool, error)
+	// ListPerformers and ListStudios return all of them.
+	ListPerformers(ctx context.Context, progress func(fetched, total int)) ([]targetPerformer, error)
+	ListStudios(ctx context.Context) ([]targetStudio, error)
 	UpdateScene(ctx context.Context, u sceneUpdate) error
 	ClearSceneFields(ctx context.Context, id string, fields ...string) error
 

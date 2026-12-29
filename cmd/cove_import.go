@@ -20,7 +20,10 @@ var coveImportCmd = &cobra.Command{
 
 Default is dry-run — shows what would change. Pass --apply to actually write to Cove.
 Every video an --apply run changes is recorded in fss-cove-changelog.json, so
-` + "`fss cove revert`" + ` can undo it.`,
+` + "`fss cove revert`" + ` can undo it.
+
+With --torrents, the metadata comes from .torrent files instead, matched by the
+name and size of each file, and only fills fields that are empty in Cove.`,
 	RunE: runCoveImport,
 }
 
@@ -29,6 +32,7 @@ func init() {
 	coveCmd.AddCommand(coveImportCmd)
 
 	addSceneSourceFlags(coveImportCmd)
+	addImportTorrentFlags(coveImportCmd)
 	f := coveImportCmd.Flags()
 	f.String("tag", "", "import marker tag (default from config)")
 	f.Bool("resolution-tags", false, "add resolution tags (4K/FHD/HD Available)")
@@ -77,6 +81,7 @@ func coveImportOptsFrom(cmd *cobra.Command) coveImportOpts {
 	o.imp.studio, _ = fl.GetString("studio")
 	o.imp.filter, _ = fl.GetString("filter")
 	o.imp.top, _ = fl.GetInt("top")
+	o.imp.torrents = importTorrentOptsFrom(cmd)
 	return o
 }
 
@@ -127,6 +132,7 @@ type coveImportResultJSON struct {
 	WouldCreate   *importWouldCreateJSON `json:"wouldCreate,omitempty"`
 	Failures      []importFailureJSON    `json:"failures"`
 	ChangelogPath string                 `json:"changelogPath,omitempty"`
+	importTorrentsJSON
 }
 
 type coveImportStatsJSON struct {
@@ -143,6 +149,12 @@ type coveImportSceneJSON struct {
 	Changes     map[string]importFieldJSON `json:"changes,omitempty"`
 	Conflicts   []importConflictJSON       `json:"conflicts,omitempty"`
 	CoverKept   bool                       `json:"coverKept,omitempty"`
+
+	// Set only with --torrents.
+	Method              string   `json:"method,omitempty"`
+	Reason              string   `json:"reason,omitempty"`
+	PossiblePerformers  []string `json:"possiblePerformers,omitempty"`
+	AmbiguousPerformers []string `json:"ambiguousPerformers,omitempty"`
 }
 
 func coveResult(r *importResultJSON) *coveImportResultJSON {
@@ -152,12 +164,13 @@ func coveResult(r *importResultJSON) *coveImportResultJSON {
 	out := &coveImportResultJSON{
 		Apply: r.Apply, Stats: coveImportStatsJSON{r.Stats, r.CoverKept}, WouldCreate: r.WouldCreate,
 		Failures: r.Failures, ChangelogPath: r.ChangelogPath,
-		Scenes: make([]coveImportSceneJSON, len(r.Scenes)),
+		Scenes: make([]coveImportSceneJSON, len(r.Scenes)), importTorrentsJSON: r.importTorrentsJSON,
 	}
 	for i, s := range r.Scenes {
 		out.Scenes[i] = coveImportSceneJSON{
 			CoveVideoID: s.StashSceneID, Filename: s.Filename, MatchedTo: s.MatchedTo, Status: s.Status,
 			Candidates: s.Candidates, Changes: s.Changes, Conflicts: s.Conflicts, CoverKept: s.CoverKept,
+			Method: s.Method, Reason: s.Reason, PossiblePerformers: s.PossiblePerformers, AmbiguousPerformers: s.AmbiguousPerformers,
 		}
 	}
 	return out

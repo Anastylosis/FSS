@@ -11,81 +11,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
-
 	"github.com/Anastylosis/FSS/identify"
-	"github.com/Anastylosis/FSS/internal/lazyre"
-	"github.com/Anastylosis/FSS/internal/torrent"
 	"github.com/Anastylosis/FSS/internal/torrentscene"
 )
 
-// addTorrentsFlag registers --torrents. It is a StringArray because folder and
-// torrent names often hold commas.
-func addTorrentsFlag(cmd *cobra.Command) {
-	cmd.Flags().StringArray("torrents", nil,
-		"use the metadata in .torrent files instead of FSS scenes: a folder, searched recursively, or one file (repeatable; no tracker is contacted)")
-}
-
-// torrentsFrom reads --torrents, and which flags given with it only concern
-// stored scenes.
-func torrentsFrom(cmd *cobra.Command) (paths, storeFlags []string) {
-	// GetStringArray would hide an empty value, and the run would then quietly
-	// use the stored scenes.
-	if v, ok := cmd.Flags().Lookup("torrents").Value.(pflag.SliceValue); ok {
-		paths = v.GetSlice()
-	}
-	for _, name := range []string{
-		"json", "dir", "db",
-		"from-studio", "from-performer", "from-creator", "creators-dir", "include-deleted",
-	} {
-		if cmd.Flags().Changed(name) {
-			storeFlags = append(storeFlags, name)
-		}
-	}
-	return paths, storeFlags
-}
-
-func checkTorrentFlags(o identifyOpts) error {
-	for _, p := range o.torrents {
-		if p == "" {
-			return errors.New("--torrents needs a folder or a .torrent file")
-		}
-	}
-	for _, name := range o.storeFlags {
-		switch name {
-		case "json", "dir", "db":
-			return fmt.Errorf("--torrents cannot be combined with --%s yet", name)
-		default:
-			return fmt.Errorf("--%s only applies to FSS scenes, which --torrents does not use", name)
-		}
-	}
-	return nil
-}
-
 // loadTorrents reads the torrents of o. The source is set on an error too.
 func loadTorrents(ctx context.Context, w io.Writer, o identifyOpts) (identify.Lookup, sceneSource, []torrentProblemJSON, error) {
-	src := sceneSource{kind: "torrents", desc: hideInfohash(strings.Join(o.torrents, ", "))}
-	if err := checkTorrentFlags(o); err != nil {
-		return nil, src, nil, withCode(codeInvalidArgs, err)
-	}
-
-	_, _ = fmt.Fprintf(w, "Loading torrents... from %s\n", src)
-	set, bad, err := torrent.Load(ctx, o.torrents)
+	set, src, problems, err := loadTorrentSet(ctx, w, o.torrents, o.storeFlags)
 	if err != nil {
-		return nil, src, nil, codeSourceError(&hiddenHashError{fmt.Errorf("loading torrents: %w", err)})
-	}
-	var problems []torrentProblemJSON
-	for _, p := range bad {
-		pj := torrentProblemJSON{Path: hideInfohash(p.Path), Error: hideInfohash(p.Err.Error())}
-		problems = append(problems, pj)
-		fmt.Fprintf(os.Stderr, "warning: %s: %s\n", pj.Path, pj.Error)
-	}
-	if len(problems) > 0 {
-		fmt.Fprintf(os.Stderr, "warning: skipped %d torrent file(s) or folder(s) that could not be read\n", len(problems))
-	}
-	if set.Len() == 0 {
-		return nil, src, problems, withCode(codeError, fmt.Errorf("no usable torrent with a video found in %s", src))
+		return nil, src, problems, err
 	}
 	return torrentLookup{torrentscene.New(set, nil)}, src, problems, nil
 }
@@ -144,19 +78,6 @@ func unreadableVideo(err error) error {
 	return fmt.Errorf("%w: %w", torrentscene.ErrUnreadable, err)
 }
 
-var hashRunRe = lazyre.New(`[0-9A-Fa-f]{40,}|[A-Z2-7]{32,}`)
-
-// hideInfohash replaces what may be an infohash in a path: some clients name
-// torrent files by it.
-func hideInfohash(s string) string {
-	return hashRunRe.Regexp().ReplaceAllString(s, "<infohash>")
-}
-
-type hiddenHashError struct{ err error }
-
-func (e *hiddenHashError) Error() string { return hideInfohash(e.err.Error()) }
-func (e *hiddenHashError) Unwrap() error { return e.err }
-
 // renderLookupMatch prints a match with what a person needs to judge it.
 func renderLookupMatch(w io.Writer, rel string, r identify.Result) {
 	_, _ = fmt.Fprintf(w, "  %-10s %-50s  →  %q", strings.ToUpper(r.Method), rel, r.Scene.Title)
@@ -171,17 +92,5 @@ func renderLookupMatch(w io.Writer, rel string, r identify.Result) {
 		_, _ = fmt.Fprintf(w, " (%s)", strings.Join(about, ", "))
 	}
 	_, _ = fmt.Fprintln(w)
-	// The method already says the first part of the reason.
-	if _, note, ok := strings.Cut(r.Reason, "; "); ok {
-		_, _ = fmt.Fprintf(w, "             %s\n", note)
-	}
-}
-
-func renderPerformersToCheck(w io.Writer, r identify.Result) {
-	if len(r.PossiblePerformers) > 0 {
-		_, _ = fmt.Fprintf(w, "             possible performers, not written: %s\n", strings.Join(r.PossiblePerformers, ", "))
-	}
-	if len(r.AmbiguousPerformers) > 0 {
-		_, _ = fmt.Fprintf(w, "             ambiguous performers, not written: %s\n", strings.Join(r.AmbiguousPerformers, ", "))
-	}
+	renderReasonNote(w, r.Method, r.Reason)
 }

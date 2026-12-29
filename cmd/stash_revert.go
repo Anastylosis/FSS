@@ -18,7 +18,7 @@ import (
 
 var stashRevertCmd = &cobra.Command{
 	Use:   "revert <stash-scene-id> [<stash-scene-id> ...]",
-	Short: "Undo a prior --include-stashbox import using the changelog",
+	Short: "Undo a prior --include-stashbox or --torrents import using the changelog",
 	Long: `Undo changes recorded in fss-stashbox-changelog.json for one or more scenes.
 
 Reverts: title, date, urls (the added ones), tags (the added ones), performers
@@ -27,9 +27,12 @@ Stash ID recorded at import time (older changelogs fall back to the name, which
 is matched case-insensitively and through tag aliases). A list that ends up
 empty is emptied, not left unchanged.
 
+Details are restored for imports made with --torrents, which record them in
+full.
+
 NOT reverted (limitations of what the changelog stores):
-  - details: only a 60-char preview is recorded; can't restore the original.
-  - cover:   the original cover URL was never recorded.
+  - details of any other import: only a 60-char preview is recorded.
+  - cover: the original cover URL was never recorded.
 
 Default is dry-run — pass --apply to actually write changes.`,
 	Args: cobra.MinimumNArgs(1),
@@ -43,13 +46,13 @@ func init() {
 	stashRevertCmd.Flags().Bool("apply", false, "actually write changes (default is dry-run)")
 	stashRevertCmd.Flags().Bool("all", false, "revert every changelog entry for the scene (default: only the most recent)")
 	stashRevertCmd.Flags().Bool("force", false, "revert even when the scene's files no longer match the filename recorded in the changelog")
-	stashRevertCmd.Flags().StringSlice("fields", nil, "only revert these fields (title,date,urls,tags,performers,studio,organized); default: all revertible")
+	stashRevertCmd.Flags().StringSlice("fields", nil, "only revert these fields (title,details,date,urls,tags,performers,studio,organized); default: all revertible")
 }
 
 // revertableFields is the subset of validImportFields that revert can actually
-// restore. details/cover are excluded — see stashRevertCmd.Long.
+// restore. cover is excluded — see stashRevertCmd.Long.
 var revertableFields = map[string]bool{
-	"title": true, "date": true, "urls": true, "tags": true, "performers": true,
+	"title": true, "details": true, "date": true, "urls": true, "tags": true, "performers": true,
 	"studio": true, "organized": true,
 }
 
@@ -340,10 +343,6 @@ func rawIsEntry(raw json.RawMessage, e changelogEntry) bool {
 // parseRevertFields validates the --fields list against the revertable set.
 // Returns nil to mean "all revertable fields".
 func parseRevertFields(fields []string) (map[string]bool, error) {
-	return parseRevertFieldsIn(fields, revertableFields)
-}
-
-func parseRevertFieldsIn(fields []string, revertableFields map[string]bool) (map[string]bool, error) {
 	if len(fields) == 0 {
 		return nil, nil
 	}
@@ -369,7 +368,7 @@ func parseRevertFieldsIn(fields []string, revertableFields map[string]bool) (map
 func loadChangelog(path string) ([]changelogEntry, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("no changelog at %s — was --include-stashbox ever used here?", path)
+		return nil, fmt.Errorf("no changelog at %s — it is written by imports with --include-stashbox or --torrents", path)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading changelog %s: %w", path, err)

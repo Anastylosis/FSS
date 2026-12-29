@@ -34,7 +34,10 @@ var stashImportCmd = &cobra.Command{
 	Short: "Match FSS JSON scenes against Stash and push metadata",
 	Long: `Match FSS JSON scenes against Stash scenes by filename, then push metadata.
 
-Default is dry-run — shows what would change. Pass --apply to actually write to Stash.`,
+Default is dry-run — shows what would change. Pass --apply to actually write to Stash.
+
+With --torrents, the metadata comes from .torrent files instead, matched by the
+name and size of each file, and only fills fields that are empty in Stash.`,
 	RunE: runStashImport,
 }
 
@@ -43,6 +46,7 @@ func init() {
 	stashCmd.AddCommand(stashImportCmd)
 
 	addSceneSourceFlags(stashImportCmd)
+	addImportTorrentFlags(stashImportCmd)
 	stashImportCmd.Flags().String("tag", "", "import marker tag (default from config)")
 	stashImportCmd.Flags().Bool("resolution-tags", false, "add resolution tags (4K/FHD/HD Available)")
 	stashImportCmd.Flags().Bool("organized", false, "set organized flag on imported scenes")
@@ -132,6 +136,7 @@ type importOpts struct {
 	journalAll        bool
 	partialDates      bool
 	remoteTagOp       string // failure op for the remote override tag; "" is "tag (stashbox)"
+	fromTorrents      bool
 }
 
 // importProfile is what a target takes from its config section and how its
@@ -174,6 +179,7 @@ type stashImportOpts struct {
 	coverReplace      bool      // Cove only
 	prose             io.Writer // nil discards
 	quiet             bool      // collect records only; skip the report sections
+	torrents          importTorrentOpts
 }
 
 // stashImportOptsFrom copies flag values without validating them; prose and
@@ -198,6 +204,7 @@ func stashImportOptsFrom(cmd *cobra.Command) stashImportOpts {
 	o.studio, _ = cmd.Flags().GetString("studio")
 	o.filter, _ = cmd.Flags().GetString("filter")
 	o.top, _ = cmd.Flags().GetInt("top")
+	o.torrents = importTorrentOptsFrom(cmd)
 	return o
 }
 
@@ -227,6 +234,10 @@ func resolveImportOptsWith(p importProfile, in stashImportOpts) (importOpts, err
 		partialDates:      p.partialDates,
 		coveKeys:          p.coveKeys,
 		remoteTagOp:       p.remoteTagOp,
+		fromTorrents:      len(in.torrents.paths) > 0,
+	}
+	if o.fromTorrents {
+		o.journalAll = true
 	}
 	o.resolutionTags = p.resolutionTags
 	if in.resolutionTags != nil {
@@ -441,7 +452,12 @@ func applyScene(ctx context.Context, l *entityLookup, ss targetScene, merged mat
 		input.Organized = &o.organized
 	}
 	if fieldAllowed(o.allowedFields, "cover") && o.setCover && merged.Thumbnail != "" && !coverKept(ss, merged, o) {
-		coverData, coverErr := mediafetch.DataURI(ctx, coverHTTPClient, merged.Thumbnail, o.coverAllowPrivate)
+		var coverData string
+		coverErr := errors.New("the URL signature has expired")
+		// DataURI would advise to scrape the studio again.
+		if !o.fromTorrents || !mediafetch.Expired(merged.Thumbnail, time.Now()) {
+			coverData, coverErr = mediafetch.DataURI(ctx, coverHTTPClient, merged.Thumbnail, o.coverAllowPrivate)
+		}
 		if coverErr != nil {
 			sceneFailures = append(sceneFailures, importFailure{
 				SceneID: ss.ID, Filename: filename, Op: "cover", Name: merged.Thumbnail, Err: coverErr,
@@ -761,6 +777,9 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 		w = io.Discard
 	}
 	target := d.target
+	if err := checkImportTorrentFlags(in); err != nil {
+		return nil, withCode(codeInvalidArgs, err)
+	}
 
 	if err := target.Ping(ctx); err != nil {
 		code := d.unreachable
@@ -771,18 +790,33 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 	}
 	_, _ = fmt.Fprintln(w, "Connected to "+target.Label())
 
-	idx, err := loadFSSIndexFrom(c, in.src, w)
-	if err != nil {
-		return nil, err
+	var idx *match.SceneIndex
+	var err error
+	if len(in.torrents.paths) == 0 {
+		if idx, err = loadFSSIndexFrom(c, in.src, w); err != nil {
+			return nil, err
+		}
 	}
 
 	o, err := resolveImportOptsWith(d.profile, in)
 	if err != nil {
 		return nil, withCode(codeInvalidArgs, err)
 	}
+	var tor *torrentImport
+	if o.fromTorrents {
+		if in.resolutionTags != nil && *in.resolutionTags {
+			fmt.Fprintln(os.Stderr, "warning: --resolution-tags has no effect with --torrents: a torrent does not say the resolution")
+		}
+		if tor, err = loadTorrentImport(ctx, target, o, in.torrents, w); err != nil {
+			return nil, interruptedOr(ctx, err)
+		}
+	}
 
 	scenes, err := queryStashScenes(ctx, target, o, w)
 	if err != nil {
+		if o.fromTorrents {
+			err = interruptedOr(ctx, err)
+		}
 		return nil, err
 	}
 
@@ -799,7 +833,11 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 	if o.apply && fieldAllowed(o.allowedFields, "tags") {
 		importTagID, err = lookup.ensureTag(o.tagName)
 		if err != nil {
-			return nil, fmt.Errorf("ensuring import tag %q: %w", o.tagName, err)
+			err = fmt.Errorf("ensuring import tag %q: %w", o.tagName, err)
+			if tor != nil {
+				err = interruptedOr(ctx, err)
+			}
+			return nil, err
 		}
 	}
 
@@ -807,7 +845,7 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 	defer func() { _ = clw.flush() }()
 	run := &importRun{
 		o: o, idx: idx, lookup: lookup, clw: clw, importTagID: importTagID,
-		stats: importStats{total: len(scenes)}, w: w, quiet: in.quiet,
+		stats: importStats{total: len(scenes)}, w: w, quiet: in.quiet, tor: tor,
 	}
 
 	for _, ss := range scenes {
@@ -829,17 +867,31 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 			printWouldCreateSummaryTo(w, lookup)
 		}
 		printImportSummary(w, o.apply, stats)
-		if stats.coverKept > 0 {
+		switch {
+		case stats.coverKept > 0 && tor != nil:
+			_, _ = fmt.Fprintf(w, "Covers kept: %d\n", stats.coverKept)
+		case stats.coverKept > 0:
 			_, _ = fmt.Fprintf(w, "Covers kept: %d already uploaded (--cover-replace replaces them)\n", stats.coverKept)
+		}
+		if tor != nil {
+			tor.printSummary(w, target.Label())
 		}
 	}
 	if o.apply && stats.failed+stats.partial > 0 {
 		return run.result(), &exitError{code: ExitFailure, err: withCode(codeError, applyFailureError(stats)), reported: true}
 	}
-	if o.apply && ctx.Err() != nil {
+	if (o.apply || tor != nil) && ctx.Err() != nil {
 		return run.result(), &exitError{code: ExitInterrupted, err: errors.New("interrupted"), reported: true}
 	}
 	return run.result(), nil
+}
+
+// interruptedOr returns err, or the error of an interrupted run if ctx ended.
+func interruptedOr(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return &exitError{code: ExitInterrupted, err: errors.New("interrupted")}
+	}
+	return err
 }
 
 // applyFailureError says why an --apply run exits 1. The Done line has
@@ -869,7 +921,8 @@ func printImportSummary(w io.Writer, apply bool, stats importStats) {
 type importRun struct {
 	journaled   int // how many of lookup.created the changelog already has
 	o           importOpts
-	idx         *match.SceneIndex
+	idx         *match.SceneIndex // nil with tor
+	tor         *torrentImport    // nil without --torrents
 	lookup      *entityLookup
 	clw         *changelogWriter
 	importTagID string
@@ -883,6 +936,10 @@ type importRun struct {
 // one matches, merges and diffs a single Stash scene, then either prints the
 // dry-run plan or applies it and records the changelog entry.
 func (r *importRun) one(ctx context.Context, ss targetScene) {
+	if r.tor != nil {
+		r.oneTorrent(ctx, ss)
+		return
+	}
 	filename := stashFilename(ss)
 	if filename == "" {
 		r.stats.skipped++
@@ -930,47 +987,55 @@ func (r *importRun) one(ctx context.Context, ss targetScene) {
 	r.stats.matched++
 	rec := newSceneRecord(ss.ID, filename, merged, changes)
 	rec.CoverKept = kept
+	r.push(ctx, pushPlan{ss: ss, merged: merged, changes: changes, allTags: allTags, mergedURLs: mergedURLs, rec: rec, o: r.o})
+}
 
+// pushPlan is what to change on one scene. Its o may allow fewer fields than
+// the run's.
+type pushPlan struct {
+	ss                  targetScene
+	merged              match.MergedScene
+	changes             map[string]changelogFieldDiff
+	allTags, mergedURLs []string
+	rec                 importSceneJSON
+	o                   importOpts
+	failures            []importFailure // from planning
+}
+
+// push prints the plan of a dry run, or applies it and records the changelog
+// entry.
+func (r *importRun) push(ctx context.Context, p pushPlan) {
+	ss, merged, changes, allTags, rec := p.ss, p.merged, p.changes, p.allTags, p.rec
+	filename := rec.Filename
 	if !r.o.apply {
 		rec.Status = "wouldUpdate"
 		r.records = append(r.records, rec)
-		fields := make([]string, 0, len(changes))
-		for field := range changes {
-			fields = append(fields, field)
-		}
-		sort.Strings(fields)
-		for _, field := range fields {
-			diff := changes[field]
-			if len(diff.Added) > 0 {
-				_, _ = fmt.Fprintf(r.w, "    %s: +%v\n", field, diff.Added)
-			} else {
-				_, _ = fmt.Fprintf(r.w, "    %s: %v → %v\n", field, diff.From, diff.To)
-			}
-		}
+		printFieldChanges(r.w, changes)
 		if !r.quiet {
 			printMergeConflicts(r.w, merged, r.lookup.target.Label())
 		}
-		if fieldAllowed(r.o.allowedFields, "tags") {
+		if fieldAllowed(p.o.allowedFields, "tags") {
 			for _, t := range allTags {
 				r.lookup.checkTag(t)
 			}
 		}
-		if fieldAllowed(r.o.allowedFields, "performers") {
-			for _, p := range merged.Performers {
-				r.lookup.checkPerformer(p)
+		if fieldAllowed(p.o.allowedFields, "performers") {
+			for _, name := range merged.Performers {
+				r.lookup.checkPerformer(name)
 			}
 		}
-		if fieldAllowed(r.o.allowedFields, "studio") && merged.Studio != "" && !keepStashboxStudio(ss) {
+		if fieldAllowed(p.o.allowedFields, "studio") && merged.Studio != "" && !keepStashboxStudio(ss) {
 			r.lookup.checkStudio(merged.Studio)
 		}
 		_, _ = fmt.Fprintln(r.w)
 		return
 	}
 
-	applied, updateErr := applyScene(ctx, r.lookup, ss, merged, allTags, mergedURLs, r.importTagID, r.o)
-	sceneFailures := applied.failures
+	applied, updateErr := applyScene(ctx, r.lookup, ss, merged, allTags, p.mergedURLs, r.importTagID, p.o)
+	sceneFailures := append(p.failures, applied.failures...)
 	if updateErr != nil {
 		r.stats.failed++
+		r.failures = append(r.failures, p.failures...)
 		r.failures = append(r.failures, importFailure{
 			SceneID: ss.ID, Filename: filename, Op: "update", Err: updateErr,
 		})
@@ -987,6 +1052,10 @@ func (r *importRun) one(ctx context.Context, ss targetScene) {
 		rec.Changes = jsonChanges(r.landed(changes, sceneFailures))
 	}
 	r.records = append(r.records, rec)
+	if r.tor != nil {
+		printFieldChanges(r.w, r.landed(changes, sceneFailures))
+		_, _ = fmt.Fprintln(r.w)
+	}
 
 	if ss.HasExternalID || r.o.journalAll {
 		// Record what actually landed, not the planned diff, so a later
@@ -1001,7 +1070,7 @@ func (r *importRun) one(ctx context.Context, ss targetScene) {
 			e := changelogEntry{
 				Timestamp: time.Now().UTC(),
 				Filename:  filename,
-				MatchedTo: merged.Title,
+				MatchedTo: rec.MatchedTo,
 				Changes:   recorded,
 			}
 			if r.o.coveKeys {
@@ -1018,6 +1087,22 @@ func (r *importRun) one(ctx context.Context, ss targetScene) {
 	}
 
 	r.stats.updated++
+}
+
+func printFieldChanges(w io.Writer, changes map[string]changelogFieldDiff) {
+	fields := make([]string, 0, len(changes))
+	for field := range changes {
+		fields = append(fields, field)
+	}
+	sort.Strings(fields)
+	for _, field := range fields {
+		diff := changes[field]
+		if len(diff.Added) > 0 {
+			_, _ = fmt.Fprintf(w, "    %s: +%v\n", field, diff.Added)
+		} else {
+			_, _ = fmt.Fprintf(w, "    %s: %v → %v\n", field, diff.From, diff.To)
+		}
+	}
 }
 
 // landed is reconcileChanges plus, under journalAll, no "cover" when the cover

@@ -34,10 +34,9 @@ func TestParseRevertFields(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects details (not revertable)", func(t *testing.T) {
-		_, err := parseRevertFields([]string{"details"})
-		if err == nil {
-			t.Error("expected error for non-revertable field 'details'")
+	t.Run("accepts details, which --torrents records in full", func(t *testing.T) {
+		if got, err := parseRevertFields([]string{"details"}); err != nil || !got["details"] {
+			t.Errorf("got %v, %v", got, err)
 		}
 	})
 
