@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/censor"
 	"github.com/Anastylosis/FSS/internal/mediafetch"
 	"github.com/Anastylosis/FSS/models"
 )
@@ -165,7 +166,7 @@ func MergeScenes(scenes []models.Scene, existingDate time.Time) MergedScene {
 		record("duration", formatCount(s.Duration))
 		record("resolution", s.Resolution)
 
-		if m.Title == "" && s.Title != "" {
+		if s.Title != "" && (m.Title == "" || (censor.Masked(m.Title) && !censor.Masked(s.Title))) {
 			m.Title = s.Title
 		}
 		if desc := cleanDescription(s.Description); len(desc) > len(m.Description) {

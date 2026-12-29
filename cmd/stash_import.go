@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Anastylosis/FSS/internal/censor"
 	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/mediafetch"
@@ -358,7 +359,7 @@ func applyScene(ctx context.Context, l *entityLookup, ss targetScene, merged mat
 	var sceneFailures []importFailure
 	hasStashbox := ss.HasExternalID
 
-	if fieldAllowed(o.allowedFields, "title") {
+	if fieldAllowed(o.allowedFields, "title") && !titleKept(ss, merged) {
 		input.Title = strPtr(merged.Title)
 	}
 	if fieldAllowed(o.allowedFields, "details") && merged.Description != "" {
@@ -1153,6 +1154,12 @@ func dedupNames(names []string) []string {
 	return out
 }
 
+// titleKept reports whether the existing title stays because the scraped one is
+// censored and the existing one is not.
+func titleKept(ss targetScene, merged match.MergedScene) bool {
+	return ss.Title != "" && censor.Masked(merged.Title) && !censor.Masked(ss.Title)
+}
+
 func buildChanges(ss targetScene, merged match.MergedScene, mergedURLs []string, newTags []string, setCover, organized bool) map[string]changelogFieldDiff {
 	changes := map[string]changelogFieldDiff{}
 
@@ -1164,7 +1171,7 @@ func buildChanges(ss targetScene, merged match.MergedScene, mergedURLs []string,
 		changes["organized"] = changelogFieldDiff{From: ss.Organized, To: true}
 	}
 
-	if merged.Title != "" && merged.Title != ss.Title {
+	if merged.Title != "" && merged.Title != ss.Title && !titleKept(ss, merged) {
 		changes["title"] = changelogFieldDiff{From: ss.Title, To: merged.Title}
 	}
 	if merged.Description != "" && merged.Description != ss.Details {

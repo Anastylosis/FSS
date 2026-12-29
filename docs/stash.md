@@ -198,7 +198,7 @@ When the same scene title appears in multiple FSS JSON files (e.g. scraped from 
 |-------|----------|
 | URLs | Union of all site URLs |
 | Date | Earliest non-zero date across all FSS sources AND the existing Stash date |
-| Title | First non-empty |
+| Title | First non-empty, preferring one the store has not censored with asterisks. A censored title never replaces an uncensored one already on the scene |
 | Description | Longest non-empty; runs of 3+ spaces are converted to newlines |
 | Cover image | First available thumbnail URL; downloaded and pushed as base64 (only when `--cover` is passed) |
 | Performers | Union (deduplicated case- and whitespace-insensitively; the first site's spelling is kept) |

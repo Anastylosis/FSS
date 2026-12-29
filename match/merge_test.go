@@ -482,3 +482,16 @@ func TestMergeScenesStudioTieKeepsFirst(t *testing.T) {
 		t.Errorf("Studio = %q, want %q", m.Studio, "Alpha")
 	}
 }
+
+func TestMergeScenesPrefersUncensoredTitle(t *testing.T) {
+	masked := scene("1", "a", "****** Garden Party")
+	clean := scene("2", "b", "Garden Party")
+	for _, scenes := range [][]models.Scene{{masked, clean}, {clean, masked}} {
+		if m := MergeScenes(scenes, time.Time{}); m.Title != clean.Title {
+			t.Errorf("title = %q, want %q", m.Title, clean.Title)
+		}
+	}
+	if m := MergeScenes([]models.Scene{masked}, time.Time{}); m.Title != masked.Title {
+		t.Errorf("only title = %q, want %q", m.Title, masked.Title)
+	}
+}
