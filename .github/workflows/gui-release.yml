@@ -406,7 +406,7 @@ jobs:
           lipo -create -output "$fss/fss-universal" "$fss/darwin-arm64/fss" "$fss/darwin-amd64/fss"
           for arch in arm64 x86_64; do
             case $arch in arm64) src=darwin-arm64 ;; *) src=darwin-amd64 ;; esac
-            lipo -extract "$arch" -output "$fss/slice-$arch" "$fss/fss-universal"
+            lipo -thin "$arch" -output "$fss/slice-$arch" "$fss/fss-universal"
             cmp "$fss/slice-$arch" "$fss/$src/fss"
           done
           [ "$(lipo -archs "$fss/fss-universal" | tr ' ' '\n' | sort | tr '\n' ' ')" = "arm64 x86_64 " ]
