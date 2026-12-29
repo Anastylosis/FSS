@@ -26,11 +26,13 @@ type Footprint struct {
 	SoftDeleted    int
 	PriceSnapshots int
 	Runs           int
+	// TorrentFiles counts the videos known from torrents; only TorrentKey has any.
+	TorrentFiles int
 }
 
 // Present reports whether the store holds anything at all for the studio.
 func (f Footprint) Present() bool {
-	return f.Studio != nil || f.Files > 0 || f.Scenes > 0 || f.Runs > 0
+	return f.Studio != nil || f.Files > 0 || f.Scenes > 0 || f.Runs > 0 || f.TorrentFiles > 0
 }
 
 // Footprint counts what the database holds for key.
@@ -65,7 +67,8 @@ func (s *SQLite) Footprint(key StudioKey) (Footprint, error) {
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM scrape_runs WHERE studio_url = ?`, key.url).Scan(&fp.Runs); err != nil {
 		return fp, err
 	}
-	return fp, nil
+	fp.TorrentFiles, err = torrentFileCount(s.db, key)
+	return fp, err
 }
 
 // Fingerprint changes whenever the scenes, studio row or run history stored for key change:
@@ -108,15 +111,35 @@ func (s *SQLite) Fingerprint(key StudioKey) (string, error) {
 		return "", err
 	}
 	_, _ = fmt.Fprintf(h, "runs %d %d\n", fp.Runs, maxRun)
+	if fp.TorrentFiles > 0 {
+		files, _, err := s.Torrents()
+		if err != nil {
+			return "", err
+		}
+		for _, f := range files {
+			b, err := json.Marshal(f)
+			if err != nil {
+				return "", err
+			}
+			_, _ = fmt.Fprintf(h, "torrent %s\n", b)
+		}
+	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // StoredKeys lists every studio the database holds anything for: a studios
-// row, scenes or run history. A stored URL that is not canonical is an error,
+// row, scenes, run history or data from torrents. A stored URL that is not canonical is an error,
 // because no key could reach its rows.
 func (s *SQLite) StoredKeys() ([]StudioKey, error) {
-	rows, err := s.db.Query(`SELECT url FROM studios UNION SELECT studio_url FROM scenes
-		UNION SELECT studio_url FROM scrape_runs ORDER BY 1`)
+	query := `SELECT url FROM studios UNION SELECT studio_url FROM scenes
+		UNION SELECT studio_url FROM scrape_runs`
+	var args []any
+	if n, err := torrentFileCount(s.db, TorrentKey); err != nil {
+		return nil, err
+	} else if n > 0 {
+		query, args = query+` UNION SELECT ?`, []any{TorrentKey.url}
+	}
+	rows, err := s.db.Query(query+` ORDER BY 1`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +198,13 @@ func (s *SQLite) forget(key StudioKey, rec *ForgottenRecord) error {
 	qs := append(append([]string(nil), studioRowQueries...), `DELETE FROM scrape_runs WHERE studio_url = ?`, deleteStudioRow)
 	for _, q := range qs {
 		if _, err := tx.Exec(q, key.url); err != nil {
+			return fmt.Errorf("forgetting %s: %w", key.url, err)
+		}
+	}
+	if n, err := torrentFileCount(tx, key); err != nil {
+		return err
+	} else if n > 0 {
+		if _, err := tx.Exec(`DELETE FROM torrent_files`); err != nil {
 			return fmt.Errorf("forgetting %s: %w", key.url, err)
 		}
 	}

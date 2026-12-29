@@ -15,6 +15,7 @@ import (
 
 	"github.com/Anastylosis/FSS/identify"
 	"github.com/Anastylosis/FSS/internal/config"
+	"github.com/Anastylosis/FSS/internal/torrentscene"
 	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
 )
@@ -27,6 +28,10 @@ and write .nfo sidecar files alongside each matched video.
 
 The .nfo files can be picked up by Stash via the community NFO scraper.
 
+A database given with --db may also hold metadata from torrents, stored by
+fss import --torrents. It fills the gaps of the scene that fits a video, and
+describes videos that no scene fits.
+
 Default is dry-run — shows what would be written. Pass --apply to write.`,
 	Args: cobra.ExactArgs(1),
 	RunE: runIdentify,
@@ -38,7 +43,7 @@ func init() {
 	addSceneSourceFlags(identifyCmd)
 	addFormatFlag(identifyCmd)
 	addTorrentsFlag(identifyCmd)
-	identifyCmd.Flags().String("performers-from", "", "with --torrents, also recognise the performers and aliases of a server: stash or cove (only read, never changed)")
+	identifyCmd.Flags().String("performers-from", "", "with torrent data, also recognise the performers and aliases of a server: stash or cove (only read, never changed)")
 	identifyCmd.Flags().Bool("apply", false, "actually write .nfo files (default is dry-run)")
 	identifyCmd.Flags().Bool("force", false, "overwrite existing .nfo files")
 	identifyCmd.Flags().Bool("no-report", false, "do not write fss-report.txt")
@@ -145,11 +150,22 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 		}
 	} else {
 		var fssScenes []models.Scene
-		fssScenes, src, err = loadScenesTo(c, o.src, w)
+		var saved *torrentscene.Saved
+		fssScenes, src, saved, err = loadWithSaved(c, o.src, w)
 		if err != nil {
 			return nil, err
 		}
-		idx = match.BuildIndex(fssScenes)
+		switch {
+		case saved != nil:
+			if tor, err = lookupSaved(ctx, w, c, o, fssScenes, saved); err != nil {
+				return nil, interruptedOr(ctx, err)
+			}
+			lookup = tor.lookup
+		case o.performersFrom != nil:
+			return nil, withCode(codeInvalidArgs, fmt.Errorf("--performers-from needs --torrents: %s holds no torrent data", src.desc))
+		default:
+			idx = match.BuildIndex(fssScenes)
+		}
 	}
 
 	_, _ = fmt.Fprintf(w, "Scanning %s for video files...\n", absDir)
@@ -174,6 +190,9 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 		Lookup:             lookup,
 	})
 
+	if tor.lookup != nil && tor.lookup.storedFirst {
+		tor.lookup.restoreMatches(results)
+	}
 	res := buildIdentifyResult(absDir, src, o, videos, results)
 	res.raw = results
 	res.absDir = absDir

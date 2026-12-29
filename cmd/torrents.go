@@ -89,6 +89,22 @@ func loadStored(c *config.Config, o sourceOpts, w io.Writer) (*torrentscene.Stor
 	return torrentscene.NewStored(scenes), src, nil
 }
 
+// loadStoredAndSaved is loadStored that also returns the torrent data in the
+// database of o, nil when there is none.
+func loadStoredAndSaved(c *config.Config, o sourceOpts, w io.Writer) (*torrentscene.Stored, sceneSource, *torrentscene.Saved, error) {
+	if !namesSource(o) {
+		return nil, sceneSource{}, nil, nil
+	}
+	scenes, src, saved, err := loadWithSaved(c, o, w)
+	if err != nil {
+		return nil, src, nil, err
+	}
+	if len(scenes) == 0 {
+		return nil, src, saved, nil
+	}
+	return torrentscene.NewStored(scenes), src, saved, nil
+}
+
 // joinedJSON says where the fields of one scene came from. It is empty unless
 // torrents are combined with stored scenes.
 type joinedJSON struct {

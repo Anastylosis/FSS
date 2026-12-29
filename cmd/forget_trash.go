@@ -82,6 +82,8 @@ type trashStudio struct {
 	// sets it again, since the studio is as partial as it was; trash without
 	// it restores unmarked.
 	InFlight *time.Time `json:"inFlight,omitempty"`
+	// Torrents goes with the scenes of store.TorrentKey, which cannot hold it.
+	Torrents []store.TorrentFile `json:"torrents,omitempty"`
 	// Retrashed: the studio changed after the database copy, so its JSON file
 	// here, not the copy, is what restore uses.
 	Retrashed bool `json:"retrashed,omitempty"`
@@ -618,6 +620,11 @@ func (s *forgetSession) writeTrash(dir string, key store.StudioKey) (trashStudio
 		scenes, err := s.db.Load(key)
 		if err != nil {
 			return e, p, err
+		}
+		if key == store.TorrentKey {
+			if e.Torrents, scenes, err = s.db.Torrents(); err != nil {
+				return e, p, err
+			}
 		}
 		rel := filepath.Join(trashStudiosDir, output.Slugify(key.String())+".json")
 		sf := models.StudioFile{

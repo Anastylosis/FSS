@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/creators"
+	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
 )
@@ -129,6 +131,8 @@ func loadRawScenes(c *config.Config, o sourceOpts) ([]models.Scene, sceneSource,
 	if err != nil {
 		return nil, src, nil, codeSourceError(fmt.Errorf("loading FSS data: %w", err))
 	}
+	// Torrent data copied out of a database is not a studio's either.
+	scenes = slices.DeleteFunc(scenes, func(sc models.Scene) bool { return sc.StudioURL == store.TorrentKey.String() })
 	return scenes, src, studioNames, nil
 }
 
@@ -185,7 +189,7 @@ func loadScenesUncoded(c *config.Config, o sourceOpts) ([]models.Scene, sceneSou
 		return nil, src, err
 	}
 	if len(scenes) == 0 {
-		return nil, src, fmt.Errorf("no FSS scenes found in %s", src.desc)
+		return nil, src, &noScenesError{"no FSS scenes found in " + src.desc}
 	}
 	if !o.includeDeleted {
 		kept := dropDeleted(scenes)
@@ -194,7 +198,7 @@ func loadScenesUncoded(c *config.Config, o sourceOpts) ([]models.Scene, sceneSou
 		}
 		scenes = kept
 		if len(scenes) == 0 {
-			return nil, src, fmt.Errorf("every scene in %s is marked deleted (pass --include-deleted to use them)", src.desc)
+			return nil, src, &noScenesError{fmt.Sprintf("every scene in %s is marked deleted (pass --include-deleted to use them)", src.desc)}
 		}
 	}
 

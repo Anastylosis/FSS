@@ -661,6 +661,9 @@ type execQuerier interface {
 }
 
 func upsertStudio(q execQuerier, key StudioKey, studio models.Studio) error {
+	if key == TorrentKey {
+		return ErrTorrentKey
+	}
 	// The key wins over studio.URL, or a studio row could land under a
 	// spelling its scenes are not stored under and be orphaned.
 	studio.URL = key.url
@@ -685,7 +688,7 @@ func upsertStudio(q execQuerier, key StudioKey, studio models.Studio) error {
 func (s *SQLite) ListStudios() ([]models.Studio, error) {
 	return s.queryStudios(`
 		SELECT url, site_id, name, added_at, last_scraped_at
-		FROM studios ORDER BY added_at ASC`)
+		FROM studios WHERE url <> ? ORDER BY added_at ASC`, TorrentKey.url)
 }
 
 func (s *SQLite) queryStudios(query string, args ...any) ([]models.Studio, error) {
@@ -740,11 +743,11 @@ func (s *SQLite) ListStudiosPage(q StudioQuery) ([]models.Studio, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	where := ""
-	var args []any
+	where := ` WHERE url <> ?`
+	args := []any{TorrentKey.url}
 	if q.Filter != "" {
 		pat := "%" + likeEscaper.Replace(q.Filter) + "%"
-		where = ` WHERE name LIKE ? ESCAPE '\' OR url LIKE ? ESCAPE '\'`
+		where += ` AND (name LIKE ? ESCAPE '\' OR url LIKE ? ESCAPE '\')`
 		args = append(args, pat, pat)
 	}
 	var total int
@@ -1459,9 +1462,10 @@ func unmarshalStrings(s string) ([]string, error) {
 //
 // Soft-deleted scenes are excluded. They are still rows, but they represent
 // scenes the site no longer publishes, and counting them would make a database
-// look ahead of a JSON file that never recorded them.
+// look ahead of a JSON file that never recorded them. TorrentKey is no studio,
+// so its scenes are left out too.
 func (s *SQLite) SceneCounts() (map[string]int, error) {
-	rows, err := s.db.Query(`SELECT studio_url, COUNT(*) FROM scenes WHERE deleted_at IS NULL GROUP BY studio_url`)
+	rows, err := s.db.Query(`SELECT studio_url, COUNT(*) FROM scenes WHERE deleted_at IS NULL AND studio_url <> ? GROUP BY studio_url`, TorrentKey.url)
 	if err != nil {
 		return nil, err
 	}
@@ -1481,10 +1485,10 @@ func (s *SQLite) SceneCounts() (map[string]int, error) {
 
 // LiveSceneRefs streams the studio URL, site ID and ID of every live scene,
 // one row at a time and in no particular order. Soft-deleted scenes are
-// skipped. It reads no other column, so a store of millions of scenes costs
+// skipped, and so are those of TorrentKey. It reads no other column, so a store of millions of scenes costs
 // one table scan and no per-studio loads; fn returning an error stops it.
 func (s *SQLite) LiveSceneRefs(fn func(studioURL, siteID, id string) error) error {
-	rows, err := s.db.Query(`SELECT studio_url, site_id, id FROM scenes WHERE deleted_at IS NULL`)
+	rows, err := s.db.Query(`SELECT studio_url, site_id, id FROM scenes WHERE deleted_at IS NULL AND studio_url <> ?`, TorrentKey.url)
 	if err != nil {
 		return err
 	}

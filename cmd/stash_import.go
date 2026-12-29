@@ -245,7 +245,7 @@ func resolveImportOptsWith(p importProfile, in stashImportOpts) (importOpts, err
 		partialDates:      p.partialDates,
 		coveKeys:          p.coveKeys,
 		remoteTagOp:       p.remoteTagOp,
-		fromTorrents:      len(in.torrents.paths) > 0,
+		fromTorrents:      in.torrents.used(),
 	}
 	if o.fromTorrents {
 		o.journalAll = true
@@ -860,7 +860,7 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 
 	var idx *match.SceneIndex
 	var err error
-	if len(in.torrents.paths) == 0 {
+	if !in.torrents.used() {
 		if idx, err = loadFSSIndexFrom(c, in.src, w); err != nil {
 			return nil, err
 		}
@@ -990,7 +990,7 @@ type importRun struct {
 	unjournaled *changelogEntry // the last applied scene without an entry
 	o           importOpts
 	idx         *match.SceneIndex // nil with tor
-	tor         *torrentImport    // nil without --torrents
+	tor         *torrentImport    // nil without torrents
 	lookup      *entityLookup
 	clw         *changelogWriter
 	markerErr   error // the import marker could not be created: the run stops

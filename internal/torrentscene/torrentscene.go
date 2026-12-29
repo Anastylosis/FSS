@@ -50,6 +50,7 @@ const (
 	reasonSizeFiles     = "several files in one pack have this size"
 	reasonDurations     = "a torrent has this size, but another duration"
 	reasonNoEvidence    = "a torrent has this size, but nothing else confirms it"
+	reasonDisagree      = "several torrents have this file and describe it differently"
 )
 
 // Video is the video to describe. Name is its base name. DurationSec is zero
@@ -97,12 +98,21 @@ type Outcome struct {
 // Resolver matches videos to a set of torrents. It is safe for concurrent use.
 type Resolver struct {
 	set   *torrent.Set
+	saved *Saved
 	known *names.Matcher
 }
 
 // New returns a Resolver. Both arguments may be nil.
 func New(set *torrent.Set, known *names.Matcher) *Resolver {
 	return &Resolver{set: set, known: known}
+}
+
+// WithSaved returns a Resolver that also knows the torrents in saved, for the
+// videos that no torrent of its set has.
+func (r *Resolver) WithSaved(saved *Saved) *Resolver {
+	c := *r
+	c.saved = saved
+	return &c
 }
 
 // Resolve describes one video. An error is ErrUnreadable or that of ctx.
@@ -113,6 +123,23 @@ func (r *Resolver) Resolve(ctx context.Context, v Video) (Outcome, error) {
 	if v.Size <= 0 {
 		return Outcome{Status: StatusNone, Reason: reasonNoSize}, nil
 	}
+	out, err := r.resolveSet(ctx, v)
+	if err != nil || r.saved == nil {
+		return out, err
+	}
+	switch out.Status {
+	case StatusNone:
+		return r.resolveSaved(v), nil
+	case StatusUnverified:
+		if s := r.resolveSaved(v); s.Method == torrent.MethodExact {
+			return s, nil
+		}
+	}
+	return out, nil
+}
+
+// resolveSet is Resolve for the torrents that were read from files.
+func (r *Resolver) resolveSet(ctx context.Context, v Video) (Outcome, error) {
 	if r.set == nil {
 		return Outcome{Status: StatusNone, Reason: reasonNone}, nil
 	}
@@ -158,7 +185,7 @@ func (r *Resolver) verified(out Outcome, hits []torrent.Hit) Outcome {
 	if anyUsable && !agree {
 		return out.without(StatusAmbiguous, reasonPacksDisagree)
 	}
-	return out.with(first, usable, hits[0])
+	return out.with(first, usable, hits[0].Torrent.Meta == nil)
 }
 
 // describe reads the fields of a torrent file. The result is false when they
@@ -216,7 +243,9 @@ func (o Outcome) without(s Status, reason string) Outcome {
 	return o
 }
 
-func (o Outcome) with(f torrentmeta.Fields, usable bool, h torrent.Hit) Outcome {
+// with adds what a torrent says. nameOnly means that it has no metadata, only
+// the name of the file.
+func (o Outcome) with(f torrentmeta.Fields, usable, nameOnly bool) Outcome {
 	o.Possible, o.Ambiguous, o.text = f.Possible, f.Ambiguous, f
 	if !usable {
 		if o.Pack {
@@ -225,7 +254,7 @@ func (o Outcome) with(f torrentmeta.Fields, usable bool, h torrent.Hit) Outcome 
 		return o.without(StatusPack, reasonNoText)
 	}
 	o.Status = StatusMatched
-	if o.Pack || h.Torrent.Meta == nil {
+	if o.Pack || nameOnly {
 		o.Reason += reasonPackSuffix
 	}
 	o.Scene = &match.MergedScene{}

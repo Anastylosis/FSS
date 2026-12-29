@@ -183,7 +183,7 @@ func (rs *restorer) present(e trashStudio) (bool, error) {
 	key := store.KeyFor(e.URL)
 	if rs.db != nil {
 		fp, err := rs.db.Footprint(key)
-		return fp.Studio != nil || fp.Scenes > 0, err
+		return fp.Studio != nil || fp.Scenes > 0 || fp.TorrentFiles > 0, err
 	}
 	if rs.flat == nil {
 		return false, nil
@@ -333,6 +333,8 @@ func sameAsTrash(dir, rel, dst string) (bool, error) {
 
 func (rs *restorer) mergeHint(e trashStudio) string {
 	switch {
+	case store.KeyFor(e.URL) == store.TorrentKey:
+		return "To use the trashed torrent data instead, forget what is stored now first."
 	case rs.man.Store.Kind != "sqlite":
 		return fmt.Sprintf("Its trashed files are in %s; copy them over by hand.", filepath.Join(rs.dir, trashStudiosDir))
 	case len(e.Files) > 0:
@@ -433,6 +435,12 @@ func (rs *restorer) restoreRows(key store.StudioKey, e trashStudio) (restoreOutc
 	if err != nil {
 		return out, err
 	}
+	torrents := e.Torrents
+	if key == store.TorrentKey && rs.backup != nil && !e.Retrashed {
+		if torrents, _, err = rs.backup.Torrents(); err != nil {
+			return out, err
+		}
+	}
 	trashed := rs.trashedRuns(e)
 	err = rs.db.Restore(key, func(tx *store.RestoreTx) error {
 		if !e.Removed && rs.removed[e.URL] == removeStarted {
@@ -450,6 +458,17 @@ func (rs *restorer) restoreRows(key store.StudioKey, e trashStudio) (restoreOutc
 			}
 		}
 		restoreHook("studio", e.URL)
+		if key == store.TorrentKey {
+			var scenes []models.Scene
+			for _, sf := range files {
+				scenes = append(scenes, sf.Scenes...)
+			}
+			out.scenes = len(scenes)
+			if err := tx.SaveTorrents(torrents, scenes); err != nil {
+				return err
+			}
+			return tx.ClearForgotten()
+		}
 		for i, sf := range files {
 			n, err := importLocked(tx, sf, paths[i], false, false, io.Discard)
 			if err != nil {

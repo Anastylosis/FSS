@@ -1,0 +1,22 @@
+Loading FSS scenes... from <DIRA>
+Loaded 6 FSS scenes
+Loaded the torrent data of 8 video file(s)
+Scanning <DIRB> for video files...
+Found 12 video files
+
+--- DRY RUN (pass --apply to write .nfo files) ---
+
+  EXACT      0042.mp4                                            →  "0042" (quillshop)
+  SKIP       7.mp4                                               (no title found)
+  EXACT      Market Day.mp4                                      →  "Market Day" (quillshop)
+  EXACT      [Quill And Feather] Hester Prynne - A Letter Home (2023-01-09).mp4  →  "A Letter Home" (Quill And Feather, 2023-01-09, Hester Prynne)
+             described by its file name only
+             from the torrent: title, date, performers, studio
+  SKIP       bare.mp4                                            (the torrent and its file name say too little)
+  SKIP       described.mp4                                       (nfo exists)
+  AMBIGUOUS  double.mp4                                          (several torrents have this file and describe it differently)
+  EXACT      exact.mp4                                           →  "The Scarlet Thread" (Quill Shop, 2024-03-03, Hester Prynne, Pearl Prynne)
+             from the stored scene (quillshop, found by the torrent's title): title, details, date, urls, performers, studio
+             from the torrent: tags, cover
+
+Dry-run: 4 would match, 3 unmatched, 3 skipped, 2 ambiguous

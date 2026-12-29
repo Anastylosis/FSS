@@ -74,7 +74,7 @@ type identifyFileJSON struct {
 	PosterError string               `json:"posterError,omitempty"`
 	WriteError  string               `json:"writeError,omitempty"`
 
-	// Set only with --torrents.
+	// Set only with --torrents, or a database that holds torrent data.
 	Method              string   `json:"method,omitempty"`
 	Reason              string   `json:"reason,omitempty"`
 	PossiblePerformers  []string `json:"possiblePerformers,omitempty"`
@@ -154,13 +154,18 @@ func (res *identifyResultJSON) addJoined(l *torrentLookup) {
 	if l.stored == nil {
 		return
 	}
-	res.StoredSource = &scenesSource{Kind: l.storedSource.kind, Path: l.storedSource.desc}
+	if !l.storedFirst {
+		res.StoredSource = &scenesSource{Kind: l.storedSource.kind, Path: l.storedSource.desc}
+	}
 	for i, r := range res.raw {
 		f, found := &res.Files[i], l.joined[r.VideoPath]
 		f.joinedJSON = found.joinedJSON
 		if r.Scene == nil {
 			f.StoredMatch, f.FromStored, f.FromTorrent = "", nil, nil
 			continue
+		}
+		if l.storedFirst {
+			continue // see restoreMatches
 		}
 		if r.Method == "" {
 			f.Confidence = lowerConfidence(found.confidence)

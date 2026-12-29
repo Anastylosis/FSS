@@ -458,6 +458,8 @@ func TestImportTorrentsBadArguments(t *testing.T) {
 			"--from-studio only applies to stored scenes: with --torrents, it needs --json, --dir or --db": {"--torrents", r.dir, "--from-studio", "x"},
 			"--torrents needs a folder or a .torrent file":                                                 {"--torrents", ""},
 			"--torrent-new-tags needs --torrents":                                                          {"--torrent-new-tags"},
+			"--db-torrents needs --db":                                                                     {"--db-torrents"},
+			"--cover-replace cannot be combined with --db-torrents":                                        {"--db-torrents", "--db=x.db", "--cover-replace"},
 			"--cover-replace cannot be combined with --torrents, which only fills in wh":                   {"--torrents", r.dir, "--cover-replace"},
 		} {
 			if strings.HasPrefix(want, "--cover-replace") && r.srv.name() == "stash" {

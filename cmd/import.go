@@ -3,12 +3,15 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -20,7 +23,7 @@ import (
 
 var importCmd = &cobra.Command{
 	Use:   "import <file-or-dir> [file-or-dir ...]",
-	Short: "Load studio JSON files into the SQLite database",
+	Short: "Load studio JSON files, or the metadata of torrents, into the SQLite database",
 	Long: `Load one or more studio JSON files (or every *.json in a directory) into the
 SQLite store.
 
@@ -31,8 +34,18 @@ parsed.
 Existing database scenes are merged with the file by default: a scene present in
 both takes the file's values, price history is carried forward, and scenes only
 in the database are kept. Pass --replace to make the file authoritative instead,
-which deletes database scenes absent from it.`,
-	Args: cobra.MinimumNArgs(1),
+which deletes database scenes absent from it.
+
+With --torrents, the metadata in .torrent files is kept in the database too, so
+that the files are no longer needed. fss identify --db uses it for the videos it
+fits, and fss stash import and fss cove import do with --db --db-torrents.
+Tracker addresses, page links and infohashes are not stored.`,
+	Args: func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("torrents") {
+			return nil
+		}
+		return cobra.MinimumNArgs(1)(cmd, args)
+	},
 	RunE: runImport,
 }
 
@@ -41,6 +54,8 @@ func init() {
 	importCmd.Flags().String("db", "", "path to SQLite database (no value = the configured db, or the default location)")
 	importCmd.Flags().Lookup("db").NoOptDefVal = "default"
 	importCmd.Flags().Bool("replace", false, "make each file authoritative: delete stored scenes it does not contain")
+	importCmd.Flags().StringArray("torrents", nil,
+		"also keep the metadata in .torrent files: a folder, searched recursively, or one file (repeatable; no tracker is contacted)")
 	importCmd.Flags().Bool("dry-run", false, "report what would be imported without writing")
 }
 
@@ -52,16 +67,33 @@ func runImport(cmd *cobra.Command, args []string) error {
 	replace, _ := cmd.Flags().GetBool("replace")
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
 
-	files, err := collectJSONFiles(args)
-	if err != nil {
-		return err
+	withTorrents := cmd.Flags().Changed("torrents")
+	if withTorrents && replace {
+		return errors.New("--replace cannot be combined with --torrents, which only adds to the stored torrent data")
 	}
-	if len(files) == 0 {
-		return fmt.Errorf("no .json files found in %s", strings.Join(args, ", "))
+
+	var files []string
+	if len(args) > 0 || !withTorrents {
+		var err error
+		if files, err = collectJSONFiles(args); err != nil {
+			return err
+		}
+		if len(files) == 0 {
+			return fmt.Errorf("no .json files found in %s", strings.Join(args, ", "))
+		}
+		files = dropNonStudioFiles(args, files, os.Stderr)
+		if len(files) == 0 {
+			return fmt.Errorf("no studio files found in %s", strings.Join(args, ", "))
+		}
 	}
-	files = dropNonStudioFiles(args, files, os.Stderr)
-	if len(files) == 0 {
-		return fmt.Errorf("no studio files found in %s", strings.Join(args, ", "))
+	if withTorrents {
+		paths, _ := torrentsFrom(cmd)
+		ctx, stop := signal.NotifyContext(cmdContext(cmd), os.Interrupt, syscall.SIGTERM)
+		err := importTorrents(ctx, dbPath, paths, dryRun, os.Stdout)
+		stop()
+		if err != nil || len(files) == 0 {
+			return err
+		}
 	}
 
 	// A dry run must not create anything. Opening a database that does not
@@ -225,6 +257,9 @@ func importFile(db *store.SQLite, path string, replace, dryRun bool) (int, strin
 	sf, err := readStudioFile(path)
 	if err != nil {
 		return 0, "", err
+	}
+	if store.KeyFor(sf.StudioURL) == store.TorrentKey {
+		return 0, "", store.ErrTorrentKey
 	}
 	if len(sf.Scenes) == 0 {
 		return 0, "", nil

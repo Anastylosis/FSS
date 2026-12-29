@@ -98,6 +98,41 @@ func (r *Resolver) Join(s *Stored, v Video, out Outcome) Outcome {
 	return joined
 }
 
+// Complete is Join for a run that goes by the stored scenes. A scene that fits
+// the file name stays the answer, whatever a torrent says, and the torrent only
+// fills its gaps, if nothing about it contradicts the scene.
+func (r *Resolver) Complete(s *Stored, v Video, out Outcome) Outcome {
+	named := s.index.Match(v.Name, v.DurationSec)
+	joined := r.Join(s, v, out)
+	if len(named.Scenes) == 0 {
+		return joined
+	}
+	merged := match.MergeScenes(named.Scenes, time.Time{})
+	res := Outcome{
+		Status: StatusMatched, Reason: reasonStoredName, Scene: &merged, FromTorrent: map[string]bool{},
+		Stored: StoredByFileName, StoredConfidence: named.Confidence, StoredScenes: named.Scenes,
+	}
+	if out.Status != StatusMatched || joined.Stored != StoredByFileName || !sameScenes(joined.StoredScenes, named.Scenes) {
+		return res
+	}
+	f := out.text
+	f.Tags = without(f.Tags, merged.Performers)
+	filled := fill(&merged, f)
+	if len(filled) == 0 {
+		return res
+	}
+	joined.Scene, joined.FromTorrent = &merged, filled
+	joined.StoredScenes, joined.StoredConfidence = named.Scenes, named.Confidence
+	joined.SiteStudio = f.StudioFromSite && filled["studio"]
+	return joined
+}
+
+func sameScenes(a, b []models.Scene) bool {
+	return slices.EqualFunc(a, b, func(x, y models.Scene) bool {
+		return x.ID == y.ID && x.SiteID == y.SiteID && x.StudioURL == y.StudioURL
+	})
+}
+
 type storedHit struct {
 	scenes     []models.Scene
 	by         StoredMatch

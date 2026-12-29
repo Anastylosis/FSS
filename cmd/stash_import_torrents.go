@@ -16,46 +16,60 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Anastylosis/FSS/internal/config"
+	"github.com/Anastylosis/FSS/internal/torrent"
 	"github.com/Anastylosis/FSS/internal/torrentscene"
 	"github.com/Anastylosis/FSS/match"
 )
 
-// The --torrents half of `fss stash import` and `fss cove import`: it only fills
+// The --torrents and --db-torrents half of `fss stash import` and `fss cove import`: it only fills
 // fields that are empty on the server, from torrents and, when a source is
 // given, from the stored scenes that go before them.
 
 func addImportTorrentFlags(cmd *cobra.Command) {
 	addTorrentsFlag(cmd)
-	cmd.Flags().Bool("torrent-new-tags", false, "with --torrents, create the torrent tags the server does not have (default: leave them out)")
+	cmd.Flags().Bool("db-torrents", false, "with --db, use the torrent data that fss import --torrents stored there, as --torrents would: only fields that are empty on the server are filled")
+	cmd.Flags().Bool("torrent-new-tags", false, "with --torrents or --db-torrents, create the torrent tags the server does not have (default: leave them out)")
 }
 
 type importTorrentOpts struct {
 	paths      []string
 	storeFlags []string // flags given that only concern stored scenes
 	newTags    bool
+	fromDB     bool // use the torrent data in the database
 }
+
+// used reports whether the run works from torrents.
+func (o importTorrentOpts) used() bool { return len(o.paths) > 0 || o.fromDB }
 
 func importTorrentOptsFrom(cmd *cobra.Command) importTorrentOpts {
 	var o importTorrentOpts
 	o.paths, o.storeFlags = torrentsFrom(cmd)
 	o.newTags, _ = cmd.Flags().GetBool("torrent-new-tags")
+	o.fromDB, _ = cmd.Flags().GetBool("db-torrents")
 	return o
 }
 
 func checkImportTorrentFlags(in stashImportOpts) error {
-	if len(in.torrents.paths) == 0 {
+	if !in.torrents.used() {
 		if in.torrents.newTags {
-			return errors.New("--torrent-new-tags needs --torrents")
+			return errors.New("--torrent-new-tags needs --torrents or --db-torrents")
 		}
 		return nil
 	}
+	if in.torrents.fromDB && (in.src.db == nil || *in.src.db == "") {
+		return errors.New("--db-torrents needs --db: it uses the torrent data in the database")
+	}
 	if in.coverReplace {
-		return errors.New("--cover-replace cannot be combined with --torrents, which only fills in what is missing")
+		flag := "--torrents"
+		if len(in.torrents.paths) == 0 {
+			flag = "--db-torrents"
+		}
+		return fmt.Errorf("--cover-replace cannot be combined with %s, which only fills in what is missing", flag)
 	}
 	return checkTorrentFlags(in.torrents.paths, in.torrents.storeFlags, in.src)
 }
 
-// torrentImport is what a run with --torrents knows beside importRun.
+// torrentImport is what a run with torrents knows beside importRun.
 type torrentImport struct {
 	resolver *torrentscene.Resolver
 	stored   *torrentscene.Stored // nil unless a source of stored scenes is given
@@ -81,11 +95,27 @@ const (
 
 // loadTorrentImport reads the torrents and the names the server knows.
 func loadTorrentImport(ctx context.Context, c *config.Config, target pushTarget, o importOpts, in stashImportOpts, w io.Writer) (*torrentImport, error) {
-	set, _, problems, err := loadTorrentSet(ctx, w, in.torrents.paths, in.torrents.storeFlags, in.src)
-	if err != nil {
-		return nil, err
+	var (
+		set      *torrent.Set
+		problems []torrentProblemJSON
+		stored   *torrentscene.Stored
+		saved    *torrentscene.Saved
+		err      error
+	)
+	if len(in.torrents.paths) > 0 {
+		if set, _, problems, err = loadTorrentSet(ctx, w, in.torrents.paths, in.torrents.storeFlags, in.src); err != nil {
+			return nil, err
+		}
 	}
-	stored, _, err := loadStored(c, in.src, w)
+	if in.torrents.fromDB {
+		var src sceneSource
+		stored, src, saved, err = loadStoredAndSaved(c, in.src, w)
+		if err == nil && saved == nil {
+			err = withCode(codeInvalidArgs, fmt.Errorf("%s holds no torrent data: store some with fss import --torrents first", src.desc))
+		}
+	} else {
+		stored, _, err = loadStored(c, in.src, w)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +135,7 @@ func loadTorrentImport(ctx context.Context, c *config.Config, target pushTarget,
 		}
 		t.studios = newKnownStudios(list)
 	}
-	t.resolver = torrentscene.New(set, t.people.matcher)
+	t.resolver = torrentscene.New(set, t.people.matcher).WithSaved(saved)
 	return t, nil
 }
 
@@ -398,7 +428,7 @@ func (r *importRun) dropMarkersAlone(changes map[string]changelogFieldDiff) {
 	}
 }
 
-// oneTorrent is one for a run with --torrents.
+// oneTorrent is one for a run with torrents.
 func (r *importRun) oneTorrent(ctx context.Context, ss targetScene) {
 	filename := stashFilename(ss)
 	switch {

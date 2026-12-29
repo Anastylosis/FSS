@@ -104,11 +104,12 @@ func loadScenesTo(c *config.Config, o sourceOpts, w io.Writer) ([]models.Scene, 
 }
 
 func noStudiosTracked(path string) error {
-	return fmt.Errorf("no studios tracked in %s — scrape with --db, or load existing JSON with `fss import --db`", path)
+	return &noScenesError{fmt.Sprintf("no studios tracked in %s — scrape with --db, or load existing JSON with `fss import --db`", path)}
 }
 
 // loadScenesFromDB reads every tracked studio out of the SQLite store. It also
 // returns each studio URL's display name, which --from-studio can match on.
+// Data from torrents is no studio, so it is not in the result: see loadSaved.
 func loadScenesFromDB(path string) ([]models.Scene, map[string]string, error) {
 	if path == "" {
 		return nil, nil, fmt.Errorf("--db is required (pass --db for the default location, or --db=/path/to/file.db)")

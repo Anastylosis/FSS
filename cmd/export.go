@@ -122,6 +122,9 @@ type exportSceneKey struct{ id, site string }
 
 func exportStudio(ctx context.Context, src store.Store, flat *store.Flat, studioURL, outDir string, formats []string, known map[string]bool, force, lockFlat bool) (int, error) {
 	key := store.KeyFor(studioURL)
+	if key == store.TorrentKey {
+		return 0, fmt.Errorf("%w: a studio file cannot hold it, so it is not exported", store.ErrTorrentKey)
+	}
 	canon := key.String()
 	scenes, err := src.Load(key)
 	if err != nil {

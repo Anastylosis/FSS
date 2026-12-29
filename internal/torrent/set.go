@@ -1,6 +1,7 @@
 package torrent
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha1" // BitTorrent v1 piece hashes are SHA-1
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -30,6 +32,26 @@ type Set struct {
 
 // Len returns the number of distinct video names and sizes in the torrents.
 func (s *Set) Len() int { return len(s.byName) }
+
+// Video is a name and size that at least one torrent has a video of. Shared is
+// true when several files have both, in one torrent or in several.
+type Video struct {
+	Name   string // NFC
+	Size   int64
+	Shared bool
+}
+
+// Videos lists every distinct name and size, in a fixed order.
+func (s *Set) Videos() []Video {
+	list := make([]Video, 0, len(s.byName))
+	for k, entries := range s.byName {
+		list = append(list, Video{Name: k.name, Size: k.size, Shared: len(entries) > 1})
+	}
+	slices.SortFunc(list, func(a, b Video) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), cmp.Compare(a.Size, b.Size))
+	})
+	return list
+}
 
 type nameKey struct {
 	name string // NFC
