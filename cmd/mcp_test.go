@@ -131,7 +131,7 @@ func TestMCPListsTools(t *testing.T) {
 	openWorld := map[string]bool{
 		"check_url": false, "list_scrapers": false, "list_studios": false,
 		"find_scenes": false, "compare_creator": false, "doctor": true, "version": true, "stash_import_preview": true,
-		"cove_import_preview": true, "list_creators": false, "stash_unmatched": true, "cove_unmatched": true,
+		"cove_import_preview": true, "list_creators": false, "stash_unmatched": true, "cove_unmatched": true, jobStatusTool: false,
 		catalogGapsTool: true, catalogDatesTool: true, findStoresTool: true,
 	}
 	got := map[string]*mcp.Tool{}
@@ -164,7 +164,7 @@ func TestMCPListsTools(t *testing.T) {
 		}
 	}
 	for name := range got {
-		if _, ok := openWorld[name]; !ok && name != "scrape" && name != "detect_platform" && name != testScraperTool && name != identifyPreviewTool {
+		if _, ok := openWorld[name]; !ok && name != "scrape" && name != stopJobTool && name != "detect_platform" && name != testScraperTool && name != identifyPreviewTool {
 			t.Errorf("unexpected tool %s", name)
 		}
 	}
@@ -180,8 +180,9 @@ func TestMCPDisabledToolsAreNotRegistered(t *testing.T) {
 	for _, tool := range res.Tools {
 		names[tool.Name] = true
 	}
-	// identify_preview is conditional and not configured here.
-	if names["scrape"] || names["detect_platform"] || !names["check_url"] || len(names) != len(mcpToolNames)-3 {
+	// identify_preview is conditional and not configured here; the job tools
+	// go with scrape.
+	if names["scrape"] || names[jobStatusTool] || names[stopJobTool] || names["detect_platform"] || !names["check_url"] || len(names) != len(mcpToolNames)-5 {
 		t.Errorf("tools = %v", names)
 	}
 	if err := checkMCPToolNames(c); err != nil {

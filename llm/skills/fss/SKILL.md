@@ -12,7 +12,10 @@ If fss tools such as `check_url`, `find_scenes` or `scrape` are available throug
 MCP, prefer them over running the CLI. They return the same results as
 `--format json`, and the same safety rules apply: ask before anything that
 deletes or overwrites data, and do not retry a `refused` scrape without the user's
-say-so.
+say-so. A first scrape can outlast the app's limit for a tool call, so call `scrape`
+with `background: true`, tell the user it is running, and look with `job_status` when they
+ask or after a while (`wait_seconds` instead of a tight loop). `stop_job` ends it and keeps
+what was collected. Closing the app stops the job too.
 
 ## Always ask for JSON
 

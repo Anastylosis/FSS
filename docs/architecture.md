@@ -468,6 +468,16 @@ protocol channel. Flags whose absence differs from their zero value (`db`, `dela
 never prompts and writes prose only to `stderr`. Two scrapes may run at once safely
 (each opens its own store, and the studio lock serialises the same studio), but
 pacing is per scrape, so a server must run one scrape at a time.
+
+`cmd/mcp_jobs.go` holds the MCP server's background jobs and knows nothing about
+scraping. A kind of job brings a `jobDetail`, which adds its result to `jobStatus`
+under a field named after the kind, and the function that does the work; scraping is
+the only kind so far (`cmd/mcp_scrape_job.go`). Work that writes goes through the
+registry's `writeGate`, jobs and ordinary calls alike. `serveMCP` (`cmd/mcp_serve.go`)
+ends the jobs when the client closes stdin or a signal arrives, and gives them a
+bounded time to save. A panic is caught only on the job's own goroutine, so a scraper
+starts its goroutines with `scraper.Go`.
+
 The MCP tools that return a large list cut it to a page themselves, in
 `cmd/mcp_preview.go`, so the commands still print the whole result.
 `cmd/golden_test.go` pins every command's text and JSON output, so a refactor that

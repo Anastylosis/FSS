@@ -102,6 +102,9 @@ type scrapeOpts struct {
 	// cancelIn, when set, is watched for EOF or a "stop" line, which cancel
 	// the run; it also means nothing prompts, since this is stdin's one reader.
 	cancelIn io.Reader
+	// checkOnly, when set, ends the run once its options and targets are
+	// resolved, before anything is opened, written or fetched.
+	checkOnly func([]scrapeTarget, siteSettings) error
 }
 
 func scrapeOptsFrom(cmd *cobra.Command, args []string) scrapeOpts {
@@ -363,6 +366,9 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 		creatorList = nil
 	}
 	overrides.canon = creators.NewCanon(creatorList, studioKey)
+	if o.checkOnly != nil {
+		return o.checkOnly(targets, sites)
+	}
 
 	if mk != nil {
 		if o.stale != "" {
@@ -604,6 +610,17 @@ func scrapeOne(ctx context.Context, st store.Store, tgt scrapeTarget, name, dbPa
 		force: force, preserve: preserve, workers: workers, sites: sites, ov: ov}.one(ctx, st, tgt, &targetOutcome{}, nil)
 }
 
+func scraperForTarget(studioURL string) (scraper.StudioScraper, error) {
+	sc, err := scraper.ForURL(studioURL)
+	if err != nil {
+		if r := retiredFor(studioURL); r != nil {
+			err = fmt.Errorf("%s; fss no longer scrapes it", r)
+		}
+		return nil, withCode(codeUnsupportedURL, err)
+	}
+	return sc, nil
+}
+
 // one scrapes a target under its studio lock. done, when set, runs with the
 // result before the lock is released, so a run is recorded while fss forget
 // still cannot delete the studio.
@@ -615,12 +632,9 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 	start := time.Now()
 	studioURL := tgt.url
 
-	sc, err := scraper.ForURL(studioURL)
+	sc, err := scraperForTarget(studioURL)
 	if err != nil {
-		if r := retiredFor(studioURL); r != nil {
-			err = fmt.Errorf("%s; fss no longer scrapes it", r)
-		}
-		return withCode(codeUnsupportedURL, err)
+		return err
 	}
 	oc.siteID = sc.ID()
 

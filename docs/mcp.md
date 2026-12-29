@@ -94,12 +94,15 @@ and by version. Check the client's own documentation.
 | `catalog_date_check` | Lists library videos dated later than a store dates the same work, or not dated. Only reads | yes | yes |
 | `find_stores` | Lists the store pages the library knows for performers with many videos without metadata. Fetches none of them | yes | yes |
 | `identify_preview` | Dry run of `fss identify` over a library named in `mcp.identify_dirs`. Writes nothing. Offered only when a library is configured | yes | no; yes when it takes [torrents](#torrents) |
-| `scrape` | Scrapes URLs or creators and saves new and changed scenes | no | yes |
+| `scrape` | Scrapes URLs or creators and saves new and changed scenes, if asked [in the background](#background-scrapes) | no | yes |
+| `job_status` | Shows how background jobs are going. Offered only with `scrape` | yes | no |
+| `stop_job` | Stops a background job; what it collected is saved. Offered only with `scrape` | no | no |
 | `test_scraper` | Runs a scraper for a few scenes and reports which fields came back filled. Saves nothing | no | yes |
 
 `scrape` takes `urls`, `creators`, `workers` (0 to 16; higher values are
 reduced to 16), `content_language` and `site_languages`, which match the flags of
-`fss scrape`. The other tools take the same filters as their commands, for
+`fss scrape`, and `background` (see [Background scrapes](#background-scrapes)).
+The other tools take the same filters as their commands, for
 example `find_scenes` takes `title`, `tags`, `site`, `since`, `until`, `sort`
 and `limit`. `compare_creator` lists a default number of titles per section
 unless `top` says otherwise, up to a cap; both are in its input schema. The input schema of each tool is listed to the client when
@@ -181,7 +184,8 @@ annotated `openWorld` when it has the torrent arguments, and not otherwise.
 The tools that list things return one page at a time, so that an answer stays
 small: `find_scenes`, `list_studios`, `list_creators`, `stash_unmatched`,
 `cove_unmatched`, `catalog_gaps`, `catalog_date_check`, `find_stores`,
-`stash_import_preview`, `cove_import_preview` and `identify_preview`. They take:
+`stash_import_preview`, `cove_import_preview` and `identify_preview`. `job_status`
+does the same with the finished targets of a job, or with the jobs. They take:
 
 - `limit`: the page size, 1 to 500. Without it, or with 0, it is 50.
 - `offset`: how many entries to skip. For the next page, add `count` to it.
@@ -275,6 +279,10 @@ mcp:
   disabled_tools: [scrape, detect_platform]
 ```
 
+Leaving out `scrape` also leaves out `job_status` and `stop_job`. With only
+`job_status` left out, `scrape` refuses `background`, because nothing could show
+the result.
+
 A name that is not a tool makes `fss mcp` refuse to start, so a typo cannot leave
 a tool on that you meant to switch off.
 
@@ -348,8 +356,8 @@ that the config sets for the site.
   `fss scrape <url>` in a terminal. Creator pages on the same site are scraped
   as usual. `test_scraper` refuses a main page in the same way. `check_url` and `detect_platform` treat the main page as they
   always have: no scraper handles it.
-- It runs one scrape at a time per server. A second `scrape` call waits for the
-  first. Cancelling the waiting call is fine; it returns an `interrupted` error
+- It runs one scrape at a time per server, in the background or not. A second
+  `scrape` waits for the first. Cancelling the waiting call is fine; it returns an `interrupted` error
   and starts nothing. `test_scraper` also runs once at a time, independent of `scrape`.
 - `test_scraper` opens no store: no file is written and no run is recorded.
 
@@ -378,7 +386,9 @@ Each tool returns the `result` object that the matching command prints with
 | `cove_import_preview` | [cove import](json-output.md#cove-import), one [page](#pages) of `scenes`, plus the paging fields and `truncated` |
 | `identify_preview` | [identify](json-output.md#identify), one [page](#pages) of `files`, plus the paging fields, `truncated`, `library` (the name used) and `omitted` |
 | `test_scraper` | [check](json-output.md#check) with `canary` |
-| `scrape` | `summary` and `targets`, the same fields as the [scrape](json-output.md#scrape) summary and target lines |
+| `scrape` | `summary` and `targets`, the same fields as the [scrape](json-output.md#scrape) summary and target lines. With `background`, only `job` (see [Background scrapes](#background-scrapes)) |
+| `job_status` | with `id`, `job` and the paging fields of its finished targets; without, `jobs` and the paging fields of that list |
+| `stop_job` | `job` |
 
 ### Errors
 
@@ -397,10 +407,76 @@ A `test_scraper` that got no scene, or was cancelled, fails the same way: its er
 `canary`, the counts up to then. The `code` says what to think of it: `parse` means the pages
 arrived but could not be read, so the site probably changed; `transport` means they did not arrive.
 
+## Background scrapes
+
+Many AI apps give up on a call after a minute or a few, and that cancels the
+scrape. A first scrape can take an hour. With `background: true`, `scrape` answers
+at once with a job, and the scrape goes on by itself:
+
+```json
+{"job":{"id":"k3f7qa-1","kind":"scrape","state":"running","createdAt":"2026-01-02T10:00:00Z","startedAt":"2026-01-02T10:00:00Z","elapsedSeconds":0,"scrape":{"urls":["https://example.com/studio/42"],"targetsTotal":1,"targetsDone":0,"scenesSaved":0}}}
+```
+
+What can be checked without a request is checked first, and fails the call instead
+of making a job: nothing to scrape, an unsupported URL, a marketplace's main page,
+an unknown creator, a bad language, or nowhere to save. This is stricter than an
+ordinary call in one way: one unsupported URL among good ones fails the whole call.
+A creator's stores are different: a store that no scraper handles is reported as a
+failed target, and the other stores are scraped.
+
+**Following a job.** `job_status` takes:
+
+- `id`: the job. Its answer has one [page](#pages) of the finished targets. Without
+  `id`, it lists all jobs of this server, newest first and without their targets.
+- `wait_seconds`: with `id`, the answer comes when the job has ended, or after this
+  many seconds. More than 25 means 25, which is under the limit of common apps.
+- `limit` and `offset`.
+
+| `state` | Meaning |
+|---|---|
+| `waiting` | Another scrape is running, in a job or in an ordinary call |
+| `running` | It is scraping |
+| `stopping` | It was told to stop and is saving what it has |
+| `done` | Every target was saved, though some may be `partial` |
+| `failed` | At least one target failed or was refused, or the job could not run. `error` has `code`, `message` and, when there is one, `reason`. The other targets were saved: see `summary` |
+| `stopped` | It was stopped before the end |
+
+The last three are final. `scrape` in a job holds:
+
+| Field | Meaning |
+|---|---|
+| `urls`, `creators` | The first 5 of each that the call named |
+| `targetsTotal`, `targetsDone` | Studios to scrape, and studios finished so far. After a stop the skipped ones count as finished |
+| `scenesSaved` | Scenes stored for the finished studios. It counts the scenes that were there before too, as in each target |
+| `currentTarget` | The studio being scraped: `url`, `scenesFetched` (updated about once a second, not saved yet) and `scenesTotal` when the site gives a number |
+| `summary` | The same as in an ordinary call. Present once the scrape has returned; absent when the job never started or crashed |
+| `targets` | One page of the finished studios, with the same fields as in an ordinary call. Only in `job_status` with an `id` |
+
+**Stopping a job.** `stop_job` does what cancelling an ordinary call does: the
+studio that is running is saved as far as it got, and the rest are reported as
+`skipped`. It answers at once, usually with the state `stopping`. A job that is still
+waiting ends without starting, and has no targets. Stopping a job that has ended
+changes nothing.
+
+**One at a time.** Jobs and ordinary `scrape` calls wait in the same line and run in
+the order they were asked for. At most 5 jobs can wait; the next one is refused with
+code `refused` and reason `too_many_jobs`.
+
+**Closing the app stops the jobs.** Jobs live in the server's memory. When the app
+closes the connection or the server gets a signal, the running scrape is stopped and
+saved as by `stop_job`, waiting jobs never start, and the server exits. It waits at
+most 30 seconds for this. Some apps kill the server sooner, and a scrape killed that
+way may save nothing of the studio it was on. Either way, scraping the same URL again
+is enough to get the rest: see [interrupted scrapes](usage.md#interrupted-scrapes).
+
+The last 20 finished jobs are kept. An `id` that is older, or from an earlier server,
+is an `invalid_args` error.
+
 ## Progress
 
 When the client sends a progress token with the `scrape` call, the server sends
-one progress notification per finished site. The message has the form
+one progress notification per finished site. A background scrape sends none; use
+`job_status`. The message has the form
 `<url> <status> (<n> scenes saved)`. `total` is the number of URLs, and is left
 out when creators are scraped because the number of storefronts is not known up
 front. Without a token there are no notifications, and none are sent once the

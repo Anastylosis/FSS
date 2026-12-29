@@ -55,10 +55,10 @@ func registerTestScraperTool(s *mcp.Server, c *config.Config) {
 			DestructiveHint: boolPtr(false),
 			OpenWorldHint:   boolPtr(true),
 		},
-	}, guard(testScraperTool, testScraperHandler(c, make(scrapeGate, 1))))
+	}, guard(testScraperTool, testScraperHandler(c, &writeGate{})))
 }
 
-func testScraperHandler(c *config.Config, gate scrapeGate) func(context.Context, *mcp.CallToolRequest, testScraperInput) (*mcp.CallToolResult, checkResult, error) {
+func testScraperHandler(c *config.Config, gate *writeGate) func(context.Context, *mcp.CallToolRequest, testScraperInput) (*mcp.CallToolResult, checkResult, error) {
 	return func(ctx context.Context, req *mcp.CallToolRequest, in testScraperInput) (*mcp.CallToolResult, checkResult, error) {
 		if in.Scenes == 0 {
 			in.Scenes = testScraperDefaultScenes
@@ -70,10 +70,11 @@ func testScraperHandler(c *config.Config, gate scrapeGate) func(context.Context,
 			return nil, checkResult{}, mcpToolError(withReason(codeUnsupportedURL, "marketplace_root", fmt.Errorf(
 				"%s is a whole marketplace, not one studio: give the page of one creator on it", normalizeInputURL(in.URL))))
 		}
-		if err := gate.acquire(ctx); err != nil {
+		turn := gate.join()
+		defer turn.leave()
+		if err := turn.wait(ctx); err != nil {
 			return nil, checkResult{}, mcpToolError(&exitError{code: ExitInterrupted, err: err})
 		}
-		defer gate.release()
 
 		res, err := canaryCore(ctx, c, canaryOpts{url: in.URL, scenes: in.Scenes, onScene: sceneProgress(ctx, req, in.Scenes)})
 		if err != nil {

@@ -112,7 +112,7 @@ func TestMCPTestScraperCancelled(t *testing.T) {
 		<-ctl.started
 		cancel()
 	}()
-	gate := make(scrapeGate, 1)
+	gate := &writeGate{}
 	handler := testScraperHandler(&config.Config{}, gate)
 	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{}}
 	_, _, err := handler(ctx, req, testScraperInput{URL: mcpsPrefix + "test-hold"})
@@ -121,7 +121,7 @@ func TestMCPTestScraperCancelled(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	// A call that waits for its turn can be cancelled too, and starts nothing.
-	gate <- struct{}{}
+	gate.join()
 	_, _, err = handler(ctx, req, testScraperInput{URL: mcpsPrefix + "test-never"})
 	if err == nil || toJSONError(err).Code != codeInterrupted {
 		t.Errorf("waiting call: %v", err)

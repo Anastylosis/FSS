@@ -254,7 +254,7 @@ func TestMCPScrapeCancelErrorShape(t *testing.T) {
 		cancel()
 	}()
 	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{}}
-	_, _, err := scrapeHandler(c, make(scrapeGate, 1))(ctx, req, scrapeInput{URLs: []string{hold, after}})
+	_, _, err := scrapeHandler(c, newJobRegistry())(ctx, req, scrapeInput{URLs: []string{hold, after}})
 	var se *scrapeToolError
 	if !errors.As(err, &se) || se.je.Code != codeInterrupted || !se.out.Summary.Interrupted {
 		t.Fatalf("err = %v", err)

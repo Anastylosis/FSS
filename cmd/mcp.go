@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -27,6 +28,10 @@ find_stores, and identify_preview when a video library is configured),
 test_scraper, which runs a scraper for a few scenes and saves nothing, and
 scrape, which only adds or updates scenes, one scrape at a time. Nothing that
 deletes data or writes to Stash or Cove is exposed.
+
+A scrape can run in the background: job_status shows how it goes and stop_job
+ends it. When the client closes the server, running scrapes are stopped and what
+they collected is saved.
 
 stdout carries only the protocol; diagnostics go to stderr. Configuration is
 read once at start-up, exactly as for the other commands.
@@ -77,9 +82,17 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(cmdContext(cmd), os.Interrupt, syscall.SIGTERM)
+	// A client that died takes stdout and stderr with it. Writing to them must
+	// not kill the process before a running scrape is saved.
+	ignoreSIGPIPE()
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(cmdContext(cmd), sigs...)
 	defer stop()
-	err = newMCPServerDB(cfg, sceneDB).Run(ctx, &mcp.StdioTransport{})
+	jobs := newJobRegistry()
+	err = serveMCP(ctx, newMCPServerJobs(cfg, sceneDB, jobs), jobs, os.Stdin, os.Stdout, mcpStopWait)
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, io.EOF) {
 		return nil
 	}
@@ -94,18 +107,28 @@ func newMCPServer(c *config.Config) *mcp.Server { return newMCPServerDB(c, "") }
 // newMCPServerDB is newMCPServer with the scene tools reading the database at
 // sceneDB; "" keeps the JSON files in out_dir.
 func newMCPServerDB(c *config.Config, sceneDB string) *mcp.Server {
+	return newMCPServerJobs(c, sceneDB, newJobRegistry())
+}
+
+// newMCPServerJobs is newMCPServerDB with the registry its background jobs go
+// to; whoever runs the server closes it.
+func newMCPServerJobs(c *config.Config, sceneDB string, jobs *jobRegistry) *mcp.Server {
 	version := buildVersion
 	if version == "" {
 		version = "dev"
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "fss", Title: "FullStudioScraper", Version: version}, nil)
 	registerReadTools(s, c, sceneDB)
-	registerScrapeTool(s, c)
+	registerScrapeTool(s, c, jobs)
 	registerTestScraperTool(s, c)
 	if len(c.MCP.IdentifyDirs) > 0 {
 		registerIdentifyTool(s, c, sceneDB)
 	}
 	s.RemoveTools(c.MCP.DisabledTools...)
+	if slices.Contains(c.MCP.DisabledTools, "scrape") {
+		s.RemoveTools(jobStatusTool, stopJobTool)
+	}
+	s.AddReceivingMiddleware(jobs.endCalls)
 	return s
 }
 
