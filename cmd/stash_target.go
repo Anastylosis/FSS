@@ -103,12 +103,7 @@ func (stashTarget) DefiniteRefusal(err error) bool {
 }
 
 func (t stashTarget) ListScenes(ctx context.Context, f sceneFilter, top int, progress func(fetched, total int)) ([]targetScene, int, error) {
-	filter := stash.SceneFilter{
-		PerformerName: f.PerformerName,
-		StudioName:    f.StudioName,
-		PathContains:  f.PathContains,
-		HasStashID:    f.HasExternalID,
-	}
+	filter := stashSceneFilter(f)
 	var scenes []stash.Scene
 	var total int
 	var err error
@@ -118,6 +113,26 @@ func (t stashTarget) ListScenes(ctx context.Context, f sceneFilter, top int, pro
 		scenes, err = t.c.FindAllScenes(ctx, filter, progress)
 		total = len(scenes)
 	}
+	return fromStashScenes(scenes, total, err)
+}
+
+func (t stashTarget) ListScenesPage(ctx context.Context, f sceneFilter, offset, limit int) ([]targetScene, int, error) {
+	filter := stashSceneFilter(f)
+	return fromStashScenes(fetchWindow(offset, limit, func(page, perPage int) ([]stash.Scene, int, error) {
+		return t.c.FindScenes(ctx, filter, page, perPage)
+	}))
+}
+
+func stashSceneFilter(f sceneFilter) stash.SceneFilter {
+	return stash.SceneFilter{
+		PerformerName: f.PerformerName,
+		StudioName:    f.StudioName,
+		PathContains:  f.PathContains,
+		HasStashID:    f.HasExternalID,
+	}
+}
+
+func fromStashScenes(scenes []stash.Scene, total int, err error) ([]targetScene, int, error) {
 	if err != nil {
 		if errors.Is(err, stash.ErrPerformerNotFound) || errors.Is(err, stash.ErrStudioNotFound) {
 			err = &unknownFilterNameError{err}

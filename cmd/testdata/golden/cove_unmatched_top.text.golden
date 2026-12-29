@@ -1,0 +1,8 @@
+Connected to Cove
+Querying unmatched videos...
+ID  Filename       Title             Performers
+--  --------       -----             ----------
+1   Scene 001.mp4                    
+2   Scene 002.mp4  The <Second> One  Jane Eyre
+
+Showing 2 of 3 unmatched video(s) (use --top 0 for all)

@@ -131,7 +131,7 @@ func TestMCPListsTools(t *testing.T) {
 	openWorld := map[string]bool{
 		"check_url": false, "list_scrapers": false, "list_studios": false,
 		"find_scenes": false, "compare_creator": false, "doctor": true, "version": true, "stash_import_preview": true,
-		"cove_import_preview": true,
+		"cove_import_preview": true, "list_creators": false, "stash_unmatched": true, "cove_unmatched": true,
 	}
 	got := map[string]*mcp.Tool{}
 	for _, tool := range res.Tools {
@@ -343,7 +343,7 @@ func TestMCPNoClientChosenPathsOrStash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	banned := []string{"dir", "db", "stash_url", "stash_api_key", "cove_url", "cove_api_token"}
+	banned := []string{"dir", "creators_dir", "db", "api_key", "api_token", "stash_url", "stash_api_key", "cove_url", "cove_api_token"}
 	checked := 0
 	for _, tool := range res.Tools {
 		b, _ := json.Marshal(tool.InputSchema)
@@ -359,11 +359,12 @@ func TestMCPNoClientChosenPathsOrStash(t *testing.T) {
 			}
 		}
 		switch tool.Name {
-		case "list_studios", "find_scenes", "compare_creator", "stash_import_preview", "cove_import_preview":
+		case "list_studios", "list_creators", "find_scenes", "compare_creator", "stash_import_preview", "cove_import_preview",
+			"stash_unmatched", "cove_unmatched":
 			checked++
 		}
 	}
-	if checked != 5 {
+	if checked != 8 {
 		t.Errorf("checked %d tools", checked)
 	}
 }
@@ -415,9 +416,10 @@ func TestMCPReadToolsDoNotCreateMissingDB(t *testing.T) {
 	if !res.IsError || !strings.Contains(jerr.Message, missing) || !strings.Contains(jerr.Message, "no database exists yet") {
 		t.Errorf("list_studios: want missing-db error, got %s", textOf(res))
 	}
-	for _, tool := range []string{"find_scenes", "compare_creator", "stash_import_preview", "cove_import_preview"} {
+	for _, tool := range []string{"find_scenes", "compare_creator", "stash_import_preview", "cove_import_preview",
+		"list_creators", "stash_unmatched", "cove_unmatched"} {
 		if res := f.call(t, tool, nil); res.IsError {
-			t.Errorf("%s reads the JSON files and should not care about the db, got %s", tool, textOf(res))
+			t.Errorf("%s should not care about the db, got %s", tool, textOf(res))
 		}
 	}
 	prevEgress, prevFetch := egressURL, fetchLatestRelease
@@ -465,6 +467,8 @@ func TestMCPErrorsAreToolResultsWithCode(t *testing.T) {
 		{"find_scenes", map[string]any{"sort": "bogus"}, codeInvalidArgs},
 		{"stash_import_preview", map[string]any{}, codeStashUnreachable},
 		{"cove_import_preview", map[string]any{}, codeCoveUnreachable},
+		{"stash_unmatched", map[string]any{}, codeStashUnreachable},
+		{"cove_unmatched", map[string]any{}, codeCoveUnreachable},
 	} {
 		res := f.call(t, tc.tool, tc.args)
 		if !res.IsError {
@@ -509,6 +513,9 @@ func TestMCPSessionWritesNothingToStdout(t *testing.T) {
 		f.call(t, "version", nil)
 		f.call(t, "stash_import_preview", nil)
 		f.call(t, "cove_import_preview", nil)
+		f.call(t, "list_creators", nil)
+		f.call(t, "stash_unmatched", nil)
+		f.call(t, "cove_unmatched", nil)
 		f.call(t, "find_scenes", map[string]any{"sort": "bogus"})
 	})
 	if out != "" {

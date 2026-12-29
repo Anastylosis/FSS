@@ -80,11 +80,14 @@ and by version. Check the client's own documentation.
 | `check_url` | Says whether a scraper handles a studio or store URL, and which one. Makes no request | yes | no |
 | `detect_platform` | Fetches one page and names the platform behind a URL that no scraper handles | no | yes |
 | `list_scrapers` | Lists scrapers matching a URL, domain or ID fragment. `match` is required | yes | no |
-| `list_studios` | Lists studios in the configured SQLite database with their last scrape time. Needs `db:` in the config | yes | no |
+| `list_studios` | Searches and pages through the studios in the configured SQLite database, with their last scrape time. Needs `db:` in the config | yes | no |
+| `list_creators` | Lists the creators in `creators.d` with their stores | yes | no |
 | `find_scenes` | Filters and pages through scenes already stored locally. Never scrapes | yes | no |
 | `compare_creator` | Compares one creator's prices and titles across their storefronts | yes | no |
 | `doctor` | Runs the self-checks, each `ok`, `warn` or `fail`. Repairs nothing | yes | yes |
 | `version` | Reports the installed version and whether a newer release exists. Never installs | yes | yes |
+| `stash_unmatched` | Lists the Stash scenes that have no StashDB metadata. Only reads from Stash | yes | yes |
+| `cove_unmatched` | Lists the Cove videos that have no link to a metadata server. Only reads from Cove | yes | yes |
 | `stash_import_preview` | Dry run of a Stash import. Reads from Stash and writes nothing | yes | yes |
 | `cove_import_preview` | Dry run of a Cove import. Reads from Cove and writes nothing | yes | yes |
 | `identify_preview` | Dry run of `fss identify` over a library named in `mcp.identify_dirs`. Writes nothing. Offered only when a library is configured | yes | no |
@@ -98,12 +101,53 @@ and `limit`. `compare_creator` lists a default number of titles per section
 unless `top` says otherwise, up to a cap; both are in its input schema. The input schema of each tool is listed to the client when
 it connects.
 
+`list_studios` takes `filter`, `sort` (`added`, `name` or `scraped`) and `asc`,
+`list_creators` takes `name`, and `stash_unmatched` and `cove_unmatched` take
+`performer`, `studio` and `filter` (part of the file path).
+
 `identify_preview` takes `library` (a name from `mcp.identify_dirs`; it may be
-left out when exactly one is configured), `top` (how many files to list, 1 to
-500, default 50; the stats and `found` still count every video, and `omitted`
-says how many files the cap hid) and the scene filters of `find_scenes`
+left out when exactly one is configured), the arguments of
+[Pages](#pages), `top`, and the scene filters of `find_scenes`
 (`from_studio`, `from_performer`, `from_creator`, `include_deleted`). Scenes
 come from the same source as the other scene tools.
+
+### Pages
+
+The tools that list things return one page at a time, so that an answer stays
+small: `find_scenes`, `list_studios`, `list_creators`, `stash_unmatched`,
+`cove_unmatched`, `stash_import_preview`, `cove_import_preview` and
+`identify_preview`. They take:
+
+- `limit`: the page size, 1 to 500. Without it, or with 0, it is 50.
+- `offset`: how many entries to skip. For the next page, add `count` to it.
+
+The result says where the page is: `total` (all entries that match), `offset`,
+`limit`, `count` (the entries on this page) and `hasMore`. An `offset` past the end
+gives an empty page. Any other `limit` or a negative `offset` is an `invalid_args`
+error. The order is the same on every call, so pages do not overlap as long as
+nothing changes between two calls.
+
+The three previews have more to them:
+
+- `status` lists only the entries with these statuses. For the two imports these are
+  `wouldUpdate` and `ambiguous`; scenes that are skipped or up to date are counted in
+  `stats` but never listed. For `identify_preview` they are `matched`, `unmatched`,
+  `ambiguous` and `skipped`. An unknown status is an `invalid_args` error that names
+  the valid ones. `total` counts the entries with these statuses.
+- `stats`, and `found` in `identify_preview`, always count everything, whatever the page.
+- The other lists stop at 100 entries: `wouldCreate.performers`, `wouldCreate.tags`,
+  `wouldCreate.studios`, `failures`, `droppedTags`, `droppedStudios` and
+  `torrentProblems`. `truncated` then gives the full length of each list that was
+  cut, for example `{"wouldCreate.tags": 812}`. Without `truncated`, every list is
+  complete. The command prints them in full.
+- Every call does the whole preview again. For a large library, ask for bigger pages,
+  or narrow the call down: the imports with `filter`, `identify_preview` with a
+  smaller library.
+- `top` is not the page size of the import previews. It limits how many scenes on the
+  server are examined, and so also what `stats` counts.
+- `top` in `identify_preview` is the older name of `limit`, and more than 500 means
+  500. Giving both is an error. A call without `limit`, `offset` and `status` also
+  gets `omitted`, the number of files that were left out.
 
 ### What the client cannot choose
 
@@ -125,17 +169,22 @@ The operator's configuration decides all of them:
   operator started the server with `fss mcp --db`. A configured `db:` only
   says where `scrape` writes. `list_studios` reads the configured database and
   needs `db:` in the config.
-- `stash_import_preview` talks only to the Stash in the config, with the API key
-  from `FSS_STASH_API_KEY` or the config. A client cannot point it elsewhere.
-  `cove_import_preview` does the same with the Cove in the config and
-  `FSS_COVE_API_TOKEN`.
+- `list_creators` reads the directory set by `creators_dir` in the config, or the
+  default one. Its result carries the absolute path of that directory and of each
+  creator's file. The last scrape times come from the configured database; without
+  one they are left out.
+- `stash_unmatched` and `stash_import_preview` talk only to the Stash in the
+  config, with the API key from `FSS_STASH_API_KEY` or the config. A client cannot
+  point them elsewhere. `cove_unmatched` and `cove_import_preview` do the same with
+  the Cove in the config and `FSS_COVE_API_TOKEN`.
 - `scrape` writes to the configured output directory and database. It refuses to
   run when no database is configured and `out_dir` is relative or unset, because
   it would write wherever the client started the server. Set `out_dir` to an
   absolute path.
 - The read tools never create files. If the configured database does not exist
-  yet, `list_studios` returns an `invalid_args` error naming the path, and
-  `fss mcp --db` refuses to start. Scrape first, with the database configured.
+  yet, `list_studios` returns an `invalid_args` error naming the path,
+  `list_creators` leaves out the scrape times, and `fss mcp --db` refuses to start.
+  Scrape first, with the database configured.
 
 ### Choosing which tools are offered
 
@@ -209,21 +258,24 @@ not read-only will ask first.
 ## Results
 
 Each tool returns the `result` object that the matching command prints with
-`--format json`, without the envelope. See [json-output.md](json-output.md):
+`--format json`, without the envelope and with the additions below. See [json-output.md](json-output.md):
 
 | Tool | Shape |
 |---|---|
 | `check_url` | [check](json-output.md#check) |
 | `detect_platform` | [detect](json-output.md#detect) |
 | `list_scrapers` | [list-scrapers](json-output.md#list-scrapers) |
-| `list_studios` | [list-studios](json-output.md#list-studios) |
+| `list_studios` | [list-studios](json-output.md#list-studios), always with the paging fields |
+| `list_creators` | [creators](json-output.md#creators), always with the paging fields |
 | `find_scenes` | [scenes](json-output.md#scenes) |
 | `compare_creator` | [compare](json-output.md#compare) |
 | `doctor` | [doctor](json-output.md#doctor) |
 | `version` | [version](json-output.md#version) |
-| `stash_import_preview` | [stash import](json-output.md#stash-import) |
-| `cove_import_preview` | [cove import](json-output.md#cove-import) |
-| `identify_preview` | [identify](json-output.md#identify) plus `library` (the name used) and `omitted` (files left out by `top`) |
+| `stash_unmatched` | [stash unmatched](json-output.md#stash-unmatched) |
+| `cove_unmatched` | [cove unmatched](json-output.md#cove-unmatched) |
+| `stash_import_preview` | [stash import](json-output.md#stash-import), one [page](#pages) of `scenes`, plus the paging fields and `truncated` |
+| `cove_import_preview` | [cove import](json-output.md#cove-import), one [page](#pages) of `scenes`, plus the paging fields and `truncated` |
+| `identify_preview` | [identify](json-output.md#identify), one [page](#pages) of `files`, plus the paging fields, `truncated`, `library` (the name used) and `omitted` |
 | `scrape` | `summary` and `targets`, the same fields as the [scrape](json-output.md#scrape) summary and target lines |
 
 ### Errors

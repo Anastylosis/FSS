@@ -100,32 +100,60 @@ func (coveTarget) DefiniteRefusal(err error) bool {
 	return errors.As(err, &he) && he.StatusCode >= 400 && he.StatusCode < 500
 }
 
-func (t coveTarget) ListScenes(ctx context.Context, f sceneFilter, top int, progress func(fetched, total int)) ([]targetScene, int, error) {
+// videoFilter resolves the names in f to Cove's ids.
+func (t coveTarget) videoFilter(ctx context.Context, f sceneFilter) (cove.VideoFilter, error) {
 	vf := cove.VideoFilter{PathIncludes: f.PathContains, HasRemoteID: f.HasExternalID}
 	if f.PerformerName != "" {
 		p, err := t.c.FindPerformerByName(ctx, f.PerformerName)
 		if errors.Is(err, cove.ErrNotFound) {
-			return nil, 0, &unknownFilterNameError{fmt.Errorf("performer %q not found (a performer with a disambiguation is not matched)", f.PerformerName)}
+			return vf, &unknownFilterNameError{fmt.Errorf("performer %q not found (a performer with a disambiguation is not matched)", f.PerformerName)}
 		}
 		if err != nil {
-			return nil, 0, err
+			return vf, err
 		}
 		vf.PerformerIDs = []int{p.ID}
 	}
 	if f.StudioName != "" {
 		s, err := t.c.FindStudioByName(ctx, f.StudioName)
 		if errors.Is(err, cove.ErrNotFound) {
-			return nil, 0, &unknownFilterNameError{fmt.Errorf("studio %q not found", f.StudioName)}
+			return vf, &unknownFilterNameError{fmt.Errorf("studio %q not found", f.StudioName)}
 		}
 		if err != nil {
-			return nil, 0, err
+			return vf, err
 		}
 		vf.StudioIDs = []int{s.ID}
 	}
+	return vf, nil
+}
 
+func (t coveTarget) ListScenesPage(ctx context.Context, f sceneFilter, offset, limit int) ([]targetScene, int, error) {
+	vf, err := t.videoFilter(ctx, f)
+	if err != nil {
+		return nil, 0, err
+	}
+	videos, total, err := fetchWindow(offset, limit, func(page, perPage int) ([]cove.Video, int, error) {
+		return t.c.FindVideos(ctx, vf, cove.ListOptions{Page: page, PerPage: perPage})
+	})
+	if err == nil {
+		err = checkFilePaths(videos)
+	}
+	if err != nil {
+		return nil, total, err
+	}
+	out := make([]targetScene, len(videos))
+	for i := range videos {
+		out[i] = fromCoveVideo(&videos[i], nil)
+	}
+	return out, total, nil
+}
+
+func (t coveTarget) ListScenes(ctx context.Context, f sceneFilter, top int, progress func(fetched, total int)) ([]targetScene, int, error) {
+	vf, err := t.videoFilter(ctx, f)
+	if err != nil {
+		return nil, 0, err
+	}
 	var videos []cove.Video
 	var total int
-	var err error
 	if top > 0 && top <= cove.MaxPerPage {
 		videos, total, err = t.c.FindVideos(ctx, vf, cove.ListOptions{PerPage: top})
 	} else {

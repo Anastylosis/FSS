@@ -1,0 +1,1 @@
+{"formatVersion":1,"command":"creators","ok":true,"result":{"dir":"<DIRA>","count":1,"total":3,"offset":1,"limit":1,"hasMore":true,"creators":[{"name":"Ishmael","aliases":[],"file":"<DIRA>/0.yaml","stores":[{"url":"https://c.example.com/0","enabled":true}]}]},"error":null}

@@ -20,10 +20,11 @@ var mcpCmd = &cobra.Command{
 	Short: "Run an MCP server over stdio so AI clients can use fss",
 	Long: `Run a Model Context Protocol server on stdin/stdout, for clients that cannot run
 a shell (Claude desktop, ChatGPT desktop, Cursor). It exposes read-only tools
-(check_url, detect_platform, list_scrapers, list_studios, find_scenes,
-compare_creator, doctor, version, stash_import_preview, cove_import_preview)
-and scrape, which only adds or updates scenes, one scrape at a time. Nothing
-that deletes data or writes to Stash or Cove is exposed.
+(check_url, detect_platform, list_scrapers, list_studios, list_creators,
+find_scenes, compare_creator, doctor, version, stash_unmatched, cove_unmatched,
+stash_import_preview, cove_import_preview, and identify_preview when a video
+library is configured) and scrape, which only adds or updates scenes, one scrape
+at a time. Nothing that deletes data or writes to Stash or Cove is exposed.
 
 stdout carries only the protocol; diagnostics go to stderr. Configuration is
 read once at start-up, exactly as for the other commands.

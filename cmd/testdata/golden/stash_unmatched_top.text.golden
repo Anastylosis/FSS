@@ -1,0 +1,8 @@
+Connected to Stash
+Querying unmatched scenes...
+ID  Filename       Title             Performers
+--  --------       -----             ----------
+1   Scene 001.mp4                    
+2   Scene 002.mp4  The <Second> One  Jane Eyre, Hester Prynne
+
+Showing 2 of 3 unmatched scene(s) (use --top 0 for all)

@@ -35,7 +35,7 @@ Every `fss cove` subcommand takes `--url` and `--api-token`, and the global `-d`
 
 ### `fss cove unmatched`
 
-Lists Cove videos that have no remote ID (no link to a metadata server such as StashDB).
+Lists Cove videos that have no remote ID (no link to a metadata server such as StashDB), oldest first.
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
@@ -43,6 +43,8 @@ Lists Cove videos that have no remote ID (no link to a metadata server such as S
 | `--studio` | string | _(none)_ | Filter by studio name |
 | `--filter` | string | _(none)_ | Filter by substring in file path |
 | `--top` | int | `10` | Limit number of results; 0 = all |
+| `--offset` | int | `0` | Skip this many results, for paging together with `--top` |
+| `--format` | string | `text` | `json` for one JSON document on stdout. See [json-output.md](json-output.md#cove-unmatched) |
 
 ### `fss cove import`
 
@@ -137,7 +139,7 @@ An entity several videos share goes with the last of them to be reverted. Runnin
 
 `fss doctor` has a Cove section. An unreachable default Cove is a warning; it fails when the config file sets `cove:`, when Cove has authentication on and no token is configured, or when the token is rejected. A version other than the tested one is a warning.
 
-The MCP server exposes `cove_import_preview`, a read-only dry run against the Cove in your config; see [mcp.md](mcp.md).
+The MCP server exposes `cove_unmatched`, the list of `fss cove unmatched`, and `cove_import_preview`, a dry run of the import. Both only read, from the Cove in your config; see [mcp.md](mcp.md).
 
 ## Integration tests
 

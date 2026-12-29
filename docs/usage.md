@@ -227,7 +227,12 @@ Lists the creators defined in `creators.d`, with each store's last scrape date w
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
 | `--creators-dir` | string | _(from config)_ | Directory of creator YAML files |
+| `--name` | string | _(none)_ | Only creators whose name or an alias contains this text (case-insensitive) |
+| `--limit` | int | 50 | Page size (max 500) |
+| `--offset` | int | 0 | Creators to skip |
 | `--format` | string | `text` | `json` for one JSON document on stdout. See [json-output.md](json-output.md#creators) |
+
+Without `--name`, `--limit` and `--offset` it lists every creator. With any of them it lists one page, and the first line reads `N of TOTAL creator(s)`.
 
 ### `fss creators suggest`
 
@@ -310,7 +315,7 @@ fss scenes --db=/tmp/fss-copy.db --title "bohemia" --from-performer "Irene Adler
 
 ### `fss mcp`
 
-Runs a Model Context Protocol server over stdin and stdout, for AI clients that cannot run a shell. It exposes the read-only commands as tools, plus `scrape`, which only adds or updates scenes. See [mcp.md](mcp.md) for setup and the tool list.
+Runs a Model Context Protocol server over stdin and stdout, for AI clients that cannot run a shell. It exposes the read-only commands as tools, `fss stash unmatched` and `fss cove unmatched` among them, plus `scrape`, which only adds or updates scenes. See [mcp.md](mcp.md) for setup and the tool list.
 
 ### `fss compare`
 
@@ -832,7 +837,7 @@ The update check is best-effort and never fails the command: a network error pri
 after the arrow.
 
 For `fss identify`, see [identify.md](identify.md).
-For `fss stash` subcommands, see [stash.md](stash.md).
+For `fss stash` subcommands, see [stash.md](stash.md); for `fss cove`, see [cove.md](cove.md).
 
 ---
 

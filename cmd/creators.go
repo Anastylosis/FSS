@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -54,6 +55,9 @@ func init() {
 	// it confusingly.
 	addFormatFlag(creatorsCmd)
 	creatorsCmd.Flags().String("creators-dir", "", "directory of creator YAML files (default: config creators_dir, else ~/.config/fss/creators.d)")
+	creatorsCmd.Flags().String("name", "", "only creators whose name or an alias contains this text (case-insensitive)")
+	creatorsCmd.Flags().Int("limit", pageDefaultLimit, fmt.Sprintf("page size (max %d)", pageMaxLimit))
+	creatorsCmd.Flags().Int("offset", 0, "creators to skip")
 
 	addSceneSourceFlags(creatorsSuggestCmd)
 	creatorsSuggestCmd.Flags().Bool("write", false, "write the proposals into the creators directory instead of printing them")
@@ -75,7 +79,13 @@ func resolveCreatorsDir(cmd *cobra.Command) string {
 	return cfg.CreatorsPath()
 }
 
-type creatorsListOpts struct{ dir string }
+type creatorsListOpts struct {
+	dir    string
+	paged  bool // --name or a paging flag was given
+	name   string
+	limit  int // 0 means the default
+	offset int
+}
 
 type creatorStoreInfo struct {
 	URL           string     `json:"url"`
@@ -93,9 +103,14 @@ type creatorInfo struct {
 	Stores  []creatorStoreInfo `json:"stores"`
 }
 
+// The paging fields are pointers so a plain call keeps its original shape.
 type creatorsListResult struct {
 	Dir      string        `json:"dir"`
 	Count    int           `json:"count"`
+	Total    *int          `json:"total,omitempty"`
+	Offset   *int          `json:"offset,omitempty"`
+	Limit    *int          `json:"limit,omitempty"`
+	HasMore  *bool         `json:"hasMore,omitempty"`
 	Creators []creatorInfo `json:"creators"`
 }
 
@@ -104,7 +119,32 @@ func creatorsOptsFrom(cmd *cobra.Command) creatorsListOpts {
 	if f := cmd.Flags().Lookup("creators-dir"); f != nil {
 		o.dir = f.Value.String()
 	}
+	for _, name := range []string{"name", "limit", "offset"} {
+		if cmd.Flags().Changed(name) {
+			o.paged = true
+		}
+	}
+	o.name, _ = cmd.Flags().GetString("name")
+	o.limit, _ = cmd.Flags().GetInt("limit")
+	o.offset, _ = cmd.Flags().GetInt("offset")
 	return o
+}
+
+// creatorsPage filters and cuts the list, and fills in the paging fields.
+func creatorsPage(list []creators.Creator, o creatorsListOpts, res *creatorsListResult) []creators.Creator {
+	want := strings.ToLower(strings.TrimSpace(o.name))
+	var hits []creators.Creator
+	for _, cr := range list {
+		if slices.ContainsFunc(append([]string{cr.Name}, cr.Aliases...), func(n string) bool {
+			return strings.Contains(strings.ToLower(n), want)
+		}) {
+			hits = append(hits, cr)
+		}
+	}
+	from, to := pageBounds(len(hits), o.offset, o.limit)
+	p := newPage(len(hits), o.offset, o.limit, to-from)
+	res.Total, res.Offset, res.Limit, res.HasMore = &p.Total, &p.Offset, &p.Limit, &p.HasMore
+	return hits[from:to]
 }
 
 func creatorsCore(_ context.Context, c *config.Config, opts creatorsListOpts) (creatorsListResult, error) {
@@ -113,12 +153,21 @@ func creatorsCore(_ context.Context, c *config.Config, opts creatorsListOpts) (c
 		dir = c.CreatorsPath()
 	}
 	res := creatorsListResult{Dir: dir, Creators: []creatorInfo{}}
+	if opts.paged {
+		var err error
+		if opts.limit, err = checkPage(opts.limit, opts.offset); err != nil {
+			return res, err
+		}
+	}
 	if res.Dir == "" {
 		res.Dir = creators.DefaultDir()
 	}
 	list, err := creators.Load(dir)
 	if err != nil {
 		return res, withCode(codeConfig, err)
+	}
+	if opts.paged {
+		list = creatorsPage(list, opts, &res)
 	}
 	if len(list) == 0 {
 		return res, nil
@@ -152,13 +201,17 @@ func runCreators(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	if res.Count == 0 {
+	if res.Count == 0 && res.Total == nil {
 		fmt.Printf("No creators defined in %s\n", res.Dir)
 		fmt.Println("Bootstrap them from the studios you already scrape:  fss creators suggest")
 		return nil
 	}
 
-	fmt.Printf("%d creator(s) in %s\n\n", res.Count, res.Dir)
+	if res.Total != nil {
+		fmt.Printf("%d of %d creator(s) in %s\n\n", res.Count, *res.Total, res.Dir)
+	} else {
+		fmt.Printf("%d creator(s) in %s\n\n", res.Count, res.Dir)
+	}
 	for _, c := range res.Creators {
 		fmt.Printf("%s", c.Name)
 		if len(c.Aliases) > 0 {

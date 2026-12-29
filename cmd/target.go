@@ -106,6 +106,10 @@ type pushTarget interface {
 	// ListScenes returns the first top scenes and the total that match, or
 	// every match when top is 0, reporting progress as it pages.
 	ListScenes(ctx context.Context, f sceneFilter, top int, progress func(fetched, total int)) ([]targetScene, int, error)
+	// ListScenesPage returns up to limit scenes from offset on, in the order of
+	// ListScenes, and the total that match. It reads no more pages than that
+	// needs. Tags may lack their names.
+	ListScenesPage(ctx context.Context, f sceneFilter, offset, limit int) ([]targetScene, int, error)
 	GetScene(ctx context.Context, id string) (targetScene, bool, error)
 	// CoverStored asks whether the server keeps any cover for s, one it made
 	// itself included.

@@ -361,6 +361,7 @@ Emma Woodhouse  (aka Emma Woodhouse Films)
 
 `fss creators --format json` prints the same list as one JSON envelope, with
 each store's `delay`, `language`, `note` and `enabled`; see
-[json-output.md](json-output.md#creators).
+[json-output.md](json-output.md#creators). `--name jane` lists only the creators
+with that text in their name or an alias, and `--limit` and `--offset` page a long list.
 
 See [compare.md](compare.md) for what to do with the grouping once it exists.

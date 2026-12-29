@@ -31,8 +31,9 @@ func readOnlyAnnotations(title string, openWorld bool) *mcp.ToolAnnotations {
 
 // mcpToolNames is every tool the server can register.
 var mcpToolNames = []string{
-	"check_url", "detect_platform", "list_scrapers", "list_studios", "find_scenes",
-	"compare_creator", "doctor", "version", "stash_import_preview", "cove_import_preview", "scrape",
+	"check_url", "detect_platform", "list_scrapers", "list_studios", "list_creators", "find_scenes",
+	"compare_creator", "doctor", "version", "stash_unmatched", "cove_unmatched",
+	"stash_import_preview", "cove_import_preview", "scrape",
 	identifyPreviewTool,
 }
 
@@ -129,6 +130,30 @@ type listScrapersInput struct {
 	Match string `json:"match" jsonschema:"a URL or domain, or a case-insensitive substring of a scraper ID; required because the full list is about 2000 entries"`
 }
 
+type listStudiosInput struct {
+	Filter string `json:"filter,omitempty" jsonschema:"only studios whose name or URL contains this text (case-insensitive)"`
+	Sort   string `json:"sort,omitempty" jsonschema:"sort key: added (default), name or scraped"`
+	Asc    bool   `json:"asc,omitempty" jsonschema:"sort ascending (default is descending)"`
+	pageInput
+}
+
+type listCreatorsInput struct {
+	Name string `json:"name,omitempty" jsonschema:"only creators whose name or an alias contains this text (case-insensitive)"`
+	pageInput
+}
+
+type unmatchedInput struct {
+	Performer string `json:"performer,omitempty" jsonschema:"only entries with this performer: the exact name on the server"`
+	Studio    string `json:"studio,omitempty" jsonschema:"only entries of this studio: the exact name on the server"`
+	Filter    string `json:"filter,omitempty" jsonschema:"only entries whose file path contains this text"`
+	pageInput
+}
+
+func (in unmatchedInput) opts() (unmatchedOpts, error) {
+	limit, err := checkPage(in.Limit, in.Offset)
+	return unmatchedOpts{performer: in.Performer, studio: in.Studio, filter: in.Filter, top: limit, offset: in.Offset}, err
+}
+
 type findScenesInput struct {
 	sceneSourceInput
 	Title   string   `json:"title,omitempty" jsonschema:"only scenes whose title contains this text (case-insensitive)"`
@@ -158,14 +183,18 @@ type stashPreviewInput struct {
 	sceneSourceInput
 	Fields []string `json:"fields,omitempty" jsonschema:"limit the preview to these fields, for example title, date, performers, tags"`
 	Filter string   `json:"filter,omitempty" jsonschema:"only consider Stash files whose path contains this text"`
-	Top    int      `json:"top,omitempty" jsonschema:"limit the number of Stash scenes examined"`
+	Top    int      `json:"top,omitempty" jsonschema:"limit the number of Stash scenes examined; limit is what cuts the list"`
+	Status []string `json:"status,omitempty" jsonschema:"list only entries with these statuses: wouldUpdate or ambiguous; stats still count everything"`
+	pageInput
 }
 
 type covePreviewInput struct {
 	sceneSourceInput
 	Fields []string `json:"fields,omitempty" jsonschema:"limit the preview to these fields, for example title, date, performers, tags"`
 	Filter string   `json:"filter,omitempty" jsonschema:"only consider Cove files whose path contains this text"`
-	Top    int      `json:"top,omitempty" jsonschema:"limit the number of Cove videos examined"`
+	Top    int      `json:"top,omitempty" jsonschema:"limit the number of Cove videos examined; limit is what cuts the list"`
+	Status []string `json:"status,omitempty" jsonschema:"list only entries with these statuses: wouldUpdate or ambiguous; stats still count everything"`
+	pageInput
 }
 
 // registerReadTools adds the tools that never write: the store, Stash, Cove and the
@@ -205,9 +234,9 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 	}))
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_studios",
-		Description: "List the studios already scraped into the SQLite database, with their last scrape time. Use it to see what data is available locally.",
+		Description: "Search and page through the studios already scraped into the SQLite database, with their last scrape time. Use it to see what data is available locally.",
 		Annotations: readOnlyAnnotations("List scraped studios", false),
-	}, guard("list_studios", func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, listStudiosResult, error) {
+	}, guard("list_studios", func(ctx context.Context, _ *mcp.CallToolRequest, in listStudiosInput) (*mcp.CallToolResult, listStudiosResult, error) {
 		path := mcpDBPath(c)
 		if path == "" {
 			return nil, listStudiosResult{}, mcpToolError(withCode(codeInvalidArgs, errors.New("list_studios needs a database: set db: in the fss config")))
@@ -216,9 +245,22 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 			return nil, listStudiosResult{}, mcpToolError(err)
 		}
 		db := "default"
-		res, err := listStudiosCore(ctx, c, listStudiosOpts{db: &db})
+		res, err := listStudiosCore(ctx, c, listStudiosOpts{
+			db: &db, paged: true, filter: in.Filter, sort: in.Sort, asc: in.Asc, limit: in.Limit, offset: in.Offset,
+		})
 		if err != nil {
 			return nil, listStudiosResult{}, mcpToolError(err)
+		}
+		return nil, res, nil
+	}))
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_creators",
+		Description: "List the creators defined in creators.d, with the stores each one sells in and when each store was last scraped. Use it to find the names that from_creator and compare_creator take.",
+		Annotations: readOnlyAnnotations("List creators", false),
+	}, guard("list_creators", func(ctx context.Context, _ *mcp.CallToolRequest, in listCreatorsInput) (*mcp.CallToolResult, creatorsListResult, error) {
+		res, err := creatorsCore(ctx, c, creatorsListOpts{paged: true, name: in.Name, limit: in.Limit, offset: in.Offset})
+		if err != nil {
+			return nil, creatorsListResult{}, mcpToolError(err)
 		}
 		return nil, res, nil
 	}))
@@ -287,13 +329,47 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 		return nil, versionCore(ctx), nil
 	}))
 	mcp.AddTool(s, &mcp.Tool{
+		Name:        "stash_unmatched",
+		Description: "List the scenes in the configured Stash server that have no StashDB metadata. It only reads from Stash; use it to see what still needs metadata.",
+		Annotations: readOnlyAnnotations("List unmatched Stash scenes", true),
+	}, guard("stash_unmatched", func(ctx context.Context, _ *mcp.CallToolRequest, in unmatchedInput) (*mcp.CallToolResult, stashUnmatchedResult, error) {
+		o, err := in.opts()
+		if err != nil {
+			return nil, stashUnmatchedResult{}, mcpToolError(err)
+		}
+		res, err := stashUnmatchedCore(ctx, c, stashUnmatchedOpts{unmatchedOpts: o})
+		if err != nil {
+			return nil, stashUnmatchedResult{}, mcpToolError(err)
+		}
+		return nil, res, nil
+	}))
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "cove_unmatched",
+		Description: "List the videos in the configured Cove server that are not linked to a metadata server such as StashDB. It only reads from Cove; use it to see what still needs metadata.",
+		Annotations: readOnlyAnnotations("List unmatched Cove videos", true),
+	}, guard("cove_unmatched", func(ctx context.Context, _ *mcp.CallToolRequest, in unmatchedInput) (*mcp.CallToolResult, coveUnmatchedResult, error) {
+		o, err := in.opts()
+		if err != nil {
+			return nil, coveUnmatchedResult{}, mcpToolError(err)
+		}
+		res, err := coveUnmatchedCore(ctx, c, coveUnmatchedOpts{unmatchedOpts: o})
+		if err != nil {
+			return nil, coveUnmatchedResult{}, mcpToolError(err)
+		}
+		return nil, res, nil
+	}))
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "stash_import_preview",
 		Description: "Dry-run matching scraped scenes to files in a Stash server and show what an import would change. It only reads from Stash and writes nothing; use it before telling the user to run the import themselves.",
 		Annotations: readOnlyAnnotations("Preview Stash import", true),
-	}, guard("stash_import_preview", func(ctx context.Context, _ *mcp.CallToolRequest, in stashPreviewInput) (*mcp.CallToolResult, importResultJSON, error) {
+	}, guard("stash_import_preview", func(ctx context.Context, _ *mcp.CallToolRequest, in stashPreviewInput) (*mcp.CallToolResult, stashPreviewResult, error) {
+		limit, err := checkPreview(in.pageInput, in.Status, importPreviewStatuses)
+		if err != nil {
+			return nil, stashPreviewResult{}, mcpToolError(err)
+		}
 		src, err := in.opts(c, sceneDB)
 		if err != nil {
-			return nil, importResultJSON{}, mcpToolError(err)
+			return nil, stashPreviewResult{}, mcpToolError(err)
 		}
 		res, err := stashImportCore(ctx, c, stashImportOpts{
 			src:    src,
@@ -305,18 +381,22 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 			quiet:  true,
 		})
 		if err != nil {
-			return nil, importResultJSON{}, mcpToolError(err)
+			return nil, stashPreviewResult{}, mcpToolError(err)
 		}
-		return nil, *res, nil
+		return nil, newStashPreview(res, in.Status, in.Offset, limit), nil
 	}))
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "cove_import_preview",
 		Description: "Dry-run matching scraped scenes to files in a Cove server and show what an import would change. It only reads from Cove and writes nothing; use it before telling the user to run the import themselves.",
 		Annotations: readOnlyAnnotations("Preview Cove import", true),
-	}, guard("cove_import_preview", func(ctx context.Context, _ *mcp.CallToolRequest, in covePreviewInput) (*mcp.CallToolResult, coveImportResultJSON, error) {
+	}, guard("cove_import_preview", func(ctx context.Context, _ *mcp.CallToolRequest, in covePreviewInput) (*mcp.CallToolResult, covePreviewResult, error) {
+		limit, err := checkPreview(in.pageInput, in.Status, importPreviewStatuses)
+		if err != nil {
+			return nil, covePreviewResult{}, mcpToolError(err)
+		}
 		src, err := in.opts(c, sceneDB)
 		if err != nil {
-			return nil, coveImportResultJSON{}, mcpToolError(err)
+			return nil, covePreviewResult{}, mcpToolError(err)
 		}
 		res, err := coveImportCore(ctx, c, coveImportOpts{imp: stashImportOpts{
 			src:    src,
@@ -327,28 +407,18 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 			quiet:  true,
 		}})
 		if err != nil {
-			return nil, coveImportResultJSON{}, mcpToolError(err)
+			return nil, covePreviewResult{}, mcpToolError(err)
 		}
-		return nil, *res, nil
+		return nil, newCovePreview(res, in.Status, in.Offset, limit), nil
 	}))
 }
 
-const (
-	identifyPreviewDefaultTop = 50
-	identifyPreviewMaxTop     = 500
-)
-
 type identifyPreviewInput struct {
 	sceneSourceInput
-	Library string `json:"library,omitempty" jsonschema:"name of a configured video library; may be left out when exactly one is configured"`
-	Top     int    `json:"top,omitempty" jsonschema:"how many files to list, 1 to 500 (default 50); stats always count every video found"`
-}
-
-// identifyPreviewResult is the identify result plus what the cap hid.
-type identifyPreviewResult struct {
-	identifyResultJSON
-	Library string `json:"library"`
-	Omitted int    `json:"omitted,omitempty"`
+	Library string   `json:"library,omitempty" jsonschema:"name of a configured video library; may be left out when exactly one is configured"`
+	Top     int      `json:"top,omitempty" jsonschema:"older name of limit: how many files to list, 1 to 500 (default 50); stats always count every video found"`
+	Status  []string `json:"status,omitempty" jsonschema:"list only files with these statuses: matched, unmatched, ambiguous or skipped; stats still count everything"`
+	pageInput
 }
 
 func identifyLibraryNames(c *config.Config) string {
@@ -386,6 +456,10 @@ func registerIdentifyTool(s *mcp.Server, c *config.Config, sceneDB string) {
 		Description: "Dry-run matching the video files in one of the operator's configured libraries against scraped scenes, and show which scene each file would be matched to. Use it to see what fss identify would do; it writes nothing, no .nfo files included. The result lists file names under the library.",
 		Annotations: readOnlyAnnotations("Preview video identification", false),
 	}, guard(identifyPreviewTool, func(ctx context.Context, _ *mcp.CallToolRequest, in identifyPreviewInput) (*mcp.CallToolResult, identifyPreviewResult, error) {
+		limit, topOnly, err := identifyPage(in)
+		if err != nil {
+			return nil, identifyPreviewResult{}, mcpToolError(err)
+		}
 		name, dir, err := identifyLibrary(c, in.Library)
 		if err != nil {
 			return nil, identifyPreviewResult{}, mcpToolError(err)
@@ -398,15 +472,6 @@ func registerIdentifyTool(s *mcp.Server, c *config.Config, sceneDB string) {
 		if err != nil {
 			return nil, identifyPreviewResult{}, mcpToolError(err)
 		}
-		top := in.Top
-		if top <= 0 {
-			top = identifyPreviewDefaultTop
-		}
-		top = min(top, identifyPreviewMaxTop)
-		out := identifyPreviewResult{identifyResultJSON: *res, Library: name}
-		if n := len(out.Files); n > top {
-			out.Files, out.Omitted = out.Files[:top], n-top
-		}
-		return nil, out, nil
+		return nil, newIdentifyPreview(res, name, in.Status, in.Offset, limit, topOnly), nil
 	}))
 }

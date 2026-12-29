@@ -42,7 +42,7 @@ Most commands print one object:
 | `parse` | The site answered but fss could not read it, usually a redesign | Do not retry; tell the user the scraper needs fixing |
 | `refused` | fss declined to overwrite stored data. `reason` is `zero_scenes` or `coverage_collapse` | Stop and ask the user (see below) |
 | `interrupted` | The run was stopped. Partial results were saved | Tell the user; see "No resume" |
-| `stash_unreachable` | Stash did not answer | Check the URL and API key with the user |
+| `stash_unreachable`, `cove_unreachable` | Stash or Cove did not answer | Check the URL and API key with the user |
 | `error` | Anything else | Show `error.message` |
 
 ## Common tasks
@@ -73,12 +73,18 @@ over reading files: it works on the JSON files and on SQLite alike and filters
 by `--from-studio`, `--from-performer`, `--title`, `--tag`, `--since`/`--until`
 and `--removed-since`, newest first, 50 per page (`--offset` for more). Add
 `--brief` to leave out descriptions and price history. `fss list-studios --db
---format json` lists the studios a database tracks.
+--format json` lists the studios a database tracks. The MCP tools return one page of a
+list; while `hasMore` is true, call again with `offset` raised by `count`.
 
 **Several storefronts of one creator.** `fss compare --format json` (with
 `--from-creator "<name>"` to narrow it) reports overlap, the cheapest store
 per shared title and the widest price gaps. Creator groupings live in
-`creators.d`; `fss creators suggest` proposes them.
+`creators.d`; `fss creators --format json` lists them (`--name <text>` narrows it) and
+`fss creators suggest` proposes them.
+
+**Find what still lacks metadata.** `fss stash unmatched --format json` lists the Stash
+scenes with no StashDB metadata, 10 at a time (`--top`, `--offset`); `fss cove unmatched`
+does the same for a Cove server. Both only read.
 
 **Push metadata into Stash.** Always run the dry run first:
 `fss stash import --format json`. It changes nothing and lists, per scene,

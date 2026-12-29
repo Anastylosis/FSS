@@ -3,6 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,25 @@ func TestGoldenCreators(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkGolden(t, "creators.json.golden", normalizeOut(out, cdir))
+
+	for i, name := range []string{"Ishmael", "Hester Prynne"} {
+		body := "name: " + name + "\nstores:\n  - url: https://c.example.com/" + strconv.Itoa(i) + "\n"
+		if err := os.WriteFile(filepath.Join(cdir, strconv.Itoa(i)+".yaml"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, args := range map[string][]string{
+		"creators_paged.text.golden":    {"--limit", "1", "--offset", "1"},
+		"creators_paged.json.golden":    {"--limit", "1", "--offset", "1", "--format", "json"},
+		"creators_name.json.golden":     {"--name", "jane e", "--format", "json"},
+		"creators_no_match.text.golden": {"--name", "nobody"},
+	} {
+		out, err := runGolden(t, append([]string{"creators", "--creators-dir", cdir}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkGolden(t, name, normalizeOut(out, cdir))
+	}
 
 	empty := t.TempDir()
 	out, err = runGolden(t, "creators", "--creators-dir", empty, "--format", "json")

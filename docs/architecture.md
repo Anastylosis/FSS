@@ -23,7 +23,7 @@ main.go                      ← blank-imports each scraper to trigger init()
   │     ├── idx.Match()
   │     └── stash.Client.UpdateScene()
   │
-  ├── cmd/stash_unmatched.go  ← queries Stash for unmatched scenes
+  ├── cmd/stash_unmatched.go  ← queries Stash for unmatched scenes (shared with Cove: cmd/unmatched.go)
   ├── cmd/stash_revert.go     ← undoes a previous stash import
   ├── cmd/identify.go         ← matches video files → NFO sidecars
   │     └── cmd/identify_torrents.go ← the same, from .torrent files
@@ -466,6 +466,8 @@ protocol channel. Flags whose absence differs from their zero value (`db`, `dela
 never prompts and writes prose only to `stderr`. Two scrapes may run at once safely
 (each opens its own store, and the studio lock serialises the same studio), but
 pacing is per scrape, so a server must run one scrape at a time.
+The MCP tools that return a large list cut it to a page themselves, in
+`cmd/mcp_preview.go`, so the commands still print the whole result.
 `cmd/golden_test.go` pins every command's text and JSON output, so a refactor that
 changes a golden is a behaviour change. Any test that drives `rootCmd` loads config
 like a real run, so `cmd/main_test.go` points XDG at a temp directory; without that a

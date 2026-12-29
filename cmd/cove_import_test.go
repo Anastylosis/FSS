@@ -592,7 +592,7 @@ func TestCoveUnmatchedLists(t *testing.T) {
 	f, _, _ := coveFixture(t, nil)
 	f.addVideo(8, "Linked.mp4", func(v *fakeVideo) { v.RemoteIDs = []cove.RemoteID{{Endpoint: "e", RemoteID: "r"}} })
 	out := captureStdout(t, func() {
-		if err := coveUnmatchedCoreOn(context.Background(), f.target(), coveUnmatchedOpts{top: 10}); err != nil {
+		if err := listUnmatchedCove(t, f, "--top", "10"); err != nil {
 			t.Error(err)
 		}
 	})
@@ -700,7 +700,7 @@ func TestCoveProseSaysVideos(t *testing.T) {
 		strings.Contains(out, "Cove scenes") {
 		t.Errorf("err=%v\n%s", err, out)
 	}
-	list := captureStdout(t, func() { _ = coveUnmatchedCoreOn(context.Background(), f.target(), coveUnmatchedOpts{}) })
+	list := captureStdout(t, func() { _ = listUnmatchedCove(t, f, "--top", "0") })
 	if !strings.Contains(list, "Querying unmatched videos...") || !strings.Contains(list, "1 unmatched video(s)") {
 		t.Errorf("unmatched:\n%s", list)
 	}

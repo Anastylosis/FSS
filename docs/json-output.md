@@ -11,7 +11,7 @@ to `scrape --output json`, which picks the format of the files a scrape writes.
 
 | Command | Shape |
 |---|---|
-| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `identify`, `creators`, `config path`, `config init`, `config get`, `config set`, `forget`, `discover` | one envelope |
+| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `stash unmatched`, `cove import`, `cove unmatched`, `identify`, `creators`, `config path`, `config init`, `config get`, `config set`, `forget`, `discover` | one envelope |
 | `scrape` | JSON Lines: one envelope per finished target, then a summary; `--progress` adds live lines |
 
 For the files a scrape writes, see [schema/studio-file.schema.json](schema/studio-file.schema.json)
@@ -144,7 +144,7 @@ With any of `--filter`, `--sort`, `--asc`, `--limit` or `--offset` the result ga
 {"count":2,"total":3,"offset":1,"limit":2,"hasMore":false,"studios":[…]}
 ```
 
-`total` is the number of studios matching `--filter` before paging, `count` the size of this page. The MCP `list_studios` tool does not take these options.
+`total` is the number of studios matching `--filter` before paging, `count` the size of this page. The MCP `list_studios` tool takes the same options and always returns the paging fields.
 
 ## discover
 
@@ -194,6 +194,15 @@ always present and false for a store skipped by creator-driven scrapes.
 `delay` (milliseconds), `language` and `note` appear only when the creator file
 sets them. `lastScrapedAt` appears only when a database is configured and has
 scraped that store. An unreadable or invalid directory is a `config` error.
+
+With any of `--name`, `--limit` or `--offset` the result gains the paging fields
+`fss scenes` uses, and only then:
+
+```json
+{"dir":"/home/you/.config/fss/creators.d","count":1,"total":3,"offset":2,"limit":1,"hasMore":false,"creators":[…]}
+```
+
+`total` is the number of creators matching `--name` before paging.
 
 ## config path
 
@@ -546,6 +555,30 @@ With `--torrents` and stored scenes (`--json`, `--dir` or `--db`,
 - An unreachable Cove is `error.code: "cove_unreachable"`. A missing or
   rejected API token is `config`. A token without permission to read file paths
   is a plain `error`.
+
+## stash unmatched
+
+`fss stash unmatched --format json` lists the Stash scenes with no StashDB metadata,
+ordered by path:
+
+```json
+{"total":3,"offset":1,"limit":1,"count":1,"hasMore":true,"scenes":[{"stashSceneId":"2","filename":"clip.mp4","title":"","performers":["Jane Eyre"]}]}
+```
+
+- `total` is the number of unmatched scenes that fit `--performer`, `--studio` and
+  `--filter`, and `count` the size of this page. `limit` is `--top`, and 0 means all.
+- `filename`, `title` and `performers` are always present, and empty when Stash has
+  none. No scene is `total: 0` with `scenes: []`, not an error.
+
+Failures: an unreachable Stash is `stash_unreachable`. A negative `--offset`, or a
+`--performer` or `--studio` that Stash does not have, is `invalid_args`.
+
+## cove unmatched
+
+`fss cove unmatched --format json` is the same as [`stash unmatched`](#stash-unmatched)
+for the Cove videos without a link to a metadata server, oldest first. Each entry of
+`scenes` carries `coveVideoId` where Stash has `stashSceneId`. An unreachable Cove is
+`cove_unreachable`, and a missing or rejected API token is `config`.
 
 ## identify
 

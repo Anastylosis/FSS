@@ -40,6 +40,8 @@ Lists Stash scenes that have no StashDB metadata (`stash_id_count == 0`).
 | `--studio` | string | _(none)_ | Filter by studio name |
 | `--filter` | string | _(none)_ | Filter by substring in file path |
 | `--top` | int | `10` | Limit number of results; 0 = all |
+| `--offset` | int | `0` | Skip this many results, for paging together with `--top` |
+| `--format` | string | `text` | `json` for one JSON document on stdout. See [json-output.md](json-output.md#stash-unmatched) |
 
 ### `fss stash import`
 
@@ -83,9 +85,11 @@ fss stash unmatched
 fss stash unmatched --performer "Jane Eyre"
 fss stash unmatched --studio "Some Studio"
 fss stash unmatched --filter "glamourSpanking"
+fss stash unmatched --top 50 --offset 100               # the third page of 50
+fss stash unmatched --top 0 --format json               # all of them, for a script
 ```
 
-Lists scenes in Stash with `stash_id_count == 0` (no StashDB metadata). Output is a table with ID, filename, title, and performers.
+Lists scenes in Stash with `stash_id_count == 0` (no StashDB metadata), ordered by path. Output is a table with ID, filename, title, and performers. With `--offset`, only the pages of Stash's list that are needed are read. The MCP server offers the same list as `stash_unmatched`; see [mcp.md](mcp.md).
 
 ## Importing metadata
 
