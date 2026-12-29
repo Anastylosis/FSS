@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/signal"
 	"sort"
@@ -28,7 +27,8 @@ Reverts: title, date, urls (the added ones), tags (the added ones), performers
 (the added ones), studio and organized. Tags and performers are removed by the
 Stash ID recorded at import time (older changelogs fall back to the name, which
 is matched case-insensitively and through tag aliases). A list that ends up
-empty is emptied, not left unchanged.
+empty is emptied, not left unchanged. A field that was changed since the import
+is left as it is; --force reverts it anyway.
 
 fss 1.37 and older recorded only imports with --include-stashbox. Other imports
 they made cannot be undone.
@@ -49,7 +49,7 @@ func init() {
 	stashRevertCmd.Flags().String("dir", "", "directory containing fss-stashbox-changelog.json (default: config out_dir)")
 	stashRevertCmd.Flags().Bool("apply", false, "actually write changes (default is dry-run)")
 	stashRevertCmd.Flags().Bool("all", false, "revert every changelog entry for the scene (default: only the most recent)")
-	stashRevertCmd.Flags().Bool("force", false, "revert even when the scene's files no longer match the filename recorded in the changelog")
+	stashRevertCmd.Flags().Bool("force", false, "revert even when the scene's files no longer match the filename recorded in the changelog, and fields changed since the import")
 	stashRevertCmd.Flags().StringSlice("fields", nil, "only revert these fields (title,details,date,urls,tags,performers,studio,organized); default: all revertible")
 }
 
@@ -266,8 +266,8 @@ func (r *revertRun) scene(ctx context.Context, sceneID string, ordered []changel
 		}
 	}
 	if r.saver != nil {
-		first := len(res.Entries)
-		defer func() { r.saver.add(sceneID, ordered, current, res.Entries[first:]) }()
+		first, now := len(res.Entries), current
+		defer func() { r.saver.add(sceneID, ordered, now, res.Entries[first:]) }()
 	}
 
 	// revertOrder applies the entries newest-first. Each entry is computed
@@ -291,8 +291,8 @@ func (r *revertRun) scene(ctx context.Context, sceneID string, ordered []changel
 			continue
 		}
 		res.Matched++
-		input, plan, skipped := computeRevert(entry, current, r.allowed)
-		if len(plan) == 0 && len(skipped) == 0 {
+		input, plan, skipped := computeRevert(entry, current, r.allowed, r.force)
+		if len(plan) == 0 && len(skipped) == 0 && len(input.kept) == 0 {
 			_, _ = fmt.Fprintln(w, "  nothing to revert")
 			rec.Status = "nothingToRevert"
 			r.created.add(entry)
@@ -305,13 +305,23 @@ func (r *revertRun) scene(ctx context.Context, sceneID string, ordered []changel
 			_, _ = fmt.Fprintf(w, "  (skipped) %s\n", s)
 		}
 		rec.Status, rec.Changes, rec.NotReverted = "planned", plan, skipped
+		if entry.Interrupted {
+			rec.Notes = append(rec.Notes, "this import was interrupted: the changelog holds what it was about to do")
+			_, _ = fmt.Fprintf(w, "  note: %s\n", rec.Notes[0])
+		}
 
 		if !r.apply {
+			rec.NotReverted = append(rec.NotReverted, input.kept...)
+			for _, s := range input.kept {
+				_, _ = fmt.Fprintf(w, "  not reverted: %s\n", s)
+			}
 			r.created.addPlanned(entry, input, current)
+			current = afterRevert(current, input)
 			continue
 		}
 
 		notReverted, gone, err := verifyRevert(ctx, target, &input)
+		notReverted = append(input.kept, notReverted...)
 		for _, s := range gone {
 			_, _ = fmt.Fprintf(w, "  note: %s\n", s)
 		}
@@ -342,7 +352,7 @@ func (r *revertRun) scene(ctx context.Context, sceneID string, ordered []changel
 			rec.Status = "partial"
 			res.Failed++
 		} else if r.allowed == nil {
-			if err := markReverted(r.path, entry); err != nil {
+			if err := markReverted(ctx, r.path, entry); err != nil {
 				note := fmt.Sprintf("was reverted but the changelog entry could not be marked: %v (a second revert would apply it again)", err)
 				fmt.Fprintf(os.Stderr, "warning: %s %s %s\n", one, sceneID, note)
 				rec.Notes = append(rec.Notes, note)
@@ -408,21 +418,14 @@ func quoteList(ss []string) string {
 
 // markReverted stamps the entry in the changelog file. It edits the raw JSON,
 // so fields this build does not know about survive.
-func markReverted(path string, e changelogEntry) error {
-	changelogMu.Lock()
-	defer changelogMu.Unlock()
-	unlock, err := lockChangelog(path + ".lock")
+func markReverted(ctx context.Context, path string, e changelogEntry) error {
+	unlock, err := lockChangelog(ctx, path)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-
-	data, err := os.ReadFile(path)
+	raws, err := foldJournal(path, func(raw json.RawMessage) bool { return rawIsEntry(raw, e) })
 	if err != nil {
-		return err
-	}
-	var raws []json.RawMessage
-	if err := json.Unmarshal(data, &raws); err != nil {
 		return err
 	}
 	// The file is append-only, so the position loadChangelog saw still holds
@@ -448,11 +451,7 @@ func markReverted(path string, e changelogEntry) error {
 	if raws[idx], err = json.Marshal(fields); err != nil {
 		return err
 	}
-	out, err := json.MarshalIndent(raws, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(path, out, 0o600)
+	return writeChangelogRaw(path, raws)
 }
 
 // sceneKey is the entry's scene id, under whichever key its file uses.
@@ -491,33 +490,6 @@ func parseRevertFields(fields []string) (map[string]bool, error) {
 		out[f] = true
 	}
 	return out, nil
-}
-
-// loadChangelog returns the changelog entries from the file at path, or an
-// error if the file is missing/unreadable. An empty slice is returned for an
-// empty file.
-func loadChangelog(path string) ([]changelogEntry, error) {
-	changelogMu.Lock() // Windows cannot replace a file that is being read
-	data, err := os.ReadFile(path)
-	changelogMu.Unlock()
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("no changelog at %s — `fss stash import --apply` writes it", path)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("reading changelog %s: %w", path, err)
-	}
-	if len(data) == 0 {
-		return nil, nil
-	}
-	var entries []changelogEntry
-	if err := json.Unmarshal(data, &entries); err != nil {
-		return nil, fmt.Errorf("parsing changelog %s: %w", path, err)
-	}
-	for i := range entries {
-		entries[i].index = i
-		entries[i].StashSceneID = entries[i].sceneKey()
-	}
-	return entries, nil
 }
 
 // revertOrder returns the changelog entries to apply for a scene, in the order
@@ -573,47 +545,55 @@ type revertInput struct {
 	studioName      string
 	studioFromName  string // the recorded name of the studio scene.StudioID restores
 	clearFields     []string
+	// kept says which fields stay as they are, since someone changed them after
+	// the import.
+	kept []string
 }
 
 // computeRevert builds the scene update for a single changelog entry.
 // Returns the input, a human-readable plan (one line per field), and a list
-// of skipped fields (with reason) that the caller should print as warnings.
-func computeRevert(entry changelogEntry, current targetScene, allowed map[string]bool) (revertInput, []string, []string) {
+// of skipped fields (with reason) that the caller should print as warnings. A
+// field that is as it was before the import is left out, and one that is
+// neither that nor what the import wrote is kept, unless force is set.
+func computeRevert(entry changelogEntry, current targetScene, allowed map[string]bool, force bool) (revertInput, []string, []string) {
 	in := revertInput{scene: sceneUpdate{ID: current.ID}}
 	var plan, skipped []string
 
 	allow := func(field string) bool {
 		return allowed == nil || allowed[field]
 	}
+	mine := func(field, shown string, isOld, isNew bool) bool {
+		if !isOld && !isNew && !force {
+			in.kept = append(in.kept, fmt.Sprintf("%s: changed since the import, left as it is: %q", field, shown))
+		}
+		return !isOld && (isNew || force)
+	}
 
 	for field, diff := range entry.Changes {
+		from, to := stringValue(diff.From), stringValue(diff.To)
 		switch field {
 		case "title":
-			if !allow(field) {
+			if !allow(field) || !mine(field, current.Title, sameText(current.Title, from), sameText(current.Title, to)) {
 				continue
 			}
-			from := stringValue(diff.From)
 			if strings.TrimSpace(from) == "" {
 				in.clearFields = append(in.clearFields, "title")
 				plan = append(plan, fmt.Sprintf("title: %q → (empty)", current.Title))
 				continue
 			}
-			s := from
-			in.scene.Title = &s
+			in.scene.Title = &from
 			plan = append(plan, fmt.Sprintf("title: %q → %q", current.Title, from))
 
 		case "date":
-			if !allow(field) {
+			if !allow(field) || !mine(field, current.Date, sameText(current.Date, from), sameText(current.Date, to)) {
 				continue
 			}
-			from := stringValue(diff.From)
 			if strings.TrimSpace(from) == "" {
 				in.clearFields = append(in.clearFields, "date")
 				plan = append(plan, fmt.Sprintf("date: %q → (empty)", current.Date))
 				continue
 			}
-			d := from
-			in.scene.Date = &d
+			in.scene.Date = &from
 			plan = append(plan, fmt.Sprintf("date: %q → %q", current.Date, from))
 
 		case "urls":
@@ -647,10 +627,20 @@ func computeRevert(entry changelogEntry, current targetScene, allowed map[string
 			plan = append(plan, fmt.Sprintf("performers: -%v", diff.Added))
 
 		case "studio":
-			if !allow(field) {
+			var id, name string
+			if current.Studio != nil {
+				id, name = current.Studio.ID, current.Studio.Name
+			}
+			isOld, isNew := id == diff.FromID && (id != "" || sameName(name, from)), id != "" && id == diff.ToID
+			if diff.FromID == "" {
+				isOld = sameName(name, from)
+			}
+			if diff.ToID == "" {
+				isNew = sameName(name, to)
+			}
+			if !allow(field) || !mine(field, name, isOld, isNew) {
 				continue
 			}
-			from := stringValue(diff.From)
 			switch {
 			case diff.FromID != "":
 				id := diff.FromID
@@ -661,10 +651,10 @@ func computeRevert(entry changelogEntry, current targetScene, allowed map[string
 			default:
 				in.clearFields = append(in.clearFields, "studio_id")
 			}
-			plan = append(plan, fmt.Sprintf("studio: %q → %q", stringValue(diff.To), from))
+			plan = append(plan, fmt.Sprintf("studio: %q → %q", name, from))
 
 		case "organized":
-			if !allow(field) {
+			if !allow(field) || !current.Organized {
 				continue
 			}
 			o := false
@@ -676,10 +666,14 @@ func computeRevert(entry changelogEntry, current targetScene, allowed map[string
 				skipped = append(skipped, "details: only a 60-char preview was recorded; can't restore original")
 				continue
 			}
-			if !allow(field) {
+			from = *diff.FromFull
+			isNew := sameText(truncate(current.Details, 60), to)
+			if diff.ToFull != nil {
+				isNew = sameText(current.Details, *diff.ToFull)
+			}
+			if !allow(field) || !mine(field, truncate(current.Details, 60), sameText(current.Details, from), isNew) {
 				continue
 			}
-			from := *diff.FromFull
 			if strings.TrimSpace(from) == "" {
 				in.clearFields = append(in.clearFields, "details")
 				plan = append(plan, fmt.Sprintf("details: %q → (empty)", truncate(current.Details, 60)))
@@ -696,7 +690,52 @@ func computeRevert(entry changelogEntry, current targetScene, allowed map[string
 	// Sort plan/skipped lines for stable output regardless of map iteration order.
 	sort.Strings(plan)
 	sort.Strings(skipped)
+	sort.Strings(in.kept)
 	return in, plan, skipped
+}
+
+// sameText compares what a server may have trimmed.
+func sameText(a, b string) bool {
+	clean := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	return clean(a) == clean(b)
+}
+
+func sameName(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+}
+
+// afterRevert is what the scene is like once in is applied, as far as an older
+// entry of it depends on that.
+func afterRevert(s targetScene, in revertInput) targetScene {
+	set := func(dst *string, src *string) {
+		if src != nil {
+			*dst = *src
+		}
+	}
+	set(&s.Title, in.scene.Title)
+	set(&s.Details, in.scene.Details)
+	set(&s.Date, in.scene.Date)
+	if in.scene.Organized != nil {
+		s.Organized = *in.scene.Organized
+	}
+	if in.scene.StudioID != nil {
+		s.Studio = &targetEntity{ID: *in.scene.StudioID, Name: in.studioFromName}
+	} else if in.studioName != "" {
+		s.Studio = &targetEntity{Name: in.studioName}
+	}
+	for _, f := range in.clearFields {
+		switch f {
+		case "title":
+			s.Title = ""
+		case "details":
+			s.Details = ""
+		case "date":
+			s.Date = ""
+		case "studio_id":
+			s.Studio = nil
+		}
+	}
+	return s
 }
 
 // stringValue extracts a string from an `any` field that came back via JSON.

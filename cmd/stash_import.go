@@ -2,18 +2,16 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -104,6 +102,9 @@ type changelogEntry struct {
 	RevertedAt *time.Time `json:"reverted_at,omitempty"`
 	// Created is what the import created since the previous entry (Cove only).
 	Created []changelogCreated `json:"created,omitempty"`
+	// Interrupted marks an import of which it is not known what it did: Changes
+	// is what it was about to do.
+	Interrupted bool `json:"interrupted,omitempty"`
 
 	index int // position in the file as loaded
 }
@@ -131,6 +132,10 @@ type changelogFieldDiff struct {
 	// FromFull is the whole previous value where From is a preview (details);
 	// nil when it was not recorded.
 	FromFull *string `json:"from_full,omitempty"`
+	// ToFull is the whole new value where To is a preview, and ToID the studio
+	// that was set. They tell whether someone changed the field since.
+	ToFull *string `json:"to_full,omitempty"`
+	ToID   string  `json:"to_id,omitempty"`
 }
 
 type importOpts struct {
@@ -377,6 +382,7 @@ type sceneResult struct {
 	addedTagNames  []string
 	addedPerfIDs   []string
 	addedPerfNames []string
+	studioID       string // the one set, or ""
 }
 
 func applyScene(ctx context.Context, l *entityLookup, ss targetScene, merged match.MergedScene,
@@ -514,6 +520,9 @@ func applyScene(ctx context.Context, l *entityLookup, ss targetScene, merged mat
 		urls: addURLs, tagIDs: addTagIDs, perfIDs: addPerfIDs, tagName: tagName, perfName: perfName,
 	}, mark)
 	res.failures = append(sceneFailures, res.failures...)
+	if input.StudioID != nil {
+		res.studioID = *input.StudioID
+	}
 	return res, nil
 }
 
@@ -961,7 +970,7 @@ func runImportCore(ctx context.Context, c *config.Config, d pushDest, in stashIm
 
 func newImportRun(ctx context.Context, d pushDest, in stashImportOpts, o importOpts, total int, w io.Writer) *importRun {
 	return &importRun{
-		o: o, lookup: newTargetLookup(ctx, d.target), clw: &changelogWriter{dir: d.clDir, name: d.clName, label: d.clLabel},
+		o: o, lookup: newTargetLookup(ctx, d.target), clw: &changelogWriter{dir: d.clDir, name: d.clName},
 		stats: importStats{total: total}, w: w, quiet: in.quiet, onScene: in.onScene,
 	}
 }
@@ -977,9 +986,9 @@ func (r *importRun) execute(ctx context.Context, d pushDest, each func(i int)) (
 		_, _ = fmt.Fprintln(w)
 	}
 
-	defer func() { _ = clw.flush() }()
+	defer func() { _ = clw.flush(ctx) }()
 	for i := range r.stats.total {
-		if ctx.Err() != nil || r.markerErr != nil {
+		if ctx.Err() != nil || r.markerErr != nil || r.clErr != nil {
 			break
 		}
 		records, failures := len(r.records), len(r.failures)
@@ -991,11 +1000,14 @@ func (r *importRun) execute(ctx context.Context, d pushDest, each func(i int)) (
 		}
 	}
 	r.dropUnusedMarker()
-	r.journalLeftovers()
+	r.journalLeftovers(ctx)
 	stats, failures, tor := r.stats, r.failures, r.tor
 
-	if err := clw.flush(); err != nil {
-		return r.result(), fmt.Errorf("%s not written: %w (changes already applied to %s are NOT recorded, so revert cannot undo them)", d.clLabel, err, target.Label())
+	if err := clw.flush(ctx); err != nil && r.clErr == nil {
+		r.clErr = err
+	}
+	if r.clErr != nil {
+		return r.result(), r.changelogError(d, stats)
 	}
 
 	if r.markerErr != nil {
@@ -1078,6 +1090,7 @@ type importRun struct {
 	tor         *torrentImport    // nil without torrents
 	lookup      *entityLookup
 	clw         *changelogWriter
+	clErr       error // the changelog could not be written: the run stops
 	markerErr   error // the import marker could not be created: the run stops
 	markerMade  bool  // by this run
 	unsure      bool  // an update may have landed after all
@@ -1091,6 +1104,19 @@ type importRun struct {
 	saver    *importPlanSaver // nil without --save-plan
 	fromPlan *planApplier     // nil without --apply-plan
 	planInfo *planInfoJSON    // of the applied plan
+}
+
+// changelogError says what a run did that stopped because the changelog could
+// not be written.
+func (r *importRun) changelogError(d pushDest, stats importStats) error {
+	switch {
+	case stats.updated+stats.failed == 0:
+		return errNothingDone{withCode(codeError, fmt.Errorf("%s not written: %w (nothing was changed, since it could not be undone)", d.clLabel, r.clErr))}
+	case len(r.clw.pending) > 0:
+		return withCode(codeError, fmt.Errorf("%s not written: %w (the import stopped; what the last scene got is recorded only as it was planned)", d.clLabel, r.clErr))
+	default:
+		return withCode(codeError, fmt.Errorf("%s not written: %w (the import stopped; what it did is recorded, in %s or in the journal beside it)", d.clLabel, r.clErr, r.clw.name))
+	}
 }
 
 // one matches, merges and diffs a single Stash scene, then either prints the
@@ -1200,10 +1226,39 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 		return
 	}
 
+	planned := wholeValues(changes, ss, merged, "")
+	if fieldAllowed(p.o.allowedFields, "tags") {
+		// The markers are not part of the shown changes.
+		d := planned["tags"]
+		markers := []string{r.o.tagName}
+		if ss.HasExternalID {
+			markers = append(markers, r.o.stashboxTag)
+		}
+		for _, name := range markers {
+			if !slices.ContainsFunc(ss.Tags, func(t targetEntity) bool { return sameName(t.Name, name) }) {
+				d.Added = append(slices.Clone(d.Added), name)
+			}
+		}
+		if len(d.Added) > 0 {
+			planned["tags"] = d
+		}
+	}
+	if e := r.entry(ss.ID, filename, rec.MatchedTo, planned); e.revertible() {
+		if r.clErr = r.clw.intend(ctx, e); r.clErr != nil {
+			return
+		}
+	}
+	settle := func(e *changelogEntry) {
+		if err := r.clw.settle(ctx, e); err != nil {
+			r.clErr = err
+		}
+	}
+
 	var importTagID string
 	if fieldAllowed(p.o.allowedFields, "tags") {
 		n := len(r.lookup.created)
 		if importTagID, r.markerErr = r.lookup.ensureTag(r.o.tagName); r.markerErr != nil {
+			settle(nil)
 			return
 		}
 		r.markerMade = r.markerMade || len(r.lookup.created) > n
@@ -1221,10 +1276,13 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 		r.records = append(r.records, rec)
 		if unknown := (*unknownOutcomeError)(nil); errors.As(updateErr, &unknown) {
 			r.unsure = true
-			if ctx.Err() != nil {
-				e := r.entry(ss.ID, filename, rec.MatchedTo, map[string]changelogFieldDiff{})
-				r.unjournaled = &e
+			intent := r.entry(ss.ID, filename, rec.MatchedTo, planned)
+			r.withCreated(&intent)
+			if err := r.clw.leave(ctx, intent); err != nil {
+				r.clErr = err
 			}
+		} else {
+			settle(nil)
 		}
 		return
 	}
@@ -1244,16 +1302,13 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 
 	// Record what actually landed, not the planned diff, so a later
 	// revert doesn't strip what the import never put there.
-	recorded := recordAddedIDs(r.landed(changes, sceneFailures), applied)
-	if d, ok := recorded["details"]; ok {
-		prev := ss.Details
-		d.FromFull = &prev
-		recorded["details"] = d
-	}
+	recorded := wholeValues(recordAddedIDs(r.landed(changes, sceneFailures), applied), ss, merged, applied.studioID)
 	e := r.entry(ss.ID, filename, rec.MatchedTo, recorded)
 	if e.revertible() {
-		r.journal(e)
+		r.withCreated(&e)
+		settle(&e)
 	} else {
+		settle(nil)
 		e.Changes = map[string]changelogFieldDiff{}
 		r.unjournaled = &e
 	}
@@ -1295,23 +1350,40 @@ func (r *importRun) dropUnusedMarker() {
 	r.lookup.rollbackCreated(0)
 }
 
-// journal records e with the entities created since the last entry.
-func (r *importRun) journal(e changelogEntry) {
+// withCreated adds the entities created since the last entry.
+func (r *importRun) withCreated(e *changelogEntry) {
 	if r.o.coveKeys {
 		for _, cr := range r.lookup.created[r.journaled:] {
 			e.Created = append(e.Created, changelogCreated{Kind: cr.kind, ID: cr.id, Name: cr.name})
 		}
 		r.journaled = len(r.lookup.created)
 	}
-	r.clw.add(e)
 }
 
 // journalLeftovers records what the last scenes created when none of them got
 // an entry, so that --delete-created finds it.
-func (r *importRun) journalLeftovers() {
+func (r *importRun) journalLeftovers(ctx context.Context) {
 	if r.o.coveKeys && r.unjournaled != nil && len(r.lookup.created) > r.journaled {
-		r.journal(*r.unjournaled)
+		r.withCreated(r.unjournaled)
+		if err := r.clw.settle(ctx, r.unjournaled); err != nil {
+			r.clErr = err
+		}
 	}
+}
+
+// wholeValues adds what a later revert needs to put the old details back, and
+// to tell whether someone changed the details or the studio since.
+func wholeValues(changes map[string]changelogFieldDiff, ss targetScene, merged match.MergedScene, studioID string) map[string]changelogFieldDiff {
+	out := maps.Clone(changes)
+	if d, ok := out["details"]; ok {
+		d.FromFull, d.ToFull = &ss.Details, &merged.Description
+		out["details"] = d
+	}
+	if d, ok := out["studio"]; ok {
+		d.ToID = studioID
+		out["studio"] = d
+	}
+	return out
 }
 
 func printFieldChanges(w io.Writer, changes map[string]changelogFieldDiff) {
@@ -1330,8 +1402,9 @@ func printFieldChanges(w io.Writer, changes map[string]changelogFieldDiff) {
 	}
 }
 
-// landed is reconcileChanges without "cover" when the cover failed: a cover-only entry would otherwise become the newest one a plain
-// revert picks, and hide the import behind it.
+// landed is reconcileChanges without "cover" when the cover failed: a
+// cover-only entry would otherwise become the newest one a plain revert picks,
+// and hide the import behind it.
 func (r *importRun) landed(changes map[string]changelogFieldDiff, failures []importFailure) map[string]changelogFieldDiff {
 	out := reconcileChanges(changes, failures)
 	if _, ok := out["cover"]; !ok || !hasOp(failures, "cover") {
@@ -1643,99 +1716,9 @@ func diffStrings(existing, merged []string) []string {
 	return added
 }
 
-const changelogFlushEvery = 20
-
-// changelogWriter batches entries and writes them every few scenes, so a crash
-// partway through a long --apply loses at most one batch rather than the run.
-type changelogWriter struct {
-	dir     string
-	name    string
-	label   string // "" is "stashbox changelog"
-	pending []changelogEntry
-	wrote   bool
-}
-
 const stashChangelogName = "fss-stashbox-changelog.json"
 
 func changelogFile(dir string) string { return filepath.Join(dir, stashChangelogName) }
-
-func (w *changelogWriter) add(e changelogEntry) {
-	w.pending = append(w.pending, e)
-	if len(w.pending) >= changelogFlushEvery {
-		if err := w.flush(); err != nil {
-			label := w.label
-			if label == "" {
-				label = "stashbox changelog"
-			}
-			fmt.Fprintf(os.Stderr, "warning: could not write %s (will retry): %v\n", label, err)
-		}
-	}
-}
-
-func (w *changelogWriter) flush() error {
-	if len(w.pending) == 0 {
-		return nil
-	}
-	if err := appendChangelog(w.dir, w.name, w.pending); err != nil {
-		return err
-	}
-	w.pending = nil
-	w.wrote = true
-	return nil
-}
-
-// changelogMu serialises writers within one process; the file lock covers
-// other processes.
-var changelogMu sync.Mutex
-
-// appendChangelog adds entries to the changelog under a file lock, creating the
-// directory and replacing the file atomically.
-func appendChangelog(dir, name string, entries []changelogEntry) error {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return fmt.Errorf("creating changelog directory %s: %w", dir, err)
-	}
-	path := filepath.Join(dir, name)
-
-	changelogMu.Lock()
-	defer changelogMu.Unlock()
-	unlock, err := lockChangelog(path + ".lock")
-	if err != nil {
-		return err
-	}
-	defer unlock()
-
-	// Raw entries, so fields written by a newer build survive the rewrite.
-	var existing []json.RawMessage
-	data, err := os.ReadFile(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		// First run — no existing changelog, start fresh.
-	case err != nil:
-		return fmt.Errorf("reading changelog %s: %w", path, err)
-	default:
-		if err := json.Unmarshal(data, &existing); err != nil {
-			backup := filepath.Join(dir, fmt.Sprintf("%s.corrupt-%s.json", strings.TrimSuffix(name, ".json"), time.Now().UTC().Format("20060102-150405")))
-			if renameErr := os.Rename(path, backup); renameErr != nil {
-				return fmt.Errorf("changelog %s is corrupt and could not be backed up to %s: %w", path, backup, renameErr)
-			}
-			fmt.Fprintf(os.Stderr, "warning: changelog %s was corrupt (%v); backed up to %s and starting fresh\n", path, err, backup)
-			existing = nil
-		}
-	}
-
-	for _, e := range entries {
-		raw, err := json.Marshal(e)
-		if err != nil {
-			return err
-		}
-		existing = append(existing, raw)
-	}
-	out, err := json.MarshalIndent(existing, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(path, out, 0o600)
-}
 
 // writeFileAtomic writes via a temp file in the same directory and renames it
 // over path, so a crash leaves either the old file or the new one.

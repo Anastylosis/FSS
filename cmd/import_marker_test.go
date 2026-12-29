@@ -234,19 +234,26 @@ func TestImportCancelledUpdateLandsLate(t *testing.T) {
 				t.Errorf("the update lost something: %+v", got)
 			}
 			same(t, "performers", r.srv.known("performer"), []string{"Hester Prynne"})
+			log := r.changelog()
+			if len(log) != 1 || !log[0].Interrupted || log[0].Changes["title"].To != "The Scarlet Thread" {
+				t.Fatalf("changelog = %+v", log)
+			}
 			if r.srv.name() != "cove" {
+				if _, stderr, err := r.command("revert", "1", "--apply"); err != nil {
+					t.Fatal(err, stderr)
+				}
+				same(t, "reverted", r.srv.get(1), srvScene{ID: 1})
 				return
 			}
-			log := r.changelog()
-			if len(log) != 1 || len(log[0].Changes) != 0 || len(log[0].Created) != 3 {
-				t.Fatalf("changelog = %+v", log)
+			if len(log[0].Created) != 3 {
+				t.Fatalf("created = %+v", log[0].Created)
 			}
 			out, stderr, err := r.command("revert", "1", "--apply", "--delete-created")
 			if err != nil {
 				t.Fatal(err, stderr)
 			}
-			wantIn(t, out, `deleted performer "Hester Prynne"`, `deleted tag "fss_import"`)
-			same(t, "the studio in use", r.srv.known("studio"), []string{"Quillfeather"})
+			wantIn(t, out, `deleted performer "Hester Prynne"`, `deleted tag "fss_import"`, `deleted studio "Quillfeather"`)
+			same(t, "reverted", r.srv.get(1), srvScene{ID: 1})
 		})
 	})
 }

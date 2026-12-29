@@ -84,7 +84,7 @@ Undoes an import from the changelog. Dry-run by default.
 | `--dir` | string | config `out_dir` | Directory containing `fss-cove-changelog.json` |
 | `--apply` | bool | `false` | Actually write changes |
 | `--all` | bool | `false` | Revert every changelog entry for each video; default is the most recent |
-| `--force` | bool | `false` | Revert even if the video's files no longer include the recorded filename |
+| `--force` | bool | `false` | Revert even if the video's files no longer include the recorded filename, and also fields that were changed since the import |
 | `--delete-created` | bool | `false` | Also delete tags, performers and studios the import created, when unused and unedited |
 | `--fields` | []string | _(all revertible)_ | Restrict to `title`,`details`,`date`,`urls`,`tags`,`performers`,`studio`,`organized` |
 
@@ -133,15 +133,15 @@ What differs:
 
 **URL lists are not atomic.** Cove adds and removes tags and performers in one call, but a video's URL list can only be replaced whole. FSS re-reads the video immediately before writing, replaces the list, then reads it back. A URL you add in Cove in the gap between that read and the write is lost; the window is short but real.
 
-**Every applied video is journaled.** `fss-cove-changelog.json` (in the `--dir` directory or `out_dir`) records each video an `--apply` changes, except for one that gets only a cover, and not only those with a remote ID as on Stash, and stores the full previous `details`. So `fss cove revert` always restores details, which `fss stash revert` can do only for an import with `--torrents`. The file format, batching and locking follow the Stash changelog (see [stash.md](stash.md#stashdb-override-tracking)); an entry is keyed by `cove_video_id`.
+**Every applied video is journaled.** `fss-cove-changelog.json` (in the `--dir` directory or `out_dir`) records each video an `--apply` changes, except for one that gets only a cover, and stores the full previous `details`. The file format, the journal (`fss-cove-changelog.json.journal`) and locking are those of the Stash changelog (see [stash.md](stash.md#changelog)); an entry is keyed by `cove_video_id`.
 
 **Covers are kept.** An uploaded cover is never replaced unless you pass `--cover-replace`, because Cove deletes the old one for good. A skipped cover counts as `coverKept` in the stats. Revert cannot restore a cover.
 
 **Names.** Cove treats names as unique without regard to case; a create that loses a race is resolved by adopting the entity that now exists.
 
-**Revert behaviour.** The same-video filename check, per-ID verification and the `reverted_at` stamp work as for Stash; see [stash.md](stash.md#reverting-an-import). Title, date, details and studio are cleared with Cove's clear-field call when they had no value before the import.
+**Revert behaviour.** The same-video filename check, keeping later edits, per-ID verification and the `reverted_at` stamp work as for Stash; see [stash.md](stash.md#reverting-an-import). Title, date, details and studio are cleared with Cove's clear-field call when they had no value before the import.
 
-**What an import created.** Each changelog entry lists the tags, performers and studios FSS created since the entry before it, under `created`. If the last videos of a run have no entry of their own, for example because they got only a cover, or because the run was interrupted and the outcome of an update is unknown, an entry without changes is added for what was created. Revert takes them off the video but leaves them in Cove. With `--delete-created` it also deletes them, and the dry run lists each one as `delete` or `keep` with the reason. One is deleted only when all of these hold:
+**What an import created.** Each changelog entry lists the tags, performers and studios FSS created since the entry before it, under `created`. If the last videos of a run have no entry of their own, for example because they got only a cover, or because their update failed, an entry without changes is added for what was created. Revert takes them off the video but leaves them in Cove. With `--delete-created` it also deletes them, and the dry run lists each one as `delete` or `keep` with the reason. One is deleted only when all of these hold:
 
 - the changelog says FSS created it, and it still has the recorded name;
 - nothing in Cove uses it: no video, image, gallery, group, audio, text, performer, studio or segment;

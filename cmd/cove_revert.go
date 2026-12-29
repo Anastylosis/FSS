@@ -2,9 +2,7 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -45,7 +43,7 @@ func init() {
 	f.String("dir", "", "directory containing fss-cove-changelog.json (default: config out_dir)")
 	f.Bool("apply", false, "actually write changes (default is dry-run)")
 	f.Bool("all", false, "revert every changelog entry for the video (default: only the most recent)")
-	f.Bool("force", false, "revert even when the video's files no longer match the filename recorded in the changelog")
+	f.Bool("force", false, "revert even when the video's files no longer match the filename recorded in the changelog, and fields changed since the import")
 	f.Bool("delete-created", false, "also delete tags, performers and studios the import created, when unused and unedited")
 	f.StringSlice("fields", nil, "only revert these fields (title,details,date,urls,tags,performers,studio,organized); default: all revertible")
 }
@@ -77,7 +75,7 @@ func coveRevertCoreOn(ctx context.Context, c *config.Config, target createdInspe
 		return nil, withCode(codeInvalidArgs, err)
 	}
 	path := filepath.Join(changelogDirFor(c, o.dir), coveChangelogName)
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+	if !changelogExists(path) {
 		return nil, fmt.Errorf("no changelog at %s — has `fss cove import --apply` been run with this --dir or out_dir?", path)
 	}
 	entries, err := loadChangelog(path)

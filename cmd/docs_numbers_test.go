@@ -139,7 +139,6 @@ func TestDocsNumbersMatchCode(t *testing.T) {
 			n, _ := strconv.Atoi(m[1])
 			return n
 		}},
-		{"docs/stash.md", "batches of <N> scenes", `batches of (\d+) scenes`, func() int { return changelogFlushEvery }},
 
 		// fss doctor run-history thresholds.
 		{"docs/usage.md", "more than <N> points fewer", `more than (\d+) points fewer`, func() int { return int(fillPoints + 0.5) }},

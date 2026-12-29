@@ -252,7 +252,7 @@ prints `waiting for lock on <studio> (held by another fss)`. `Flat` never holds
 its internal mutex while waiting on another process, and closing a handle twice
 releases once. The poll loop is shared (`internal/store/lockwait.go`); each OS
 supplies only the try-lock and unlock calls. The lock dies with its process on
-both. The `stash import` changelog uses the same lock on Windows.
+both. The import changelogs use the same lock.
 
 **A studio's lock file exists only while the studio is locked.** Deleting a
 lock file is only safe if every locker can tell it happened, so the protocol
@@ -512,6 +512,20 @@ with versions that keep a plan. `jobSchema` leaves out of the job tools what the
   studio lock. What differs gets the status `changed`. These two exist only as values.
 - **It reports while it runs.** The cores call `onScene` or `onFile` after each entry, and `changeJob`
   collects them, so a stopped job still says what it did.
+
+## Import Changelog
+
+**File:** `cmd/changelog_journal.go`
+
+`changelogWriter` appends to a journal of JSON lines: `intend` before a scene is changed, then
+`settle` with what landed, or nothing, or `leave` if the outcome is unknown. The last line of a key
+holds. `flush` moves settled entries into the changelog (`foldJournal`). Rules:
+
+- **No change without a line on disk.** An error of `intend` stops the run before the scene.
+- **Only settled entries are moved.** An open one may belong to an import that still runs in another
+  process. `markReverted` moves the one it stamps.
+- **The changelog is written before the journal is removed,** and an entry already in it (same scene,
+  same time) is not added again. Readers read the journal first, for the same reason.
 
 ## Saved Plans
 

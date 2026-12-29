@@ -444,7 +444,10 @@ A JSON entry is appended to `fss-stashbox-changelog.json` in the `--dir` directo
 
 The changelog location is resolved **independently of where scenes came from**, so `--db` does not move it: `fss stash revert` still finds it in the same place.
 
-The changelog is append-only — multiple import runs accumulate history. It is written in batches of 20 scenes (so an interrupted run loses at most one batch), each write is an atomic replace under a lock file (`fss-stashbox-changelog.json.lock`, so concurrent imports do not lose each other's entries), and the directory is created if missing. If the changelog cannot be written the command exits non-zero and says that the changes already applied to Stash are unrecorded.
+Entries are only ever added, so the history of several imports accumulates. While an import runs, it keeps a journal beside the changelog, `fss-stashbox-changelog.json.journal`. Each scene is written there before it is changed, and again with what really landed. At the end of the run the entries move into the changelog in one atomic replace, and the journal disappears. Both files are guarded by a lock file (`fss-stashbox-changelog.json.lock`), so concurrent imports do not lose each other's entries.
+
+- **An import that is killed** can still be undone. `fss stash revert` reads the journal too, and the next import moves its entries. For the scene that was being changed at that moment, and for one whose outcome could not be found out, the entry holds what was planned and is marked `"interrupted": true`. Reverting it undoes the part that landed.
+- **If the journal cannot be written,** for example because the disk is full, the next scene is not touched, the import stops and the command exits non-zero.
 
 Every rewrite keeps every field and value of every entry, including fields it does not understand, so a field a newer fss added survives a later import or revert. Only the formatting can change: the file is re-indented, `<`, `>` and `&` inside strings are written as the JSON escapes `\u003c`, `\u003e` and `\u0026`, and the entry `revert` stamps has its keys written in alphabetical order. **An older fss does not:** builds before the `reverted_at` marker read each entry into a fixed structure and write that back, which drops `reverted_at` (and any other field they do not know) from every entry whenever they append to or rewrite the changelog. Do not run an older fss against a changelog a newer one has touched; if you do, `revert` may apply an entry again.
 
@@ -494,7 +497,7 @@ fss stash revert 42 --fields tags,urls --apply
 | `--dir` | string | config `out_dir` | Directory containing `fss-stashbox-changelog.json` |
 | `--apply` | bool | `false` | Actually write changes (default is dry-run) |
 | `--all` | bool | `false` | Revert every changelog entry for each scene; default reverts only the most recent, passing over one that changed only the cover |
-| `--force` | bool | `false` | Revert even if the scene's files no longer include the filename recorded in the changelog |
+| `--force` | bool | `false` | Revert even if the scene's files no longer include the filename recorded in the changelog, and also fields that were changed since the import |
 | `--fields` | []string | _(all revertable)_ | Restrict to these fields: `title`, `details`, `date`, `urls`, `tags`, `performers`, `studio`, `organized` |
 
 **What can be reverted (and what can't):**
@@ -512,6 +515,8 @@ fss stash revert 42 --fields tags,urls --apply
 | `cover` | ✗ | The original cover URL was never recorded. Skipped with a warning. A cover added by a `--torrents` import stays on the scene. |
 
 A list or field that the revert empties (the last URL, tag or performer; a title or date that was empty or only spaces before) is genuinely emptied. If a recorded tag or performer was deleted in Stash since the import, there is nothing to remove. With `--all`, if re-reading the scene after one entry fails, the remaining older entries for that scene are not applied against stale state and the run exits non-zero. A revert never adds anything — only sets/restores values and removes additions.
+
+**Later edits stay.** A title, date, details or studio that is neither what the import wrote nor what was there before was changed by someone since. It is left as it is and printed as `not reverted: ...`; the rest of the entry is reverted, the entry is counted as failed (the run exits non-zero) and is not stamped `reverted_at`. `--force` puts back the old value anyway. For the details of an import by fss 1.37 or older, only a change in the first 57 characters is noticed.
 
 **Same scene check.** Entries are keyed by Stash scene ID, which a rebuilt database or a second Stash instance can reuse for a different video. Before writing, revert compares the filename recorded in the entry with the basenames of all the scene's files; on a mismatch that entry is skipped with a message, counted as failed (so the run exits non-zero), and nothing is written. `--force` reverts it anyway. Entries with no recorded filename cannot be checked and proceed.
 

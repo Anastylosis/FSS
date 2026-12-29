@@ -193,7 +193,7 @@ func TestComputeRevert_studioAndOrganized(t *testing.T) {
 		"studio":    {From: "Old", To: "New", FromID: "9"},
 		"organized": {From: false, To: true},
 	}}
-	in, plan, skipped := computeRevert(entry, ts(stash.Scene{ID: "1"}), nil)
+	in, plan, skipped := computeRevert(entry, targetScene{ID: "1", Organized: true, Studio: &targetEntity{"5", "New"}}, nil, false)
 	if in.scene.StudioID == nil || *in.scene.StudioID != "9" {
 		t.Errorf("studio id not restored: %+v", in.scene)
 	}
@@ -205,7 +205,7 @@ func TestComputeRevert_studioAndOrganized(t *testing.T) {
 	}
 
 	none := changelogEntry{Changes: map[string]changelogFieldDiff{"studio": {To: "New"}}}
-	in, _, skipped = computeRevert(none, ts(stash.Scene{ID: "1"}), nil)
+	in, _, skipped = computeRevert(none, targetScene{ID: "1", Organized: true, Studio: &targetEntity{"5", "New"}}, nil, false)
 	if len(skipped) != 0 || !reflect.DeepEqual(in.clearFields, []string{"studio_id"}) {
 		t.Errorf("studio with no previous value must be cleared, skipped=%v clear=%v", skipped, in.clearFields)
 	}
@@ -218,7 +218,7 @@ func TestComputeRevert_emptiedListsAndScalarsAreCleared(t *testing.T) {
 		"date":  {To: "2026-01-01"},
 	}}
 	cur := stash.Scene{ID: "1", Title: "T", Date: "2026-01-01", URLs: []string{"https://a"}}
-	in, _, _ := computeRevert(entry, ts(cur), nil)
+	in, _, _ := computeRevert(entry, ts(cur), nil, false)
 	if in.scene.URLs != nil || in.scene.Title != nil || in.scene.Date != nil {
 		t.Errorf("empty values must not go through the update: %+v", in.scene)
 	}
@@ -280,7 +280,7 @@ func TestApplyRevert_neverSendsAnEmptyListToUpdateScene(t *testing.T) {
 		"title":      {From: "Old", To: "New"},
 	}}
 	cur := stash.Scene{ID: "42", URLs: []string{"https://a"}, Tags: []stash.Tag{{ID: "10"}}, Performers: []stash.Performer{{ID: "20"}}}
-	in, _, _ := computeRevert(entry, ts(cur), nil)
+	in, _, _ := computeRevert(entry, ts(cur), nil, false)
 	if err := applyRevert(context.Background(), newEntityLookup(context.Background(), s.client()), in, ts(cur)); err != nil {
 		t.Fatal(err)
 	}
@@ -418,23 +418,5 @@ func TestAppendChangelog_failureIsAnError(t *testing.T) {
 	}
 	if err := appendChangelog(filepath.Join(file, "sub"), stashChangelogName, []changelogEntry{{}}); err == nil {
 		t.Fatal("expected an error when the directory cannot be created")
-	}
-}
-
-func TestChangelogWriter_flushesInBatches(t *testing.T) {
-	dir := t.TempDir()
-	w := &changelogWriter{dir: dir, name: stashChangelogName}
-	for i := 0; i < changelogFlushEvery; i++ {
-		w.add(changelogEntry{StashSceneID: fmt.Sprint(i)})
-	}
-	if e, _ := loadChangelog(changelogFile(dir)); len(e) != changelogFlushEvery {
-		t.Fatalf("batch not written before the end of the run: %d", len(e))
-	}
-	w.add(changelogEntry{StashSceneID: "last"})
-	if err := w.flush(); err != nil {
-		t.Fatal(err)
-	}
-	if e, _ := loadChangelog(changelogFile(dir)); len(e) != changelogFlushEvery+1 {
-		t.Fatalf("final flush lost entries: %d", len(e))
 	}
 }

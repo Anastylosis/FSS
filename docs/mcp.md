@@ -436,6 +436,8 @@ nothing else is deleted. The limits are those of the commands:
   Other Stash imports they made cannot be undone.
 - Covers are never put back.
 - A scene whose files are no longer the imported ones is refused. `--force` is not offered.
+- A title, date, description or studio that was changed since the import is left as it is, and listed
+  under `notReverted`.
 
 A scene that was edited since the preview, or imported into again, is skipped.
 

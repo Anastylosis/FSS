@@ -5,9 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -198,7 +196,7 @@ func (t *changeTools) previewRevert(ctx context.Context, req *mcp.CallToolReques
 }
 
 func loadChangelogIfAny(path string) ([]changelogEntry, error) {
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+	if !changelogExists(path) {
 		return nil, nil
 	}
 	return loadChangelog(path)

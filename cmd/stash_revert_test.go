@@ -135,7 +135,7 @@ func TestComputeRevert_titleAndDate(t *testing.T) {
 	}
 	current := stash.Scene{ID: "42", Title: "Imported", Date: "2024-06-01"}
 
-	in, plan, skipped := computeRevert(entry, ts(current), nil)
+	in, plan, skipped := computeRevert(entry, ts(current), nil, false)
 
 	if in.scene.Title == nil || *in.scene.Title != "Original" {
 		t.Errorf("title not reverted: %+v", in.scene.Title)
@@ -164,7 +164,7 @@ func TestComputeRevert_urlsRemovesAdded(t *testing.T) {
 		URLs: []string{"https://manyvids.com/foo", "https://c4s.com/bar", "https://user-added.example/x"},
 	}
 
-	in, _, _ := computeRevert(entry, ts(current), nil)
+	in, _, _ := computeRevert(entry, ts(current), nil, false)
 
 	want := []string{"https://manyvids.com/foo", "https://c4s.com/bar"}
 	if !reflect.DeepEqual(in.removeURLs, want) {
@@ -188,7 +188,7 @@ func TestComputeRevert_tagsAndPerfsAreNamesNotIDs(t *testing.T) {
 	}
 	current := stash.Scene{ID: "42"}
 
-	in, plan, _ := computeRevert(entry, ts(current), nil)
+	in, plan, _ := computeRevert(entry, ts(current), nil, false)
 
 	if len(in.scene.TagIDs) != 0 || len(in.scene.PerformerIDs) != 0 {
 		t.Errorf("computeRevert must not set IDs (needs the Stash client): %+v", in.scene)
@@ -216,7 +216,7 @@ func TestComputeRevert_skipsDetailsAndCover(t *testing.T) {
 	}
 	current := stash.Scene{ID: "42"}
 
-	in, _, skipped := computeRevert(entry, ts(current), nil)
+	in, _, skipped := computeRevert(entry, ts(current), nil, false)
 
 	if in.scene.Details != nil || in.scene.CoverImage != nil {
 		t.Errorf("must not attempt to revert details/cover: %+v", in.scene)
@@ -243,7 +243,7 @@ func TestComputeRevert_fieldsFilterRespected(t *testing.T) {
 
 	// Only allow tags.
 	allowed := map[string]bool{"tags": true}
-	in, plan, _ := computeRevert(entry, ts(current), allowed)
+	in, plan, _ := computeRevert(entry, ts(current), allowed, false)
 
 	if in.scene.Title != nil {
 		t.Error("title should not be reverted when not in allowed fields")
@@ -270,7 +270,7 @@ func TestComputeRevert_emptyAddedIsNoop(t *testing.T) {
 			"performers": {},
 		},
 	}
-	in, plan, _ := computeRevert(entry, ts(stash.Scene{ID: "42"}), nil)
+	in, plan, _ := computeRevert(entry, ts(stash.Scene{ID: "42"}), nil, false)
 
 	if in.scene.URLs != nil || in.removeTagNames != nil || in.removePerfNames != nil {
 		t.Errorf("empty Added lists should be no-op: %+v", in)
@@ -523,7 +523,7 @@ func TestChangelogRewritesPreserveUnknownFields(t *testing.T) {
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("entries=%d err=%v", len(entries), err)
 	}
-	if err := markReverted(changelogFile(dir), entries[0]); err != nil {
+	if err := markReverted(t.Context(), changelogFile(dir), entries[0]); err != nil {
 		t.Fatal(err)
 	}
 
