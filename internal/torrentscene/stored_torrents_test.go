@@ -1,7 +1,9 @@
 package torrentscene
 
 import (
+	"bytes"
 	"fmt"
+	"math/rand"
 	"reflect"
 	"slices"
 	"strings"
@@ -138,14 +140,18 @@ func TestMergeLikeOneImport(t *testing.T) {
 func TestCopiesOfOneTorrent(t *testing.T) {
 	lib := libraries()["copies"]
 	v := Video{Name: "v.mp4", Size: int64(len(body(1)))}
+	full, m := lib[0], *lib[0].meta
+	m.title = "[Quillfeather] Hester Prynne - An Edited Letter"
+	full.meta, full.made = &m, day("2026-01-01")
 	for _, tt := range []struct {
 		name  string
 		lib   []tor
 		title string
 	}{
 		{"no metadata", []tor{lib[0], lib[3]}, "The Harbour Lantern Keeper"},
-		{"an edited title", lib[:2], "An Edited Title"},
-		{"the same age", lib, "An Edited Title"},
+		{"a newer title alone", lib, "The Harbour Lantern Keeper"},
+		{"as full and newer", []tor{lib[0], lib[1], full}, "An Edited Letter"},
+		{"the same age", lib[1:], "An Edited Title"},
 	} {
 		for _, order := range permutations(tt.lib) {
 			for how, r := range map[string]*Resolver{"files": New(load(t, order...), nil), "stored": NewWithStored(nil, kept(t, order...), nil)} {
@@ -244,18 +250,104 @@ func allowed(files, split Outcome) bool {
 	return false
 }
 
-// A stored torrent with the name and size of a checked one has the same file.
+// Contents decide only for the torrents that can check them, and a stored one
+// with the same names need not have the same contents.
 func TestStoredTorrentBesideCheckedFile(t *testing.T) {
-	lib := libraries()
-	video := local("renamed.mp4", body(1))
-	two := lib["singles"]
-	if out := resolve(t, NewWithStored(load(t, two[0]), kept(t, two[1]), nil), video); out.Status != StatusAmbiguous {
-		t.Errorf("two singles: %+v", out)
+	twin := func(seed int64, title string) tor {
+		return tor{name: "f", files: []file{{name: "scene 01.mp4", body: body(seed)}}, meta: titled(title), made: day(fmt.Sprintf("202%d-01-01", 3+seed))}
 	}
-	mixed := lib["single in a pack"]
-	out := resolve(t, NewWithStored(load(t, mixed[0]), kept(t, mixed[1]), nil), video)
-	if out.Status != StatusMatched || out.Pack || out.Scene.Title != "The Harbour Lantern Keeper" {
-		t.Errorf("a stored single and a pack: %+v", out)
+	right, wrong := twin(1, "[Quillfeather] The Right Letter"), twin(2, "[Inkwell] The Wrong Letter")
+	for how, r := range map[string]*Resolver{
+		"files":        New(load(t, right, wrong), nil),
+		"wrong stored": NewWithStored(load(t, right), kept(t, wrong), nil),
+		"right stored": NewWithStored(load(t, wrong), kept(t, right), nil),
+		"stored":       NewWithStored(nil, kept(t, right, wrong), nil),
+	} {
+		if out := resolve(t, r, local("scene 01.mp4", body(1))); out.Status != StatusAmbiguous {
+			t.Errorf("%s, by name: %+v", how, out)
+		}
+		out := resolve(t, r, local("renamed.mp4", body(1)))
+		if how == "files" || how == "wrong stored" {
+			if out.Status != StatusMatched || out.Method != torrent.MethodPiece || out.Scene.Title != "The Right Letter" {
+				t.Errorf("%s, renamed: %+v", how, out)
+			}
+		} else if out.Status == StatusMatched {
+			t.Errorf("%s, renamed: %+v", how, out)
+		}
+	}
+	// A copy lends its text to the file that has the pieces.
+	bareRight := right
+	bareRight.meta = nil
+	out := resolve(t, NewWithStored(load(t, bareRight), kept(t, right), nil), local("renamed.mp4", body(1)))
+	if out.Status != StatusMatched || out.Method != torrent.MethodPiece || out.Scene.Title != "The Right Letter" {
+		t.Errorf("stored text of a copy: %+v", out)
+	}
+}
+
+// Random sets whose torrents share names and sizes but not always contents:
+// files and stored copies agree, and what a piece confirms is right.
+func TestStructuralTwins(t *testing.T) {
+	rng := rand.New(rand.NewSource(5))
+	fileNames := []string{"v.mp4", "w.mp4", goodName}
+	bodies := map[int64][]byte{1: body(1), 2: body(2), 3: body(3)}
+	var videos []Video
+	seeds := map[int]int64{}
+	for _, name := range append(slices.Clone(fileNames), "new.mp4") {
+		videos = append(videos, Video{Name: name, Size: int64(len(bodies[1]))})
+		for seed, b := range bodies {
+			seeds[len(videos)] = seed
+			videos = append(videos, local(name, b))
+		}
+	}
+	for round := range 40 {
+		var lib []tor
+		holds := map[string]map[int64]bool{} // seeds by title
+		for i := range 2 + rng.Intn(3) {
+			seed := int64(1 + rng.Intn(2))
+			title := fmt.Sprintf("The %s Letter", []string{"Harbour", "Lantern", "Market", "Garden"}[i])
+			one := tor{name: "f", files: []file{{name: fileNames[rng.Intn(len(fileNames))], body: bodies[seed]}}, piece: pieceLength << rng.Intn(2)}
+			if rng.Intn(4) > 0 {
+				one.meta = titled("[Quillfeather] " + title)
+			}
+			if rng.Intn(3) == 0 {
+				one.meta = &meta{description: "Duration: 00:20:00", tags: []string{"lantern"}}
+			}
+			if rng.Intn(4) == 0 {
+				one.files = append(one.files, file{name: "07.mp4", body: bodies[2][:900]})
+			}
+			if rng.Intn(3) == 0 {
+				one.made = day("2024-01-01")
+			}
+			if i > 0 && rng.Intn(4) == 0 { // a copy with another text
+				made, m := one.made, one.meta
+				one = lib[i-1]
+				one.made, one.meta = made, m
+				for s := range bodies {
+					if bytes.Equal(one.files[0].body, bodies[s]) {
+						seed = s
+					}
+				}
+			}
+			holds[title] = map[int64]bool{seed: true}
+			lib = append(lib, one)
+		}
+		all := New(load(t, lib...), nil)
+		want := make([]Outcome, len(videos))
+		for i, v := range videos {
+			want[i] = resolve(t, all, v)
+		}
+		splits(lib, func(files, stored []tor) {
+			r := NewWithStored(load(t, files...), kept(t, stored...), nil)
+			for i, v := range videos {
+				got := resolve(t, r, v)
+				if got.Method == torrent.MethodPiece && got.Status == StatusMatched && holds[got.Scene.Title] != nil && !holds[got.Scene.Title][seeds[i]] {
+					t.Errorf("round %d, %q: the text of other contents: %+v", round, v.Name, got)
+				}
+				if !sameAnswer(want[i], got) && (v.Open == nil || !allowed(want[i], got)) {
+					t.Errorf("round %d, %d files, %d stored, %q, open %v:\n files %+v\n split %+v", round, len(files), len(stored), v.Name, v.Open != nil, want[i], got)
+				}
+			}
+		})
 	}
 }
 
@@ -421,4 +513,69 @@ func TestComplete(t *testing.T) {
 			t.Errorf("got %+v", out)
 		}
 	})
+}
+
+// A poorer copy never takes anything away, whatever the order.
+func TestCopiesFillEachOther(t *testing.T) {
+	const story = "Description\nHester walks to the market and she reads the letter that was left there for her."
+	with := func(m *meta, made string) tor {
+		c := tor{files: []file{{name: "v.mp4", body: body(1)}}, meta: m}
+		if made != "" {
+			c.made = day(made)
+		}
+		return c
+	}
+	full := with(&meta{title: "[Quillfeather] The Harbour Letter", description: story, cover: "https://img.test/a.jpg", tags: []string{"lantern", "solo"}}, "2024-01-01")
+	poor := map[string]tor{
+		"bare": with(nil, "2026-01-01"), "tags": with(&meta{tags: []string{"blonde"}}, "2026-01-01"), "title": with(titled("[Quillfeather] The Edited Letter"), "2026-01-01"),
+		"no description": with(&meta{title: full.meta.title, cover: full.meta.cover, tags: full.meta.tags}, "2026-01-01"), "useless title": with(titled("0042"), "2026-01-01"),
+	}
+	v := Video{Name: "v.mp4", Size: int64(len(body(1)))}
+	want := resolve(t, New(load(t, full), nil), v)
+	if want.Scene == nil || want.Scene.Description == "" || want.Scene.Thumbnail == "" {
+		t.Fatalf("got %+v", want)
+	}
+	for name, p := range poor {
+		for _, order := range permutations([]tor{full, p}) {
+			list := kept(t, order[0])
+			list = stored(t, Merge(list, load(t, order[1]).Torrents()))
+			for how, r := range map[string]*Resolver{"stored": NewWithStored(nil, list, nil), "files": New(load(t, order...), nil), "both": NewWithStored(load(t, order[0]), kept(t, order[1]), nil)} {
+				if got := resolve(t, r, v); !sameAnswer(got, want) {
+					t.Errorf("%s, %s: %+v", name, how, got.Scene)
+				}
+			}
+		}
+	}
+	// Neither has all of it.
+	parts := []tor{poor["title"], with(&meta{description: story}, ""), with(&meta{cover: "https://img.test/a.jpg"}, "2025-01-01"), poor["tags"]}
+	whole := shown(kept(t, parts...))
+	for _, order := range permutations(parts) {
+		var list []*torrent.Torrent
+		for _, one := range order {
+			list = stored(t, Merge(list, load(t, one).Torrents()))
+		}
+		sc := resolve(t, NewWithStored(nil, list, nil), v).Scene
+		if shown(list) != whole || sc == nil || sc.Title != "The Edited Letter" || sc.Description == "" || sc.Thumbnail == "" || !slices.Equal(sc.Tags, []string{"blonde"}) {
+			t.Fatalf("got %+v", sc)
+		}
+	}
+}
+
+func TestDecodeRefusesDamage(t *testing.T) {
+	good, err := Encode(load(t, tor{files: []file{{name: "v.mp4", size: 5}}}).Torrents()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Decode("a", good); err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []string{
+		"", "null", "[]", "{}", `"x"`, `{"files":[`, `{"files":"x"}`, `{"files":[],"copies":[{}]}`, `{"files":[{"name":"q.mp4","size":5}]}`,
+		`{"files":[{"name":"SECRETNAME","size":-5}],"copies":[{}]}`, `{"files":[{"name":"","size":5}],"copies":[{}]}`,
+		`{"files":[{"name":"q.mp4","size":5}],"copies":[{"meta":"SECRETNAME"}]}`,
+	} {
+		if one, err := Decode("a", []byte(data)); err == nil || strings.Contains(err.Error(), "SECRETNAME") {
+			t.Errorf("%s: %+v, %v", data, one, err)
+		}
+	}
 }

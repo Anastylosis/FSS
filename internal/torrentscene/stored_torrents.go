@@ -41,6 +41,7 @@ func Keep(t *torrent.Torrent) *torrent.Torrent {
 			m.Description, m.CoverURL, m.DurationSec, m.DurationExact = "", "", 0, false
 		}
 	}
+	kept.Copies = []torrent.Copy{{Created: t.Created, Meta: kept.Meta}}
 	return kept
 }
 
@@ -49,27 +50,54 @@ func Keep(t *torrent.Torrent) *torrent.Torrent {
 // one again.
 func Merge(old, fresh []*torrent.Torrent) []*torrent.Torrent {
 	var list []*torrent.Torrent
-	for _, t := range append(old[:len(old):len(old)], fresh...) {
-		if t = Keep(t); len(t.Files) > 0 {
+	for _, copies := range byID(append(slices.Clip(old), fresh...)) {
+		if t := joinCopies(copies); len(t.Files) > 0 {
 			list = append(list, t)
 		}
 	}
-	return torrent.Merge(list, byKeptText)
+	return list
 }
 
-// byKeptText compares what is kept, so that it decides the same for a file and
-// for its stored form.
-func byKeptText(a, b *torrent.Torrent) int {
-	return torrent.ByText(Keep(a), Keep(b))
+// byID groups the copies of each torrent, in the order of their first one.
+func byID(list []*torrent.Torrent) [][]*torrent.Torrent {
+	var groups [][]*torrent.Torrent
+	at := make(map[string]int, len(list))
+	for _, t := range list {
+		i, ok := at[t.ID]
+		if !ok {
+			i = len(groups)
+			at[t.ID], groups = i, append(groups, nil)
+		}
+		groups[i] = append(groups[i], t)
+	}
+	return groups
+}
+
+// joinCopies is Keep for all copies of one torrent.
+func joinCopies(copies []*torrent.Torrent) *torrent.Torrent {
+	if len(copies) == 1 {
+		return Keep(copies[0])
+	}
+	out := *Keep(copies[0])
+	var texts []torrent.Copy
+	for _, t := range copies {
+		texts = append(texts, Keep(t).Copies...)
+	}
+	setCopies(&out, texts)
+	return &out
 }
 
 // storedTorrent is the JSON form of what Keep returns.
 type storedTorrent struct {
-	Pack    bool         `json:"pack,omitempty"`
-	Name    string       `json:"name,omitempty"`
-	Created int64        `json:"created,omitempty"` // Unix time
-	Meta    *storedMeta  `json:"meta,omitempty"`
-	Files   []storedFile `json:"files"`
+	Pack   bool         `json:"pack,omitempty"`
+	Name   string       `json:"name,omitempty"`
+	Files  []storedFile `json:"files"`
+	Copies []storedCopy `json:"copies"`
+}
+
+type storedCopy struct {
+	Created int64       `json:"created,omitempty"` // Unix time
+	Meta    *storedMeta `json:"meta,omitempty"`
 }
 
 type storedMeta struct {
@@ -90,14 +118,18 @@ type storedFile struct {
 func Encode(t *torrent.Torrent) (json.RawMessage, error) {
 	t = Keep(t)
 	s := storedTorrent{Pack: t.Pack, Name: t.Name}
-	if !t.Created.IsZero() {
-		s.Created = t.Created.Unix()
-	}
-	if m := t.Meta; m != nil {
-		s.Meta = &storedMeta{
-			Title: m.Title, Description: m.Description, CoverURL: m.CoverURL, Tags: m.Tags,
-			DurationSec: m.DurationSec, DurationExact: m.DurationExact,
+	for _, c := range t.Copies {
+		var sc storedCopy
+		if !c.Created.IsZero() {
+			sc.Created = c.Created.Unix()
 		}
+		if m := c.Meta; m != nil {
+			sc.Meta = &storedMeta{
+				Title: m.Title, Description: m.Description, CoverURL: m.CoverURL, Tags: m.Tags,
+				DurationSec: m.DurationSec, DurationExact: m.DurationExact,
+			}
+		}
+		s.Copies = append(s.Copies, sc)
 	}
 	for _, f := range t.Files {
 		s.Files = append(s.Files, storedFile{Name: f.Name, Size: f.Size})
@@ -105,24 +137,37 @@ func Encode(t *torrent.Torrent) (json.RawMessage, error) {
 	return json.Marshal(s)
 }
 
-// Decode reads what Encode returned for the torrent with this ID.
+// Decode reads what Encode returned for the torrent with this ID. Its errors do
+// not quote the data.
 func Decode(id string, data json.RawMessage) (*torrent.Torrent, error) {
 	var s storedTorrent
 	if err := json.Unmarshal(data, &s); err != nil {
-		return nil, fmt.Errorf("stored torrent %s: %w", id, err)
+		return nil, fmt.Errorf("stored torrent %q: not the expected JSON", id)
+	}
+	if len(s.Files) == 0 || len(s.Copies) == 0 {
+		return nil, fmt.Errorf("stored torrent %q: incomplete", id)
 	}
 	t := &torrent.Torrent{ID: id, Pack: s.Pack, Name: s.Name, Stored: true}
-	if s.Created != 0 {
-		t.Created = time.Unix(s.Created, 0).UTC()
-	}
-	if m := s.Meta; m != nil {
-		t.Meta = &torrent.Meta{
-			Clean: true, Title: m.Title, Description: m.Description, CoverURL: m.CoverURL, Tags: m.Tags,
-			DurationSec: m.DurationSec, DurationExact: m.DurationExact,
-		}
-	}
 	for _, f := range s.Files {
+		if f.Name == "" || f.Size <= 0 {
+			return nil, fmt.Errorf("stored torrent %q: a file without a name or size", id)
+		}
 		t.Files = append(t.Files, torrent.File{Name: f.Name, Size: f.Size})
 	}
+	var copies []torrent.Copy
+	for _, sc := range s.Copies {
+		var c torrent.Copy
+		if sc.Created != 0 {
+			c.Created = time.Unix(sc.Created, 0).UTC()
+		}
+		if m := sc.Meta; m != nil {
+			c.Meta = &torrent.Meta{
+				Clean: true, Title: m.Title, Description: m.Description, CoverURL: m.CoverURL, Tags: m.Tags,
+				DurationSec: m.DurationSec, DurationExact: m.DurationExact,
+			}
+		}
+		copies = append(copies, c)
+	}
+	setCopies(t, copies)
 	return t, nil
 }

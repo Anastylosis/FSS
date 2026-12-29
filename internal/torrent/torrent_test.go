@@ -338,7 +338,7 @@ func FuzzParse(f *testing.F) {
 				t.Fatalf("piece %d+%d outside a file of %d", p.offset, p.length, file.Size)
 			}
 		}
-		if set := NewSet([]*Torrent{tor}, ByText); len(tor.Videos()) > 0 && tor.Videos()[0].Size > 0 {
+		if set := NewSet([]*Torrent{tor}); len(tor.Videos()) > 0 && tor.Videos()[0].Size > 0 {
 			v := tor.Videos()[0]
 			hits, err := set.Find(t.Context(), Query{Name: v.Name, Size: v.Size})
 			if err != nil || len(hits) == 0 || hits[0].Method != MethodExact {
@@ -369,5 +369,46 @@ func TestParseRefusesTooManyFiles(t *testing.T) {
 	in := "d4:infod5:filesl" + strings.Repeat(one, maxFiles+1) + "e4:name1:nee"
 	if _, err := Parse([]byte(in)); !errors.Is(err, errManyFiles) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// Only copies have the same ID: the same names, sizes, contents and pieces.
+func TestID(t *testing.T) {
+	a, b, note := content(1, 200), content(2, 200), content(3, 50)
+	info := func(d dict, key string, value any) dict {
+		d["info"].(dict)[key] = value
+		return d
+	}
+	id := func(d dict) string { return mustParse(t, d).ID }
+	two := func(first, second []byte) dict {
+		return multi("P", 16, testFile{path: "a.mp4", content: first}, testFile{path: "b.mp4", content: second})
+	}
+	v2 := func(root string, pieceLength int) dict {
+		return dict{"info": dict{"name": "a.mp4", "meta version": 2, "piece length": pieceLength, "file tree": dict{
+			"a.mp4": dict{"": dict{"length": 200, "pieces root": strings.Repeat(root, 32)}},
+		}}}
+	}
+	for name, same := range map[string][2]dict{
+		"source":   {single("a.mp4", a, 16), info(single("a.mp4", a, 16), "source", "TRK")},
+		"private":  {single("a.mp4", a, 16), info(single("a.mp4", a, 16), "private", 1)},
+		"metadata": {single("a.mp4", a, 16), with(single("a.mp4", a, 16), "metadata", dict{"title": "T"})},
+		"names":    {single("Zo\u00eb.mp4", a, 16), single("Zoe\u0308.mp4", a, 16)},
+		"v2":       {v2("r", 16384), info(v2("r", 16384), "source", "TRK")},
+	} {
+		if id(same[0]) != id(same[1]) {
+			t.Errorf("%s: the IDs differ", name)
+		}
+	}
+	seen := map[string]string{}
+	for name, d := range map[string]dict{
+		"one": single("a.mp4", a, 16), "contents": single("a.mp4", b, 16), "pieces": single("a.mp4", a, 32), "name": single("b.mp4", a, 16),
+		"pack": two(a, b), "swapped": two(b, a), "another file": multi("P", 16, testFile{path: "a.mp4", content: a}, testFile{path: "c.txt", content: note}),
+		"v2": v2("r", 16384), "v2 contents": v2("s", 16384), "v2 pieces": v2("r", 32768),
+	} {
+		got := id(d)
+		if other, ok := seen[got]; ok || len(got) != 64 {
+			t.Errorf("%s has the ID of %q: %s", name, other, got)
+		}
+		seen[got] = name
 	}
 }

@@ -3,10 +3,12 @@ package store
 import (
 	"bytes"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 )
 
 const torrentURL = "https://torrents.invalid"
@@ -23,6 +25,52 @@ var ErrTorrentKey = errors.New(torrentURL + " is reserved for data from torrents
 type Torrent struct {
 	ID   string          `json:"id"`
 	Data json.RawMessage `json:"data"`
+}
+
+// torrentJSON is the form in the trash. Base64 marks a damaged row, whose ID and
+// data are kept byte by byte.
+type torrentJSON struct {
+	ID     string          `json:"id"`
+	Data   json.RawMessage `json:"data"`
+	Base64 bool            `json:"base64,omitempty"`
+}
+
+// MarshalJSON accepts any Data, because a damaged row must reach the trash too.
+func (t Torrent) MarshalJSON() ([]byte, error) {
+	if plain, err := json.Marshal(t.Data); err == nil && t.Data != nil && bytes.Equal(plain, t.Data) && utf8.Valid(plain) && utf8.ValidString(t.ID) {
+		return json.Marshal(torrentJSON{ID: t.ID, Data: t.Data})
+	}
+	data, err := json.Marshal([]byte(t.Data))
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(torrentJSON{ID: base64.StdEncoding.EncodeToString([]byte(t.ID)), Data: data, Base64: true})
+}
+
+// UnmarshalJSON reads what MarshalJSON wrote, also when it was indented.
+func (t *Torrent) UnmarshalJSON(b []byte) error {
+	var in torrentJSON
+	if err := json.Unmarshal(b, &in); err != nil {
+		return err
+	}
+	if !in.Base64 {
+		var data bytes.Buffer
+		if err := json.Compact(&data, in.Data); err != nil {
+			return err
+		}
+		t.ID, t.Data = in.ID, data.Bytes()
+		return nil
+	}
+	id, err := base64.StdEncoding.DecodeString(in.ID)
+	if err != nil {
+		return err
+	}
+	var data []byte
+	if err := json.Unmarshal(in.Data, &data); err != nil {
+		return err
+	}
+	t.ID, t.Data = string(id), data
+	return nil
 }
 
 // torrentsName is created on first use, like run_acks: a migration would make
@@ -101,13 +149,9 @@ func saveTorrentsTx(tx *sql.Tx, torrents []Torrent) error {
 		stored[t.ID] = string(t.Data)
 	}
 	for _, t := range torrents {
-		var data bytes.Buffer
-		if err := json.Compact(&data, t.Data); err != nil { // the trash indents it
-			return fmt.Errorf("storing torrent %s: %w", t.ID, err)
-		}
-		if was, ok := stored[t.ID]; !ok || was != data.String() {
+		if was, ok := stored[t.ID]; !ok || was != string(t.Data) {
 			if _, err := tx.Exec(`INSERT INTO torrents (id, data) VALUES (?, ?)
-				ON CONFLICT(id) DO UPDATE SET data = excluded.data`, t.ID, data.String()); err != nil {
+				ON CONFLICT(id) DO UPDATE SET data = excluded.data`, t.ID, string(t.Data)); err != nil {
 				return fmt.Errorf("storing torrent %s: %w", t.ID, err)
 			}
 		}

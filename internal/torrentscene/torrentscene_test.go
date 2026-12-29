@@ -2,6 +2,7 @@ package torrentscene
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"errors"
@@ -56,6 +57,7 @@ type tor struct {
 	files []file
 	meta  *meta
 	made  time.Time
+	piece int // length, else pieceLength
 }
 
 const pieceLength = 1 << 10
@@ -78,11 +80,12 @@ func (t tor) encode() string {
 	info := []string{"files", "l" + list.String() + "e", "name", str(name)}
 	if all != nil {
 		var sums []byte
-		for part := range slices.Chunk(all, pieceLength) {
+		length := cmp.Or(t.piece, pieceLength)
+		for part := range slices.Chunk(all, length) {
 			sum := sha1.Sum(part)
 			sums = append(sums, sum[:]...)
 		}
-		info = append(info, "piece length", num(pieceLength), "pieces", str(string(sums)))
+		info = append(info, "piece length", num(int64(length)), "pieces", str(string(sums)))
 	}
 	top := []string{"announce", str("https://tracker.test/MARKERKEY/announce"), "comment", str("https://tracker.test/MARKERPAGE")}
 	if !t.made.IsZero() {

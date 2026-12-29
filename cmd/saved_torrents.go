@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Anastylosis/FSS/internal/config"
@@ -35,7 +36,7 @@ func loadWithSaved(c *config.Config, o sourceOpts, w io.Writer) ([]models.Scene,
 	if src.kind != "db" || err != nil && (filtered || !errors.As(err, &none)) {
 		return scenes, src, nil, err
 	}
-	saved, serr := loadSaved(src.desc)
+	saved, serr := loadSaved(src.desc, w)
 	if serr != nil {
 		return nil, src, nil, codeSourceError(fmt.Errorf("loading torrent data: %w", serr))
 	}
@@ -47,10 +48,10 @@ func loadWithSaved(c *config.Config, o sourceOpts, w io.Writer) ([]models.Scene,
 }
 
 func countVideos(torrents []*torrent.Torrent) int {
-	return torrent.NewSet(torrents, torrent.ByText).Len()
+	return torrent.NewSet(torrents).Len()
 }
 
-func loadSaved(path string) ([]*torrent.Torrent, error) {
+func loadSaved(path string, w io.Writer) ([]*torrent.Torrent, error) {
 	if dbMissing(path) {
 		return nil, nil
 	}
@@ -59,26 +60,52 @@ func loadSaved(path string) ([]*torrent.Torrent, error) {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
 	defer func() { _ = db.Close() }()
-	saved, _, err := readTorrents(db)
-	return saved, err
+	saved, err := readTorrents(db)
+	if err != nil {
+		return nil, err
+	}
+	saved.warn(w)
+	return saved.list, nil
 }
 
-// readTorrents returns the stored torrents, and their data by ID.
-func readTorrents(db *store.SQLite) ([]*torrent.Torrent, map[string]string, error) {
+// savedTorrents is what the database holds.
+type savedTorrents struct {
+	list []*torrent.Torrent
+	data map[string]string // of every row, by ID
+	bad  []store.Torrent   // the rows that cannot be read
+}
+
+func readTorrents(db *store.SQLite) (savedTorrents, error) {
 	rows, err := db.Torrents()
 	if err != nil {
-		return nil, nil, err
+		return savedTorrents{}, err
 	}
-	var list []*torrent.Torrent
-	data := make(map[string]string, len(rows))
+	s := savedTorrents{data: make(map[string]string, len(rows))}
 	for _, row := range rows {
-		t, err := torrentscene.Decode(row.ID, row.Data)
-		if err != nil {
-			return nil, nil, err
+		s.data[row.ID] = string(row.Data)
+		if t, err := torrentscene.Decode(row.ID, row.Data); err != nil {
+			s.bad = append(s.bad, row)
+		} else {
+			s.list = append(s.list, t)
 		}
-		list, data[row.ID] = append(list, t), string(row.Data)
 	}
-	return list, data, nil
+	return s, nil
+}
+
+// warn names the rows that were left out and says how to repair them.
+func (s savedTorrents) warn(w io.Writer) {
+	if len(s.bad) == 0 {
+		return
+	}
+	var ids []string
+	for _, row := range s.bad[:min(len(s.bad), maxNamesShown)] {
+		ids = append(ids, fmt.Sprintf("%.80q", row.ID))
+	}
+	if len(ids) < len(s.bad) {
+		ids = append(ids, "...")
+	}
+	_, _ = fmt.Fprintf(w, "Warning: %d stored torrent(s) cannot be read and are left out: %s. To repair this, run \"fss forget %s --apply\" and import the torrents again.\n",
+		len(s.bad), strings.Join(ids, ", "), store.TorrentKey)
 }
 
 // torrentImportCounts is what an import into the database did.
@@ -127,7 +154,7 @@ func importTorrents(ctx context.Context, dbPath string, paths []string, dryRun b
 		}
 		defer func() { _ = unlock.Close() }()
 	}
-	n, err := mergeTorrents(ctx, db, torrentscene.Merge(nil, set.Torrents()), dryRun)
+	n, err := mergeTorrents(ctx, db, torrentscene.Merge(nil, set.Torrents()), dryRun, w)
 	if err != nil {
 		return interruptedOr(ctx, err)
 	}
@@ -137,15 +164,14 @@ func importTorrents(ctx context.Context, dbPath string, paths []string, dryRun b
 
 // mergeTorrents adds torrents to those stored. The caller holds the lock,
 // except on a dry run, where db may be nil.
-func mergeTorrents(ctx context.Context, db *store.SQLite, fresh []*torrent.Torrent, dryRun bool) (torrentImportCounts, error) {
+func mergeTorrents(ctx context.Context, db *store.SQLite, fresh []*torrent.Torrent, dryRun bool, w io.Writer) (torrentImportCounts, error) {
 	var (
-		n    torrentImportCounts
-		old  []*torrent.Torrent
-		data map[string]string
-		err  error
+		n   torrentImportCounts
+		old savedTorrents
+		err error
 	)
 	if db != nil {
-		if old, data, err = readTorrents(db); err != nil {
+		if old, err = readTorrents(db); err != nil {
 			return n, fmt.Errorf("loading the stored torrent data: %w", err)
 		}
 	}
@@ -153,15 +179,17 @@ func mergeTorrents(ctx context.Context, db *store.SQLite, fresh []*torrent.Torre
 	for _, t := range fresh {
 		isFresh[t.ID] = true
 	}
-	merged := torrentscene.Merge(old, fresh)
-	rows := make([]store.Torrent, 0, len(merged))
+	old.bad = slices.DeleteFunc(old.bad, func(row store.Torrent) bool { return isFresh[row.ID] })
+	old.warn(w)
+	merged := torrentscene.Merge(old.list, fresh)
+	rows := slices.Clone(old.bad)
 	for _, t := range merged {
 		row := store.Torrent{ID: t.ID}
 		if row.Data, err = torrentscene.Encode(t); err != nil {
 			return n, err
 		}
 		rows = append(rows, row)
-		was, ok := data[t.ID]
+		was, ok := old.data[t.ID]
 		switch {
 		case !isFresh[t.ID]:
 		case !ok:
@@ -173,9 +201,9 @@ func mergeTorrents(ctx context.Context, db *store.SQLite, fresh []*torrent.Torre
 		}
 	}
 
-	before, after := torrentscene.NewWithStored(nil, old, nil), torrentscene.NewWithStored(nil, merged, nil)
+	before, after := torrentscene.NewWithStored(nil, old.list, nil), torrentscene.NewWithStored(nil, merged, nil)
 	n.stored = countVideos(merged)
-	for _, v := range torrent.NewSet(fresh, torrent.ByText).Videos() {
+	for _, v := range torrent.NewSet(fresh).Videos() {
 		video := torrentscene.Video{Name: v.Name, Size: v.Size}
 		out, err := after.Resolve(ctx, video)
 		if err != nil {

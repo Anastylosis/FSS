@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -51,8 +52,13 @@ func TestTorrentsRoundTrip(t *testing.T) {
 	// On one connection, so that total_changes covers both saves.
 	db.db.SetMaxOpenConns(1)
 	before := changed()
-	indented := Torrent{ID: "a", Data: json.RawMessage(strings.ReplaceAll(string(a.Data), ":", ": "))}
-	if err := db.SaveTorrents([]Torrent{indented, b}); err != nil {
+	var indented []Torrent // as the trash has it
+	if text, err := json.MarshalIndent([]Torrent{a, b}, "", "  "); err != nil {
+		t.Fatal(err)
+	} else if err := json.Unmarshal(text, &indented); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveTorrents(indented); err != nil {
 		t.Fatal(err)
 	}
 	if n := changed() - before; n != 0 {
@@ -195,5 +201,31 @@ func TestTorrentsInOldDatabases(t *testing.T) {
 		if missing, err := db.MissingTables(); err != nil || len(missing) != 0 {
 			t.Errorf("schema %d: missing %v, %v", from, missing, err)
 		}
+	}
+}
+
+// Damaged rows survive the trash byte by byte.
+func TestDamagedTorrentsRoundTrip(t *testing.T) {
+	in := []Torrent{torrentRow("a", "One")}
+	for i, data := range []string{"", "null", `{"files":[`, `{ "files" : "x" }`, `{"files":"<x>"}`, "\xff\xfe", "\"\xff\"", "{}\n", "\u2028"} {
+		in = append(in, Torrent{ID: fmt.Sprint("bad", i), Data: json.RawMessage(data)})
+	}
+	in = append(in, Torrent{ID: "id\xff", Data: json.RawMessage(`{}`)})
+	slices.SortFunc(in, func(a, b Torrent) int { return strings.Compare(a.ID, b.ID) })
+	db := openTorrentDB(t, filepath.Join(t.TempDir(), "a.db"))
+	text, err := json.MarshalIndent(in, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back []Torrent
+	if err := json.Unmarshal(text, &back); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveTorrents(back); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.Torrents()
+	if err != nil || fmt.Sprintf("%q", got) != fmt.Sprintf("%q", in) {
+		t.Errorf("%v\n got %q\nwant %q", err, got, in)
 	}
 }

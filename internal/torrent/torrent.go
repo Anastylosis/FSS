@@ -55,6 +55,7 @@ type File struct {
 
 	aux   bool        // padding or symlink, not real content
 	piece *pieceCheck // nil when no full piece lies inside the file
+	root  string      // the v2 hash of the contents, only while parsing
 }
 
 // pieceCheck is the one piece used to verify a file. It is kept instead of the
@@ -83,15 +84,24 @@ type Torrent struct {
 	Meta    *Meta
 	Created time.Time
 
-	// ID is the same for torrents with the same name, file names and sizes. It is
-	// not made from the infohash and does not lead to it.
+	// ID is the same for copies of one torrent: the same names, sizes and contents,
+	// cut into the same pieces. It is not made from the infohash and does not
+	// lead to it.
 	ID string
+	// Copies holds the texts that Meta was put together from, for a stored torrent.
+	Copies []Copy
 	// Pack is set when the torrent holds more than one video, so that its text
 	// is not about a video alone.
 	Pack bool
 	// Stored is set for a torrent that comes from a database: it has only its
 	// videos and nothing to check their contents with.
 	Stored bool
+}
+
+// Copy is what copies of one torrent can differ in.
+type Copy struct {
+	Created time.Time
+	Meta    *Meta
 }
 
 // Videos returns the video files, without padding files.
@@ -135,21 +145,32 @@ func (t *Torrent) isPack() bool {
 	return videos > 1 || archive > size
 }
 
-// structure hashes the names and sizes. The order of the files does not matter.
-func (t *Torrent) structure() string {
+// setID hashes the names, the sizes and the contents. With v1 pieces, those are
+// the piece hashes and where each file begins; in a v2 torrent, the hash of each
+// file. Everything else in the torrent, and the order of its keys, is left out.
+func (t *Torrent) setID(pieceLength int64, pieces []byte) {
 	files := make([]string, 0, len(t.Files))
-	for _, f := range t.Files {
-		if !f.aux {
-			files = append(files, fmt.Sprintf("%q %d\n", norm.NFC.String(f.Name), f.Size))
+	start := int64(0)
+	for i := range t.Files {
+		f := &t.Files[i]
+		at := int64(-1)
+		if pieces != nil {
+			at, f.root = start, ""
 		}
+		if !f.aux {
+			files = append(files, fmt.Sprintf("%q %d %d %x\n", norm.NFC.String(f.Name), f.Size, at, f.root))
+		}
+		start += f.Size
+		f.root = ""
 	}
 	slices.Sort(files)
 	h := sha256.New()
-	_, _ = fmt.Fprintf(h, "%q\n", norm.NFC.String(t.Name))
+	_, _ = fmt.Fprintf(h, "%q %d %d\n", norm.NFC.String(t.Name), pieceLength, len(files))
 	for _, f := range files {
 		_, _ = io.WriteString(h, f)
 	}
-	return hex.EncodeToString(h.Sum(nil))[:32]
+	_, _ = h.Write(pieces)
+	t.ID = hex.EncodeToString(h.Sum(nil))
 }
 
 // validName is applied to every name before it is compared, on both sides: a
@@ -204,11 +225,7 @@ func Parse(data []byte) (*Torrent, error) {
 	if t.Meta != nil && (tracker.has(t.Meta.CoverURL) || namesTorrent(t.Meta.CoverURL, info)) {
 		t.Meta.CoverURL = ""
 	}
-	t.Name = validName(t.Name)
-	for i := range t.Files {
-		t.Files[i].Name = validName(t.Files[i].Name)
-	}
-	t.ID, t.Pack = t.structure(), t.isPack()
+	t.Pack = t.isPack()
 	return t, nil
 }
 
@@ -329,6 +346,10 @@ func (t *Torrent) readInfo(d *decoder) error {
 	if len(t.Files) == 0 {
 		return errNoFiles
 	}
+	t.Name = validName(t.Name)
+	for i := range t.Files {
+		t.Files[i].Name = validName(t.Files[i].Name)
+	}
 	if (hasPieces || hasPieceLength) && (pieceLength <= 0 || pieceLength > maxPieceLength) {
 		return errPieceLength
 	}
@@ -337,6 +358,7 @@ func (t *Torrent) readInfo(d *decoder) error {
 		return err
 	}
 	if !hasPieces {
+		t.setID(pieceLength, nil)
 		return nil
 	}
 	count := total / pieceLength
@@ -346,6 +368,7 @@ func (t *Torrent) readInfo(d *decoder) error {
 	if len(pieces)%sha1.Size != 0 || int64(len(pieces)/sha1.Size) != count {
 		return errPieceCount
 	}
+	t.setID(pieceLength, pieces)
 	setPieces(t.Files, pieces, pieceLength)
 	return nil
 }
@@ -453,16 +476,22 @@ func readTree(d *decoder, files []File, name string) ([]File, error) {
 			return errNoName
 		}
 		var (
-			attr    []byte
-			size    int64
-			hasSize bool
+			attr, root []byte
+			size       int64
+			hasSize    bool
 		)
-		err = d.fields([]string{"length", "attr"}, func(key string) (err error) {
-			if key == "length" {
+		err = d.fields([]string{"length", "attr", "pieces root"}, func(key string) (err error) {
+			switch key {
+			case "length":
 				hasSize = true
 				size, err = d.size()
-			} else {
+			case "attr":
 				attr, err = d.str()
+			case "pieces root":
+				if !d.isString() {
+					return d.skip()
+				}
+				root, err = d.str()
 			}
 			return err
 		})
@@ -470,6 +499,7 @@ func readTree(d *decoder, files []File, name string) ([]File, error) {
 			return err
 		}
 		f := newFile(name, size, attr)
+		f.root = string(root)
 		if !hasSize && !f.aux {
 			return errNoLength
 		}

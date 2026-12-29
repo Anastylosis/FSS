@@ -60,70 +60,6 @@ func (s *Set) Torrents() []*Torrent {
 	return slices.Clip(s.all)
 }
 
-// Order compares two copies of a torrent that both have descriptive data and
-// were made at the same time. The one that sorts first is used.
-type Order func(a, b *Torrent) int
-
-// Merge returns one torrent per ID, in the order of the first copy: the one with
-// descriptive data, of those the newest, of those the first by order. So the
-// result does not depend on the order of the list.
-func Merge(list []*Torrent, order Order) []*Torrent {
-	copies := map[string][]*Torrent{}
-	var ids []string
-	for _, t := range list {
-		if copies[t.ID] == nil {
-			ids = append(ids, t.ID)
-		}
-		copies[t.ID] = append(copies[t.ID], t)
-	}
-	out := make([]*Torrent, 0, len(ids))
-	for _, id := range ids {
-		out = append(out, pick(copies[id], order))
-	}
-	return out
-}
-
-func pick(copies []*Torrent, order Order) *Torrent {
-	best := slices.MinFunc(copies, func(a, b *Torrent) int {
-		switch {
-		case a.Meta == nil && b.Meta == nil:
-			return b.Created.Compare(a.Created)
-		case a.Meta == nil:
-			return 1
-		case b.Meta == nil:
-			return -1
-		}
-		if c := b.Created.Compare(a.Created); c != 0 {
-			return c
-		}
-		return order(a, b)
-	})
-	if best.hasPieces() {
-		return best
-	}
-	// Another copy may still tell how to check the contents.
-	for _, t := range copies {
-		if t.hasPieces() {
-			merged := *best
-			merged.Files = t.Files
-			return &merged
-		}
-	}
-	return best
-}
-
-func (t *Torrent) hasPieces() bool {
-	return slices.ContainsFunc(t.Files, func(f File) bool { return f.piece != nil })
-}
-
-// ByText is an Order: any fixed one will do.
-func ByText(a, b *Torrent) int {
-	text := func(m *Meta) string {
-		return fmt.Sprintf("%q %q %q %q %d %t", m.Title, m.Description, m.CoverURL, m.Tags, m.DurationSec, m.DurationExact)
-	}
-	return strings.Compare(text(a.Meta), text(b.Meta))
-}
-
 type nameKey struct {
 	name string // NFC
 	size int64
@@ -158,7 +94,7 @@ func Load(ctx context.Context, paths []string) (*Set, []Problem, error) {
 		}
 		torrents = append(torrents, t)
 	}
-	return NewSet(torrents, ByText), problems, nil
+	return NewSet(torrents), problems, nil
 }
 
 func findTorrents(ctx context.Context, paths []string) (files []string, problems []Problem, err error) {
@@ -266,17 +202,21 @@ func withoutPath(err error) error {
 	return err
 }
 
-// NewSet indexes torrents. Copies of one torrent count once, see Merge.
-func NewSet(torrents []*Torrent, order Order) *Set {
+// NewSet indexes torrents. Of copies of one torrent, only the first is found.
+func NewSet(torrents []*Torrent) *Set {
 	s := &Set{all: torrents, byName: map[nameKey][]*entry{}, bySize: map[int64][]*entry{}}
-	for _, t := range Merge(torrents, order) {
-		stored := t.Stored && !t.hasPieces()
+	seen := map[string]bool{}
+	for _, t := range torrents {
+		if seen[t.ID] {
+			continue
+		}
+		seen[t.ID] = true
 		for _, f := range t.Videos() {
 			// An empty file says nothing about which video it is.
 			if f.Size == 0 {
 				continue
 			}
-			e := &entry{torrent: t, file: f, name: norm.NFC.String(f.Name), pack: t.Pack, stored: stored}
+			e := &entry{torrent: t, file: f, name: norm.NFC.String(f.Name), pack: t.Pack, stored: t.Stored}
 			key := nameKey{e.name, f.Size}
 			s.byName[key] = append(s.byName[key], e)
 			s.bySize[f.Size] = append(s.bySize[f.Size], e)
@@ -351,7 +291,7 @@ func (s *Set) Find(ctx context.Context, q Query) (hits []Hit, err error) {
 		return nil, err
 	}
 	if len(passed) > 0 {
-		return toHits(s.withStored(passed), MethodPiece), nil
+		return toHits(passed, MethodPiece), nil
 	}
 	if len(exactPacks) > 0 {
 		return toHits(exactPacks, MethodExact), nil
@@ -360,36 +300,13 @@ func (s *Set) Find(ctx context.Context, q Query) (hits []Hit, err error) {
 		return nil, err
 	}
 	if len(passed) > 0 {
-		return toHits(s.withStored(passed), MethodPiece), nil
+		return toHits(passed, MethodPiece), nil
 	}
 	left := slices.DeleteFunc(append(singles, packs...), func(e *entry) bool { return v.wrong[e] })
 	if !slices.ContainsFunc(left, func(e *entry) bool { return e.stored }) {
 		return nil, nil
 	}
 	return toHits(left, MethodSize), nil
-}
-
-// withStored adds the files of stored torrents that have the name and size of a
-// checked one, so are the same file. Then single-video torrents go first again.
-func (s *Set) withStored(passed []*entry) []*entry {
-	out := passed
-	seen := map[nameKey]bool{}
-	for _, e := range passed {
-		key := nameKey{e.name, e.file.Size}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		for _, other := range s.byName[key] {
-			if other.stored && !slices.Contains(out, other) {
-				out = append(out, other)
-			}
-		}
-	}
-	if singles, _ := split(out); len(singles) > 0 {
-		return singles
-	}
-	return out
 }
 
 func split(entries []*entry) (singles, packs []*entry) {

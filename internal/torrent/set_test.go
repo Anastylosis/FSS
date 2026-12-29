@@ -70,7 +70,10 @@ func TestFind(t *testing.T) {
 		{"single beats pack", []dict{pack("P", file("a.mp4", body)), single("a.mp4", body, 16)}, "a.mp4", false, "exact:a.mp4/a.mp4"},
 		{"exact beats piece", []dict{single("b.mp4", body, 16), single("a.mp4", body, 16)}, "a.mp4", false, "exact:a.mp4/a.mp4"},
 		{"two singles", []dict{single("a.mp4", body, 16), multi("S", 16, file("a.mp4", body))}, "a.mp4", false, "exact:a.mp4/a.mp4 exact:S/a.mp4"},
-		{"two copies", []dict{single("a.mp4", body, 16), single("a.mp4", body, 32)}, "a.mp4", false, "exact:a.mp4/a.mp4"},
+		{"two copies", []dict{single("a.mp4", body, 16), single("a.mp4", body, 16)}, "a.mp4", false, "exact:a.mp4/a.mp4"},
+		{"the same names, other contents", []dict{single("a.mp4", body, 16), single("a.mp4", other, 16)}, "a.mp4", false, "exact:a.mp4/a.mp4 exact:a.mp4/a.mp4"},
+		{"the same names, other pieces", []dict{single("a.mp4", body, 16), single("a.mp4", body, 32)}, "a.mp4", false, "exact:a.mp4/a.mp4 exact:a.mp4/a.mp4"},
+		{"the same names, other contents, renamed", []dict{single("a.mp4", body, 16), single("a.mp4", other, 16)}, "b.mp4", false, "piece:a.mp4/a.mp4"},
 		{"renamed", []dict{single("b.mp4", other, 16), single("c.mp4", body, 16)}, "a.mp4", false, "piece:c.mp4/c.mp4"},
 		{"renamed, wrong contents", []dict{single("b.mp4", other, 16)}, "a.mp4", false, ""},
 		{"renamed in a padded pack", []dict{padded}, "new.mp4", false, "piece:Padded/a.mp4*"},
@@ -159,8 +162,8 @@ func TestLoadCopiesCountOnce(t *testing.T) {
 	plain := single("a.mp4", body, 16)
 	rich := with(with(single("a.mp4", body, 16), "metadata", dict{"title": "T"}), "announce", "https://tracker.test/x")
 	hits := find(t, loadSet(t, plain, rich, plain), "a.mp4", 200, nil)
-	if len(hits) != 1 || hits[0].Torrent.Meta == nil {
-		t.Errorf("got %d hits, want the copy with metadata", len(hits))
+	if len(hits) != 1 {
+		t.Errorf("got %d hits, want one", len(hits))
 	}
 }
 
@@ -256,7 +259,7 @@ func TestIndex(t *testing.T) {
 	for i := range 5000 {
 		torrents = append(torrents, &Torrent{ID: fmt.Sprint(i), Name: "t", Files: []File{{Name: fmt.Sprintf("%d.mp4", i), Size: int64(i + 1)}}})
 	}
-	set := NewSet(torrents, ByText)
+	set := NewSet(torrents)
 	if len(set.byName) != 5000 || len(set.bySize) != 5000 {
 		t.Fatalf("index sizes %d and %d", len(set.byName), len(set.bySize))
 	}
@@ -271,7 +274,7 @@ func TestSetLen(t *testing.T) {
 	if err != nil || s.Len() != 0 {
 		t.Fatalf("empty: %d, %v", s.Len(), err)
 	}
-	s = NewSet([]*Torrent{{Files: []File{{Name: "a.mp4", Size: 1}, {Name: "b.mkv", Size: 0}, {Name: "c.txt", Size: 2}}}}, ByText)
+	s = NewSet([]*Torrent{{Files: []File{{Name: "a.mp4", Size: 1}, {Name: "b.mkv", Size: 0}, {Name: "c.txt", Size: 2}}}})
 	if s.Len() != 1 {
 		t.Errorf("got %d, want 1: empty files and other types do not count", s.Len())
 	}

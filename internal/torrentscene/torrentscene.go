@@ -111,8 +111,20 @@ func New(set *torrent.Set, known *names.Matcher) *Resolver {
 // answers are those for all of them as files, except that the contents of a
 // video cannot be compared with a stored torrent.
 func NewWithStored(set *torrent.Set, stored []*torrent.Torrent, known *names.Matcher) *Resolver {
-	all := append(set.Torrents(), stored...)
-	return &Resolver{set: torrent.NewSet(all, byKeptText), known: known}
+	r := &Resolver{known: known}
+	var all []*torrent.Torrent
+	for _, copies := range byID(append(set.Torrents(), stored...)) {
+		t := copies[0]
+		if len(copies) > 1 { // files come first, and can check the contents
+			joined, one := joinCopies(copies), *t
+			one.Meta, one.Created = joined.Meta, joined.Created
+			t = &one
+			r.kept.Store(t, joined)
+		}
+		all = append(all, t)
+	}
+	r.set = torrent.NewSet(all)
+	return r
 }
 
 // Resolve describes one video. An error is ErrUnreadable or that of ctx.
