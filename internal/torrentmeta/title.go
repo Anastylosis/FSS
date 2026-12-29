@@ -361,11 +361,26 @@ func trimTech(s string) string {
 			strongTechRE.MatchString(w) || releaseRE.MatchString(w) ||
 			i > 0 && strings.EqualFold(w, "xxx") || hyphenTech(strings.ToLower(w)) ||
 			i+1 < len(words) && isDigits(w) && strings.EqualFold(words[i+1], "fps")
-		if starts && (isTech(strings.Join(words[i:], " "), false) || i == len(words)-1) {
+		if starts && (isTech(strings.Join(words[i:], " "), false) || i == len(words)-1 || onlySource(words[i:])) {
 			return tidy(strings.Join(words[:i], " "))
 		}
 	}
 	return s
+}
+
+// onlySource reports whether words after a resolution only name the encoding, a
+// year and the store, as in "1080p 2021 OnlyFans Exclusive".
+func onlySource(words []string) bool {
+	store := false
+	for _, w := range words {
+		k := key(strings.Trim(w, "()[],"))
+		if isStore(k) {
+			store = true
+		} else if k != "exclusive" && !isTech(k, true) && !dateTagRE.MatchString(k) {
+			return false
+		}
+	}
+	return store
 }
 
 func isDigits(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
