@@ -185,3 +185,15 @@ func TestCoverSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestEscapeSequences(t *testing.T) {
+	for in, want := range map[string]string{
+		"\x1b[31mThe Scarlet\x1b[0m Letter": "The Scarlet Letter",
+		"The &#27;[1;4mScarlet Letter":      "The Scarlet Letter",
+		"The Scarlet Letter [Part 2]":       "The Scarlet Letter [Part 2]",
+	} {
+		if got := cleanLine(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}

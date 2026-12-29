@@ -17,10 +17,14 @@ const maxLine = 500
 // Input is cleared of private-use runes first.
 const mark = '\uE000'
 
+// escapeRE is a terminal escape sequence, such as a colour.
+var escapeRE = lazyre.New(`(?:\x1b\[|\x{9b})[0-?]*[ -/]*[@-~]`)
+
 // plainText drops what could hide a link or a mark: invalid UTF-8, control,
 // format and private-use runes.
 func plainText(s string) string {
 	s = html.UnescapeString(strings.ToValidUTF8(s, " "))
+	s = escapeRE.Regexp().ReplaceAllString(s, "")
 	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n' || r == '\t':
