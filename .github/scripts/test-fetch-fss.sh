@@ -35,6 +35,10 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # verify-sums
 "$here/verify-sums.sh" "$work/rel/SHA256SUMS" "$work/rel/$arch" >/dev/null
+# Windows runner paths contain backslashes.
+mkdir "$work/back\\slash"
+cp "$work/rel/$arch" "$work/back\\slash/"
+"$here/verify-sums.sh" "$work/rel/SHA256SUMS" "$work/back\\slash/$arch" >/dev/null || fail "path with a backslash rejected"
 cp "$work/rel/$arch" "$work/bad.tar.gz"
 sed "s/$arch/bad.tar.gz/" "$work/rel/SHA256SUMS" > "$work/bad.sums"
 printf x >> "$work/bad.tar.gz"

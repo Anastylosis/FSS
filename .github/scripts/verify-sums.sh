@@ -17,12 +17,13 @@ if [ ! -s "$sums" ]; then
   exit 1
 fi
 
-# macOS runners have no sha256sum.
+# macOS runners have no sha256sum. Read from stdin: sha256sum prefixes the hash
+# with "\" when the path contains a backslash, as Windows runner paths do.
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum -- "$1" | cut -d' ' -f1
+    sha256sum < "$1" | cut -d' ' -f1
   else
-    shasum -a 256 -- "$1" | cut -d' ' -f1
+    shasum -a 256 < "$1" | cut -d' ' -f1
   fi
 }
 
