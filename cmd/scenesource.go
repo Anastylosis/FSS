@@ -15,7 +15,7 @@ import (
 
 // sceneSource describes where scenes were loaded from, so commands can say so.
 type sceneSource struct {
-	kind string // "json" or "db"
+	kind string // "json", "db" or "torrents"
 	desc string // directory, file count, or database path
 }
 

@@ -187,6 +187,7 @@
   "tag for stashbox overrides (default from config)": "tag for stashbox overrides (default from config)",
   "tag for videos changed despite a remote link (default from config)": "tag for videos changed despite a remote link (default from config)",
   "turn the SQLite database on in the new file (no value = the default location, or pass a path)": "turn the SQLite database on in the new file (no value = the default location, or pass a path)",
+  "use the metadata in .torrent files instead of FSS scenes: a folder, searched recursively, or one file (repeatable; no tracker is contacted)": "use the metadata in .torrent files instead of FSS scenes: a folder, searched recursively, or one file (repeatable; no tracker is contacted)",
   "version for %s": "version for %s",
   "version for this command": "version for this command",
   "with --all --apply: skip typing DELETE (required with --format json or without a terminal)": "with --all --apply: skip typing DELETE (required with --format json or without a terminal)",

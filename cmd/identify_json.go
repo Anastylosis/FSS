@@ -20,9 +20,16 @@ type identifyResultJSON struct {
 	Files       []identifyFileJSON   `json:"files"`
 	Posters     *identifyPostersJSON `json:"posters,omitempty"`
 	ReportPath  string               `json:"reportPath,omitempty"`
+	// TorrentProblems lists what --torrents could not read.
+	TorrentProblems []torrentProblemJSON `json:"torrentProblems,omitempty"`
 
 	raw    []identify.Result
 	absDir string
+}
+
+type torrentProblemJSON struct {
+	Path  string `json:"path"`
+	Error string `json:"error"`
 }
 
 type identifyStatsJSON struct {
@@ -55,6 +62,12 @@ type identifyFileJSON struct {
 	PosterPath  string               `json:"posterPath,omitempty"`
 	PosterError string               `json:"posterError,omitempty"`
 	WriteError  string               `json:"writeError,omitempty"`
+
+	// Set only with --torrents.
+	Method              string   `json:"method,omitempty"`
+	Reason              string   `json:"reason,omitempty"`
+	PossiblePerformers  []string `json:"possiblePerformers,omitempty"`
+	AmbiguousPerformers []string `json:"ambiguousPerformers,omitempty"`
 }
 
 type identifySourceJSON struct {
@@ -81,7 +94,13 @@ func buildIdentifyResult(absDir string, src sceneSource, o identifyOpts, videos 
 		if err != nil || rel == "" {
 			rel = r.VideoPath
 		}
-		f := identifyFileJSON{File: filepath.ToSlash(rel)}
+		f := identifyFileJSON{
+			File:                filepath.ToSlash(rel),
+			Method:              r.Method,
+			Reason:              r.Reason,
+			PossiblePerformers:  r.PossiblePerformers,
+			AmbiguousPerformers: r.AmbiguousPerformers,
+		}
 		switch {
 		case r.Skipped:
 			f.Status, f.SkipReason = "skipped", r.SkipReason

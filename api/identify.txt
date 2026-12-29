@@ -1,15 +1,30 @@
 # Exported API of github.com/Anastylosis/FSS/identify. Generated: make api
+const FoundAmbiguous FoundStatus = "ambiguous"
+const FoundNothing FoundStatus = "unmatched"
+const FoundScene FoundStatus = "matched"
+const FoundUnusable FoundStatus = "skipped"
+field Found.AmbiguousPerformers []string
+field Found.Method string
+field Found.PossiblePerformers []string
+field Found.Reason string
+field Found.Scene *match.MergedScene
+field Found.Status FoundStatus
 field Options.Apply bool
 field Options.Force bool
+field Options.Lookup Lookup
 field Options.NoReport bool
 field Options.Poster bool
 field Options.PosterAllowPrivate bool
+field Result.AmbiguousPerformers []string
 field Result.Confidence match.MatchConfidence
 field Result.Failed bool
 field Result.Matched []models.Scene
+field Result.Method string
 field Result.NFOPath string
+field Result.PossiblePerformers []string
 field Result.PosterError error
 field Result.PosterPath string
+field Result.Reason string
 field Result.Scene *match.MergedScene
 field Result.SkipReason string
 field Result.Skipped bool
@@ -26,6 +41,10 @@ func Run([]string, *match.SceneIndex, Options) []Result
 func RunContext(context.Context, []string, *match.SceneIndex, Options) []Result
 func Summarize([]Result) Stats
 func WriteReport(string, []Result) error
+imethod Lookup.Lookup(context.Context, string) (Found, error)
+type Found struct
+type FoundStatus string
+type Lookup interface
 type Options struct
 type Result struct
 type Stats struct

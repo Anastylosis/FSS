@@ -28,6 +28,9 @@ type Set struct {
 	bySize map[int64][]*entry
 }
 
+// Len returns the number of distinct video names and sizes in the torrents.
+func (s *Set) Len() int { return len(s.byName) }
+
 type nameKey struct {
 	name string // NFC
 	size int64

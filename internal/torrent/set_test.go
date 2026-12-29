@@ -264,3 +264,14 @@ func TestIndex(t *testing.T) {
 		t.Errorf("got %v", describe(hits))
 	}
 }
+
+func TestSetLen(t *testing.T) {
+	s, _, err := Load(context.Background(), nil)
+	if err != nil || s.Len() != 0 {
+		t.Fatalf("empty: %d, %v", s.Len(), err)
+	}
+	s = newSet([]*Torrent{{Files: []File{{Name: "a.mp4", Size: 1}, {Name: "b.mkv", Size: 0}, {Name: "c.txt", Size: 2}}}})
+	if s.Len() != 1 {
+		t.Errorf("got %d, want 1: empty files and other types do not count", s.Len())
+	}
+}

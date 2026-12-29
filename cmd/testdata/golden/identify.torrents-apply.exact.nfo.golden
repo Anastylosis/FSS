@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<movie>
+  <title>The Scarlet Thread</title>
+  <premiered>2024-03-02</premiered>
+  <studio>Quillfeather</studio>
+  <thumb aspect="poster">https://img.test/cover.jpg</thumb>
+  <actor>
+    <name>Hester Prynne</name>
+  </actor>
+  <actor>
+    <name>Arthur Dimmesdale</name>
+  </actor>
+  <tag>red hair</tag>
+</movie>

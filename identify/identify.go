@@ -17,6 +17,7 @@ import (
 
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/mediafetch"
+	"github.com/Anastylosis/FSS/internal/videoext"
 	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/nfo"
@@ -24,24 +25,12 @@ import (
 
 const probeTimeout = 30 * time.Second
 
-var videoExtensions = map[string]bool{
-	".mp4":  true,
-	".mkv":  true,
-	".avi":  true,
-	".wmv":  true,
-	".mov":  true,
-	".flv":  true,
-	".webm": true,
-	".m4v":  true,
-	".mpg":  true,
-	".mpeg": true,
-	".ts":   true,
-}
-
-// Result holds the outcome of matching a single video file against the scene index.
+// Result holds the outcome of matching a single video file against the scene
+// index, or of asking Options.Lookup about it.
 type Result struct {
-	VideoPath  string
-	NFOPath    string
+	VideoPath string
+	NFOPath   string
+	// Confidence is MatchExact for every match that Options.Lookup made.
 	Confidence match.MatchConfidence
 	Scene      *match.MergedScene
 	// Matched holds the stored scenes merged into Scene, so a caller can name
@@ -54,6 +43,13 @@ type Result struct {
 	// WriteError holds the cause. A failed result is not Skipped.
 	Failed     bool
 	WriteError error
+
+	// The next four come from Options.Lookup and are empty without it; see
+	// Found. Reason is empty for a skipped file, which has SkipReason.
+	Method              string
+	Reason              string
+	PossiblePerformers  []string
+	AmbiguousPerformers []string
 
 	// PosterPath is the downloaded poster file, set only with Options.Poster.
 	PosterPath string
@@ -80,6 +76,43 @@ type Options struct {
 	// PosterAllowPrivate permits poster URLs resolving to private or loopback
 	// addresses, for locally-hosted media. See mediafetch.ValidateURL.
 	PosterAllowPrivate bool
+
+	// Lookup, when set, decides which scene each video is. The scene index is
+	// then not used and may be nil, and ffprobe is not run.
+	Lookup Lookup
+}
+
+// Lookup finds the scene of a video by other means than its file name and a
+// scene index.
+type Lookup interface {
+	// Lookup is called once per video, and not for one that is skipped because
+	// of its .nfo. An error means that this video could not be examined: it is
+	// skipped with the error as the reason, unless ctx has ended.
+	Lookup(ctx context.Context, videoPath string) (Found, error)
+}
+
+// FoundStatus is the kind of answer a Lookup gives.
+type FoundStatus string
+
+// The answers. Any other value, the empty one included, means FoundNothing.
+const (
+	FoundNothing   FoundStatus = "unmatched"
+	FoundScene     FoundStatus = "matched"
+	FoundAmbiguous FoundStatus = "ambiguous" // several scenes fit
+	FoundUnusable  FoundStatus = "skipped"   // recognised, but too little is known to write an .nfo
+)
+
+// Found is what a Lookup says about one video.
+type Found struct {
+	Status FoundStatus
+	// Scene is used only with FoundScene. One without a title gets no .nfo.
+	Scene *match.MergedScene
+	// Method names how the video was recognised, and Reason explains the
+	// status. Both are short texts to show to the user.
+	Method, Reason string
+	// PossiblePerformers may be in the video, and AmbiguousPerformers are names
+	// that several people share. They are reported and never written.
+	PossiblePerformers, AmbiguousPerformers []string
 }
 
 // FindVideos recursively lists all video files under dir. An entry below dir
@@ -106,8 +139,7 @@ func FindVideos(dir string) ([]string, error) {
 		if d.IsDir() {
 			return nil
 		}
-		ext := strings.ToLower(filepath.Ext(path))
-		if videoExtensions[ext] {
+		if videoext.Is(filepath.Ext(path)) {
 			if rel, rerr := filepath.Rel(root, path); rerr == nil {
 				path = filepath.Join(dir, rel)
 			}
@@ -163,24 +195,26 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 			}
 		}
 
-		mr := idx.Match(basename, probeDuration(ctx, vpath))
-		if mr.Confidence == match.MatchNone || mr.Confidence == match.MatchAmbiguous {
-			results = append(results, Result{
-				VideoPath:  vpath,
-				NFOPath:    nfoPath,
-				Confidence: mr.Confidence,
-			})
+		r := Result{VideoPath: vpath, NFOPath: nfoPath}
+		if opts.Lookup != nil {
+			found, err := opts.Lookup.Lookup(ctx, vpath)
+			if err != nil && ctx.Err() != nil {
+				break
+			}
+			r.setFound(found, err)
+		} else {
+			mr := idx.Match(basename, probeDuration(ctx, vpath))
+			r.Confidence = mr.Confidence
+			if mr.Confidence != match.MatchNone && mr.Confidence != match.MatchAmbiguous {
+				merged := match.MergeScenes(mr.Scenes, time.Time{})
+				r.Scene, r.Matched = &merged, mr.Scenes
+			}
+		}
+		if r.Scene == nil {
+			results = append(results, r)
 			continue
 		}
-
-		merged := match.MergeScenes(mr.Scenes, time.Time{})
-		r := Result{
-			VideoPath:  vpath,
-			NFOPath:    nfoPath,
-			Confidence: mr.Confidence,
-			Scene:      &merged,
-			Matched:    mr.Scenes,
-		}
+		merged := *r.Scene
 
 		if opts.Apply {
 			posterRef := ""
@@ -210,6 +244,29 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 	}
 
 	return results
+}
+
+// setFound records the answer of a Lookup.
+func (r *Result) setFound(f Found, err error) {
+	r.Confidence = match.MatchNone
+	if err != nil {
+		r.Skipped, r.SkipReason = true, err.Error()
+		return
+	}
+	r.Method, r.Reason = f.Method, f.Reason
+	r.PossiblePerformers, r.AmbiguousPerformers = f.PossiblePerformers, f.AmbiguousPerformers
+	switch {
+	case f.Status == FoundAmbiguous:
+		r.Confidence = match.MatchAmbiguous
+	case f.Status == FoundUnusable:
+		r.Skipped, r.SkipReason, r.Reason = true, f.Reason, ""
+	case f.Status == FoundScene && f.Scene != nil:
+		if strings.TrimSpace(f.Scene.Title) == "" {
+			r.Skipped, r.SkipReason, r.Reason = true, "no title found", ""
+			return
+		}
+		r.Confidence, r.Scene = match.MatchExact, f.Scene
+	}
 }
 
 // Stats aggregates identify results into counts.
@@ -256,14 +313,18 @@ func WriteReport(dir string, results []Result) error {
 		if rel == "" {
 			rel = r.VideoPath
 		}
+		withReason := rel
+		if r.Reason != "" {
+			withReason = fmt.Sprintf("%s (%s)", rel, r.Reason)
+		}
 		if r.Failed {
 			failed = append(failed, fmt.Sprintf("%s (%v)", rel, r.WriteError))
 		} else if r.Skipped {
 			skipped = append(skipped, fmt.Sprintf("%s (%s)", rel, r.SkipReason))
 		} else if r.Confidence == match.MatchAmbiguous {
-			ambiguous = append(ambiguous, rel)
+			ambiguous = append(ambiguous, withReason)
 		} else if r.Confidence == match.MatchNone {
-			unmatched = append(unmatched, rel)
+			unmatched = append(unmatched, withReason)
 		}
 	}
 

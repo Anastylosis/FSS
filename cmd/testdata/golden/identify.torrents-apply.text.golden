@@ -1,0 +1,16 @@
+Loading torrents... from <DIRB>
+Scanning <DIRA> for video files...
+Found 10 video files
+
+  SKIP       0042.mp4                                            (in a pack, and the file name says too little)
+  SKIP       7.mp4                                               (no title found)
+  EXACT      [Quillfeather] Hester Prynne - A Letter Home (2023-01-09).mp4  →  "A Letter Home" (Quillfeather, 2023-01-09, Hester Prynne)
+             described by its file name only
+  SKIP       bare.mp4                                            (the torrent and its file name say too little)
+  SKIP       described.mp4                                       (nfo exists)
+  AMBIGUOUS  double.mp4                                          (several torrents have this file)
+  EXACT      exact.mp4                                           →  "The Scarlet Thread" (Quillfeather, 2024-03-02, Hester Prynne, Arthur Dimmesdale)
+  PIECE      renamed.mp4                                         →  "Walk in the Forest" (Quillfeather, 2024-04-05, Hester Prynne)
+             possible performers, not written: Pearl Prynne
+
+3 matched and written, 2 unmatched, 4 skipped, 1 ambiguous

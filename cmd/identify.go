@@ -16,6 +16,7 @@ import (
 	"github.com/Anastylosis/FSS/identify"
 	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/match"
+	"github.com/Anastylosis/FSS/models"
 )
 
 var identifyCmd = &cobra.Command{
@@ -36,6 +37,7 @@ func init() {
 
 	addSceneSourceFlags(identifyCmd)
 	addFormatFlag(identifyCmd)
+	addTorrentsFlag(identifyCmd)
 	identifyCmd.Flags().Bool("apply", false, "actually write .nfo files (default is dry-run)")
 	identifyCmd.Flags().Bool("force", false, "overwrite existing .nfo files")
 	identifyCmd.Flags().Bool("no-report", false, "do not write fss-report.txt")
@@ -51,6 +53,10 @@ type identifyOpts struct {
 	noReport           bool
 	poster             bool
 	posterAllowPrivate bool
+	// torrents replaces the scene source; storeFlags names the flags given that
+	// only concern stored scenes, which cannot go with it.
+	torrents   []string
+	storeFlags []string
 	// prose receives the progress lines of the text output; nil discards them.
 	prose io.Writer
 }
@@ -62,6 +68,7 @@ func identifyOptsFrom(cmd *cobra.Command, dir string) identifyOpts {
 	o.noReport, _ = cmd.Flags().GetBool("no-report")
 	o.poster, _ = cmd.Flags().GetBool("poster")
 	o.posterAllowPrivate, _ = cmd.Flags().GetBool("poster-allow-private")
+	o.torrents, o.storeFlags = torrentsFrom(cmd)
 	return o
 }
 
@@ -105,16 +112,34 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 		return nil, withCode(codeError, fmt.Errorf("resolving video directory: %w", err))
 	}
 
-	_, _ = fmt.Fprint(w, "Loading FSS scenes...")
-	fssScenes, src, err := loadScenes(c, o.src)
-	if err != nil {
-		_, _ = fmt.Fprintln(w)
-		return nil, err
+	var (
+		src      sceneSource
+		idx      *match.SceneIndex
+		lookup   identify.Lookup
+		problems []torrentProblemJSON
+	)
+	if len(o.torrents) > 0 {
+		lookup, src, problems, err = loadTorrents(ctx, w, o)
+		if err != nil && ctx.Err() != nil {
+			res := buildIdentifyResult(absDir, src, o, nil, nil)
+			res.absDir, res.Interrupted = absDir, true
+			return res, &exitError{code: ExitInterrupted, err: errors.New("interrupted")}
+		}
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		_, _ = fmt.Fprint(w, "Loading FSS scenes...")
+		var fssScenes []models.Scene
+		fssScenes, src, err = loadScenes(c, o.src)
+		if err != nil {
+			_, _ = fmt.Fprintln(w)
+			return nil, err
+		}
+		_, _ = fmt.Fprintf(w, " from %s\n", src)
+		_, _ = fmt.Fprintf(w, "Loaded %d FSS scenes\n", len(fssScenes))
+		idx = match.BuildIndex(fssScenes)
 	}
-	_, _ = fmt.Fprintf(w, " from %s\n", src)
-	_, _ = fmt.Fprintf(w, "Loaded %d FSS scenes\n", len(fssScenes))
-
-	idx := match.BuildIndex(fssScenes)
 
 	_, _ = fmt.Fprintf(w, "Scanning %s for video files...\n", absDir)
 	videos, err := identify.FindVideos(absDir)
@@ -135,11 +160,13 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 		Force:              o.force,
 		Poster:             o.poster,
 		PosterAllowPrivate: o.posterAllowPrivate,
+		Lookup:             lookup,
 	})
 
 	res := buildIdentifyResult(absDir, src, o, videos, results)
 	res.raw = results
 	res.absDir = absDir
+	res.TorrentProblems = problems
 
 	if ctx.Err() != nil {
 		// A partial report would read as a complete one.
@@ -183,9 +210,16 @@ func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
 			_, _ = fmt.Fprintf(w, "  FAILED     %-50s  (write error: %v)\n", rel, r.WriteError)
 		case r.Skipped:
 			_, _ = fmt.Fprintf(w, "  SKIP       %-50s  (%s)\n", rel, r.SkipReason)
+			renderPerformersToCheck(w, r)
 			continue
 		case r.Scene == nil:
+			if r.Confidence == match.MatchAmbiguous && r.Reason != "" {
+				_, _ = fmt.Fprintf(w, "  %-10s %-50s  (%s)\n", r.Confidence, rel, r.Reason)
+				renderPerformersToCheck(w, r)
+			}
 			continue
+		case r.Method != "":
+			renderLookupMatch(w, rel, r)
 		default:
 			_, _ = fmt.Fprintf(w, "  %-10s %-50s  →  %q", r.Confidence, rel, r.Scene.Title)
 			if len(r.Scene.Sites) > 0 {
@@ -193,6 +227,7 @@ func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
 			}
 			_, _ = fmt.Fprintln(w)
 		}
+		renderPerformersToCheck(w, r)
 
 		switch {
 		case r.PosterError != nil:

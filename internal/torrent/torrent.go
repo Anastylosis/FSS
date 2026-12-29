@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Anastylosis/FSS/internal/videoext"
 )
 
 const (
@@ -32,21 +34,6 @@ var (
 	errPieceLength = errors.New("invalid piece length")
 	errPieceCount  = errors.New("piece hashes do not fit the file sizes")
 )
-
-// videoExtensions mirrors the list in the identify package.
-var videoExtensions = map[string]bool{
-	".mp4":  true,
-	".mkv":  true,
-	".avi":  true,
-	".wmv":  true,
-	".mov":  true,
-	".flv":  true,
-	".webm": true,
-	".m4v":  true,
-	".mpg":  true,
-	".mpeg": true,
-	".ts":   true,
-}
 
 // File is one file of a torrent. Name is its base name, without folders, and
 // is untrusted: compare it, never build a path from it.
@@ -92,7 +79,7 @@ func (t *Torrent) Videos() []File {
 }
 
 func (f File) isVideo() bool {
-	return !f.aux && videoExtensions[strings.ToLower(path.Ext(f.Name))]
+	return !f.aux && videoext.Is(path.Ext(f.Name))
 }
 
 // Parse reads one torrent. The result does not alias data. Errors never quote
