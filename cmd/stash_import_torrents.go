@@ -305,16 +305,10 @@ func (r *importRun) existingTag(name string) (string, bool, error) {
 // torrentTags returns the tags to write. A tag whose lookup failed is left
 // out, because adding it could create it.
 func (r *importRun) torrentTags(tags, performers []string, fail func(op, name string, err error)) []string {
-	people := map[int]bool{}
-	for _, p := range performers {
-		for _, n := range r.tor.people.owning(p) {
-			people[n] = true
-		}
-	}
 	var out []string
 	seen := map[string]bool{}
 	for _, tag := range tags {
-		if r.isMarker(tag) || slices.ContainsFunc(r.tor.people.owning(tag), func(n int) bool { return people[n] }) {
+		if r.isMarker(tag) || r.tor.people.sameAsAny(tag, performers) {
 			continue // the marker, or an alias of a performer
 		}
 		id, found, err := r.existingTag(tag)

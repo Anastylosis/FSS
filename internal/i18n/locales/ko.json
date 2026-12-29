@@ -40,7 +40,7 @@
   "Scrape all scenes from one or more studio URLs.\n\nStudios can be named directly, or selected through creators.d — one YAML file\nper creator listing the several storefronts one person sells on:\n\n    fss scrape https://clipmarket.example/studio/4021/jane-eyre\n    fss scrape --creator \"Jane Eyre\"\n    fss scrape --all-creators --stale 7d": "하나 이상의 studio URL에서 모든 장면을 수집합니다.\n\nstudio는 직접 지정할 수도 있고 creators.d를 통해 선택할 수도 있습니다. creators.d는\n한 사람이 판매하는 여러 스토어를 크리에이터당 YAML 파일 하나로 나열합니다:\n\n    fss scrape https://clipmarket.example/studio/4021/jane-eyre\n    fss scrape --creator \"Jane Eyre\"\n    fss scrape --all-creators --stale 7d",
   "Stash API key (env: FSS_STASH_API_KEY)": "Stash API 키 (환경 변수: FSS_STASH_API_KEY)",
   "Stash server URL (default from config)": "Stash 서버 URL (기본값은 설정 파일에서)",
-  "Undo a prior --include-stashbox import using the changelog": "변경 기록을 이용해 이전 --include-stashbox 가져오기를 되돌립니다",
+  "Undo a prior --include-stashbox or --torrents import using the changelog": "변경 기록을 이용해 이전 --include-stashbox 또는 --torrents 가져오기를 되돌립니다",
   "Usage:": "사용법:",
   "Use \"%s [command] --help\" for more information about a command.": "명령에 대한 자세한 정보는 \"%s [command] --help\"를 실행하세요.",
   "Walk a directory of video files, match them against FSS scene metadata,\nand write .nfo sidecar files alongside each matched video.\n\nThe .nfo files can be picked up by Stash via the community NFO scraper.\n\nDefault is dry-run — shows what would be written. Pass --apply to write.": "동영상 파일이 있는 디렉터리를 훑어 FSS 장면 메타데이터와 대조하고, 일치한 동영상\n옆에 .nfo 사이드카 파일을 씁니다.\n\n.nfo 파일은 커뮤니티 NFO 스크레이퍼를 통해 Stash가 읽어 들일 수 있습니다.\n\n기본은 시험 실행으로, 무엇을 쓸지 보여 줍니다. 실제로 쓰려면 --apply를 넘기세요.",

@@ -770,6 +770,20 @@ type pushDest struct {
 	profile       importProfile
 }
 
+// connectTarget checks that the server answers. unreachable is the JSON error
+// code for when it does not.
+func connectTarget(ctx context.Context, target pushTarget, unreachable string, w io.Writer) error {
+	if err := target.Ping(ctx); err != nil {
+		code := unreachable
+		if errors.Is(err, errCoveToken) {
+			code = codeConfig // the server answered; the token is the problem
+		}
+		return withCode(code, fmt.Errorf("connecting to %s: %w", strings.ToLower(target.Label()), err))
+	}
+	_, _ = fmt.Fprintln(w, "Connected to "+target.Label())
+	return nil
+}
+
 // importCore runs an import against any push target.
 func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImportOpts) (*importResultJSON, error) {
 	w := in.prose
@@ -781,14 +795,9 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 		return nil, withCode(codeInvalidArgs, err)
 	}
 
-	if err := target.Ping(ctx); err != nil {
-		code := d.unreachable
-		if errors.Is(err, errCoveToken) {
-			code = codeConfig // the server answered; the token is the problem
-		}
-		return nil, withCode(code, fmt.Errorf("connecting to %s: %w", strings.ToLower(target.Label()), err))
+	if err := connectTarget(ctx, target, d.unreachable, w); err != nil {
+		return nil, err
 	}
-	_, _ = fmt.Fprintln(w, "Connected to "+target.Label())
 
 	var idx *match.SceneIndex
 	var err error

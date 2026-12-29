@@ -193,6 +193,7 @@
   "with --canary, stop after this many scenes": "with --canary, stop after this many scenes",
   "with --due, the window within which a creator counts as up to date, e.g. 12h, 7d, 2w (default 30d)": "with --due, the window within which a creator counts as up to date, e.g. 12h, 7d, 2w (default 30d)",
   "with --format json, also stream start, total, progress and warning lines (see docs/json-output.md)": "with --format json, also stream start, total, progress and warning lines (see docs/json-output.md)",
+  "with --torrents, also recognise the performers and aliases of a server: stash or cove (only read, never changed)": "with --torrents, also recognise the performers and aliases of a server: stash or cove (only read, never changed)",
   "with --torrents, create the torrent tags the server does not have (default: leave them out)": "with --torrents, create the torrent tags the server does not have (default: leave them out)",
   "with --update, install the latest release even if this build is newer": "with --update, install the latest release even if this build is newer",
   "with --write, overwrite creator files that already exist": "with --write, overwrite creator files that already exist",

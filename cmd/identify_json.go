@@ -22,9 +22,17 @@ type identifyResultJSON struct {
 	ReportPath  string               `json:"reportPath,omitempty"`
 	// TorrentProblems lists what --torrents could not read.
 	TorrentProblems []torrentProblemJSON `json:"torrentProblems,omitempty"`
+	PerformersFrom  *performersFromJSON  `json:"performersFrom,omitempty"`
 
 	raw    []identify.Result
 	absDir string
+}
+
+// performersFromJSON says which server --performers-from read, and how many
+// performers it has.
+type performersFromJSON struct {
+	Server string `json:"server"`
+	Count  int    `json:"count"`
 }
 
 type torrentProblemJSON struct {

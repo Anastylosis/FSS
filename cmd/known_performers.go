@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/Anastylosis/FSS/internal/names"
@@ -115,6 +116,14 @@ func (k *knownPerformers) owning(name string) []int {
 		}
 	}
 	return out
+}
+
+// sameAsAny reports whether a name, such as a tag, may mean one of performers.
+func (k *knownPerformers) sameAsAny(name string, performers []string) bool {
+	owners := k.owning(name)
+	return len(owners) > 0 && slices.ContainsFunc(performers, func(p string) bool {
+		return slices.ContainsFunc(k.owning(p), func(n int) bool { return slices.Contains(owners, n) })
+	})
 }
 
 // settledPerformers sorts the names found for one video.

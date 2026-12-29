@@ -38,6 +38,7 @@ func init() {
 	addSceneSourceFlags(identifyCmd)
 	addFormatFlag(identifyCmd)
 	addTorrentsFlag(identifyCmd)
+	identifyCmd.Flags().String("performers-from", "", "with --torrents, also recognise the performers and aliases of a server: stash or cove (only read, never changed)")
 	identifyCmd.Flags().Bool("apply", false, "actually write .nfo files (default is dry-run)")
 	identifyCmd.Flags().Bool("force", false, "overwrite existing .nfo files")
 	identifyCmd.Flags().Bool("no-report", false, "do not write fss-report.txt")
@@ -57,6 +58,8 @@ type identifyOpts struct {
 	// only concern stored scenes, which cannot go with it.
 	torrents   []string
 	storeFlags []string
+	// performersFrom is nil unless --performers-from was given.
+	performersFrom *string
 	// prose receives the progress lines of the text output; nil discards them.
 	prose io.Writer
 }
@@ -69,6 +72,10 @@ func identifyOptsFrom(cmd *cobra.Command, dir string) identifyOpts {
 	o.poster, _ = cmd.Flags().GetBool("poster")
 	o.posterAllowPrivate, _ = cmd.Flags().GetBool("poster-allow-private")
 	o.torrents, o.storeFlags = torrentsFrom(cmd)
+	if cmd.Flags().Changed("performers-from") {
+		from, _ := cmd.Flags().GetString("performers-from")
+		o.performersFrom = &from
+	}
 	return o
 }
 
@@ -112,14 +119,19 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 		return nil, withCode(codeError, fmt.Errorf("resolving video directory: %w", err))
 	}
 
+	if err := checkPerformersFrom(o); err != nil {
+		return nil, withCode(codeInvalidArgs, err)
+	}
+
 	var (
-		src      sceneSource
-		idx      *match.SceneIndex
-		lookup   identify.Lookup
-		problems []torrentProblemJSON
+		src    sceneSource
+		idx    *match.SceneIndex
+		lookup identify.Lookup
+		tor    identifyTorrents
 	)
 	if len(o.torrents) > 0 {
-		lookup, src, problems, err = loadTorrents(ctx, w, o)
+		tor, err = loadTorrents(ctx, w, c, o)
+		lookup, src = tor.lookup, tor.src
 		if err != nil && ctx.Err() != nil {
 			res := buildIdentifyResult(absDir, src, o, nil, nil)
 			res.absDir, res.Interrupted = absDir, true
@@ -166,7 +178,7 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 	res := buildIdentifyResult(absDir, src, o, videos, results)
 	res.raw = results
 	res.absDir = absDir
-	res.TorrentProblems = problems
+	res.TorrentProblems, res.PerformersFrom = tor.problems, tor.performersFrom
 
 	if ctx.Err() != nil {
 		// A partial report would read as a complete one.
