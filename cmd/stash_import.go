@@ -601,10 +601,11 @@ func (l *entityLookup) addToScene(ctx context.Context, sceneID, filename string,
 	var after targetScene
 	var afterErr error
 	if l.uncertainOutcome(urlErr) || l.uncertainOutcome(tagErr) || l.uncertainOutcome(perfErr) {
-		// A cancelled run must still learn what landed.
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readBackTimeout)
-		after, afterErr = readScene(rctx, l.target, sceneID)
-		cancel()
+		after, afterErr = l.readBack(ctx, sceneID, func(s targetScene) bool {
+			return (!l.uncertainOutcome(urlErr) || len(diffStrings(s.URLs, urls)) == 0) &&
+				(!l.uncertainOutcome(tagErr) || len(subtractIDs(tagIDs, s.TagIDs())) == 0) &&
+				(!l.uncertainOutcome(perfErr) || len(subtractIDs(perfIDs, s.PerformerIDs())) == 0)
+		})
 	}
 	settle := func(what string, items []string, callErr error, have func(targetScene) []string) (landed, missing []string, err error) {
 		switch {
@@ -624,6 +625,9 @@ func (l *entityLookup) addToScene(ctx context.Context, sceneID, filename string,
 			}
 		}
 		if len(missing) > 0 {
+			if ctx.Err() != nil {
+				callErr = fmt.Errorf("%w (outcome unknown: if %s still adds it, it is not in the changelog, so revert will not remove it)", callErr, l.target.Label())
+			}
 			return landed, missing, callErr
 		}
 		fmt.Fprintf(os.Stderr, "warning: adding %s to scene %s reported %v, but %s applied it\n", what, sceneID, callErr, l.target.Label())
@@ -680,28 +684,57 @@ func sceneUpdateHasWrites(u sceneUpdate) bool {
 // answer is a definite refusal: the entities created for this scene are rolled
 // back. Anything else (timeout, reset, 5xx from a proxy) may have been applied,
 // so the scene is read back, and entities are removed only when the update is
-// verifiably absent. It returns applied=true when Stash did apply the update.
+// verifiably absent, which it never is after a cancel. It returns applied=true when Stash did apply the update.
 func (l *entityLookup) updateOutcome(ss targetScene, updateErr error, in sceneUpdate, mark int) (applied bool, err error) {
 	sceneID := ss.ID
 	if l.target.DefiniteRefusal(updateErr) {
 		l.rollbackCreated(mark)
 		return false, updateErr
 	}
-	// A cancelled run must still learn whether the update landed.
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(l.ctx), readBackTimeout)
-	cur, found, ferr := l.target.GetScene(rctx, sceneID)
-	cancel()
-	if ferr == nil && found {
+	cur, ferr := l.readBack(l.ctx, sceneID, func(cur targetScene) bool {
+		verified, checked := updateApplied(in, ss, cur)
+		return verified || !checked
+	})
+	if ferr == nil {
 		if verified, checked := updateApplied(in, ss, cur); checked {
 			if verified {
 				fmt.Fprintf(os.Stderr, "warning: updating scene %s reported %v, but %s applied it\n", sceneID, updateErr, l.target.Label())
 				return true, nil
 			}
-			l.rollbackCreated(mark)
-			return false, updateErr
+			if l.ctx.Err() == nil {
+				l.rollbackCreated(mark)
+				return false, updateErr
+			}
 		}
 	}
-	return false, fmt.Errorf("%w (outcome unknown: not rolled back, so %s created for this scene were left in %s)", updateErr, l.createdSince(mark), l.target.Label())
+	return false, &unknownOutcomeError{fmt.Errorf("%w (outcome unknown: not rolled back, so %s created for this scene were left in %s)", updateErr, l.createdSince(mark), l.target.Label())}
+}
+
+// unknownOutcomeError is a failed update that the server may still have
+// applied, or may yet apply.
+type unknownOutcomeError struct{ err error }
+
+func (e *unknownOutcomeError) Error() string { return e.err.Error() }
+func (e *unknownOutcomeError) Unwrap() error { return e.err }
+
+// cancelledWaits are the pauses between the read-backs of a cancelled run: the
+// server may still be working on the request it was cut off from.
+var cancelledWaits = []time.Duration{200 * time.Millisecond, 300 * time.Millisecond, 500 * time.Millisecond, time.Second, time.Second}
+
+// readBack reads a scene after a write without a clear answer, also when ctx
+// was cancelled. It then reads again until landed.
+func (l *entityLookup) readBack(ctx context.Context, sceneID string, landed func(targetScene) bool) (targetScene, error) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readBackTimeout)
+	defer cancel()
+	s, err := readScene(rctx, l.target, sceneID)
+	for _, wait := range cancelledWaits {
+		if ctx.Err() == nil || err == nil && landed(s) {
+			break
+		}
+		time.Sleep(wait)
+		s, err = readScene(rctx, l.target, sceneID)
+	}
+	return s, err
 }
 
 func (l *entityLookup) createdSince(mark int) string {
@@ -865,36 +898,33 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 
 	lookup := newTargetLookup(ctx, target)
 	lookup.foldNames = tor != nil
-	var importTagID string
-	if o.apply && fieldAllowed(o.allowedFields, "tags") {
-		importTagID, err = lookup.ensureTag(o.tagName)
-		if err != nil {
-			err = fmt.Errorf("ensuring import tag %q: %w", o.tagName, err)
-			if tor != nil {
-				err = interruptedOr(ctx, err)
-			}
-			return nil, err
-		}
-	}
-
 	clw := &changelogWriter{dir: d.clDir, name: d.clName, label: d.clLabel}
 	defer func() { _ = clw.flush() }()
 	run := &importRun{
-		o: o, idx: idx, lookup: lookup, clw: clw, importTagID: importTagID,
+		o: o, idx: idx, lookup: lookup, clw: clw,
 		stats: importStats{total: len(scenes)}, w: w, quiet: in.quiet, tor: tor,
 	}
 
 	for _, ss := range scenes {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || run.markerErr != nil {
 			break
 		}
 		run.one(ctx, ss)
 	}
+	run.dropUnusedMarker()
 	run.journalLeftovers()
 	stats, failures := run.stats, run.failures
 
 	if err := clw.flush(); err != nil {
 		return run.result(), fmt.Errorf("%s not written: %w (changes already applied to %s are NOT recorded, so revert cannot undo them)", d.clLabel, err, target.Label())
+	}
+
+	if run.markerErr != nil {
+		var res *importResultJSON
+		if stats.updated > 0 {
+			res = run.result()
+		}
+		return res, interruptedOr(ctx, fmt.Errorf("ensuring import tag %q: %w", o.tagName, run.markerErr))
 	}
 
 	if !run.quiet {
@@ -963,7 +993,9 @@ type importRun struct {
 	tor         *torrentImport    // nil without --torrents
 	lookup      *entityLookup
 	clw         *changelogWriter
-	importTagID string
+	markerErr   error // the import marker could not be created: the run stops
+	markerMade  bool  // by this run
+	unsure      bool  // an update may have landed after all
 	stats       importStats
 	failures    []importFailure
 	w           io.Writer
@@ -1074,7 +1106,16 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 		return
 	}
 
-	applied, updateErr := applyScene(ctx, r.lookup, ss, merged, allTags, p.mergedURLs, r.importTagID, p.o)
+	var importTagID string
+	if fieldAllowed(p.o.allowedFields, "tags") {
+		n := len(r.lookup.created)
+		if importTagID, r.markerErr = r.lookup.ensureTag(r.o.tagName); r.markerErr != nil {
+			return
+		}
+		r.markerMade = r.markerMade || len(r.lookup.created) > n
+	}
+
+	applied, updateErr := applyScene(ctx, r.lookup, ss, merged, allTags, p.mergedURLs, importTagID, p.o)
 	sceneFailures := append(p.failures, applied.failures...)
 	if updateErr != nil {
 		r.stats.failed++
@@ -1084,6 +1125,13 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 		})
 		rec.Status = "failed"
 		r.records = append(r.records, rec)
+		if unknown := (*unknownOutcomeError)(nil); errors.As(updateErr, &unknown) {
+			r.unsure = true
+			if ctx.Err() != nil && (ss.HasExternalID || r.o.journalAll) {
+				e := r.entry(ss.ID, filename, rec.MatchedTo, map[string]changelogFieldDiff{})
+				r.unjournaled = &e
+			}
+		}
 		return
 	}
 
@@ -1109,17 +1157,7 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 			d.FromFull = &prev
 			recorded["details"] = d
 		}
-		e := changelogEntry{
-			Timestamp: time.Now().UTC(),
-			Filename:  filename,
-			MatchedTo: rec.MatchedTo,
-			Changes:   recorded,
-		}
-		if r.o.coveKeys {
-			e.CoveVideoID = ss.ID
-		} else {
-			e.StashSceneID = ss.ID
-		}
+		e := r.entry(ss.ID, filename, rec.MatchedTo, recorded)
 		if e.revertible() {
 			r.journal(e)
 		} else {
@@ -1129,6 +1167,24 @@ func (r *importRun) push(ctx context.Context, p pushPlan) {
 	}
 
 	r.stats.updated++
+}
+
+func (r *importRun) entry(id, filename, matchedTo string, changes map[string]changelogFieldDiff) changelogEntry {
+	e := changelogEntry{Timestamp: time.Now().UTC(), Filename: filename, MatchedTo: matchedTo, Changes: changes}
+	if r.o.coveKeys {
+		e.CoveVideoID = id
+	} else {
+		e.StashSceneID = id
+	}
+	return e
+}
+
+// dropUnusedMarker deletes the import marker again if no scene got it. Whatever
+// else was created for a failed scene is gone by then.
+func (r *importRun) dropUnusedMarker() {
+	if r.markerMade && r.stats.updated == 0 && !r.unsure {
+		r.lookup.rollbackCreated(0)
+	}
 }
 
 // journal records e with the entities created since the last entry.
