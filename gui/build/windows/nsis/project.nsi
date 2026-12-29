@@ -58,6 +58,10 @@ ManifestDPIAware true
 
 !insertmacro MUI_PAGE_WELCOME # Welcome to the installer page.
 # !insertmacro MUI_PAGE_LICENSE "resources\eula.txt" # Adds a EULA page to the installer
+!ifdef ARG_FSS_BINARY
+    !define MUI_COMPONENTSPAGE_SMALLDESC
+    !insertmacro MUI_PAGE_COMPONENTS # Lets the user leave fss out when they already have it.
+!endif
 !insertmacro MUI_PAGE_DIRECTORY # In which folder install page.
 !insertmacro MUI_PAGE_INSTFILES # Installing page.
 !insertmacro MUI_PAGE_FINISH # Finished installation page.
@@ -79,11 +83,19 @@ OutFile "..\..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe" # Name of the i
 !endif
 ShowInstDetails show # This will always show the installation details.
 
-Function .onInit
-   !insertmacro wails.checkArchitecture
-FunctionEnd
+!if "${WAILS_INSTALL_SCOPE}" == "user"
+    !define UNINST_ROOT HKCU
+!else
+    !define UNINST_ROOT HKLM
+!endif
 
-Section
+Var OurFss  # the fss.exe an earlier run of this installer wrote, if it is still there
+!ifdef ARG_FSS_BINARY
+    Var PathFss # an fss.exe found in PATH
+!endif
+
+Section "FSS desktop app"
+    SectionIn RO
     !insertmacro wails.setShellContext
 
     !insertmacro wails.webview2runtime
@@ -92,19 +104,109 @@ Section
     
     !insertmacro wails.files
 
-    # fss.exe sits next to the app, where the GUI looks for it. Release builds define it.
-    !ifdef ARG_FSS_BINARY
-        File "${ARG_FSS_BINARY}"
-    !endif
-
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
     !insertmacro wails.associateFiles
     !insertmacro wails.associateCustomProtocols
-    
-    !insertmacro wails.writeUninstaller
 SectionEnd
+
+# Release builds define the fss.exe to include. It sits next to the app, where the GUI
+# looks for it first.
+!ifdef ARG_FSS_BINARY
+Section "fss, the program that does the work" SecFss
+    SetOutPath $INSTDIR
+    # An fss.exe this installer did not write is the user's own: use it, do not touch it.
+    ${If} ${FileExists} "$INSTDIR\fss.exe"
+    ${AndIf} $OurFss != "$INSTDIR\fss.exe"
+        DetailPrint "Keeping the fss.exe that is already in this folder"
+    ${Else}
+        # ifnewer: fss updates itself, so the copy here may be newer than the one included.
+        SetOverwrite ifnewer
+        File "/oname=fss.exe" "${ARG_FSS_BINARY}"
+        SetOverwrite on
+        StrCpy $OurFss "$INSTDIR\fss.exe"
+    ${EndIf}
+SectionEnd
+!endif
+
+Section "-finish"
+    !ifdef ARG_FSS_BINARY
+        # Unticked on an upgrade: remove the copy the earlier version put here.
+        ${IfNot} ${SectionIsSelected} ${SecFss}
+        ${AndIf} $OurFss == "$INSTDIR\fss.exe"
+            Delete "$INSTDIR\fss.exe"
+            StrCpy $OurFss ""
+        ${EndIf}
+    !endif
+    !insertmacro wails.writeUninstaller
+    # Tells the uninstaller and the next version whether fss.exe is the installer's.
+    ${If} $OurFss != "$INSTDIR\fss.exe"
+        StrCpy $OurFss ""
+    ${EndIf}
+    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "FssPath" "$OurFss"
+SectionEnd
+
+!ifdef ARG_FSS_BINARY
+LangString DescFss ${LANG_ENGLISH} "The app needs fss. Leave this ticked unless fss is already installed on this computer."
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+    !insertmacro MUI_DESCRIPTION_TEXT ${SecFss} $(DescFss)
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
+!endif
+
+Function findOurFss
+    SetRegView 64
+    ClearErrors
+    ReadRegStr $OurFss ${UNINST_ROOT} "${UNINST_KEY}" "FssPath"
+    ${If} ${Errors}
+        # Version 0.1.0 always installed fss.exe and did not record it.
+        StrCpy $OurFss ""
+        ReadRegStr $0 ${UNINST_ROOT} "${UNINST_KEY}" "DisplayVersion"
+        ReadRegStr $1 ${UNINST_ROOT} "${UNINST_KEY}" "DisplayIcon"
+        ${If} $0 == "0.1.0"
+        ${AndIf} $1 != ""
+            ${GetParent} "$1" $1
+            StrCpy $OurFss "$1\fss.exe"
+        ${EndIf}
+    ${EndIf}
+    ${IfNot} ${FileExists} "$OurFss"
+        StrCpy $OurFss ""
+    ${EndIf}
+FunctionEnd
+
+!ifdef ARG_FSS_BINARY
+# Searches PATH only: SearchPath would also look beside the installer, in Downloads. PATH
+# can be longer than an NSIS string, so it stays in a buffer.
+Function findPathFss
+    StrCpy $PathFss ""
+    System::Alloc 65536
+    Pop $0
+    System::Call 'kernel32::GetEnvironmentVariableW(w "PATH", p r0, i 32767) i .r1'
+    ${If} $1 > 0
+        System::Call 'kernel32::SearchPathW(p r0, w "fss.exe", p 0, i ${NSIS_MAX_STRLEN}, w .r2, p 0) i .r3'
+        ${If} $3 > 0
+        ${AndIf} $3 < ${NSIS_MAX_STRLEN}
+            StrCpy $PathFss $2
+        ${EndIf}
+    ${EndIf}
+    System::Free $0
+FunctionEnd
+!endif
+
+Function .onInit
+    !insertmacro wails.checkArchitecture
+    Call findOurFss
+    !ifdef ARG_FSS_BINARY
+        # An upgrade keeps what the earlier install had; otherwise an installed fss is enough.
+        Call findPathFss
+        ${If} $PathFss != ""
+        ${AndIf} $PathFss != "$INSTDIR\fss.exe"
+        ${AndIf} $OurFss == ""
+            !insertmacro UnselectSection ${SecFss}
+            SectionSetText ${SecFss} "fss (already installed)"
+        ${EndIf}
+    !endif
+FunctionEnd
 
 Section "uninstall" 
     !insertmacro wails.setShellContext
@@ -120,7 +222,11 @@ Section "uninstall"
 
     # Only what the installer wrote: the user may have picked a shared folder.
     Delete "$INSTDIR\${PRODUCT_EXECUTABLE}"
-    Delete "$INSTDIR\fss.exe"
+    SetRegView 64
+    ReadRegStr $0 ${UNINST_ROOT} "${UNINST_KEY}" "FssPath"
+    ${If} $0 == "$INSTDIR\fss.exe"
+        Delete "$INSTDIR\fss.exe"
+    ${EndIf}
 
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
