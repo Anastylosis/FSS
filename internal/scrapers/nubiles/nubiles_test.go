@@ -545,3 +545,24 @@ func TestBlockedOrUnreadableListingIsAnError(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestsCarryNoBrowserHeaders(t *testing.T) {
+	var got http.Header
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		_, _ = fmt.Fprint(w, "ok")
+	}))
+	defer ts.Close()
+
+	if _, err := (&Scraper{client: ts.Client()}).fetchHTML(context.Background(), ts.URL); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("User-Agent") != httpx.UserAgentFirefox {
+		t.Errorf("User-Agent = %q", got.Get("User-Agent"))
+	}
+	for name := range got {
+		if strings.HasPrefix(name, "Sec-") || name == "Upgrade-Insecure-Requests" || name == "Dnt" {
+			t.Errorf("sends %s", name)
+		}
+	}
+}
