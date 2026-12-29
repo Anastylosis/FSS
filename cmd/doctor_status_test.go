@@ -26,6 +26,8 @@ import (
 // when empty) and the egress check pointed at a closed port.
 func doctorRun(t *testing.T, yamlBody string, args ...string) (string, error) {
 	t.Helper()
+	orig := cfg // the command loads its own
+	t.Cleanup(func() { cfg = orig })
 	home := t.TempDir()
 	if yamlBody != "" && !strings.Contains(yamlBody, "stash:") {
 		yamlBody += "stash:\n  url: \"\"\n"
