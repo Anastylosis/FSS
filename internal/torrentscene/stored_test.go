@@ -203,18 +203,6 @@ func TestJoinByFileName(t *testing.T) {
 		t.Errorf("got %+v", out)
 	}
 
-	// Everything else known is different, so it is another scene.
-	sc := bare("1", "The Harbour Lantern Keeper")
-	sc.Date, sc.Performers = day("2019-01-01"), []string{"Pearl Prynne"}
-	out = join(t, r, v, sc)
-	if out.Stored != "" || out.StoredNote != noteOther || !out.FromTorrent["title"] {
-		t.Errorf("got %+v", out)
-	}
-	sc.Date = time.Time{}
-	if out := join(t, r, v, sc); out.Stored != StoredByFileName {
-		t.Errorf("got %+v", out)
-	}
-
 	// No torrent: the stored scene alone, as in a run without torrents.
 	out = join(t, r, local(name, []byte("short")), shop())
 	want(t, out, StatusMatched, "", reasonStoredName)
@@ -242,16 +230,18 @@ func TestJoinNeverPicksAmongStoredScenes(t *testing.T) {
 	}
 	r, v := single(t, singleName, harbour())
 	named, nv := single(t, title+".mp4", harbour())
-	other := bare("3", "Harbour")
+	clash, cv := single(t, "Market Day.mp4", harbour())
+	other := bare("3", "Market Day")
+	other.Date = day("2026-04-15")
 	for name, tt := range map[string]struct {
 		r      *Resolver
 		v      Video
 		scenes []models.Scene
 		reason string
 	}{
-		"by title, one agrees":   {r, v, []models.Scene{dated("1", "2026-04-15"), dated("2", "2020-04-15")}, reasonStoredTitles},
-		"by name":                {named, nv, []models.Scene{dated("1", "2026-04-15"), dated("2", "2020-04-15")}, reasonStoredNames},
-		"name and title clash":   {r, v, []models.Scene{dated("1", "2026-04-15"), other}, reasonStoredClash},
+		"by title, two agree":    {r, v, []models.Scene{dated("1", "2026-04-14"), dated("2", "2026-04-16")}, reasonStoredTitles},
+		"by name, two agree":     {named, nv, []models.Scene{dated("1", "2026-04-14"), dated("2", "2026-04-16")}, reasonStoredNames},
+		"name and title clash":   {clash, cv, []models.Scene{dated("1", "2026-04-15"), other}, reasonStoredClash},
 		"by name, no torrent":    {r, local(title+".mp4", body(9)), []models.Scene{dated("1", "2026-04-15"), dated("2", "2020-04-15")}, reasonStoredNames},
 		"by title, none agrees":  {r, v, []models.Scene{dated("1", "2021-04-15"), dated("2", "2020-04-15")}, ""},
 		"by title, one scene, 2": {r, v, []models.Scene{dated("1", "2026-04-15"), dated("2", "2026-04-15")}, ""},
@@ -326,8 +316,183 @@ func TestJoinWithoutStoredScenesChangesNothing(t *testing.T) {
 func TestJoinDropsPerformerTags(t *testing.T) {
 	r, v := single(t, singleName, harbour())
 	sc := bare("1", "The Harbour Lantern Keeper")
-	sc.Date, sc.Performers = day("2026-04-15"), []string{"Blonde"}
+	sc.Date, sc.Performers = day("2026-04-15"), []string{"Hester Prynne", "Blonde"}
 	if out := join(t, r, v, sc); !out.FromTorrent["tags"] || slices.Contains(out.Scene.Tags, "blonde") {
 		t.Errorf("tags = %v", out.Scene.Tags)
+	}
+}
+
+// The rule of a run whose torrent certainly has the file. The lengths are those
+// of the video, 900.4 s unless given.
+func TestJoinRule(t *testing.T) {
+	const title = "The Harbour Lantern Keeper"
+	hester, pearl := []string{"Hester Prynne"}, []string{"Pearl Prynne"}
+	type sc = models.Scene
+	for name, tt := range map[string]struct {
+		title  string // of the torrent, after the performer
+		sec    float64
+		scenes []sc
+		used   string // the IDs of the stored scenes that go in
+		note   string // part of it
+		date   string
+	}{
+		"bare":                             {scenes: []sc{{}}, used: "1"},
+		"date":                             {scenes: []sc{{Date: day("2019-01-01")}}, note: "another date"},
+		"performers":                       {scenes: []sc{{Performers: pearl}}, note: "other performers"},
+		"length":                           {scenes: []sc{{Duration: 905}}, note: "another length"},
+		"date, length agrees":              {scenes: []sc{{Date: day("2019-01-01"), Duration: 901}}, note: "another date"},
+		"date, performer agrees":           {scenes: []sc{{Date: day("2019-01-01"), Performers: hester}}, note: "another date"},
+		"performers, length agrees":        {scenes: []sc{{Performers: pearl, Duration: 901}}, note: "other performers"},
+		"performers, date agrees":          {scenes: []sc{{Performers: pearl, Date: day("2026-04-15")}}, note: "other performers"},
+		"performers, date, length agrees":  {scenes: []sc{{Performers: pearl, Date: day("2019-01-01"), Duration: 901}}, note: "another date, other performers"},
+		"length, date and performer agree": {scenes: []sc{{Performers: hester, Date: day("2026-04-15"), Duration: 905}}, note: "another length"},
+		"all differ":                       {scenes: []sc{{Performers: pearl, Date: day("2019-01-01"), Duration: 300}}, note: "another length, another date, other performers"},
+
+		"released again":                     {scenes: []sc{{Performers: hester, Date: day("2019-01-01"), Duration: 901}}, used: "1", date: "2026-04-15"},
+		"released again, minutes":            {sec: 960, scenes: []sc{{Performers: hester, Date: day("2019-01-01"), Duration: 960}}, note: "another date"},
+		"released again, both known":         {scenes: []sc{{Performers: hester, Date: day("2019-01-01"), Duration: 901}, {Date: day("2026-04-14")}}, used: "1 2", date: "2026-04-14"},
+		"released again, no performer named": {scenes: []sc{{Date: day("2019-01-01"), Duration: 901}}, note: "another date"},
+
+		"whole minutes":                    {sec: 940, scenes: []sc{{Duration: 900}}, used: "1"},
+		"whole minutes, too far":           {sec: 961, scenes: []sc{{Duration: 900}}, note: "another length"},
+		"whole minutes, other scene":       {sec: 955, scenes: []sc{{Performers: pearl, Date: day("2019-01-01"), Duration: 900}}, note: "another date, other performers"},
+		"described length":                 {sec: -1, scenes: []sc{{Duration: 1868}}, used: "1"},
+		"not the described length":         {sec: -1, scenes: []sc{{Duration: 1872}}, note: "another length"},
+		"real length before the described": {scenes: []sc{{Duration: 1867}}, note: "another length"},
+
+		"contradicted beside a bare one":       {scenes: []sc{{Performers: pearl, Date: day("2019-01-01")}, {}}, used: "2"},
+		"agreeing beside a contradicted one":   {scenes: []sc{{Performers: pearl}, {Performers: hester, Date: day("2026-04-15")}}, used: "2"},
+		"agreeing beside a bare one":           {scenes: []sc{{}, {Date: day("2026-04-15")}}, used: "2"},
+		"yearly, one fits":                     {scenes: []sc{{Performers: hester, Date: day("2025-04-15")}, {Performers: hester, Date: day("2026-04-15")}}, used: "2"},
+		"yearly, none fits":                    {scenes: []sc{{Performers: hester, Date: day("2025-04-15")}, {Performers: hester, Date: day("2024-04-15")}}, note: "another date"},
+		"part one for part two":                {title: title + " Part Two", scenes: []sc{{Performers: hester}}, note: notePart},
+		"part one for part two, date":          {title: title + " Part Two", scenes: []sc{{Performers: hester, Date: day("2025-04-15")}}, note: "another date"},
+		"part one for part two, same day":      {title: title + " Part Two", scenes: []sc{{Performers: hester, Date: day("2026-04-15")}}, note: notePart},
+		"part one for part two, same length":   {title: title + " Part Two", scenes: []sc{{Duration: 901}}, used: "1"},
+		"titled as the performer":              {scenes: []sc{{Title: "Hester Prynne", Performers: hester}}, note: notePart},
+		"titled as the performer, same length": {scenes: []sc{{Title: "Hester Prynne", Duration: 901}}, used: "1"},
+	} {
+		for _, way := range []string{"file name", "title"} {
+			t.Run(name+"/"+way, func(t *testing.T) {
+				full := title
+				if tt.title != "" {
+					full = tt.title
+				}
+				m := harbour()
+				m.title = "[Quillfeather] Hester Prynne - " + full + " (2026-04-15)"
+				file := full + ".mp4"
+				if tt.scenes[0].Title != "" {
+					file = tt.scenes[0].Title + " Lantern.mp4"
+				}
+				if way == "title" {
+					file = "0042.mp4"
+				}
+				r, v := single(t, file, m)
+				v.DurationSec = max(tt.sec, 0)
+				if tt.sec == 0 {
+					v.DurationSec = 900.4
+				}
+				var scenes []sc
+				for i, s := range tt.scenes {
+					id := fmt.Sprint(i + 1)
+					s.ID, s.SiteID, s.StudioURL, s.URL = id, "shop"+id, "https://shop.test", "https://shop.test/"+id
+					if s.Title == "" {
+						s.Title = title
+					}
+					scenes = append(scenes, s)
+				}
+				used, note := tt.used, tt.note
+				if way == "title" {
+					switch {
+					case tt.title != "" || tt.scenes[0].Title != "":
+						used, note = "", "" // never found
+					case name == "bare" || name == "contradicted beside a bare one":
+						used, note = "", noteTitleOnly
+						if name != "bare" {
+							note = "another date"
+						}
+					}
+				}
+				out := join(t, r, v, scenes...)
+				var ids []string
+				for _, s := range out.StoredScenes {
+					ids = append(ids, s.ID)
+				}
+				if got := strings.Join(ids, " "); out.Status != StatusMatched || got != used || (out.Stored != "") != (used != "") {
+					t.Errorf("used %q, want %q; note %q", got, used, out.StoredNote)
+				}
+				if used != "" && out.StoredNote != "" || !strings.Contains(out.StoredNote, note) || used == "" && note == "" && out.StoredNote != "" {
+					t.Errorf("note = %q, want %q", out.StoredNote, note)
+				}
+				if tt.date != "" && !out.Scene.Date.Equal(day(tt.date)) {
+					t.Errorf("date = %v", out.Scene.Date)
+				}
+				if used == "" && !out.FromTorrent["title"] {
+					t.Errorf("the torrent was not used alone: %v", out.FromTorrent)
+				}
+			})
+		}
+	}
+}
+
+// A title that is all of the file name, but no more than a name.
+func TestJoinFileNameThatIsAName(t *testing.T) {
+	r, v := single(t, "Hester Prynne.mp4", harbour())
+	sc := bare("1", "Hester Prynne")
+	sc.Performers = []string{"Hester Prynne"}
+	if out := join(t, r, v, sc); out.Stored != "" || out.StoredNote != noteNames {
+		t.Errorf("stored = %q, note = %q", out.Stored, out.StoredNote)
+	}
+	sc.Date = day("2026-04-15")
+	if out := join(t, r, v, sc); out.Stored != StoredByFileName {
+		t.Errorf("note = %q", out.StoredNote)
+	}
+}
+
+// Without a torrent a file name decides alone, as in a run without torrents.
+func TestJoinWithoutATorrentKeepsTheMatcher(t *testing.T) {
+	r, v := single(t, singleName, harbour())
+	sc := bare("1", "The Harbour Lantern Keeper")
+	sc.Performers, sc.Date = []string{"Pearl Prynne"}, day("2019-01-01")
+	for _, video := range []Video{local("The Harbour Lantern Keeper Part Two.mp4", body(9)), {Name: "The Harbour Lantern Keeper Part Two.mp4", Size: v.Size}} {
+		if out := join(t, r, video, sc); out.Stored != StoredByFileName || out.StoredConfidence != match.MatchSubstring {
+			t.Errorf("got %+v", out)
+		}
+	}
+}
+
+func TestJoinManyScenesOfOneTitle(t *testing.T) {
+	const title = "The Harbour Lantern Keeper"
+	for name, change := range map[string]func(i int, sc *models.Scene){
+		"bare":              func(int, *models.Scene) {},
+		"other performers":  func(i int, sc *models.Scene) { sc.Performers = []string{fmt.Sprintf("Pearl Prynne %d", i)} },
+		"shared performer":  func(_ int, sc *models.Scene) { sc.Performers = []string{"Hester Prynne"} },
+		"other dates":       func(i int, sc *models.Scene) { sc.Date = day("2000-01-01").AddDate(0, 0, i) },
+		"other lengths":     func(i int, sc *models.Scene) { sc.Duration = 1700 + i%300 },
+		"length and person": func(i int, sc *models.Scene) { sc.Duration, sc.Performers = 1700+i%300, []string{"Hester Prynne"} },
+	} {
+		var scenes []models.Scene
+		for i := range 5000 {
+			sc := bare(fmt.Sprint(i), title)
+			change(i, &sc)
+			scenes = append(scenes, sc)
+		}
+		stored := NewStored(scenes)
+		for _, file := range []string{singleName, title + ".mp4"} {
+			r, v := single(t, file, harbour())
+			v.DurationSec = 1801
+			out := resolve(t, r, v)
+			best := time.Hour
+			for range 5 {
+				start := time.Now()
+				r.Join(stored, v, out)
+				best = min(best, time.Since(start))
+			}
+			t.Logf("%s, %s: %v", name, file, best)
+			// Quadratic work takes seconds. The race detector is slow too.
+			if best > 500*time.Millisecond {
+				t.Errorf("%s, %s: %v for one video", name, file, best)
+			}
+		}
 	}
 }

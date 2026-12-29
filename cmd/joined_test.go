@@ -32,6 +32,13 @@ func shopScene(id, title string) models.Scene {
 	}
 }
 
+// threadScene is shopScene for the video of fullTorrent.
+func threadScene(id string) models.Scene {
+	sc := shopScene(id, "The Scarlet Thread")
+	sc.Performers = []string{"Hester Prynne", "Pearl Prynne"}
+	return sc
+}
+
 func plainScene(id, title string) models.Scene {
 	return models.Scene{ID: id, SiteID: "quillshop", StudioURL: shopURL, URL: shopURL + "/" + id, Title: title, ScrapedAt: time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)}
 }
@@ -69,7 +76,7 @@ func joinedFixture(t *testing.T) (videos, torrents, stored string) {
 	videos, torrents = torrentsFixture(t, "https://img.test/cover.jpg?token=x")
 	putFile(t, videos, "Market Day.mp4", []byte("market"))
 	putFile(t, videos, "Twin Title.mp4", []byte("twin"))
-	thread := shopScene("1", "The Scarlet Thread") // by title and date
+	thread := threadScene("1") // by title and date
 	thread.Tags, thread.Categories, thread.Thumbnail = nil, nil, ""
 	walk := plainScene("2", "Walk in the Forest") // a title alone
 	number := plainScene("3", "0042")             // the pack rule
@@ -131,7 +138,7 @@ func TestGoldenImportJoined(t *testing.T) {
 
 // Every source and filter reaches the stored scenes, for all three commands.
 func TestJoinedSourcesAndFilters(t *testing.T) {
-	scene, gone := shopScene("1", "The Scarlet Thread"), shopScene("2", "The Scarlet Thread")
+	scene, gone := threadScene("1"), threadScene("2")
 	now := scene.ScrapedAt
 	gone.DeletedAt, gone.URL = &now, shopURL+"/gone"
 	onBothServers(t, func(t *testing.T, r *torrentRig) {
@@ -187,7 +194,7 @@ func TestTorrentsNeverLoadTheDefaultSource(t *testing.T) {
 		if err := os.Remove(filepath.Join(r.data, "broken.json")); err != nil {
 			t.Fatal(err)
 		}
-		putStudio(t, r.data, shopScene("1", "The Scarlet Thread"))
+		putStudio(t, r.data, threadScene("1"))
 		r.srv.add(srvScene{ID: 1, files: []srvFile{far("video.mp4")}})
 		for _, format := range []string{"text", "json"} {
 			server := r.mustRun("--format", format)
@@ -211,7 +218,7 @@ func TestImportJoinedFillsAndReverts(t *testing.T) {
 	onBothServers(t, func(t *testing.T, r *torrentRig) {
 		r.fullTorrent(cover.URL + "/torrent.jpg")
 		r.srv.know("tag", "red hair")
-		sc := shopScene("1", "The Scarlet Thread")
+		sc := threadScene("1")
 		sc.Tags, sc.Categories, sc.Description, sc.Thumbnail = nil, nil, "", cover.URL+"/shop.jpg?key=SHOPKEY"
 		only := shopScene("2", "Market Day")
 		only.Width, only.Thumbnail = 3840, cover.URL+"/two.jpg"
@@ -236,7 +243,7 @@ func TestImportJoinedFillsAndReverts(t *testing.T) {
 		r.mustRun(append(args, "--apply")...)
 		want := srvScene{
 			ID: 1, Title: "The Scarlet Thread", Details: threadPlot, Date: "2024-03-03", Studio: "Quill Shop",
-			Performers: []string{"Pearl Prynne"}, Tags: []string{"fss_import", "red hair"}, URLs: []string{shopURL + "/1"}, Cover: true,
+			Performers: []string{"Hester Prynne", "Pearl Prynne"}, Tags: []string{"fss_import", "red hair"}, URLs: []string{shopURL + "/1"}, Cover: true,
 		}
 		same(t, "joined scene", r.srv.get(1), want)
 		want = srvScene{
@@ -267,7 +274,7 @@ func TestImportJoinedFillsAndReverts(t *testing.T) {
 func TestImportJoinedNeverChangesAFilledField(t *testing.T) {
 	onBothServers(t, func(t *testing.T, r *torrentRig) {
 		r.fullTorrent("")
-		stored := putStudio(t, t.TempDir(), shopScene("1", "The Scarlet Thread"), shopScene("2", "Market Day"))
+		stored := putStudio(t, t.TempDir(), threadScene("1"), shopScene("2", "Market Day"))
 		for i, s := range []srvScene{
 			{Title: "Mine"}, {Details: "My words"}, {Date: "2030-01-01"}, {Studio: "My Studio"},
 			{Performers: []string{"Someone Else"}}, {Tags: []string{"mine"}}, {URLs: []string{"https://mine.test"}},
@@ -329,8 +336,8 @@ func TestJoinedAmbiguousWritesNothing(t *testing.T) {
 		r.srv.know("tag", "fss_import")
 		r.fullTorrent("")
 		r.here(1, "video.mp4")
-		one, two := shopScene("1", "The Scarlet Thread"), shopScene("2", "The Scarlet Thread")
-		two.Date = two.Date.AddDate(1, 0, 0)
+		one, two := threadScene("1"), threadScene("2")
+		one.Date = one.Date.AddDate(0, 0, -2)
 		stored := putStudio(t, t.TempDir(), one, two)
 		r.srv.add(srvScene{ID: 1, files: []srvFile{far("video.mp4")}})
 		wantIn(t, r.mustRun("--json", stored, "--apply"), "AMBIGUOUS", "several stored scenes have the torrent's title", "1 ambiguous")
@@ -457,5 +464,46 @@ func TestIdentifyJoinedCancelledAnywhere(t *testing.T) {
 		if exitCodeOf(err) != ExitInterrupted || res == nil || !res.Interrupted {
 			t.Fatalf("after %d checks: err = %v, result = %+v", n, err, res)
 		}
+	}
+}
+
+// What is known about the video decides, on the server too. far is 600 s long.
+func TestImportJoinedContradictedScenes(t *testing.T) {
+	other := shopScene("1", "Massage Day")
+	other.Duration, other.Date = 660, time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC)
+	performer := shopScene("1", "Massage Day")
+	performer.Date = time.Date(2026, 4, 14, 0, 0, 0, 0, time.UTC)
+	sibling := plainScene("2", "Massage Day")
+	sibling.SiteID = "inkshop"
+	early := shopScene("1", "Garden Walk")
+	early.Performers = []string{"Hester Prynne"}
+	undated := early
+	undated.Date = time.Time{}
+	for name, tc := range map[string]struct {
+		file, title string
+		scenes      []models.Scene
+		urls        []string
+	}{
+		"rounded-length": {"a.mp4", "Massage Day", []models.Scene{other}, nil},
+		"by-title":       {"a.mp4", "Massage Day", []models.Scene{performer}, nil},
+		"by-name":        {"Massage Day.mp4", "Massage Day", []models.Scene{other}, nil},
+		"bare-sibling":   {"Massage Day.mp4", "Massage Day", []models.Scene{other, sibling}, []string{shopURL + "/2"}},
+		"part":           {"Garden Walk The Return.mp4", "Garden Walk The Return", []models.Scene{early}, nil},
+		"undated-part":   {"Garden Walk The Return.mp4", "Garden Walk The Return", []models.Scene{undated}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			onBothServers(t, func(t *testing.T, r *torrentRig) {
+				r.torrent(1, tc.file, "[Quillfeather] Hester Prynne - "+tc.title+" (2026-04-15)", "", "hester.prynne")
+				r.srv.add(srvScene{ID: 1, files: []srvFile{far(tc.file)}})
+				out := r.mustRun("--json", putStudio(t, t.TempDir(), tc.scenes...), "--apply")
+				same(t, "scene", r.srv.get(1), srvScene{
+					ID: 1, Title: tc.title, Date: "2026-04-15", Studio: "Quillfeather", Performers: []string{"Hester Prynne"},
+					Tags: []string{"fss_import"}, URLs: tc.urls,
+				})
+				if tc.urls == nil {
+					wantIn(t, out, "a stored scene was not used: ")
+				}
+			})
+		})
 	}
 }

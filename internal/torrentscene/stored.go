@@ -1,6 +1,8 @@
 package torrentscene
 
 import (
+	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -19,7 +21,9 @@ const (
 	reasonStoredClash    = "one stored scene fits the file name, another the torrent"
 
 	noteTitleOnly = "it has the torrent's title, but no length, date or performer confirms it"
-	noteOther     = "it fits the file name, but the torrent has another date and other performers"
+	notePart      = "only part of the name is its title, and no length or date confirms it"
+	noteNames     = "its title is only a performer's name, and no length or date confirms it"
+	noteOther     = "it does not fit the video: " // and what differs
 )
 
 // StoredMatch says how a stored scene was found.
@@ -58,7 +62,7 @@ func (r *Resolver) Join(s *Stored, v Video, out Outcome) Outcome {
 	if out.Status == StatusMatched || out.Status == StatusPack {
 		f = out.text
 	}
-	found := r.findStored(s, v, f)
+	found := r.findStored(s, v, f, out.evidence != "")
 	out.StoredNote = found.note
 	switch {
 	case found.ambiguous != "":
@@ -103,9 +107,10 @@ type storedHit struct {
 	candidates int
 }
 
-// findStored looks by file name, as a run without torrents does, and then by
-// the title of the torrent, which needs something else to agree.
-func (r *Resolver) findStored(s *Stored, v Video, f torrentmeta.Fields) storedHit {
+// findStored looks by file name, as a run without torrents does. With a
+// torrent that has this file it also looks by title, and nothing that is known
+// about the video may contradict the scene.
+func (r *Resolver) findStored(s *Stored, v Video, f torrentmeta.Fields, sure bool) storedHit {
 	length := max(v.DurationSec, 0)
 	if !(length > 0) { // also NaN
 		length = 0
@@ -113,72 +118,270 @@ func (r *Resolver) findStored(s *Stored, v Video, f torrentmeta.Fields) storedHi
 			length = float64(f.DurationSec)
 		}
 	}
-	agrees := func(sc models.Scene) bool { return r.agrees(sc, v, f) }
-
 	named := s.index.Match(v.Name, length)
-	if named.Confidence == match.MatchAmbiguous {
-		return storedHit{ambiguous: reasonStoredNames, candidates: named.Candidates}
-	}
-	hit := storedHit{scenes: named.Scenes, by: StoredByFileName, confidence: named.Confidence}
-	if slices.ContainsFunc(named.Scenes, agrees) {
-		return hit
-	}
-	if len(named.Scenes) > 0 && !slices.ContainsFunc(named.Scenes, func(sc models.Scene) bool { return !r.isOther(sc, f) }) {
-		hit = storedHit{note: noteOther}
+	if !sure {
+		if named.Confidence == match.MatchAmbiguous {
+			return storedHit{ambiguous: reasonStoredNames, candidates: named.Candidates}
+		}
+		return storedHit{scenes: named.Scenes, by: StoredByFileName, confidence: named.Confidence}
 	}
 
-	titled := s.byTitle[match.Normalize(f.Title)]
-	if len(titled) == 0 {
-		return hit
+	j := r.newJudge(v, f)
+	groups := s.namedGroups(v.Name, named)
+	unseen := named.Confidence == match.MatchAmbiguous && len(groups) == 0
+	if titled := s.byTitle[j.title]; len(titled) > 0 && !slices.ContainsFunc(groups, func(g storedGroup) bool {
+		return slices.ContainsFunc(g.scenes, func(sc models.Scene) bool { return j.key(sc.Title) == j.title })
+	}) {
+		groups = append(groups, storedGroup{scenes: titled, by: StoredByTitle, confidence: match.MatchExact})
 	}
-	// The matcher decides whether these are one scene on several sites. It cuts
-	// an extension off.
-	result := match.BuildIndex(titled).Match(f.Title+".mp4", length)
-	if result.Confidence == match.MatchAmbiguous && slices.ContainsFunc(titled, agrees) {
-		return storedHit{ambiguous: reasonStoredTitles, candidates: result.Candidates}
+
+	var agreeing, plain []storedGroup
+	note, differences := "", 0
+	for _, g := range groups {
+		agree, fits := g, g
+		agree.scenes, fits.scenes = nil, nil
+		for _, sc := range g.scenes {
+			differs := j.differs(&sc)
+			why := ""
+			switch {
+			case len(differs) > 0:
+				// Of several, the scene that is nearest says most.
+				if note == "" || differences > len(differs) {
+					note, differences = noteOther+strings.Join(differs, ", "), len(differs)
+				}
+				continue
+			case j.agrees(sc):
+				agree.scenes = append(agree.scenes, sc)
+				continue
+			case g.by == StoredByTitle:
+				why = noteTitleOnly
+			case !j.isTitle(sc.Title):
+				why = notePart
+			case j.onlyNames(sc):
+				why = noteNames
+			default:
+				fits.scenes = append(fits.scenes, sc)
+				continue
+			}
+			if note == "" {
+				note = why
+			}
+		}
+		if len(agree.scenes) > 0 {
+			agreeing = append(agreeing, agree)
+		}
+		if len(fits.scenes) > 0 {
+			plain = append(plain, fits)
+		}
 	}
-	var confirmed []models.Scene
-	for _, sc := range result.Scenes {
-		if agrees(sc) {
-			confirmed = append(confirmed, sc)
+
+	left := agreeing
+	if len(left) == 0 {
+		left = plain
+	}
+	if len(left) > 1 {
+		whole := slices.DeleteFunc(slices.Clone(left), func(g storedGroup) bool { return !j.isTitle(g.scenes[0].Title) })
+		if len(whole) > 0 {
+			left = whole
 		}
 	}
 	switch {
-	case len(confirmed) > 0 && len(hit.scenes) > 0:
-		return storedHit{ambiguous: reasonStoredClash, candidates: 2}
-	case len(confirmed) > 0:
-		return storedHit{scenes: confirmed, by: StoredByTitle, confidence: match.MatchExact}
-	case len(hit.scenes) == 0 && hit.note == "":
-		hit.note = noteTitleOnly
+	case len(left) == 0 && unseen:
+		return storedHit{ambiguous: reasonStoredNames, candidates: named.Candidates}
+	case len(left) == 0:
+		return storedHit{note: note}
+	case len(left) > 1:
+		n := 0
+		for _, g := range left {
+			n += len(g.scenes)
+		}
+		reason := reasonStoredNames
+		if left[len(left)-1].by == StoredByTitle {
+			reason = reasonStoredClash
+		}
+		return storedHit{ambiguous: reason, candidates: n}
 	}
-	return hit
+	g := left[0]
+	if !oneScene(g.scenes) {
+		reason := reasonStoredNames
+		if g.by == StoredByTitle {
+			reason = reasonStoredTitles
+		}
+		return storedHit{ambiguous: reason, candidates: len(g.scenes)}
+	}
+	return storedHit{scenes: g.scenes, by: g.by, confidence: g.confidence}
 }
 
-// agrees reports whether something beside the title says that a stored scene
-// and a torrent are about the same video: the length, the date or a performer.
-func (r *Resolver) agrees(sc models.Scene, v Video, f torrentmeta.Fields) bool {
-	length, exact := v.DurationSec, true
-	if !(length > 0) {
-		length, exact = float64(f.DurationSec), f.DurationExact
+// storedGroup is what the matcher takes for one title.
+type storedGroup struct {
+	scenes     []models.Scene
+	by         StoredMatch
+	confidence match.MatchConfidence
+}
+
+// namedGroups returns the scenes that fit a file name. The matcher does not say
+// which scenes it could not decide between, so those are looked up here.
+func (s *Stored) namedGroups(name string, named match.MatchResult) []storedGroup {
+	if len(named.Scenes) > 0 {
+		return []storedGroup{{scenes: named.Scenes, by: StoredByFileName, confidence: named.Confidence}}
 	}
-	if sc.Duration > 0 && length > 0 {
-		// A shop that rounds gives whole minutes.
-		stored := torrentmeta.Fields{DurationSec: sc.Duration, DurationExact: exact && sc.Duration%60 != 0}
-		if _, ok := compareDurations(length, stored); ok {
-			return true
+	if named.Confidence != match.MatchAmbiguous {
+		return nil
+	}
+	var groups []storedGroup
+	list := strings.Fields(baseKey(name))
+	seen := map[string]bool{}
+	for size := len(list); size > 0; size-- {
+		for i := 0; i+size <= len(list); i++ {
+			title := strings.Join(list[i:i+size], " ")
+			scenes := s.byTitle[title]
+			if len(scenes) == 0 || seen[title] {
+				continue
+			}
+			seen[title] = true
+			one := match.BuildIndex([]models.Scene{{Title: title}}).Match(name, 0)
+			if one.Confidence != match.MatchNone {
+				groups = append(groups, storedGroup{scenes: scenes, by: StoredByFileName, confidence: one.Confidence})
+			}
 		}
 	}
-	if !sc.Date.IsZero() && !f.Date.IsZero() {
-		// One performer can have a scene of the same title every year.
-		return sameDay(sc.Date, f.Date)
-	}
-	return r.sharesPerformer(sc, f) && saysMore(f.Title, sc.Performers, f.Performers)
+	return groups
 }
 
-// isOther reports whether everything known contradicts a stored scene.
-func (r *Resolver) isOther(sc models.Scene, f torrentmeta.Fields) bool {
-	return !sc.Date.IsZero() && !f.Date.IsZero() && !sameDay(sc.Date, f.Date) &&
-		len(sc.Performers) > 0 && len(f.Performers) > 0 && !r.sharesPerformer(sc, f)
+// oneScene asks the matcher whether scenes of one title are one scene on
+// several sites. It compares only these fields.
+func oneScene(scenes []models.Scene) bool {
+	if len(scenes) < 2 {
+		return true
+	}
+	const title = "scene"
+	var bare []models.Scene
+	seen := map[string]bool{}
+	for _, sc := range scenes {
+		b := models.Scene{Title: title, Date: sc.Date, Duration: sc.Duration, ExternalIDs: sc.ExternalIDs}
+		if key := fmt.Sprint(b.Date.Unix(), b.Date.Nanosecond(), b.Duration, b.ExternalIDs); !seen[key] {
+			seen[key] = true
+			bare = append(bare, b)
+		}
+	}
+	return match.BuildIndex(bare).Match(title, 0).Confidence == match.MatchExact
+}
+
+// judge compares stored scenes with one video and its torrent.
+type judge struct {
+	r       *Resolver
+	f       torrentmeta.Fields
+	length  float64
+	exact   bool // length is not rounded
+	title   string
+	names   map[string]bool   // what else may be the whole title
+	keys    map[string]string // normalized titles
+	persons map[string]string // by spelling
+	more    map[string]bool   // see saysMore
+	certain map[string]bool   // persons of the torrent
+	unsure  map[string]bool   // those that are not just words of the title
+}
+
+func (r *Resolver) newJudge(v Video, f torrentmeta.Fields) *judge {
+	j := &judge{
+		r: r, f: f, length: v.DurationSec, exact: true, title: match.Normalize(f.Title),
+		keys: map[string]string{}, persons: map[string]string{}, more: map[string]bool{}, certain: map[string]bool{}, unsure: map[string]bool{},
+	}
+	if !(j.length > 0) {
+		j.length, j.exact = float64(f.DurationSec), f.DurationExact
+	}
+	cleaned, _ := torrentmeta.FromFileName(v.Name, slices.Concat(f.Performers, f.Tags), r.known)
+	j.names = map[string]bool{baseKey(v.Name): true, match.Normalize(cleaned.Title): true}
+	for _, p := range f.Performers {
+		j.certain[j.person(p)] = true
+	}
+	title := " " + j.title + " "
+	for _, p := range f.Possible {
+		if !strings.Contains(title, " "+match.Normalize(p)+" ") {
+			j.unsure[j.person(p)] = true
+		}
+	}
+	return j
+}
+
+// baseKey is a file name without its extension, as titles are compared.
+func baseKey(name string) string {
+	return match.Normalize(strings.TrimSuffix(name, path.Ext(name)))
+}
+
+func (j *judge) key(title string) string {
+	k, ok := j.keys[title]
+	if !ok {
+		k = match.Normalize(title)
+		j.keys[title] = k
+	}
+	return k
+}
+
+func (j *judge) person(name string) string {
+	p, ok := j.persons[name]
+	if !ok {
+		p = j.r.person(name)
+		j.persons[name] = p
+	}
+	return p
+}
+
+// isTitle reports whether a stored title is all of the torrent's title or of
+// the file name.
+func (j *judge) isTitle(title string) bool {
+	key := j.key(title)
+	return key != "" && (key == j.title || j.names[key])
+}
+
+// lengths reports whether both lengths are known and whether they agree.
+// precise is true when they do and neither is rounded.
+func (j *judge) lengths(sc models.Scene) (known, agree, precise bool) {
+	// A shop that rounds gives whole minutes.
+	exact := j.exact && sc.Duration%60 != 0
+	known, agree = compareDurations(j.length, torrentmeta.Fields{DurationSec: sc.Duration, DurationExact: exact})
+	return known, agree, agree && exact
+}
+
+// sharesPerformer also takes a name the torrent was not sure about.
+func (j *judge) sharesPerformer(sc models.Scene) bool {
+	return slices.ContainsFunc(sc.Performers, func(p string) bool {
+		p = j.person(p)
+		return j.certain[p] || j.unsure[p]
+	})
+}
+
+// differs says what contradicts a stored scene. A shop may release a scene
+// again: if everything else agrees, only its date is dropped.
+func (j *judge) differs(sc *models.Scene) []string {
+	var list []string
+	known, agree, precise := j.lengths(*sc)
+	if known && !agree {
+		list = append(list, "another length")
+	}
+	if !sc.Date.IsZero() && !j.f.Date.IsZero() && !sameDay(sc.Date, j.f.Date) {
+		if precise && j.sharesPerformer(*sc) {
+			sc.Date = time.Time{}
+			return nil
+		}
+		list = append(list, "another date")
+	}
+	if len(sc.Performers) > 0 && len(j.f.Performers) > 0 && !j.sharesPerformer(*sc) {
+		list = append(list, "other performers")
+	}
+	return list
+}
+
+// agrees reports whether something beside the title says that a scene that
+// differs in nothing is the video: the length, the date or a performer. Another
+// part has the same performer and often the same date, so those count only for
+// the whole title.
+func (j *judge) agrees(sc models.Scene) bool {
+	if _, agree, _ := j.lengths(sc); agree {
+		return true
+	}
+	return j.isTitle(sc.Title) &&
+		(!sc.Date.IsZero() && !j.f.Date.IsZero() || j.sharesPerformer(sc) && j.saysMore(sc))
 }
 
 // sameDay allows a day for time zones.
@@ -187,37 +390,52 @@ func sameDay(a, b time.Time) bool {
 	return day(a).Sub(day(b)).Abs() <= 24*time.Hour
 }
 
-// sharesPerformer also takes a name the torrent was not sure about, unless it
-// may only be words of the title.
-func (r *Resolver) sharesPerformer(sc models.Scene, f torrentmeta.Fields) bool {
-	title := " " + match.Normalize(f.Title) + " "
-	return slices.ContainsFunc(f.Performers, func(p string) bool { return r.names(sc.Performers, p) }) ||
-		slices.ContainsFunc(f.Possible, func(p string) bool {
-			return !strings.Contains(title, " "+match.Normalize(p)+" ") && r.names(sc.Performers, p)
-		})
-}
-
 // names reports whether name is one of people, by any known alias.
 func (r *Resolver) names(people []string, name string) bool {
-	person := func(name string) string {
-		if known := r.known.Find("", nil, []string{name}).Certain; len(known) == 1 {
-			name = known[0]
-		}
-		return match.NormalizeName(name)
+	return slices.ContainsFunc(people, func(p string) bool { return r.person(p) == r.person(name) })
+}
+
+// person is what all known names of one performer have in common.
+func (r *Resolver) person(name string) string {
+	if known := r.known.Find("", nil, []string{name}).Certain; len(known) == 1 {
+		name = known[0]
 	}
-	return slices.ContainsFunc(people, func(p string) bool { return person(p) == person(name) })
+	return match.NormalizeName(name)
 }
 
 // saysMore reports whether a title is more than the names of its performers.
-func saysMore(title string, people ...[]string) bool {
-	named := map[string]bool{}
-	for _, p := range slices.Concat(people...) {
-		addWords(named, p)
+func (j *judge) saysMore(sc models.Scene) bool {
+	key := sc.Title + "\x00" + strings.Join(sc.Performers, "\x00")
+	more, ok := j.more[key]
+	if !ok {
+		named := j.named(sc)
+		for w := range words(sc.Title) {
+			more = more || telling(w) && !named[w]
+		}
+		j.more[key] = more
 	}
-	for w := range words(title) {
-		if telling(w) && !named[w] {
+	return more
+}
+
+// onlyNames reports whether a title names one of its performers and says
+// nothing else.
+func (j *judge) onlyNames(sc models.Scene) bool {
+	if j.saysMore(sc) {
+		return false
+	}
+	named := j.named(sc)
+	for w := range words(sc.Title) {
+		if named[w] {
 			return true
 		}
 	}
 	return false
+}
+
+func (j *judge) named(sc models.Scene) map[string]bool {
+	set := map[string]bool{}
+	for _, p := range slices.Concat(sc.Performers, j.f.Performers) {
+		addWords(set, p)
+	}
+	return set
 }
