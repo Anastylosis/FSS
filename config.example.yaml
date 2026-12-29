@@ -135,9 +135,12 @@ cove:
 # Valid names: check_url, detect_platform, list_scrapers, list_studios,
 # list_creators, find_scenes, compare_creator, doctor, version, stash_unmatched,
 # cove_unmatched, stash_import_preview, cove_import_preview, scrape,
-# identify_preview.
+# test_scraper, identify_preview.
 mcp:
   # disabled_tools: [scrape, detect_platform]
   # Video libraries the identify_preview tool may scan (a dry run, nothing is
   # written): name -> ABSOLUTE directory. No entry = the tool is not offered.
   # identify_dirs: {movies: /srv/media/movies}
+  # Folders of .torrent files the preview tools may read (no tracker is
+  # contacted): name -> ABSOLUTE directory.
+  # torrent_dirs: {films: /srv/torrents/films}

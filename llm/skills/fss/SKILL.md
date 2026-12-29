@@ -61,6 +61,11 @@ whole catalogue; later runs fetch only what is new. Each target line has a
 `complete: false` or non-zero `failures` with status `saved` means some pages
 failed but what arrived was kept. Say so; do not present it as the full catalogue.
 
+**Did the site change?** When a scrape failed or came back with odd data,
+`fss check --canary <url> -n 5 --format json` (the MCP tool `test_scraper`) runs the scraper
+for a few scenes and saves nothing. `canary.fillRates` near 0 for a field the site shows, or
+a `parse` error, means the scraper needs fixing.
+
 **Read what was scraped.** Each studio is one JSON file (path in `written`).
 Its layout is described by the JSON Schema at
 https://github.com/Anastylosis/FSS/blob/master/docs/schema/studio-file.schema.json.
@@ -106,6 +111,9 @@ any of the three to prefer stored scenes and let the torrents complete them.
 `fss import --db --torrents <dir>` keeps that metadata in the database, so the files
 are no longer needed (`--dry-run` shows the counts). `fss identify --db` then uses it by
 itself, the two server imports only with `--db --db-torrents`.
+The MCP preview tools take the names of configured torrent folders in `torrents`; they have
+that argument only when the user set `mcp.torrent_dirs`. It uses the torrents alone unless
+`with_stored_scenes` is true.
 
 **Check the setup.** `fss doctor --format json` checks the config, database,
 output directory, Stash connection and network. Each check has a `status` of

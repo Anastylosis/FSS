@@ -921,6 +921,8 @@ mcp:              # `fss mcp` settings (see mcp.md)
   #   movies: /srv/media/movies                 #        may scan: name -> ABSOLUTE directory; names are
   #   clips: /srv/media/clips                   #        lower-case [a-z0-9_-], up to 32 characters.
                                                 #        No entry = the tool is not offered
+  # torrent_dirs:                               # map  — folders of .torrent files the preview tools
+  #   films: /srv/torrents/films                #        may read; the same rules for names and paths
 ```
 
 CLI flags take precedence over config values. Config values take precedence over built-in defaults.

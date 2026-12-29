@@ -152,16 +152,18 @@ func TestMCPListsTools(t *testing.T) {
 			t.Errorf("%s lacks description or schemas", name)
 		}
 	}
-	// detect_platform fetches a URL the client chose, so it must not claim to
-	// be read-only: clients that gate non-read-only tools then ask first.
-	dp := got["detect_platform"]
-	if dp == nil || dp.Annotations == nil || dp.Annotations.ReadOnlyHint ||
-		dp.Annotations.OpenWorldHint == nil || !*dp.Annotations.OpenWorldHint ||
-		dp.Annotations.DestructiveHint == nil || *dp.Annotations.DestructiveHint {
-		t.Errorf("detect_platform annotations = %+v, want not read-only, non-destructive, open-world", dp)
+	// These fetch from a URL the client chose, so they must not claim to be
+	// read-only: clients that gate non-read-only tools then ask first.
+	for _, name := range []string{"detect_platform", testScraperTool} {
+		tool := got[name]
+		if tool == nil || tool.Annotations == nil || tool.Annotations.ReadOnlyHint ||
+			tool.Annotations.OpenWorldHint == nil || !*tool.Annotations.OpenWorldHint ||
+			tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint {
+			t.Errorf("%s annotations = %+v, want not read-only, non-destructive, open-world", name, tool)
+		}
 	}
 	for name := range got {
-		if _, ok := openWorld[name]; !ok && name != "scrape" && name != "detect_platform" && name != identifyPreviewTool {
+		if _, ok := openWorld[name]; !ok && name != "scrape" && name != "detect_platform" && name != testScraperTool && name != identifyPreviewTool {
 			t.Errorf("unexpected tool %s", name)
 		}
 	}

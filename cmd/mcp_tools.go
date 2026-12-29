@@ -33,7 +33,7 @@ func readOnlyAnnotations(title string, openWorld bool) *mcp.ToolAnnotations {
 var mcpToolNames = []string{
 	"check_url", "detect_platform", "list_scrapers", "list_studios", "list_creators", "find_scenes",
 	"compare_creator", "doctor", "version", "stash_unmatched", "cove_unmatched",
-	"stash_import_preview", "cove_import_preview", "scrape",
+	"stash_import_preview", "cove_import_preview", "scrape", testScraperTool,
 	identifyPreviewTool,
 }
 
@@ -51,10 +51,13 @@ func checkMCPToolNames(c *config.Config) error {
 	return nil
 }
 
-// checkMCPIdentifyDirs rejects a malformed mcp.identify_dirs at start-up.
-func checkMCPIdentifyDirs(c *config.Config) error {
-	if err := c.MCP.CheckIdentifyDirs(); err != nil {
-		return withCode(codeConfig, err)
+// checkMCPDirs rejects a malformed mcp.identify_dirs or mcp.torrent_dirs at
+// start-up.
+func checkMCPDirs(c *config.Config) error {
+	for _, check := range []func() error{c.MCP.CheckIdentifyDirs, c.MCP.CheckTorrentDirs} {
+		if err := check(); err != nil {
+			return withCode(codeConfig, err)
+		}
 	}
 	return nil
 }
@@ -358,59 +361,49 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 		}
 		return nil, res, nil
 	}))
-	mcp.AddTool(s, &mcp.Tool{
+	registerImportPreviews(s, c, sceneDB)
+}
+
+// registerImportPreviews adds the dry runs of the two server imports.
+func registerImportPreviews(s *mcp.Server, c *config.Config, sceneDB string) {
+	torrents, note := offersTorrents(c, sceneDB), ""
+	if torrents {
+		note = importTorrentsNote + torrentFoldersNote(c)
+	}
+	addPreviewTool(s, &mcp.Tool{
 		Name:        "stash_import_preview",
-		Description: "Dry-run matching scraped scenes to files in a Stash server and show what an import would change. It only reads from Stash and writes nothing; use it before telling the user to run the import themselves.",
+		Description: "Dry-run matching scraped scenes to files in a Stash server and show what an import would change. It only reads from Stash and writes nothing; use it before telling the user to run the import themselves." + note,
 		Annotations: readOnlyAnnotations("Preview Stash import", true),
-	}, guard("stash_import_preview", func(ctx context.Context, _ *mcp.CallToolRequest, in stashPreviewInput) (*mcp.CallToolResult, stashPreviewResult, error) {
-		limit, err := checkPreview(in.pageInput, in.Status, importPreviewStatuses)
+	}, torrents, func(in stashPreviewInput) stashTorrentPreviewInput {
+		return stashTorrentPreviewInput{stashPreviewInput: in}
+	}, func(ctx context.Context, in stashTorrentPreviewInput) (stashPreviewResult, error) {
+		o, limit, err := importPreviewOpts(c, sceneDB, in.stashPreviewInput, in.importTorrentInput)
 		if err != nil {
-			return nil, stashPreviewResult{}, mcpToolError(err)
+			return stashPreviewResult{}, err
 		}
-		src, err := in.opts(c, sceneDB)
+		res, err := stashImportCore(ctx, c, o)
 		if err != nil {
-			return nil, stashPreviewResult{}, mcpToolError(err)
+			return stashPreviewResult{}, err
 		}
-		res, err := stashImportCore(ctx, c, stashImportOpts{
-			src:    src,
-			stash:  stashOpts{},
-			apply:  false,
-			fields: in.Fields,
-			filter: in.Filter,
-			top:    in.Top,
-			quiet:  true,
-		})
-		if err != nil {
-			return nil, stashPreviewResult{}, mcpToolError(err)
-		}
-		return nil, newStashPreview(res, in.Status, in.Offset, limit), nil
-	}))
-	mcp.AddTool(s, &mcp.Tool{
+		return newStashPreview(res, in.Status, in.Offset, limit), nil
+	})
+	addPreviewTool(s, &mcp.Tool{
 		Name:        "cove_import_preview",
-		Description: "Dry-run matching scraped scenes to files in a Cove server and show what an import would change. It only reads from Cove and writes nothing; use it before telling the user to run the import themselves.",
+		Description: "Dry-run matching scraped scenes to files in a Cove server and show what an import would change. It only reads from Cove and writes nothing; use it before telling the user to run the import themselves." + note,
 		Annotations: readOnlyAnnotations("Preview Cove import", true),
-	}, guard("cove_import_preview", func(ctx context.Context, _ *mcp.CallToolRequest, in covePreviewInput) (*mcp.CallToolResult, covePreviewResult, error) {
-		limit, err := checkPreview(in.pageInput, in.Status, importPreviewStatuses)
+	}, torrents, func(in covePreviewInput) coveTorrentPreviewInput {
+		return coveTorrentPreviewInput{covePreviewInput: in}
+	}, func(ctx context.Context, in coveTorrentPreviewInput) (covePreviewResult, error) {
+		o, limit, err := importPreviewOpts(c, sceneDB, stashPreviewInput(in.covePreviewInput), in.importTorrentInput)
 		if err != nil {
-			return nil, covePreviewResult{}, mcpToolError(err)
+			return covePreviewResult{}, err
 		}
-		src, err := in.opts(c, sceneDB)
+		res, err := coveImportCore(ctx, c, coveImportOpts{imp: o})
 		if err != nil {
-			return nil, covePreviewResult{}, mcpToolError(err)
+			return covePreviewResult{}, err
 		}
-		res, err := coveImportCore(ctx, c, coveImportOpts{imp: stashImportOpts{
-			src:    src,
-			apply:  false,
-			fields: in.Fields,
-			filter: in.Filter,
-			top:    in.Top,
-			quiet:  true,
-		}})
-		if err != nil {
-			return nil, covePreviewResult{}, mcpToolError(err)
-		}
-		return nil, newCovePreview(res, in.Status, in.Offset, limit), nil
-	}))
+		return newCovePreview(res, in.Status, in.Offset, limit), nil
+	})
 }
 
 type identifyPreviewInput struct {
@@ -421,57 +414,52 @@ type identifyPreviewInput struct {
 	pageInput
 }
 
-func identifyLibraryNames(c *config.Config) string {
-	return strings.Join(slices.Sorted(maps.Keys(c.MCP.IdentifyDirs)), ", ")
-}
-
-// identifyLibrary picks the configured directory the call names. The client
-// only ever supplies a name; the path comes from the operator's config.
+// identifyLibrary picks the configured directory the call names, or the only one.
 func identifyLibrary(c *config.Config, name string) (string, string, error) {
 	dirs := c.MCP.IdentifyDirs
 	if name == "" {
 		if len(dirs) != 1 {
-			return "", "", withCode(codeInvalidArgs, fmt.Errorf("library is required: choose one of %s", identifyLibraryNames(c)))
+			return "", "", withCode(codeInvalidArgs, fmt.Errorf("library is required: choose one of %s", dirNames(dirs)))
 		}
 		name = slices.Collect(maps.Keys(dirs))[0]
 	}
-	dir, ok := dirs[name]
-	if !ok {
-		return "", "", withCode(codeInvalidArgs, fmt.Errorf("unknown library %q: choose one of %s", name, identifyLibraryNames(c)))
-	}
-	if !filepath.IsAbs(dir) {
-		return "", "", withCode(codeConfig, fmt.Errorf("mcp.identify_dirs.%s: %q must be an absolute path", name, dir))
-	}
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		return "", "", withCode(codeInvalidArgs, fmt.Errorf("library %q: %s does not exist or is not a directory (mcp.identify_dirs.%s); is it mounted?", name, dir, name))
-	}
-	return name, dir, nil
+	dir, err := configuredDir("library", "mcp.identify_dirs", dirs, name)
+	return name, dir, err
 }
 
 // registerIdentifyTool adds identify_preview. It is a dry run that writes
 // nothing: no .nfo, no report, no poster.
 func registerIdentifyTool(s *mcp.Server, c *config.Config, sceneDB string) {
-	mcp.AddTool(s, &mcp.Tool{
+	torrents, note := offersTorrents(c, sceneDB), ""
+	if torrents {
+		note = " With torrents, the metadata comes from .torrent files instead of scraped scenes, or together with them." + torrentFoldersNote(c)
+	}
+	addPreviewTool(s, &mcp.Tool{
 		Name:        identifyPreviewTool,
-		Description: "Dry-run matching the video files in one of the operator's configured libraries against scraped scenes, and show which scene each file would be matched to. Use it to see what fss identify would do; it writes nothing, no .nfo files included. The result lists file names under the library.",
-		Annotations: readOnlyAnnotations("Preview video identification", false),
-	}, guard(identifyPreviewTool, func(ctx context.Context, _ *mcp.CallToolRequest, in identifyPreviewInput) (*mcp.CallToolResult, identifyPreviewResult, error) {
-		limit, topOnly, err := identifyPage(in)
+		Description: "Dry-run matching the video files in one of the operator's configured libraries against scraped scenes, and show which scene each file would be matched to. Use it to see what fss identify would do; it writes nothing, no .nfo files included. The result lists file names under the library." + note,
+		// Only performers_from reaches a server, and it is one of the torrent
+		// arguments.
+		Annotations: readOnlyAnnotations("Preview video identification", torrents),
+	}, torrents, func(in identifyPreviewInput) identifyTorrentPreviewInput {
+		return identifyTorrentPreviewInput{identifyPreviewInput: in}
+	}, func(ctx context.Context, in identifyTorrentPreviewInput) (identifyPreviewResult, error) {
+		limit, topOnly, err := identifyPage(in.identifyPreviewInput)
 		if err != nil {
-			return nil, identifyPreviewResult{}, mcpToolError(err)
+			return identifyPreviewResult{}, err
+		}
+		o, err := identifyPreviewOpts(c, sceneDB, in.sceneSourceInput, in.identifyTorrentInput)
+		if err != nil {
+			return identifyPreviewResult{}, err
 		}
 		name, dir, err := identifyLibrary(c, in.Library)
 		if err != nil {
-			return nil, identifyPreviewResult{}, mcpToolError(err)
+			return identifyPreviewResult{}, err
 		}
-		src, err := in.opts(c, sceneDB)
+		o.dir = dir
+		res, err := identifyCore(ctx, c, o)
 		if err != nil {
-			return nil, identifyPreviewResult{}, mcpToolError(err)
+			return identifyPreviewResult{}, identifyPreviewError(err)
 		}
-		res, err := identifyCore(ctx, c, identifyOpts{src: src, dir: dir, noReport: true})
-		if err != nil {
-			return nil, identifyPreviewResult{}, mcpToolError(err)
-		}
-		return nil, newIdentifyPreview(res, name, in.Status, in.Offset, limit, topOnly), nil
-	}))
+		return newIdentifyPreview(res, name, in.Status, in.Offset, limit, topOnly), nil
+	})
 }

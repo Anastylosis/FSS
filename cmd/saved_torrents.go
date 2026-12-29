@@ -26,6 +26,11 @@ type noScenesError struct{ msg string }
 
 func (e *noScenesError) Error() string { return e.msg }
 
+// noTorrentDataError says that a database holds no data from torrents.
+type noTorrentDataError struct{ source string }
+
+func (e *noTorrentDataError) Error() string { return e.source + " holds no torrent data" }
+
 // loadWithSaved is loadScenesTo that also returns the torrents stored in the
 // database, none when o names no database. With such data, a database without
 // scenes is no error, unless a filter asks for scenes.

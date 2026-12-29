@@ -168,7 +168,7 @@ func TestMCPIdentifyDirsValidatedAtStart(t *testing.T) {
 		{"slash in name", map[string]string{"a/b": abs}, "mcp.identify_dirs", true},
 		{"name too long", map[string]string{strings.Repeat("a", 33): abs}, "mcp.identify_dirs", true},
 	} {
-		err := checkMCPIdentifyDirs(&config.Config{MCP: config.MCPConfig{IdentifyDirs: tc.dirs}})
+		err := checkMCPDirs(&config.Config{MCP: config.MCPConfig{IdentifyDirs: tc.dirs}})
 		if !tc.bad {
 			if err != nil {
 				t.Errorf("%s: %v", tc.name, err)

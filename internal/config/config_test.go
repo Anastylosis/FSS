@@ -478,7 +478,7 @@ func TestValidate_rejectsCookieWithNewline(t *testing.T) {
 	}
 }
 
-func TestCheckIdentifyDirs(t *testing.T) {
+func TestCheckMCPDirs(t *testing.T) {
 	abs := t.TempDir()
 	for name, tc := range map[string]struct {
 		dirs map[string]string
@@ -486,15 +486,25 @@ func TestCheckIdentifyDirs(t *testing.T) {
 	}{
 		"none":     {nil, ""},
 		"valid":    {map[string]string{"movies": abs, "a_b-1": abs}, ""},
-		"relative": {map[string]string{"movies": "rel/dir"}, "mcp.identify_dirs.movies"},
-		"name":     {map[string]string{"Movies": abs}, "mcp.identify_dirs"},
+		"relative": {map[string]string{"movies": "rel/dir"}, ".movies"},
+		"empty":    {map[string]string{"movies": ""}, ".movies"},
+		"parent":   {map[string]string{"movies": ".."}, ".movies"},
+		"name":     {map[string]string{"Movies": abs}, ":"},
+		"dots":     {map[string]string{"..": abs}, ":"},
+		"path":     {map[string]string{abs: abs}, ":"},
+		"no name":  {map[string]string{"": abs}, ":"},
+		"long":     {map[string]string{strings.Repeat("a", 33): abs}, ":"},
 	} {
-		err := MCPConfig{IdentifyDirs: tc.dirs}.CheckIdentifyDirs()
-		switch {
-		case tc.want == "" && err != nil:
-			t.Errorf("%s: %v", name, err)
-		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
-			t.Errorf("%s: err = %v, want it to name %s", name, err, tc.want)
+		for key, err := range map[string]error{
+			"mcp.identify_dirs": MCPConfig{IdentifyDirs: tc.dirs}.CheckIdentifyDirs(),
+			"mcp.torrent_dirs":  MCPConfig{TorrentDirs: tc.dirs}.CheckTorrentDirs(),
+		} {
+			switch {
+			case tc.want == "" && err != nil:
+				t.Errorf("%s: %v", name, err)
+			case tc.want != "" && (err == nil || !strings.HasPrefix(err.Error(), key+tc.want)):
+				t.Errorf("%s: err = %v, want it to name %s%s", name, err, key, tc.want)
+			}
 		}
 	}
 }

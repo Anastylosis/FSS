@@ -18,6 +18,10 @@ type pageInput struct {
 // scenes are only counted.
 var importPreviewStatuses = []string{"ambiguous", "wouldUpdate"}
 
+// importTorrentStatuses is importPreviewStatuses for a dry run with torrents.
+// The other statuses of an import need --apply.
+var importTorrentStatuses = []string{"ambiguous", "skipped", "unverified", "upToDate", "wouldUpdate"}
+
 var identifyPreviewStatuses = []string{"ambiguous", "matched", "skipped", "unmatched"}
 
 func checkStatuses(status, valid []string) error {

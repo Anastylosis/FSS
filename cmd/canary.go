@@ -17,6 +17,8 @@ import (
 type canaryOpts struct {
 	url    string
 	scenes int
+	// onScene, when set, is told how many scenes there are after each one.
+	onScene func(n int)
 }
 
 type canaryResult struct {
@@ -110,6 +112,9 @@ func canaryCore(ctx context.Context, c *config.Config, o canaryOpts) (checkResul
 			}
 			cr.Scenes++
 			countFilled(&filled, r.Scene)
+			if o.onScene != nil {
+				o.onScene(cr.Scenes)
+			}
 			if cr.Scenes >= o.scenes {
 				cr.LimitReached = true
 				cancel()

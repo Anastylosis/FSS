@@ -86,19 +86,31 @@ type MCPConfig struct {
 	// IdentifyDirs maps a short library name to an absolute directory that
 	// identify_preview may scan. Empty means the tool is not registered.
 	IdentifyDirs map[string]string `yaml:"identify_dirs"`
+	// TorrentDirs maps a short name to an absolute directory of .torrent files
+	// that the preview tools may read.
+	TorrentDirs map[string]string `yaml:"torrent_dirs"`
 }
 
-var identifyLibraryName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+var mcpDirName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 // CheckIdentifyDirs rejects a bad library name or a non-absolute directory,
 // so the scanned directory never depends on where the client launched us.
 func (m MCPConfig) CheckIdentifyDirs() error {
-	for _, name := range slices.Sorted(maps.Keys(m.IdentifyDirs)) {
-		if !identifyLibraryName.MatchString(name) {
-			return fmt.Errorf("mcp.identify_dirs: library name %q must match %s", name, identifyLibraryName)
+	return checkNamedDirs("mcp.identify_dirs", m.IdentifyDirs)
+}
+
+// CheckTorrentDirs is CheckIdentifyDirs for the torrent directories.
+func (m MCPConfig) CheckTorrentDirs() error {
+	return checkNamedDirs("mcp.torrent_dirs", m.TorrentDirs)
+}
+
+func checkNamedDirs(key string, dirs map[string]string) error {
+	for _, name := range slices.Sorted(maps.Keys(dirs)) {
+		if !mcpDirName.MatchString(name) {
+			return fmt.Errorf("%s: name %q must match %s", key, name, mcpDirName)
 		}
-		if d := m.IdentifyDirs[name]; !filepath.IsAbs(d) {
-			return fmt.Errorf("mcp.identify_dirs.%s: %q must be an absolute path", name, d)
+		if d := dirs[name]; !filepath.IsAbs(d) {
+			return fmt.Errorf("%s.%s: %q must be an absolute path", key, name, d)
 		}
 	}
 	return nil

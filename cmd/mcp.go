@@ -23,8 +23,9 @@ a shell (Claude desktop, ChatGPT desktop, Cursor). It exposes read-only tools
 (check_url, detect_platform, list_scrapers, list_studios, list_creators,
 find_scenes, compare_creator, doctor, version, stash_unmatched, cove_unmatched,
 stash_import_preview, cove_import_preview, and identify_preview when a video
-library is configured) and scrape, which only adds or updates scenes, one scrape
-at a time. Nothing that deletes data or writes to Stash or Cove is exposed.
+library is configured), test_scraper, which runs a scraper for a few scenes and
+saves nothing, and scrape, which only adds or updates scenes, one scrape at a
+time. Nothing that deletes data or writes to Stash or Cove is exposed.
 
 stdout carries only the protocol; diagnostics go to stderr. Configuration is
 read once at start-up, exactly as for the other commands.
@@ -68,7 +69,7 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	if err := checkMCPToolNames(cfg); err != nil {
 		return err
 	}
-	if err := checkMCPIdentifyDirs(cfg); err != nil {
+	if err := checkMCPDirs(cfg); err != nil {
 		return err
 	}
 	sceneDB, err := mcpSceneDB(cmd, cfg)
@@ -99,6 +100,7 @@ func newMCPServerDB(c *config.Config, sceneDB string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "fss", Title: "FullStudioScraper", Version: version}, nil)
 	registerReadTools(s, c, sceneDB)
 	registerScrapeTool(s, c)
+	registerTestScraperTool(s, c)
 	if len(c.MCP.IdentifyDirs) > 0 {
 		registerIdentifyTool(s, c, sceneDB)
 	}

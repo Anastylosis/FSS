@@ -162,7 +162,7 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 			}
 			lookup = tor.lookup
 		case o.performersFrom != nil:
-			return nil, withCode(codeInvalidArgs, fmt.Errorf("--performers-from needs --torrents: %s holds no torrent data", src.desc))
+			return nil, withCode(codeInvalidArgs, fmt.Errorf("--performers-from needs --torrents: %w", &noTorrentDataError{src.desc}))
 		default:
 			idx = match.BuildIndex(fssScenes)
 		}

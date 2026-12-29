@@ -90,8 +90,9 @@ and by version. Check the client's own documentation.
 | `cove_unmatched` | Lists the Cove videos that have no link to a metadata server. Only reads from Cove | yes | yes |
 | `stash_import_preview` | Dry run of a Stash import. Reads from Stash and writes nothing | yes | yes |
 | `cove_import_preview` | Dry run of a Cove import. Reads from Cove and writes nothing | yes | yes |
-| `identify_preview` | Dry run of `fss identify` over a library named in `mcp.identify_dirs`. Writes nothing. Offered only when a library is configured | yes | no |
+| `identify_preview` | Dry run of `fss identify` over a library named in `mcp.identify_dirs`. Writes nothing. Offered only when a library is configured | yes | no; yes when it takes [torrents](#torrents) |
 | `scrape` | Scrapes URLs or creators and saves new and changed scenes | no | yes |
+| `test_scraper` | Runs a scraper for a few scenes and reports which fields came back filled. Saves nothing | no | yes |
 
 `scrape` takes `urls`, `creators`, `workers` (0 to 16; higher values are
 reduced to 16), `content_language` and `site_languages`, which match the flags of
@@ -110,6 +111,59 @@ left out when exactly one is configured), the arguments of
 [Pages](#pages), `top`, and the scene filters of `find_scenes`
 (`from_studio`, `from_performer`, `from_creator`, `include_deleted`). Scenes
 come from the same source as the other scene tools.
+
+`test_scraper` is `fss check --canary` (see [usage.md](usage.md#canary-fss-check---canary-url--n-20)).
+It takes `url` and `scenes`, 1 to 50 (default 20). Use it when a scrape failed or returned odd
+data, to see whether the site changed.
+
+### Torrents
+
+The three previews can describe videos from `.torrent` files, as `--torrents` does on the
+command line. What is taken from a torrent and how a video is matched is described in
+[identify.md](identify.md#torrents) and, for the server imports, in
+[stash.md](stash.md#importing-from-torrents). No tracker is contacted.
+
+The arguments exist only when they can do something: when `mcp.torrent_dirs` has an entry
+([below](#offering-torrents)) or the server was started with `--db`. Without either, the tools do
+not have them.
+
+| Argument | Tools | On the command line | Meaning |
+|---|---|---|---|
+| `torrents` | all three | `--torrents` | Names of the folders to read, from `mcp.torrent_dirs`. The tool description lists them |
+| `with_stored_scenes` | all three | `--torrents` with `--dir` or `--db` | Use the stored scenes as well. Default `false` |
+| `db_torrents` | the imports | `--db --db-torrents` | Use the torrent data that `fss import --torrents` keeps in the database |
+| `torrent_new_tags` | the imports | `--torrent-new-tags` | Create the torrent tags the server does not have. Otherwise they are left out and listed in `droppedTags` |
+| `performers_from` | `identify_preview` only | `--performers-from` | `stash` or `cove`: also recognise the performers of that server |
+
+**Torrents alone, or with stored scenes.** `torrents` on its own uses nothing but the torrents, as
+the same words do on the command line. That answers "what would my torrents add?", works for someone
+who never scraped anything, and is the preview of the command that a user would run next. With
+`with_stored_scenes`, the scenes in the server's usual source are read too: their values are
+preferred and the torrents fill the gaps. Scenes that have no torrent are then listed with the
+stored scene that fits. The results say which field came from where (`fromStored`, `fromTorrent`).
+
+**On a server, a run with torrents only fills empty fields**, also with stored scenes. For what a
+usual import would change, leave the torrent arguments out.
+
+**Torrent data in the database** always goes with the stored scenes there, so `db_torrents` needs no
+`with_stored_scenes`. `identify_preview` has no `db_torrents`: like `fss identify --db`, it
+uses the data by itself on a server started with `--db`, except in a call that uses `torrents` alone.
+
+These combinations are `invalid_args` errors, before Stash or Cove is asked:
+
+- a name that is not in `mcp.torrent_dirs`, or a folder that is missing. The message names the
+  folder and its config key
+- `from_studio`, `from_performer`, `from_creator` or `include_deleted` with `torrents` but without
+  `with_stored_scenes` or `db_torrents`: they choose among stored scenes
+- `db_torrents` on a server started without `--db`
+- `torrent_new_tags` without `torrents` or `db_torrents`
+- `performers_from` without torrent data
+
+A database without torrent data is an `invalid_args` error too for `db_torrents` and
+`performers_from`.
+
+`performers_from` is the only part of `identify_preview` that reaches a server, so the tool is
+annotated `openWorld` when it has the torrent arguments, and not otherwise.
 
 ### Pages
 
@@ -131,7 +185,8 @@ The three previews have more to them:
 
 - `status` lists only the entries with these statuses. For the two imports these are
   `wouldUpdate` and `ambiguous`; scenes that are skipped or up to date are counted in
-  `stats` but never listed. For `identify_preview` they are `matched`, `unmatched`,
+  `stats` but not listed. With [torrents](#torrents) they can also be `upToDate`, `skipped` and
+  `unverified`, and only scenes that no torrent has a file for are left out. For `identify_preview` they are `matched`, `unmatched`,
   `ambiguous` and `skipped`. An unknown status is an `invalid_args` error that names
   the valid ones. `total` counts the entries with these statuses.
 - `stats`, and `found` in `identify_preview`, always count everything, whatever the page.
@@ -162,6 +217,14 @@ The operator's configuration decides all of them:
   of the video files under it and the scene each one matched, so the client
   learns where that directory is and what is in it. A directory that is missing (an unmounted share, say)
   returns an `invalid_args` error naming the library and the path.
+- `torrents` takes names of folders, never a path. The names and directories come from
+  `mcp.torrent_dirs`. The absolute path of a folder can appear in the results: in `source.path`
+  of `identify_preview`, in `torrentProblems` and in the error about a missing folder.
+  Tracker addresses, passkeys, comments, web seeds and infohashes never do, also when a torrent
+  is damaged (see [identify.md](identify.md#privacy)).
+- With torrents, the two import previews may read a video on the machine that runs the server, to
+  compare a checksum. That happens only if Stash or Cove reports a local path and a file of the
+  same size is there.
 
 - `find_scenes`, `compare_creator`, `stash_import_preview` and
   `cove_import_preview` read the JSON
@@ -220,13 +283,28 @@ yet is not a start-up error. Symbolic links to directories inside a library are
 not followed, so a scan stays under the configured directory. List the tool in
 `disabled_tools` to switch it off while keeping the libraries configured.
 
+### Offering torrents
+
+Name the folders that hold `.torrent` files under `mcp:`, by the same rules as `identify_dirs`:
+
+```yaml
+mcp:
+  torrent_dirs:
+    films: /srv/torrents/films
+    clips: /srv/torrents/clips
+```
+
+A folder is searched recursively. Symbolic links to directories inside it are not followed; a link to
+a `.torrent` file is. A folder that does not exist yet is not a start-up error, only an error
+of the call that names it.
+
 ### Text from third-party sites
 
 Tool results carry text scraped from third-party sites: titles, descriptions,
 performer names, tags and error messages from remote servers. Treat it as
 untrusted input. A hostile site can put instructions in a title, and a client that
-acts on tool output without asking can be steered by it. Keep `scrape` and
-`detect_platform` behind approval prompts, or disable them as above, when the
+acts on tool output without asking can be steered by it. The text in a torrent is such text
+too. Keep `scrape`, `test_scraper` and `detect_platform` behind approval prompts, or disable them as above, when the
 client auto-approves tools.
 
 ### Network access of `detect_platform`
@@ -237,6 +315,10 @@ sends one GET request and reads the page. If you do not want a client to be able
 to probe your network, disable it with `mcp.disabled_tools` or approve each call
 by hand. It is not annotated read-only, so clients that prompt for tools that are
 not read-only will ask first.
+
+`test_scraper` is not annotated read-only for the same reason: it sends requests to a URL the
+client chose. It only fetches URLs that a scraper handles, with the delay, cookies and language
+that the config sets for the site.
 
 ### What it will not do
 
@@ -249,11 +331,12 @@ not read-only will ask first.
   yes. The tool has no way to say yes: it fails with `unsupported_url`, reason
   `marketplace_root`, before any request, and the message points at
   `fss scrape <url>` in a terminal. Creator pages on the same site are scraped
-  as usual. `check_url` and `detect_platform` treat the main page as they
+  as usual. `test_scraper` refuses a main page in the same way. `check_url` and `detect_platform` treat the main page as they
   always have: no scraper handles it.
 - It runs one scrape at a time per server. A second `scrape` call waits for the
   first. Cancelling the waiting call is fine; it returns an `interrupted` error
-  and starts nothing.
+  and starts nothing. `test_scraper` also runs once at a time, independent of `scrape`.
+- `test_scraper` opens no store: no file is written and no run is recorded.
 
 ## Results
 
@@ -276,6 +359,7 @@ Each tool returns the `result` object that the matching command prints with
 | `stash_import_preview` | [stash import](json-output.md#stash-import), one [page](#pages) of `scenes`, plus the paging fields and `truncated` |
 | `cove_import_preview` | [cove import](json-output.md#cove-import), one [page](#pages) of `scenes`, plus the paging fields and `truncated` |
 | `identify_preview` | [identify](json-output.md#identify), one [page](#pages) of `files`, plus the paging fields, `truncated`, `library` (the name used) and `omitted` |
+| `test_scraper` | [check](json-output.md#check) with `canary` |
 | `scrape` | `summary` and `targets`, the same fields as the [scrape](json-output.md#scrape) summary and target lines |
 
 ### Errors
@@ -291,7 +375,11 @@ results so far. Its error text adds `summary` and `targets` to the object. This
 is the usual case for an `interrupted` error. The partial results were saved,
 and the text says which targets finished.
 
-## Scrape progress
+A `test_scraper` that got no scene, or was cancelled, fails the same way: its error text adds
+`canary`, the counts up to then. The `code` says what to think of it: `parse` means the pages
+arrived but could not be read, so the site probably changed; `transport` means they did not arrive.
+
+## Progress
 
 When the client sends a progress token with the `scrape` call, the server sends
 one progress notification per finished site. The message has the form
@@ -299,8 +387,9 @@ one progress notification per finished site. The message has the form
 out when creators are scraped because the number of storefronts is not known up
 front. Without a token there are no notifications, and none are sent once the
 call is cancelled or after a notification fails to send. The final result still
-lists every target.
+lists every target. `test_scraper` sends one per scene, with the number of scenes asked for as
+`total`.
 
 Cancelling a `scrape` call stops the site that is running. Its partial results
 are saved. The remaining sites are not started, and each one is reported with
-status `skipped`.
+status `skipped`. Cancelling a `test_scraper` call stops the scraper.
