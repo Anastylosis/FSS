@@ -2,7 +2,7 @@
 
 FSS can push scraped metadata into a [Cove](https://yourcove.net/) server, matching videos by filename against FSS JSON output. `fss cove` mirrors `fss stash`: the same matching, merging and dry-run-first workflow, so read [stash.md](stash.md) for the parts not repeated here (matching strategy, cross-site merging, scene sources and filters, cover fetching rules, failure handling).
 
-Tested against Cove 1.8.0. `fss doctor` warns when your server reports another version; that is only a warning.
+Tested against Cove 1.9.0; upgrade an older Cove along with FSS. `fss doctor` warns when your server reports another version; that is only a warning.
 
 ## Workflow
 

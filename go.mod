@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.27.5
 
 require (
-	github.com/Anastylosis/cove-go v0.1.0
+	github.com/Anastylosis/cove-go v1.0.0
 	github.com/Anastylosis/stash-go v1.1.0
 	github.com/adrg/xdg v0.5.3
 	github.com/modelcontextprotocol/go-sdk v1.9.1

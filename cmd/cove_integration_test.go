@@ -195,7 +195,7 @@ func liveSnapshot(t *testing.T, raw *cove.Client) map[int]liveVideoState {
 
 func liveTagIDs(t *testing.T, raw *cove.Client) map[int]string {
 	t.Helper()
-	tags, err := raw.TagLookup(context.Background())
+	tags, err := raw.TagNames(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func restoreVideo(ctx context.Context, raw *cove.Client, id int, want liveVideoS
 	if v.Organized != want.Organized {
 		u.Organized = &want.Organized
 	}
-	if u != (cove.VideoUpdate{}) {
+	if !reflect.DeepEqual(u, cove.VideoUpdate{}) {
 		if _, err := raw.UpdateVideo(ctx, id, u); err != nil {
 			return err
 		}
@@ -339,7 +339,7 @@ func TestLiveCoveImportApplyRevert(t *testing.T) {
 				t.Errorf("restoring video %d: %v", id, err)
 			}
 			if v, err := raw.GetVideo(ctx, id); err == nil && v.ImagePath != nil {
-				if err := raw.DeleteVideoCover(ctx, id); err != nil {
+				if err := raw.DeleteEntityImage(ctx, cove.KindVideo, id); err != nil {
 					t.Errorf("removing cover of %d: %v", id, err)
 				}
 			}

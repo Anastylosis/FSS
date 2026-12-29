@@ -76,7 +76,7 @@ func (t coveTarget) Probe(ctx context.Context) (*cove.Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := t.c.FindVideos(ctx, cove.VideoFilter{}, 1, 1); err != nil {
+	if _, _, err := t.c.FindVideos(ctx, cove.VideoFilter{}, cove.ListOptions{PerPage: 1}); err != nil {
 		var he *cove.HTTPError
 		if errors.As(err, &he) && (he.StatusCode == 401 || he.StatusCode == 403) {
 			return st, fmt.Errorf("%w (HTTP %d); set cove.api_token, FSS_COVE_API_TOKEN or --api-token", errCoveToken, he.StatusCode)
@@ -127,7 +127,7 @@ func (t coveTarget) ListScenes(ctx context.Context, f sceneFilter, top int, prog
 	var total int
 	var err error
 	if top > 0 && top <= cove.MaxPerPage {
-		videos, total, err = t.c.FindVideos(ctx, vf, 1, top)
+		videos, total, err = t.c.FindVideos(ctx, vf, cove.ListOptions{PerPage: top})
 	} else {
 		// One page holds at most MaxPerPage, so a larger top reads them all.
 		videos, err = t.c.FindAllVideos(ctx, vf, progress)
@@ -144,7 +144,7 @@ func (t coveTarget) ListScenes(ctx context.Context, f sceneFilter, top int, prog
 	}
 	var names map[int]string
 	if len(videos) > 0 {
-		if names, err = t.c.TagLookup(ctx); err != nil {
+		if names, err = t.c.TagNames(ctx); err != nil {
 			return nil, total, fmt.Errorf("loading tag names: %w", err)
 		}
 	}
@@ -230,7 +230,7 @@ func (t coveTarget) UpdateScene(ctx context.Context, u sceneUpdate) error {
 	if err != nil {
 		return &coverUploadError{err}
 	}
-	if err := t.c.SetVideoCover(ctx, id, bytes.NewReader(data), mime); err != nil {
+	if err := t.c.SetEntityImage(ctx, cove.KindVideo, id, bytes.NewReader(data), mime); err != nil {
 		return &coverUploadError{err}
 	}
 	return nil

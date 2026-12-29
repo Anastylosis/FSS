@@ -169,7 +169,7 @@ func TestFromCoveVideo(t *testing.T) {
 		ID: 9, Title: &title, Date: &date, StudioID: &sid, StudioName: &studio, TagIDs: []int{1, 2},
 		Performers: []cove.PerformerRef{{ID: 5, Name: "Jo", Disambiguation: &sing}, {ID: 6, Name: "Ann"}},
 		RemoteIDs:  []cove.RemoteID{{Endpoint: "e", RemoteID: "r"}}, ImagePath: &img, PrimaryFileID: &primary,
-		Files: []cove.File{{ID: 1, Basename: "other.mp4"}, {ID: 2, Path: "/m/main.mp4", Basename: "main.mp4", Duration: 3}},
+		Files: []cove.VideoFile{{ID: 1, Basename: "other.mp4"}, {ID: 2, Path: "/m/main.mp4", Basename: "main.mp4", Duration: 3}},
 	}
 	got := fromCoveVideo(v, map[int]string{1: "One"})
 	want := targetScene{

@@ -61,7 +61,7 @@ func newFakeCove(t *testing.T) *fakeCove {
 func (f *fakeCove) addVideo(id int, basename string, mod func(v *fakeVideo)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	v := &fakeVideo{Video: cove.Video{ID: id, URLs: []string{}, Files: []cove.File{{
+	v := &fakeVideo{Video: cove.Video{ID: id, URLs: []string{}, Files: []cove.VideoFile{{
 		ID: id * 10, Path: "/media/" + basename, Basename: basename, Duration: 600,
 	}}}}
 	if mod != nil {
@@ -255,7 +255,7 @@ func (f *fakeCove) list(v *fakeVideo) cove.Video {
 		}
 		out.ImagePath = &img
 	}
-	out.Files = append([]cove.File(nil), v.Files...)
+	out.Files = append([]cove.VideoFile(nil), v.Files...)
 	if f.blankPaths {
 		for i := range out.Files {
 			out.Files[i].Path, out.Files[i].Basename = "", ""
@@ -268,7 +268,7 @@ func (f *fakeCove) full(v *fakeVideo) cove.Video {
 	out := f.list(v)
 	for _, id := range v.TagIDs {
 		if t := f.tags[id]; t != nil {
-			out.Tags = append(out.Tags, cove.TagRef{ID: t.ID, Name: t.Name})
+			out.Tags = append(out.Tags, cove.Tag{ID: t.ID, Name: t.Name})
 		}
 	}
 	return out
