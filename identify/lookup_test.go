@@ -225,3 +225,31 @@ func TestLookupDoesNotProbe(t *testing.T) {
 		t.Error("ffprobe did not run without a Lookup, so this test proves nothing")
 	}
 }
+
+func TestLookupUnmatchedFileKeepsNoNFOName(t *testing.T) {
+	dir := t.TempDir()
+	videos := touch(t, dir, "Movie.avi", "Movie.mp4", "Movie.wmv")
+	a := &answers{found: map[string]Found{
+		"Movie.mp4": {Status: FoundScene, Scene: titled("The Scarlet Thread")},
+		"Movie.wmv": {Status: FoundScene, Scene: titled("Another Thread")},
+	}}
+	res := RunContext(t.Context(), videos, nil, Options{Lookup: a, Apply: true})
+	if len(res) != 3 || res[0].Skipped || res[1].Scene == nil || !res[2].Skipped {
+		t.Fatalf("got %+v", res)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "Movie.nfo"))
+	if err != nil || !strings.Contains(string(data), "The Scarlet Thread") {
+		t.Errorf("nfo %q, %v", data, err)
+	}
+}
+
+func TestExpiredPosterAdvice(t *testing.T) {
+	scene := titled("The Scarlet Thread")
+	scene.Thumbnail = "https://img.test/a.jpg?Expires=1000000000"
+	videos := touch(t, t.TempDir(), "a.mp4")
+	res := RunContext(t.Context(), videos, nil, Options{Apply: true, Poster: true,
+		Lookup: &answers{found: map[string]Found{"a.mp4": {Status: FoundScene, Scene: scene}}}})
+	if err := res[0].PosterError; err == nil || strings.Contains(err.Error(), "studio") {
+		t.Errorf("got %v", err)
+	}
+}

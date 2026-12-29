@@ -5,6 +5,7 @@ package identify
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -180,10 +181,15 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 			})
 			continue
 		}
-		claimed[nfoPath] = vpath
+		// With a Lookup, a video that is nothing must not keep the name from one
+		// that is found.
+		if opts.Lookup == nil {
+			claimed[nfoPath] = vpath
+		}
 
 		if !opts.Force {
 			if _, err := os.Stat(nfoPath); err == nil {
+				claimed[nfoPath] = vpath
 				results = append(results, Result{
 					VideoPath:  vpath,
 					NFOPath:    nfoPath,
@@ -214,6 +220,7 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 			results = append(results, r)
 			continue
 		}
+		claimed[nfoPath] = vpath
 		merged := *r.Scene
 
 		if opts.Apply {
@@ -223,6 +230,9 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 				ref, err := existing, error(nil)
 				if existing == "" || opts.Force {
 					ref, err = savePoster(ctx, client, vpath, merged.Thumbnail, opts.PosterAllowPrivate)
+					if errors.Is(err, errExpired) && opts.Lookup == nil {
+						err = fmt.Errorf("%w — re-scrape the studio for a fresh URL", err)
+					}
 					if err == nil && existing != "" && existing != ref {
 						_ = os.Remove(filepath.Join(filepath.Dir(vpath), existing))
 					}
@@ -433,12 +443,14 @@ var posterExtensions = map[string]string{
 	"image/gif":  ".gif",
 }
 
+var errExpired = errors.New("thumbnail URL signature expired")
+
 // savePoster downloads thumbURL next to videoPath as `<basename>-poster.<ext>`,
 // the local-artwork convention Kodi, Jellyfin and Emby all recognise. It
 // returns the bare filename, which is what goes in the NFO.
 func savePoster(ctx context.Context, client *http.Client, videoPath, thumbURL string, allowPrivate bool) (string, error) {
 	if mediafetch.Expired(thumbURL, time.Now()) {
-		return "", fmt.Errorf("thumbnail URL signature expired — re-scrape the studio for a fresh URL")
+		return "", errExpired
 	}
 	asset, err := mediafetch.Fetch(ctx, client, thumbURL, allowPrivate)
 	if err != nil {
