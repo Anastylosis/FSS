@@ -236,17 +236,16 @@ func TestIdentifyTorrentsBadArguments(t *testing.T) {
 		name, want string
 		args       []string
 	}{
-		{"json", "--json", []string{"--torrents", torrents, "--json", "x.json"}},
-		{"dir", "--dir", []string{"--torrents", torrents, "--dir", torrents}},
-		{"empty dir", "--dir", []string{"--torrents", torrents, "--dir", ""}},
-		{"db", "--db", []string{"--torrents", torrents, "--db"}},
-		{"db path", "--db", []string{"--torrents", torrents, "--db=x.db"}},
-		{"no db", "--db", []string{"--torrents", torrents, "--db="}},
-		{"from-studio", "--from-studio", []string{"--torrents", torrents, "--from-studio", "x"}},
-		{"from-performer", "--from-performer", []string{"--torrents", torrents, "--from-performer", "x"}},
-		{"from-creator", "--from-creator", []string{"--torrents", torrents, "--from-creator", "x"}},
-		{"creators-dir", "--creators-dir", []string{"--torrents", torrents, "--creators-dir", "x"}},
-		{"include-deleted", "--include-deleted", []string{"--torrents", torrents, "--include-deleted"}},
+		{"missing json", "x.json", []string{"--torrents", torrents, "--json", "x.json"}},
+		{"empty json", "--json needs a value", []string{"--torrents", torrents, "--json", ""}},
+		{"empty dir", "--dir needs a value", []string{"--torrents", torrents, "--dir", ""}},
+		{"no db", "--db needs a value", []string{"--torrents", torrents, "--db="}},
+		{"two sources", "--db cannot be combined", []string{"--torrents", torrents, "--db", "--dir", torrents}},
+		{"from-studio", "--from-studio only applies", []string{"--torrents", torrents, "--from-studio", "x"}},
+		{"from-performer", "--from-performer only applies", []string{"--torrents", torrents, "--from-performer", "x"}},
+		{"from-creator", "--from-creator only applies", []string{"--torrents", torrents, "--from-creator", "x"}},
+		{"creators-dir", "--creators-dir only applies", []string{"--torrents", torrents, "--creators-dir", "x"}},
+		{"include-deleted", "--include-deleted only applies", []string{"--torrents", torrents, "--include-deleted"}},
 		{"no path", "--torrents needs", []string{"--torrents", ""}},
 		{"missing path", "absent", []string{"--torrents", filepath.Join(torrents, "absent")}},
 		{"missing infohash", "<infohash>.torrent", []string{"--torrents", filepath.Join(torrents, hash+".torrent")}},
@@ -521,11 +520,11 @@ func TestIdentifyTorrentsLeakNothing(t *testing.T) {
 }
 
 func TestTorrentLookupRefusesNonRegularFiles(t *testing.T) {
-	_, err := torrentLookup{}.Lookup(t.Context(), t.TempDir())
+	_, err := (&torrentLookup{}).Lookup(t.Context(), t.TempDir())
 	if err == nil || err.Error() != "cannot read the video: not a regular file" {
 		t.Errorf("err = %v", err)
 	}
-	_, err = torrentLookup{}.Lookup(t.Context(), filepath.Join(t.TempDir(), "gone.mp4"))
+	_, err = (&torrentLookup{}).Lookup(t.Context(), filepath.Join(t.TempDir(), "gone.mp4"))
 	if !errors.Is(err, os.ErrNotExist) || strings.Contains(err.Error(), "gone") {
 		t.Errorf("err = %v", err)
 	}

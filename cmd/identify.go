@@ -54,8 +54,8 @@ type identifyOpts struct {
 	noReport           bool
 	poster             bool
 	posterAllowPrivate bool
-	// torrents replaces the scene source; storeFlags names the flags given that
-	// only concern stored scenes, which cannot go with it.
+	// torrents replaces the scene source, or goes with one that src names;
+	// storeFlags lists the flags given that only concern stored scenes.
 	torrents   []string
 	storeFlags []string
 	// performersFrom is nil unless --performers-from was given.
@@ -131,7 +131,10 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 	)
 	if len(o.torrents) > 0 {
 		tor, err = loadTorrents(ctx, w, c, o)
-		lookup, src = tor.lookup, tor.src
+		src = tor.src
+		if tor.lookup != nil {
+			lookup = tor.lookup
+		}
 		if err != nil && ctx.Err() != nil {
 			res := buildIdentifyResult(absDir, src, o, nil, nil)
 			res.absDir, res.Interrupted = absDir, true
@@ -141,15 +144,11 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 			return nil, err
 		}
 	} else {
-		_, _ = fmt.Fprint(w, "Loading FSS scenes...")
 		var fssScenes []models.Scene
-		fssScenes, src, err = loadScenes(c, o.src)
+		fssScenes, src, err = loadScenesTo(c, o.src, w)
 		if err != nil {
-			_, _ = fmt.Fprintln(w)
 			return nil, err
 		}
-		_, _ = fmt.Fprintf(w, " from %s\n", src)
-		_, _ = fmt.Fprintf(w, "Loaded %d FSS scenes\n", len(fssScenes))
 		idx = match.BuildIndex(fssScenes)
 	}
 
@@ -179,6 +178,9 @@ func identifyCore(ctx context.Context, c *config.Config, o identifyOpts) (*ident
 	res.raw = results
 	res.absDir = absDir
 	res.TorrentProblems, res.PerformersFrom = tor.problems, tor.performersFrom
+	if tor.lookup != nil {
+		res.addJoined(tor.lookup)
+	}
 
 	if ctx.Err() != nil {
 		// A partial report would read as a complete one.
@@ -211,7 +213,8 @@ func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
 	_, _ = fmt.Fprintln(w)
 
 	var postersSaved, posterFailed int
-	for _, r := range res.raw {
+	for i, r := range res.raw {
+		joined := res.joinedAt(i)
 		rel, _ := filepath.Rel(res.absDir, r.VideoPath)
 		if rel == "" {
 			rel = r.VideoPath
@@ -222,16 +225,19 @@ func renderIdentify(w io.Writer, res *identifyResultJSON, o identifyOpts) {
 			_, _ = fmt.Fprintf(w, "  FAILED     %-50s  (write error: %v)\n", rel, r.WriteError)
 		case r.Skipped:
 			_, _ = fmt.Fprintf(w, "  SKIP       %-50s  (%s)\n", rel, r.SkipReason)
+			joined.render(w)
 			renderPerformersToCheck(w, r.PossiblePerformers, r.AmbiguousPerformers)
 			continue
 		case r.Scene == nil:
 			if r.Confidence == match.MatchAmbiguous && r.Reason != "" {
 				_, _ = fmt.Fprintf(w, "  %-10s %-50s  (%s)\n", r.Confidence, rel, r.Reason)
+				joined.render(w)
 				renderPerformersToCheck(w, r.PossiblePerformers, r.AmbiguousPerformers)
 			}
 			continue
-		case r.Method != "":
+		case r.Method != "", joined.StoredMatch != "":
 			renderLookupMatch(w, rel, r)
+			joined.render(w)
 		default:
 			_, _ = fmt.Fprintf(w, "  %-10s %-50s  →  %q", r.Confidence, rel, r.Scene.Title)
 			if len(r.Scene.Sites) > 0 {

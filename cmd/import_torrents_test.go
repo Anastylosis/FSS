@@ -452,13 +452,13 @@ func TestImportTorrentsBadArguments(t *testing.T) {
 	onBothServers(t, func(t *testing.T, r *torrentRig) {
 		r.fullTorrent("")
 		for want, args := range map[string][]string{
-			"--torrents cannot be combined with --dir yet":                               {"--torrents", r.dir, "--dir", r.data},
-			"--torrents cannot be combined with --db yet":                                {"--torrents", r.dir, "--db", "x"},
-			"--torrents cannot be combined with --json yet":                              {"--torrents", r.dir, "--json", "x"},
-			"--from-studio only applies to FSS scenes, which --torrents does not use":    {"--torrents", r.dir, "--from-studio", "x"},
-			"--torrents needs a folder or a .torrent file":                               {"--torrents", ""},
-			"--torrent-new-tags needs --torrents":                                        {"--torrent-new-tags"},
-			"--cover-replace cannot be combined with --torrents, which only fills in wh": {"--torrents", r.dir, "--cover-replace"},
+			"--dir needs a value":  {"--torrents", r.dir, "--dir", ""},
+			"--db needs a value":   {"--torrents", r.dir, "--db="},
+			"--json needs a value": {"--torrents", r.dir, "--json", ""},
+			"--from-studio only applies to stored scenes: with --torrents, it needs --json, --dir or --db": {"--torrents", r.dir, "--from-studio", "x"},
+			"--torrents needs a folder or a .torrent file":                                                 {"--torrents", ""},
+			"--torrent-new-tags needs --torrents":                                                          {"--torrent-new-tags"},
+			"--cover-replace cannot be combined with --torrents, which only fills in wh":                   {"--torrents", r.dir, "--cover-replace"},
 		} {
 			if strings.HasPrefix(want, "--cover-replace") && r.srv.name() == "stash" {
 				continue // Stash has no such flag
@@ -650,7 +650,7 @@ func TestImportWithoutTorrentsIsUnchanged(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v\n%s", err, stderr)
 		}
-		for _, field := range []string{"method", "reason", "possiblePerformers", "ambiguousPerformers", "torrentProblems", "droppedTags", "droppedStudios"} {
+		for _, field := range []string{"method", "reason", "possiblePerformers", "ambiguousPerformers", "torrentProblems", "droppedTags", "droppedStudios", "storedMatch", "storedNote", "fromStored", "fromTorrent"} {
 			if strings.Contains(out, `"`+field+`"`) {
 				t.Errorf("%s in\n%s", field, out)
 			}

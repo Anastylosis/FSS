@@ -155,6 +155,7 @@ type coveImportSceneJSON struct {
 	Reason              string   `json:"reason,omitempty"`
 	PossiblePerformers  []string `json:"possiblePerformers,omitempty"`
 	AmbiguousPerformers []string `json:"ambiguousPerformers,omitempty"`
+	joinedJSON
 }
 
 func coveResult(r *importResultJSON) *coveImportResultJSON {
@@ -171,6 +172,7 @@ func coveResult(r *importResultJSON) *coveImportResultJSON {
 			CoveVideoID: s.StashSceneID, Filename: s.Filename, MatchedTo: s.MatchedTo, Status: s.Status,
 			Candidates: s.Candidates, Changes: s.Changes, Conflicts: s.Conflicts, CoverKept: s.CoverKept,
 			Method: s.Method, Reason: s.Reason, PossiblePerformers: s.PossiblePerformers, AmbiguousPerformers: s.AmbiguousPerformers,
+			joinedJSON: s.joinedJSON,
 		}
 	}
 	return out

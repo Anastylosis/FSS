@@ -50,6 +50,7 @@ func (r *Resolver) bySize(out Outcome, v Video, hits []torrent.Hit) Outcome {
 	default:
 		return out.without(StatusUnverified, reasonNoEvidence)
 	}
+	out.evidence = out.Reason
 	return out.with(f, usable, h)
 }
 

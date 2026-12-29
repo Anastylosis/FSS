@@ -271,14 +271,10 @@ func resolveImportOptsWith(p importProfile, in stashImportOpts) (importOpts, err
 }
 
 func loadFSSIndexFrom(c *config.Config, src sourceOpts, w io.Writer) (*match.SceneIndex, error) {
-	_, _ = fmt.Fprint(w, "Loading FSS scenes...")
-	scenes, source, err := loadScenes(c, src)
+	scenes, _, err := loadScenesTo(c, src, w)
 	if err != nil {
-		_, _ = fmt.Fprintln(w)
 		return nil, err
 	}
-	_, _ = fmt.Fprintf(w, " from %s\n", source)
-	_, _ = fmt.Fprintf(w, "Loaded %d FSS scenes\n", len(scenes))
 	return match.BuildIndex(scenes), nil
 }
 
@@ -843,10 +839,10 @@ func importCore(ctx context.Context, c *config.Config, d pushDest, in stashImpor
 	}
 	var tor *torrentImport
 	if o.fromTorrents {
-		if in.resolutionTags != nil && *in.resolutionTags {
+		if in.resolutionTags != nil && *in.resolutionTags && !namesSource(in.src) {
 			fmt.Fprintln(os.Stderr, "warning: --resolution-tags has no effect with --torrents: a torrent does not say the resolution")
 		}
-		if tor, err = loadTorrentImport(ctx, target, o, in.torrents, w); err != nil {
+		if tor, err = loadTorrentImport(ctx, c, target, o, in, w); err != nil {
 			return nil, interruptedOr(ctx, err)
 		}
 	}

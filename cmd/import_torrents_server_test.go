@@ -44,7 +44,7 @@ type srvScene struct {
 	ID                           int
 	files                        []srvFile
 	Title, Details, Date, Studio string
-	Performers, Tags             []string
+	Performers, Tags, URLs       []string
 	Cover, Organized, External   bool
 	clip                         bool // Cove only
 }
@@ -183,7 +183,7 @@ func (f *stashDB) sceneJSON(row *stashRow) map[string]any {
 	out := map[string]any{
 		"id": strconv.Itoa(row.ID), "title": row.Title, "details": row.Details, "date": row.Date,
 		"organized": row.Organized, "files": files, "tags": refs("tag", row.tags), "performers": refs("performer", row.performers),
-		"paths": map[string]any{"screenshot": "always/set"}, "urls": []any{},
+		"paths": map[string]any{"screenshot": "always/set"}, "urls": append([]string{}, row.URLs...),
 	}
 	if row.studio != 0 {
 		out["studio"] = refs("studio", []int{row.studio})[0]
@@ -282,6 +282,7 @@ func (f *stashDB) answer(q string, vars map[string]any) (string, any) {
 			row := f.scenes[id]
 			row.tags = f.bulk(row.tags, in["tag_ids"])
 			row.performers = f.bulk(row.performers, in["performer_ids"])
+			row.URLs = bulkURLs(row.URLs, in["urls"])
 		}
 		return "bulkSceneUpdate", []any{}
 	case strings.Contains(q, "sceneUpdate("):
@@ -356,6 +357,21 @@ func (f *stashDB) findScenes(vars map[string]any) any {
 func (f *stashDB) bulk(cur []int, spec any) []int {
 	mode, _ := dig(spec, "mode").(string)
 	return applyMode(slices.Clone(cur), toIDs(dig(spec, "ids")), strings.ToLower(mode))
+}
+
+func bulkURLs(cur []string, spec any) []string {
+	mode, _ := dig(spec, "mode").(string)
+	values, _ := dig(spec, "values").([]any)
+	for _, v := range values {
+		cur = slices.DeleteFunc(slices.Clone(cur), func(u string) bool { return u == v })
+		if mode == "ADD" {
+			cur = append(cur, v.(string))
+		}
+	}
+	if len(cur) == 0 {
+		return nil
+	}
+	return cur
 }
 
 func (f *stashDB) update(in map[string]any) {
@@ -481,6 +497,7 @@ func (f coveDB) add(s srvScene) {
 		}
 		v.Title, v.Details, v.Date = str(s.Title), str(s.Details), str(s.Date)
 		v.TagIDs, v.PerfIDs, v.Organized = tags, performers, s.Organized
+		v.URLs = append([]string{}, s.URLs...)
 		if studio != 0 {
 			v.StudioID = &studio
 		}
@@ -509,6 +526,7 @@ func (f coveDB) get(id int) srvScene {
 	s := srvScene{
 		ID: id, Title: deref(v.Title), Details: deref(v.Details), Date: deref(v.Date),
 		Cover: v.ImagePath != nil, Organized: v.Organized, External: len(v.RemoteIDs) > 0, clip: v.ParentVideoID != nil,
+		URLs: append([]string(nil), v.URLs...),
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

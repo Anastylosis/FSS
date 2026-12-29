@@ -1,0 +1,70 @@
+Connected to Cove
+Loading torrents... from <DIRC>
+Loading FSS scenes... from 1 file(s)
+Loaded 6 FSS scenes
+Loading Cove performers...Loading Cove performers... 0 / 0
+Loading Cove studios...
+Querying Cove videos...Querying Cove videos... 7 / 7
+Found 7 Cove videos to process
+
+--- DRY RUN (pass --apply to write changes) ---
+
+  EXACT      exact.mp4                                           →  "The Scarlet Thread"
+           http://<HOST>/video/1
+             from the stored scene (quillshop, found by the torrent's title): title, details, date, urls, performers, studio
+             from the torrent: tags, cover
+    cover: <nil> → https://img.test/cover.jpg
+    date:  → 2024-03-03
+    details:  → Short.
+    performers: +[Pearl Prynne]
+    studio:  → Quill Shop
+    tags: +[red hair fss_import]
+    title:  → The Scarlet Thread
+    urls: +[https://shop.test/quill/1]
+
+  PIECE      renamed.mp4                                         →  "Walk in the Forest"
+           http://<HOST>/video/2
+             from the torrent: title, date, tags, performers, studio
+             a stored scene was not used: it has the torrent's title, but no length, date or performer confirms it
+             possible performers, not written: Pearl Prynne
+    date:  → 2024-04-05
+    performers: +[Hester Prynne]
+    studio:  → Quillfeather
+    tags: +[red hair fss_import]
+    title:  → Walk in the Forest
+
+  EXACT      0042.mp4                                            →  "0042"
+           http://<HOST>/video/3
+             from the stored scene (quillshop): title, urls
+    tags: +[fss_import]
+    title:  → 0042
+    urls: +[https://shop.test/quill/3]
+
+  STORED     Market Day.mp4                                      →  "Market Day"
+           http://<HOST>/video/4
+             from the stored scene (quillshop): title, details, date, urls, tags, performers, studio, cover
+    cover: <nil> → https://img.test/shop4.jpg
+    date:  → 2024-03-03
+    details:  → Short.
+    performers: +[Pearl Prynne]
+    studio:  → Quill Shop
+    tags: +[Shop Tag Shop Category fss_import]
+    title:  → Market Day
+    urls: +[https://shop.test/quill/4]
+
+  AMBIGUOUS  Twin Title.mp4                                      (several stored scenes fit the file name)
+           http://<HOST>/video/5
+  AMBIGUOUS  double.mp4                                          (several torrents have this file)
+           http://<HOST>/video/7
+
+Would create on apply:
+  + tag       "Shop Category"
+  + tag       "Shop Tag"
+  + tag       "fss_import"
+  + performer "Hester Prynne"
+  + performer "Pearl Prynne"
+  + studio    "Quill Shop"
+  + studio    "Quillfeather"
+
+Dry-run: 4 would match, 0 already up-to-date, 1 skipped, 2 ambiguous
+Skipped: 1 without a torrent or a stored scene

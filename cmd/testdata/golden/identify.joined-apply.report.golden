@@ -1,0 +1,16 @@
+# FSS Identify Report
+# Generated: <TS>
+
+## Unmatched (2)
+empty.mp4 (the video is empty or its size is unknown, and no stored scene fits its name)
+unknown.mp4 (no torrent has this file, and no stored scene fits its name)
+
+## Ambiguous (2)
+Twin Title.mp4 (several stored scenes fit the file name)
+double.mp4 (several torrents have this file)
+
+## Skipped (3)
+7.mp4 (no title found)
+bare.mp4 (the torrent and its file name say too little)
+described.mp4 (nfo exists)
+

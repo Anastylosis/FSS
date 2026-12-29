@@ -14,6 +14,7 @@ import (
 	"github.com/Anastylosis/FSS/internal/torrent"
 	"github.com/Anastylosis/FSS/internal/torrentmeta"
 	"github.com/Anastylosis/FSS/match"
+	"github.com/Anastylosis/FSS/models"
 )
 
 // ErrUnreadable marks an error about one video. Any other error from Resolve
@@ -79,6 +80,18 @@ type Outcome struct {
 
 	// Possible and Ambiguous are names to report, never to write.
 	Possible, Ambiguous []string
+
+	// The rest is set only by Join. Stored is empty when no stored scene is part
+	// of Scene; StoredNote then may say why one was left out. Method is empty
+	// when only a stored scene describes the video.
+	Stored           StoredMatch
+	StoredConfidence match.MatchConfidence
+	StoredScenes     []models.Scene
+	StoredNote       string
+	Candidates       int // for StatusAmbiguous: how many stored scenes fit
+
+	text     torrentmeta.Fields // what the torrent says, also when that is too little
+	evidence string             // why the torrent has this file; empty when that is not certain
 }
 
 // Resolver matches videos to a set of torrents. It is safe for concurrent use.
@@ -123,6 +136,7 @@ func (r *Resolver) Resolve(ctx context.Context, v Video) (Outcome, error) {
 	default:
 		out.Reason = reasonPiece
 	}
+	out.evidence = out.Reason
 	if len(hits) > 1 && !out.Pack {
 		return out.without(StatusAmbiguous, reasonSingles), nil
 	}
@@ -203,7 +217,7 @@ func (o Outcome) without(s Status, reason string) Outcome {
 }
 
 func (o Outcome) with(f torrentmeta.Fields, usable bool, h torrent.Hit) Outcome {
-	o.Possible, o.Ambiguous = f.Possible, f.Ambiguous
+	o.Possible, o.Ambiguous, o.text = f.Possible, f.Ambiguous, f
 	if !usable {
 		if o.Pack {
 			return o.without(StatusPack, reasonPack)
@@ -214,7 +228,6 @@ func (o Outcome) with(f torrentmeta.Fields, usable bool, h torrent.Hit) Outcome 
 	if o.Pack || h.Torrent.Meta == nil {
 		o.Reason += reasonPackSuffix
 	}
-	// A scene from a store would be passed to fill here instead of an empty one.
 	o.Scene = &match.MergedScene{}
 	o.FromTorrent = fill(o.Scene, f)
 	o.SiteStudio = f.StudioFromSite && o.FromTorrent["studio"]
@@ -240,7 +253,9 @@ func fill(m *match.MergedScene, f torrentmeta.Fields) map[string]bool {
 	text("details", &m.Description, f.Description)
 	text("studio", &m.Studio, f.Studio)
 	text("cover", &m.Thumbnail, f.CoverURL)
-	list("tags", &m.Tags, f.Tags)
+	if len(m.Categories) == 0 { // written as tags too
+		list("tags", &m.Tags, f.Tags)
+	}
 	list("performers", &m.Performers, f.Performers)
 	if m.Date.IsZero() && !f.Date.IsZero() {
 		m.Date = f.Date

@@ -2,11 +2,13 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
@@ -86,6 +88,19 @@ func resolveDBPath(cmd *cobra.Command) string {
 // a first-class opt-in. See docs/storage.md.
 func loadFSSScenes(cmd *cobra.Command) ([]models.Scene, sceneSource, error) {
 	return loadScenes(cfg, sourceOptsFrom(cmd))
+}
+
+// loadScenesTo is loadScenes with progress lines.
+func loadScenesTo(c *config.Config, o sourceOpts, w io.Writer) ([]models.Scene, sceneSource, error) {
+	_, _ = fmt.Fprint(w, "Loading FSS scenes...")
+	scenes, src, err := loadScenes(c, o)
+	if err != nil {
+		_, _ = fmt.Fprintln(w)
+		return nil, src, err
+	}
+	_, _ = fmt.Fprintf(w, " from %s\n", src)
+	_, _ = fmt.Fprintf(w, "Loaded %d FSS scenes\n", len(scenes))
+	return scenes, src, nil
 }
 
 func noStudiosTracked(path string) error {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/Anastylosis/FSS/identify"
 	"github.com/Anastylosis/FSS/match"
+	"github.com/Anastylosis/FSS/models"
 )
 
 // The --format json result of `fss identify`; see docs/json-output.md.
@@ -23,6 +24,8 @@ type identifyResultJSON struct {
 	// TorrentProblems lists what --torrents could not read.
 	TorrentProblems []torrentProblemJSON `json:"torrentProblems,omitempty"`
 	PerformersFrom  *performersFromJSON  `json:"performersFrom,omitempty"`
+	// StoredSource is set when --torrents goes with stored scenes.
+	StoredSource *scenesSource `json:"storedSource,omitempty"`
 
 	raw    []identify.Result
 	absDir string
@@ -76,6 +79,7 @@ type identifyFileJSON struct {
 	Reason              string   `json:"reason,omitempty"`
 	PossiblePerformers  []string `json:"possiblePerformers,omitempty"`
 	AmbiguousPerformers []string `json:"ambiguousPerformers,omitempty"`
+	joinedJSON
 }
 
 type identifySourceJSON struct {
@@ -128,7 +132,7 @@ func buildIdentifyResult(absDir string, src sceneSource, o identifyOpts, videos 
 			f.NFOWritten = o.apply && !r.Failed
 			f.PosterPath = r.PosterPath
 			for _, sc := range r.Matched {
-				f.Sources = append(f.Sources, identifySourceJSON{StudioURL: sc.StudioURL, SceneID: sc.ID, Title: sc.Title, URL: sc.URL})
+				f.Sources = append(f.Sources, newIdentifySource(sc))
 			}
 			if r.PosterError != nil {
 				f.PosterError = r.PosterError.Error()
@@ -143,6 +147,39 @@ func buildIdentifyResult(absDir string, src sceneSource, o identifyOpts, videos 
 		res.Posters = &identifyPostersJSON{Saved: saved, Unavailable: failed}
 	}
 	return res
+}
+
+// addJoined records what the stored scenes gave beside the torrents.
+func (res *identifyResultJSON) addJoined(l *torrentLookup) {
+	if l.stored == nil {
+		return
+	}
+	res.StoredSource = &scenesSource{Kind: l.storedSource.kind, Path: l.storedSource.desc}
+	for i, r := range res.raw {
+		f, found := &res.Files[i], l.joined[r.VideoPath]
+		f.joinedJSON = found.joinedJSON
+		if r.Scene == nil {
+			f.StoredMatch, f.FromStored, f.FromTorrent = "", nil, nil
+			continue
+		}
+		if r.Method == "" {
+			f.Confidence = lowerConfidence(found.confidence)
+		}
+		for _, sc := range found.scenes {
+			f.Sources = append(f.Sources, newIdentifySource(sc))
+		}
+	}
+}
+
+func (res *identifyResultJSON) joinedAt(i int) joinedJSON {
+	if i < len(res.Files) {
+		return res.Files[i].joinedJSON
+	}
+	return joinedJSON{}
+}
+
+func newIdentifySource(sc models.Scene) identifySourceJSON {
+	return identifySourceJSON{StudioURL: sc.StudioURL, SceneID: sc.ID, Title: sc.Title, URL: sc.URL}
 }
 
 func lowerConfidence(c match.MatchConfidence) string {

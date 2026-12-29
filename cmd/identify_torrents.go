@@ -15,11 +15,14 @@ import (
 	"github.com/Anastylosis/FSS/identify"
 	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/torrentscene"
+	"github.com/Anastylosis/FSS/internal/videoprobe"
+	"github.com/Anastylosis/FSS/match"
+	"github.com/Anastylosis/FSS/models"
 )
 
 // identifyTorrents is what a run with --torrents works from.
 type identifyTorrents struct {
-	lookup         identify.Lookup
+	lookup         *torrentLookup
 	src            sceneSource
 	problems       []torrentProblemJSON
 	performersFrom *performersFromJSON
@@ -41,13 +44,19 @@ func checkPerformersFrom(o identifyOpts) error {
 // names. The source is set on an error too.
 func loadTorrents(ctx context.Context, w io.Writer, c *config.Config, o identifyOpts) (identifyTorrents, error) {
 	var t identifyTorrents
-	set, src, problems, err := loadTorrentSet(ctx, w, o.torrents, o.storeFlags)
+	set, src, problems, err := loadTorrentSet(ctx, w, o.torrents, o.storeFlags, o.src)
 	t.src, t.problems = src, problems
 	if err != nil {
 		return t, err
 	}
+	stored, storedSource, err := loadStored(c, o.src, w)
+	if err != nil {
+		return t, err
+	}
+	lookup := &torrentLookup{stored: stored, storedSource: storedSource, joined: map[string]joinedVideo{}}
 	if o.performersFrom == nil {
-		t.lookup = torrentLookup{resolver: torrentscene.New(set, nil)}
+		lookup.resolver = torrentscene.New(set, nil)
+		t.lookup = lookup
 		return t, nil
 	}
 
@@ -66,7 +75,8 @@ func loadTorrents(ctx context.Context, w io.Writer, c *config.Config, o identify
 		return t, err
 	}
 	t.performersFrom = &performersFromJSON{Server: *o.performersFrom, Count: len(people.people)}
-	t.lookup = torrentLookup{resolver: torrentscene.New(set, people.matcher), people: people}
+	lookup.resolver, lookup.people = torrentscene.New(set, people.matcher), people
+	t.lookup = lookup
 	return t, nil
 }
 
@@ -75,9 +85,21 @@ func loadTorrents(ctx context.Context, w io.Writer, c *config.Config, o identify
 type torrentLookup struct {
 	resolver *torrentscene.Resolver
 	people   *knownPerformers
+
+	// stored is nil unless a source of stored scenes is given. joined then says,
+	// by path, what they gave.
+	stored       *torrentscene.Stored
+	storedSource sceneSource
+	joined       map[string]joinedVideo
 }
 
-func (l torrentLookup) Lookup(ctx context.Context, videoPath string) (identify.Found, error) {
+type joinedVideo struct {
+	joinedJSON
+	scenes     []models.Scene
+	confidence match.MatchConfidence
+}
+
+func (l *torrentLookup) Lookup(ctx context.Context, videoPath string) (identify.Found, error) {
 	info, err := os.Stat(videoPath)
 	if err != nil {
 		return identify.Found{}, unreadableVideo(err)
@@ -85,16 +107,24 @@ func (l torrentLookup) Lookup(ctx context.Context, videoPath string) (identify.F
 	if !info.Mode().IsRegular() { // opening a pipe would block
 		return identify.Found{}, unreadableVideo(errors.New("not a regular file"))
 	}
-	out, err := l.resolver.Resolve(ctx, torrentscene.Video{
+	video := torrentscene.Video{
 		Name: filepath.Base(videoPath),
 		Size: info.Size(),
 		Open: func() (io.ReadSeekCloser, error) { return os.Open(videoPath) },
-	})
+	}
+	out, err := l.resolver.Resolve(ctx, video)
 	if err != nil {
 		if ctx.Err() != nil {
 			return identify.Found{}, ctx.Err()
 		}
 		return identify.Found{}, unreadableVideo(err)
+	}
+	if l.stored != nil {
+		video.DurationSec = videoprobe.Duration(ctx, videoPath)
+		if ctx.Err() != nil {
+			return identify.Found{}, ctx.Err()
+		}
+		out = l.resolver.Join(l.stored, video, out)
 	}
 	found := identify.Found{
 		Status:              identify.FoundNothing,
@@ -108,24 +138,34 @@ func (l torrentLookup) Lookup(ctx context.Context, videoPath string) (identify.F
 	case torrentscene.StatusMatched:
 		found.Status = identify.FoundScene
 		if l.people != nil {
-			l.settle(&found)
+			l.settle(&found, out.FromTorrent["tags"])
 		}
 	case torrentscene.StatusPack:
 		found.Status = identify.FoundUnusable
 	case torrentscene.StatusAmbiguous:
 		found.Status = identify.FoundAmbiguous
 	}
+	if l.stored != nil {
+		j := joinedVideo{joinedJSON: joinedJSON{StoredNote: out.StoredNote}, scenes: out.StoredScenes, confidence: out.StoredConfidence}
+		if found.Scene != nil {
+			j.joinedJSON = newJoined(out, sceneHas(found.Scene))
+		}
+		l.joined[videoPath] = j
+	}
 	return found, nil
 }
 
-// settle decides about the performers as the server imports do.
-func (l torrentLookup) settle(found *identify.Found) {
+// settle decides about the performers as the server imports do. Tags of a
+// torrent lose the names of people; those of a stored scene stay as they are.
+func (l *torrentLookup) settle(found *identify.Found, torrentTags bool) {
 	names := [][]string{found.Scene.Performers, found.PossiblePerformers, found.AmbiguousPerformers}
 	settled := l.people.settle(names[0], names[1], names[2])
 	scene := *found.Scene
-	scene.Tags = slices.DeleteFunc(slices.Clone(scene.Tags), func(tag string) bool {
-		return l.people.sameAsAny(tag, names...)
-	})
+	if torrentTags {
+		scene.Tags = slices.DeleteFunc(slices.Clone(scene.Tags), func(tag string) bool {
+			return l.people.sameAsAny(tag, names...)
+		})
+	}
 	scene.Performers = nil
 	for _, p := range settled.write {
 		scene.Performers = append(scene.Performers, p.Name)
@@ -148,7 +188,7 @@ func unreadableVideo(err error) error {
 
 // renderLookupMatch prints a match with what a person needs to judge it.
 func renderLookupMatch(w io.Writer, rel string, r identify.Result) {
-	_, _ = fmt.Fprintf(w, "  %-10s %-50s  →  %q", strings.ToUpper(r.Method), rel, r.Scene.Title)
+	_, _ = fmt.Fprintf(w, "  %-10s %-50s  →  %q", methodLabel(r.Method), rel, r.Scene.Title)
 	var about []string
 	if r.Scene.Studio != "" {
 		about = append(about, r.Scene.Studio)

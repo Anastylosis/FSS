@@ -54,6 +54,7 @@ type importSceneJSON struct {
 	Reason              string   `json:"reason,omitempty"`
 	PossiblePerformers  []string `json:"possiblePerformers,omitempty"`
 	AmbiguousPerformers []string `json:"ambiguousPerformers,omitempty"`
+	joinedJSON
 }
 
 type importFieldJSON struct {

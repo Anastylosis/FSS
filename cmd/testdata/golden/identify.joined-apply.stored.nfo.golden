@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<movie>
+  <title>Market Day</title>
+  <url>https://shop.test/quill/4</url>
+  <premiered>2024-03-03</premiered>
+  <plot>Short.</plot>
+  <studio>Quill Shop</studio>
+  <thumb aspect="poster">https://img.test/shop4.jpg</thumb>
+  <actor>
+    <name>Pearl Prynne</name>
+  </actor>
+  <tag>Shop Tag</tag>
+  <tag>Shop Category</tag>
+</movie>

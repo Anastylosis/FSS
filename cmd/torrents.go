@@ -11,8 +11,11 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/lazyre"
 	"github.com/Anastylosis/FSS/internal/torrent"
+	"github.com/Anastylosis/FSS/internal/torrentscene"
+	"github.com/Anastylosis/FSS/match"
 )
 
 // What identify and the server imports share for --torrents.
@@ -21,7 +24,7 @@ import (
 // torrent names often hold commas.
 func addTorrentsFlag(cmd *cobra.Command) {
 	cmd.Flags().StringArray("torrents", nil,
-		"use the metadata in .torrent files instead of FSS scenes: a folder, searched recursively, or one file (repeatable; no tracker is contacted)")
+		"use the metadata in .torrent files instead of FSS scenes, or to complete those of an explicit --json, --dir or --db: a folder, searched recursively, or one file (repeatable; no tracker is contacted)")
 }
 
 // torrentsFrom reads --torrents, and which flags given with it only concern
@@ -43,27 +46,118 @@ func torrentsFrom(cmd *cobra.Command) (paths, storeFlags []string) {
 	return paths, storeFlags
 }
 
-func checkTorrentFlags(paths, storeFlags []string) error {
+func checkTorrentFlags(paths, storeFlags []string, src sourceOpts) error {
 	for _, p := range paths {
 		if p == "" {
 			return errors.New("--torrents needs a folder or a .torrent file")
 		}
 	}
+	// Without a value, each of these would fall back to a source nobody named.
+	empty := map[string]bool{"json": len(src.jsonFiles) == 0, "dir": src.dir == "", "db": src.db != nil && *src.db == ""}
+	filter := ""
 	for _, name := range storeFlags {
-		switch name {
-		case "json", "dir", "db":
-			return fmt.Errorf("--torrents cannot be combined with --%s yet", name)
-		default:
-			return fmt.Errorf("--%s only applies to FSS scenes, which --torrents does not use", name)
+		noValue, isSource := empty[name]
+		switch {
+		case isSource && noValue:
+			return fmt.Errorf("--%s needs a value when it is combined with --torrents", name)
+		case !isSource && filter == "":
+			filter = name
 		}
+	}
+	if filter != "" && !namesSource(src) {
+		return fmt.Errorf("--%s only applies to stored scenes: with --torrents, it needs --json, --dir or --db", filter)
 	}
 	return nil
 }
 
+// namesSource reports whether o itself says where stored scenes are, so that
+// the configured out_dir is not needed.
+func namesSource(o sourceOpts) bool {
+	return len(o.jsonFiles) > 0 || o.dir != "" || o.db != nil
+}
+
+// loadStored reads the stored scenes to join with torrents. It gives nil when o
+// names no source.
+func loadStored(c *config.Config, o sourceOpts, w io.Writer) (*torrentscene.Stored, sceneSource, error) {
+	if !namesSource(o) {
+		return nil, sceneSource{}, nil
+	}
+	scenes, src, err := loadScenesTo(c, o, w)
+	if err != nil {
+		return nil, src, err
+	}
+	return torrentscene.NewStored(scenes), src, nil
+}
+
+// joinedJSON says where the fields of one scene came from. It is empty unless
+// torrents are combined with stored scenes.
+type joinedJSON struct {
+	StoredMatch string   `json:"storedMatch,omitempty"`
+	StoredNote  string   `json:"storedNote,omitempty"`
+	FromStored  []string `json:"fromStored,omitempty"`
+	FromTorrent []string `json:"fromTorrent,omitempty"`
+
+	sites []string
+}
+
+var joinedFields = []string{"title", "details", "date", "urls", "tags", "performers", "studio", "cover"}
+
+// newJoined sorts the fields that has names by their source.
+func newJoined(out torrentscene.Outcome, has func(field string) bool) joinedJSON {
+	j := joinedJSON{StoredMatch: string(out.Stored), StoredNote: out.StoredNote}
+	if out.Stored != "" {
+		j.sites = out.Scene.Sites
+	}
+	for _, field := range joinedFields {
+		switch {
+		case !has(field):
+		case out.FromTorrent[field]:
+			j.FromTorrent = append(j.FromTorrent, field)
+		default:
+			j.FromStored = append(j.FromStored, field)
+		}
+	}
+	return j
+}
+
+// sceneHas reports which fields of a scene are filled.
+func sceneHas(m *match.MergedScene) func(field string) bool {
+	set := map[string]bool{
+		"title": m.Title != "", "details": m.Description != "", "date": !m.Date.IsZero(),
+		"urls": len(m.URLs) > 0, "tags": len(m.Tags)+len(m.Categories) > 0,
+		"performers": len(m.Performers) > 0, "studio": m.Studio != "", "cover": m.Thumbnail != "",
+	}
+	return func(field string) bool { return set[field] }
+}
+
+func (j joinedJSON) render(w io.Writer) {
+	if len(j.FromStored) > 0 {
+		how := ""
+		if j.StoredMatch == string(torrentscene.StoredByTitle) {
+			how = ", found by the torrent's title"
+		}
+		_, _ = fmt.Fprintf(w, "             from the stored scene (%s%s): %s\n", strings.Join(j.sites, " + "), how, strings.Join(j.FromStored, ", "))
+	}
+	if len(j.FromTorrent) > 0 {
+		_, _ = fmt.Fprintf(w, "             from the torrent: %s\n", strings.Join(j.FromTorrent, ", "))
+	}
+	if j.StoredNote != "" {
+		_, _ = fmt.Fprintf(w, "             a stored scene was not used: %s\n", j.StoredNote)
+	}
+}
+
+// methodLabel names how a video was recognised.
+func methodLabel(method string) string {
+	if method == "" {
+		return "STORED" // no torrent has it
+	}
+	return strings.ToUpper(method)
+}
+
 // loadTorrentSet reads the torrents. The source is set on an error too.
-func loadTorrentSet(ctx context.Context, w io.Writer, paths, storeFlags []string) (*torrent.Set, sceneSource, []torrentProblemJSON, error) {
+func loadTorrentSet(ctx context.Context, w io.Writer, paths, storeFlags []string, stored sourceOpts) (*torrent.Set, sceneSource, []torrentProblemJSON, error) {
 	src := sceneSource{kind: "torrents", desc: hideInfohash(strings.Join(paths, ", "))}
-	if err := checkTorrentFlags(paths, storeFlags); err != nil {
+	if err := checkTorrentFlags(paths, storeFlags, stored); err != nil {
 		return nil, src, nil, withCode(codeInvalidArgs, err)
 	}
 

@@ -160,7 +160,7 @@ func TestIdentifyPerformersFromBadArguments(t *testing.T) {
 		}{
 			{"--performers-from needs one of: stash, cove", []string{"--performers-from", "plex"}},
 			{"--performers-from needs one of: stash, cove", []string{"--performers-from", ""}},
-			{"--torrents cannot be combined with --json yet", []string{"--performers-from", r.srv.name(), "--json", "x"}},
+			{"--json needs a value", []string{"--performers-from", r.srv.name(), "--json", ""}},
 		} {
 			out, stderr, err := r.identify(append(tc.args, "--format", "json")...)
 			if err == nil || !strings.Contains(stderr, tc.want) || identifyErrCode(t, out) != codeInvalidArgs {

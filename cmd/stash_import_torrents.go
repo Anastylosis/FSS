@@ -15,12 +15,14 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Anastylosis/FSS/internal/config"
 	"github.com/Anastylosis/FSS/internal/torrentscene"
 	"github.com/Anastylosis/FSS/match"
 )
 
-// The --torrents half of `fss stash import` and `fss cove import`: torrent data
-// only fills fields that are empty on the server.
+// The --torrents half of `fss stash import` and `fss cove import`: it only fills
+// fields that are empty on the server, from torrents and, when a source is
+// given, from the stored scenes that go before them.
 
 func addImportTorrentFlags(cmd *cobra.Command) {
 	addTorrentsFlag(cmd)
@@ -50,12 +52,13 @@ func checkImportTorrentFlags(in stashImportOpts) error {
 	if in.coverReplace {
 		return errors.New("--cover-replace cannot be combined with --torrents, which only fills in what is missing")
 	}
-	return checkTorrentFlags(in.torrents.paths, in.torrents.storeFlags)
+	return checkTorrentFlags(in.torrents.paths, in.torrents.storeFlags, in.src)
 }
 
 // torrentImport is what a run with --torrents knows beside importRun.
 type torrentImport struct {
 	resolver *torrentscene.Resolver
+	stored   *torrentscene.Stored // nil unless a source of stored scenes is given
 	people   *knownPerformers
 	studios  *knownStudios
 	newTags  bool
@@ -77,13 +80,17 @@ const (
 )
 
 // loadTorrentImport reads the torrents and the names the server knows.
-func loadTorrentImport(ctx context.Context, target pushTarget, o importOpts, in importTorrentOpts, w io.Writer) (*torrentImport, error) {
-	set, _, problems, err := loadTorrentSet(ctx, w, in.paths, in.storeFlags)
+func loadTorrentImport(ctx context.Context, c *config.Config, target pushTarget, o importOpts, in stashImportOpts, w io.Writer) (*torrentImport, error) {
+	set, _, problems, err := loadTorrentSet(ctx, w, in.torrents.paths, in.torrents.storeFlags, in.src)
+	if err != nil {
+		return nil, err
+	}
+	stored, _, err := loadStored(c, in.src, w)
 	if err != nil {
 		return nil, err
 	}
 	t := &torrentImport{
-		newTags: in.newTags, problems: problems,
+		stored: stored, newTags: in.torrents.newTags, problems: problems,
 		missingTags: map[string]bool{}, droppedTags: map[string]bool{},
 		droppedStudios: map[string]bool{}, skipped: map[skipKind]int{},
 	}
@@ -180,16 +187,27 @@ func (t *torrentImport) describe(ctx context.Context, ss targetScene) (torrentsc
 	return rest, nil
 }
 
+// join adds the stored scene that fits the primary file, which is the one a run
+// without torrents goes by.
+func (t *torrentImport) join(ss targetScene, out torrentscene.Outcome) torrentscene.Outcome {
+	v := torrentscene.Video{Name: stashFilename(ss)}
+	if pf := ss.PrimaryFile(); pf != nil {
+		v.Size, v.DurationSec = pf.Size, pf.Duration
+	}
+	return t.resolver.Join(t.stored, v, out)
+}
+
 func sameDescription(a, b *match.MergedScene) bool {
 	return a.Title == b.Title && a.Studio == b.Studio && a.Date.Equal(b.Date) && slices.Equal(a.Performers, b.Performers)
 }
 
-// torrentPlan is what a torrent adds to one scene.
+// torrentPlan is what a torrent and a stored scene add to one scene.
 type torrentPlan struct {
 	ss         targetScene
 	fill       match.MergedScene // only what the server lacks
 	changes    map[string]changelogFieldDiff
 	allTags    []string
+	mergedURLs []string
 	coverKept  bool
 	studioNote string
 	settled    settledPerformers
@@ -214,6 +232,9 @@ func (r *importRun) planTorrent(ctx context.Context, ss targetScene, out torrent
 	if want("date") && strings.TrimSpace(ss.Date) == "" {
 		p.fill.Date = m.Date
 	}
+	if want("urls") && len(ss.URLs) == 0 {
+		p.fill.URLs = m.URLs
+	}
 	if want("performers") && len(ss.Performers) == 0 {
 		p.settled = r.tor.people.settle(m.Performers, out.Possible, out.Ambiguous)
 		for _, person := range p.settled.write {
@@ -235,7 +256,10 @@ func (r *importRun) planTorrent(ctx context.Context, ss targetScene, out torrent
 		}
 	}
 	if want("tags") && !r.hasOwnTags(ss) {
-		p.fill.Tags = r.torrentTags(m.Tags, [][]string{m.Performers, out.Possible, out.Ambiguous}, fail)
+		p.fill.Tags, p.fill.Categories, p.fill.Width = m.Tags, m.Categories, m.Width
+		if out.FromTorrent["tags"] {
+			p.fill.Tags = r.torrentTags(m.Tags, [][]string{m.Performers, out.Possible, out.Ambiguous}, fail)
+		}
 	}
 	if want("cover") && r.o.setCover && m.Thumbnail != "" {
 		stored, err := r.lookup.target.CoverStored(ctx, ss)
@@ -248,14 +272,37 @@ func (r *importRun) planTorrent(ctx context.Context, ss targetScene, out torrent
 	}
 
 	p.coverKept = coverKept(p.ss, p.fill, r.o)
-	p.changes, p.allTags, _ = diffScene(p.ss, p.fill, r.o)
+	p.changes, p.allTags, p.mergedURLs = diffScene(p.ss, p.fill, r.o)
 	if _, ok := p.changes["cover"]; ok {
 		p.changes["cover"] = changelogFieldDiff{To: truncate(shownCover(p.fill, r.o), 60)}
 	}
 	r.dropMarkersAlone(p.changes)
 	p.changes = dropAlreadyPresent(p.changes, p.ss, r.lookup)
 	r.dropMarkersAlone(p.changes)
+	p.fill.Sources = contested(m.Sources, p.changes, out.FromTorrent)
 	return p
+}
+
+// contested keeps the provenance of the changed fields that a stored scene
+// gave, so that a disagreement between its sites is shown.
+func contested(sources map[string]match.FieldSource, changes map[string]changelogFieldDiff, fromTorrent map[string]bool) map[string]match.FieldSource {
+	out := map[string]match.FieldSource{}
+	for key, src := range sources {
+		field := key
+		if key == "description" {
+			field = "details"
+		}
+		if _, ok := changes[field]; ok && !fromTorrent[field] {
+			out[key] = src
+		}
+	}
+	return out
+}
+
+// planned reports whether a plan changes a field beyond the import markers.
+func (r *importRun) planned(p torrentPlan, field string) bool {
+	diff, ok := p.changes[field]
+	return ok && (field != "tags" || slices.ContainsFunc(diff.Added, func(t string) bool { return !r.isMarker(t) }))
 }
 
 // hasOwnTitle is false for no title and for one that is only the file's name,
@@ -366,6 +413,7 @@ func (r *importRun) oneTorrent(ctx context.Context, ss targetScene) {
 	if err != nil {
 		return // cancelled
 	}
+	out = r.tor.join(ss, out)
 	switch out.Status {
 	case torrentscene.StatusMatched:
 	case torrentscene.StatusAmbiguous:
@@ -408,9 +456,14 @@ func (r *importRun) oneTorrent(ctx context.Context, ss targetScene) {
 	if out.Scene.Title == "" {
 		title = "(no title)"
 	}
-	_, _ = fmt.Fprintf(r.w, "  %-10s %-50s  →  %s\n", strings.ToUpper(string(out.Method)), truncate(filename, 50), title)
+	_, _ = fmt.Fprintf(r.w, "  %-10s %-50s  →  %s\n", methodLabel(string(out.Method)), truncate(filename, 50), title)
 	_, _ = fmt.Fprintf(r.w, "           %s\n", r.lookup.target.SceneURL(ss.ID))
 	renderReasonNote(r.w, string(out.Method), out.Reason)
+	var joined joinedJSON
+	if r.tor.stored != nil {
+		joined = newJoined(out, func(field string) bool { return r.planned(plan, field) })
+		joined.render(r.w)
+	}
 	renderPerformersToCheck(r.w, plan.settled.possible, plan.settled.ambiguous)
 	if plan.studioNote != "" {
 		_, _ = fmt.Fprintf(r.w, "             studio not written: %s\n", plan.studioNote)
@@ -424,6 +477,7 @@ func (r *importRun) oneTorrent(ctx context.Context, ss targetScene) {
 		StashSceneID: ss.ID, Filename: filename, MatchedTo: out.Scene.Title, Changes: jsonChanges(plan.changes),
 		CoverKept: plan.coverKept, Method: string(out.Method), Reason: out.Reason,
 		PossiblePerformers: plan.settled.possible, AmbiguousPerformers: plan.settled.ambiguous,
+		Conflicts: mergeConflicts(plan.fill), joinedJSON: joined,
 	}
 	if !r.o.apply {
 		for _, f := range plan.failures {
@@ -454,7 +508,7 @@ func (r *importRun) oneTorrent(ctx context.Context, ss targetScene) {
 		o.allowedFields[field] = true
 	}
 	r.push(ctx, pushPlan{
-		ss: plan.ss, merged: plan.fill, changes: plan.changes, allTags: plan.allTags,
+		ss: plan.ss, merged: plan.fill, changes: plan.changes, allTags: plan.allTags, mergedURLs: plan.mergedURLs,
 		rec: rec, o: o, failures: plan.failures,
 	})
 }
@@ -477,10 +531,13 @@ func (r *importRun) reportUnused(label, status string, ss targetScene, out torre
 	if len(ss.Performers) > 0 {
 		out.Possible, out.Ambiguous = nil, nil
 	}
+	joined := joinedJSON{StoredNote: out.StoredNote}
+	joined.render(r.w)
 	renderPerformersToCheck(r.w, out.Possible, out.Ambiguous)
 	r.records = append(r.records, importSceneJSON{
 		StashSceneID: ss.ID, Filename: filename, Status: status, Method: string(out.Method), Reason: out.Reason,
 		PossiblePerformers: out.Possible, AmbiguousPerformers: out.Ambiguous,
+		Candidates: out.Candidates, joinedJSON: joined,
 	})
 }
 
@@ -488,12 +545,16 @@ func (r *importRun) reportUnused(label, status string, ss targetScene, out torre
 const maxNamesShown = 40
 
 func (t *torrentImport) printSummary(w io.Writer, label string) {
+	unknown := "without a torrent"
+	if t.stored != nil {
+		unknown = "without a torrent or a stored scene"
+	}
 	var parts []string
 	for _, s := range []struct {
 		kind skipKind
 		text string
 	}{
-		{skipNoTorrent, "without a torrent"},
+		{skipNoTorrent, unknown},
 		{skipTooLittle, "with too little text"},
 		{skipUnverified, "unverified"},
 		{skipOther, "for another reason"},

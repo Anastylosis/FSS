@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<movie>
+  <title>The Scarlet Thread</title>
+  <url>https://shop.test/quill/1</url>
+  <premiered>2024-03-03</premiered>
+  <plot>Short.</plot>
+  <studio>Quill Shop</studio>
+  <thumb aspect="poster">https://img.test/cover.jpg?token=x</thumb>
+  <actor>
+    <name>Pearl Prynne</name>
+  </actor>
+  <tag>red hair</tag>
+</movie>
