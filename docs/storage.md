@@ -312,12 +312,23 @@ Each torrent is one row of the table `torrents`, which is created on first use, 
 
 | Column | Holds |
 |---|---|
-| `id` | a hash of the torrent's name and of the names and sizes of its files |
-| `data` | JSON: the names and sizes of its videos, whether it is a pack (more than one video), its creation date, and its metadata: title, tags, description, cover link and length. For a pack, only its name, title and tags |
+| `id` | a SHA-256 hash of the torrent's name, the names and sizes of its files, the piece length and the piece hashes |
+| `data` | JSON: the names and sizes of its videos, whether it is a pack (more than one video), and for each copy its creation date and metadata: title, tags, description, cover link and length. For a pack, only its name, title and tags |
 
-Two torrents with the same `id` are copies of one torrent and share a row. The copy with
-metadata wins, then the one created last, then a fixed order of their texts, so the
-order of the imports does not matter.
+Torrents with the same `id` hold the same files, so they are copies of one torrent and
+share a row. Other fields, such as `source` or `private`, make no difference. Torrents
+with other contents or another piece length have rows of their own, even if all names and
+sizes are the same.
+
+The fullest copy describes the torrent. Copies are compared by whether the title names
+the scene, then by description, cover, number of tags and length. If they are equal, the
+one created last wins, then a fixed order of their texts. What that copy lacks comes from
+the next one that has it, so a poorer copy never removes anything. Copies that add
+nothing are not stored. The order of the imports does not matter.
+
+A row that cannot be read, for example after a disk error, is left out with a warning that
+names its `id`. An import keeps such a row as it is, unless one of the torrents has the
+same `id` and replaces it. `forget` and `forget --restore` keep it byte by byte.
 
 The text is stored after links, keys, hashes and markup were removed from it, and is
 read again on every use. So performers that a server knows, and later rules, apply to
@@ -327,6 +338,10 @@ The `id` is not the infohash and cannot be used to find the torrent. The databas
 no tracker address, page link, comment, infohash or name of a `.torrent` file. The name
 of a torrent with one video is not stored either, only that of the video. A name that is
 not valid UTF-8 is stored, and compared, with `\ufffd` for the invalid parts.
+
+The names of video files are the exception to the cleaning: they are stored as they are,
+because a video is recognised by its exact name. If a file name holds a link or a hash,
+the database holds it too. What FSS reads from the name is cleaned before it is used.
 
 No schema version is added (the schema stays 13). An fss that does not know the
 table still opens the database, and neither reads nor deletes the torrent data.

@@ -514,8 +514,11 @@ no later step asks where a torrent came from, except for the piece check, which 
 torrent cannot do. `TestSplitAnswersLikeAllFiles` compares every split between files and
 database with all as files, and lists the differences that this check allows.
 
-`torrent.Merge` makes copies of one torrent count once. A copy is known by
-`Torrent.ID`, a hash of names and sizes, because the infohash must not be stored.
+Copies of one torrent count once. A copy is known by `Torrent.ID`, a hash of names, sizes
+and piece hashes, because the infohash must not be stored. The contents must be part of
+it: otherwise the pieces of one torrent could confirm the text of another.
+`torrentscene.setCopies` combines the texts of copies. It keeps every copy that adds a
+field, so that the result does not depend on the order of the imports.
 `internal/store` keeps one opaque JSON value per torrent; `torrentscene.Encode` and
 `Decode` define it.
 

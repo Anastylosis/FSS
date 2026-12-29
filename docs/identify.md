@@ -153,7 +153,7 @@ When a rule is not sure about a field, the field stays empty.
 | Date | A full date in the title: `2024-03-02`, `2024.03.02`, `24.03.02` or `March 2, 2024` |
 | Tags | The torrent's tags, with dots and underscores turned into spaces, minus those listed below |
 | Description | The text under a heading such as "Description", or else the longest passage of prose with at least 12 words |
-| Cover | The cover link, if it is an `http` or `https` address that is not on the tracker's own site and has no passkey, user or infohash in it |
+| Cover | The cover link, if it is an `http` or `https` address that is not on the tracker's own site and has no passkey, user or infohash in it. Parameters that do not choose a picture size or sign the link are removed |
 
 Some results of these rules:
 
@@ -308,7 +308,9 @@ If the database has no torrent data, nothing changes. If it has, the output has 
 
 The result is the one the `.torrent` files would give, `--performers-from` included, with one difference: there are no checksums to compare, so no `PIECE` match. A renamed video is accepted by `SIZE`: no other torrent file may have that size, and the length must agree, or the file name must have a performer and most of the title. The length needs `ffprobe`.
 
-With `--torrents` and `--db` together, the files and the stored torrents count as one collection. A torrent that is in both is used once.
+With `--torrents` and `--db` together, the files and the stored torrents count as one collection. A torrent that is in both is used once. If a file and a stored torrent have the same names and sizes but different contents, a video with that name is ambiguous. If the video was renamed, its contents are compared with the file.
+
+If two videos would share one `.nfo` (`holiday.mkv` and `holiday.mp4`), `--db` always gives it to the first and skips the second, even if only the second is known from a stored torrent; `--torrents` alone gives it to the one that a torrent describes.
 
 ### Other flags
 
@@ -320,7 +322,7 @@ With `--torrents` and `--db` together, the files and the stored torrents count a
 
 A torrent usually holds your personal tracker token in the tracker address, and often a link to the torrent's page. FSS drops both while reading the file. It does not store, print or write the tracker address, the page link or the infohash, in the database either. Some clients name torrent files by the infohash; in messages such a name is shown as `<infohash>`.
 
-The cover link is the one address that is kept, and it goes into the `.nfo` as `<thumb>`. FSS opens it only with `--poster --apply`; a media manager that reads the `.nfo` may open it too. A cover on the tracker's own site is dropped, because its link would name the tracker. FSS knows the site from the tracker address and the page link, so it cannot tell when a tracker keeps its covers under another domain. A cover link that contains the infohash is dropped too. In messages, a cover link is shown without its query, which may hold a token; the `.nfo` has the whole link, because it may not work without.
+The cover link is the one address that is kept, and it goes into the `.nfo` as `<thumb>`. FSS opens it only with `--poster --apply`; a media manager that reads the `.nfo` may open it too. A cover on the tracker's own site is dropped, because its link would name the tracker. FSS knows the site from the tracker address and the page link, so it cannot tell when a tracker keeps its covers under another domain. A cover link that contains the infohash is dropped too. Of the parameters after `?`, only those for the picture's size and format and the signature of an image server are kept. A link to a page or script with other parameters is dropped. The part after `#` is always removed. In messages, a cover link is shown without its query, which may hold a token; the `.nfo` has the whole link, because it may not work without.
 
 ## NFO format
 

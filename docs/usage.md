@@ -363,9 +363,11 @@ The database holds torrent data of 8 video file(s)
 
 Importing the same torrents again changes nothing, and new ones are added to what is stored. The order does not matter: the result is that of one import with all of them.
 
-Two torrents with the same name, file names and sizes count as one, for example a copy with metadata and one without, or one whose title was edited. FSS uses the copy with metadata, and of several the one created last. If a different torrent with one video has the same file, FSS cannot tell which one is right: that video is no longer described, and the output names it. Importing one of the two again does not decide it. To start over, run `fss forget https://torrents.invalid --apply` and import only the torrents you want. That address is a placeholder for all stored torrent data; it does not exist and is never contacted.
+Copies of one torrent count as one, for example a copy with metadata and one without, or one whose title was edited. FSS uses the copy with the most metadata, and of equal ones the one created last. What it lacks is taken from the others, so a poorer copy never removes a title or description. If a different torrent with one video has a file with the same name and size, FSS cannot tell which one is right: that video is no longer described, and the output names it. Importing one of the two again does not decide it. To start over, run `fss forget https://torrents.invalid --apply` and import only the torrents you want. That address is a placeholder for all stored torrent data; it does not exist and is never contacted.
 
 Before you delete the `.torrent` files, note what is lost with them. A video that you renamed can be recognised by its contents only from the `.torrent` file. From the database it needs its original name, or a size no other stored file has together with a length or a file name that agrees. The tracker addresses, page links, comments and infohashes are not stored either, so the database cannot give you the torrents back. What is stored, and where, is described in [storage.md](storage.md#data-from-torrents).
+
+If the database is damaged, FSS may report stored torrents that cannot be read. The others are still used. To repair it, import the same torrents again. If that does not help, run `fss forget https://torrents.invalid --apply` first.
 
 ### `fss export [studio-url ...]`
 
