@@ -131,7 +131,7 @@ Listing the creators of https://yourvids.com ...
 - **`--limit N`** scrapes at most the first N creators due, in the order above. The warning still appears, and its count, estimate and question change ("Scrape the first 200 of 1,000 creators?"). Repeating the command with the same limit moves on to the next N, since the ones just scraped are now up to date.
 - **An incomplete list scrapes nothing.** If any part of the creator list cannot be read, or it lists no creators, the run stops with an error before scraping: a partial list is never scraped as if it were the site.
 - `fss discover <root-url>` shows the same list and counts without scraping or asking (see below).
-- `fss check`, `fss detect` and the MCP tools treat the main page exactly as before: no scraper handles it as a studio. The MCP `scrape` tool refuses it (see [mcp.md](mcp.md#what-it-will-not-do)).
+- `fss check`, `fss detect` and the MCP tools treat the main page exactly as before: no scraper handles it as a studio. The MCP `scrape` tool refuses it. The MCP server has tools of its own for whole marketplaces, which are off unless the config allows them (see [mcp.md](mcp.md#whole-marketplaces)).
 
 ### `fss discover <root-url>`
 
@@ -995,11 +995,12 @@ mcp:              # `fss mcp` settings (see mcp.md)
                                                 #        No entry = the tool is not offered
   # torrent_dirs:                               # map  — folders of .torrent files the preview tools
   #   films: /srv/torrents/films                #        may read; the same rules for names and paths
-  # allow: [apply, forget]                      # list — groups of tools that change or delete things,
-                                                #        after a preview: apply (import into Stash and
-                                                #        Cove, undo it, write .nfo files) and forget
-                                                #        (studios, with a copy in the trash).
-                                                #        No entry = none is offered
+  # allow: [apply, forget]                      # list — what an assistant may do beyond that; nothing
+                                                #        unless listed. apply: import into Stash and Cove,
+                                                #        undo it, write .nfo files. forget: remove studios,
+                                                #        with a copy in the trash. full_scrape: scrape may
+                                                #        delete stored scenes or mark them as removed.
+                                                #        marketplace: scrape every creator of a site
 ```
 
 CLI flags take precedence over config values. Config values take precedence over built-in defaults.

@@ -42,6 +42,7 @@ var changeToolGroups = map[string]string{
 	identifyApplyTool: config.MCPAllowApply, stashApplyTool: config.MCPAllowApply, coveApplyTool: config.MCPAllowApply,
 	stashRevertPreviewTool: config.MCPAllowApply, stashRevertTool: config.MCPAllowApply,
 	coveRevertPreviewTool: config.MCPAllowApply, coveRevertTool: config.MCPAllowApply,
+	marketplacePreviewTool: config.MCPAllowMarketplace, marketplaceScrapeTool: config.MCPAllowMarketplace,
 	forgetPreviewTool: config.MCPAllowForget, forgetTool: config.MCPAllowForget,
 	listForgottenTool: config.MCPAllowForget, restoreTool: config.MCPAllowForget,
 }
@@ -92,9 +93,6 @@ func registerChangeTools(s *mcp.Server, c *config.Config, sceneDB string, jobs *
 	}
 	if c.MCP.Allows(config.MCPAllowForget) {
 		t.registerForget(s)
-	}
-	if changesAnything(c) {
-		registerChangeJobTools(s, jobs)
 	}
 }
 
@@ -226,7 +224,7 @@ func (d *changeJob) fill(s *jobStatus, page *pageInput) pageJSON {
 	defer d.mu.Unlock()
 	res := d.res
 	res.Counts, res.Entries = maps.Clone(d.res.Counts), nil
-	s.change = &res
+	s.Change = &res
 	if page == nil {
 		return pageJSON{}
 	}
@@ -235,22 +233,8 @@ func (d *changeJob) fill(s *jobStatus, page *pageInput) pageJSON {
 	return p
 }
 
-// changeJobStatus is jobStatus on a server with the tools above.
-type changeJobStatus struct {
-	jobStatus
-	Kind   string           `json:"kind" jsonschema:"the tool that started the job"`
-	Change *changeJobResult `json:"change,omitempty" jsonschema:"the result of a job of any tool but scrape"`
-}
-
-func wideJob(s *jobStatus) *changeJobStatus {
-	if s == nil {
-		return nil
-	}
-	return &changeJobStatus{jobStatus: *s, Kind: s.Kind, Change: s.change}
-}
-
 type changeOutput struct {
-	Job *changeJobStatus `json:"job"`
+	Job *jobStatus `json:"job"`
 	pageJSON
 }
 
@@ -294,8 +278,10 @@ func (t *changeTools) run(ctx context.Context, req *mcp.CallToolRequest, ch chan
 		d.neverRan()
 		return nil, changeOutput{}, mcpToolError(err)
 	}
-	if ch.background && slices.Contains(t.c.MCP.DisabledTools, jobStatusTool) {
-		return fail(withCode(codeInvalidArgs, errors.New("background needs the job_status tool, which mcp.disabled_tools switches off")))
+	if ch.background {
+		if err := requireJobStatus(t.c); err != nil {
+			return fail(err)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return fail(&exitError{code: ExitInterrupted, err: err})
@@ -329,13 +315,13 @@ func (t *changeTools) run(ctx context.Context, req *mcp.CallToolRequest, ch chan
 		}
 	}
 	st, page := t.jobs.view(j, &pageInput{Limit: pageDefaultLimit})
-	out := changeOutput{Job: wideJob(st), pageJSON: page}
+	out := changeOutput{Job: st, pageJSON: page}
 	if ch.background || st.State == jobDone {
 		return nil, out, nil
 	}
 	je := st.Error
 	if je == nil {
-		je = &jsonError{Code: codeInterrupted, Message: fmt.Sprintf("stopped after %d of %d; what was done stays", st.change.Done, st.change.Total)}
+		je = &jsonError{Code: codeInterrupted, Message: fmt.Sprintf("stopped after %d of %d; what was done stays", st.Change.Done, st.Change.Total)}
 	}
 	return nil, changeOutput{}, &changeToolError{toolError: &toolError{je: je, err: errors.New(je.Message)}, out: out}
 }
@@ -361,60 +347,6 @@ func entryProgress(ctx context.Context, req *mcp.CallToolRequest, total int) fun
 			Total:         float64(total),
 		}) != nil
 	}
-}
-
-type changeStatusResult struct {
-	Job  *changeJobStatus  `json:"job,omitempty"`
-	Jobs []changeJobStatus `json:"jobs,omitzero"`
-	pageJSON
-}
-
-type changeStopResult struct {
-	Job *changeJobStatus `json:"job"`
-}
-
-// registerChangeJobTools replaces the job tools with ones that also know the
-// jobs of the tools above.
-func registerChangeJobTools(s *mcp.Server, r *jobRegistry) {
-	status := jobStatusHandler(r)
-	mcp.AddTool(s, &mcp.Tool{
-		Name: jobStatusTool,
-		Description: `Show how the jobs of this server are going: background scrapes, and the calls that import, undo, forget and restore. With an id it reports that job and one page of its finished targets or entries; without one it lists all jobs, newest first.
-To follow a job, pass wait_seconds (at most 25) instead of calling again and again. A first scrape can take an hour, so tell the user it is running and look again later or when they ask.` + untrustedNote,
-		Annotations: readOnlyAnnotations("Show background jobs", false),
-	}, guard(jobStatusTool, func(ctx context.Context, req *mcp.CallToolRequest, in jobStatusInput) (*mcp.CallToolResult, changeStatusResult, error) {
-		_, got, err := status(ctx, req, in)
-		if err != nil {
-			return nil, changeStatusResult{}, err
-		}
-		out := changeStatusResult{Job: wideJob(got.Job), pageJSON: got.pageJSON}
-		if got.Jobs != nil {
-			out.Jobs = make([]changeJobStatus, len(got.Jobs))
-			for i := range got.Jobs {
-				out.Jobs[i] = *wideJob(&got.Jobs[i])
-			}
-		}
-		return nil, out, nil
-	}))
-	mcp.AddTool(s, &mcp.Tool{
-		Name: stopJobTool,
-		Description: `Stop a job. A running scrape saves the target it is on as far as it got and skips the rest. A running import, undo, forget or restore ends after the entry it is on: what was done stays done, and is listed by job_status. A job that is still waiting never starts. It answers at once, while the job may still be stopping: job_status says when it has ended.
-Stopping a job that has already ended changes nothing.`,
-		Annotations: &mcp.ToolAnnotations{
-			Title:           "Stop a background job",
-			DestructiveHint: boolPtr(false),
-			IdempotentHint:  true,
-			OpenWorldHint:   boolPtr(false),
-		},
-	}, guard(stopJobTool, func(_ context.Context, _ *mcp.CallToolRequest, in stopJobInput) (*mcp.CallToolResult, changeStopResult, error) {
-		j, err := r.find(in.ID)
-		if err != nil {
-			return nil, changeStopResult{}, mcpToolError(err)
-		}
-		r.stop(j)
-		st, _ := r.view(j, nil)
-		return nil, changeStopResult{Job: wideJob(st)}, nil
-	}))
 }
 
 // keptPreviewInput is what a preview that is kept takes besides its own.

@@ -35,6 +35,7 @@ type mdSite struct {
 	suggested time.Duration
 	paced     bool             // take a pacer slot before each request, as real scrapers do
 	listPause time.Duration    // between listed creators
+	listHold  chan struct{}    // when set, the listing waits for it after the first creator
 	pacers    []*scraper.Pacer // the pacer each paced request found on its context
 
 	at []time.Time // arrival of each request
@@ -183,8 +184,19 @@ func (d *mdDir) ListCreators(ctx context.Context, opts scraper.DirectoryOpts) (<
 		}
 		for _, c := range s.creators {
 			time.Sleep(s.listPause)
-			if !send(scraper.CreatorResult{URL: s.root() + "/c/" + c}) {
+			u := s.root() + "/c/" + c
+			if strings.HasPrefix(c, "https://") {
+				u = c // a page that is not on the site
+			}
+			if !send(scraper.CreatorResult{URL: u}) {
 				return
+			}
+			if s.listHold != nil {
+				select {
+				case <-s.listHold:
+				case <-ctx.Done():
+					return
+				}
 			}
 		}
 		for i := 0; i < s.empty; i++ {
@@ -771,12 +783,17 @@ func TestMCPRefusesMarketplace(t *testing.T) {
 	}
 }
 
-// S6: nothing but scrape, discover and MCP's refusal looks at directories, and
-// only the marketplace code they share lists creators.
+// S6: nothing but scrape, discover and two MCP files looks at directories, and
+// only the marketplace code they share lists creators. mcp_scrape.go refuses a
+// main page. mcp_marketplace.go is offered only under mcp.allow: marketplace;
+// it checks the URL of a preview before any request, lists through discoverCore,
+// and is the only code that hands a run a saved list.
 func TestOnlyScrapeAndDiscoverUseCreatorDirectories(t *testing.T) {
 	allowed := map[string]map[string]bool{
-		"DirectoryForURL(": {"scrapetargets.go": true, "mcp_scrape.go": true, "discover.go": true},
-		".ListCreators(":   {"scrape_marketplace.go": true},
+		"DirectoryForURL(":  {"scrapetargets.go": true, "mcp_scrape.go": true, "discover.go": true, "mcp_marketplace.go": true},
+		"discoverCore(":     {"discover.go": true, "mcp_marketplace.go": true},
+		"savedMarketplace{": {"mcp_marketplace.go": true},
+		".ListCreators(":    {"scrape_marketplace.go": true},
 	}
 	files, _ := filepath.Glob("*.go")
 	for _, f := range files {

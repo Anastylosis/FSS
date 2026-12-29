@@ -110,7 +110,7 @@ func startScrapeJob(ctx context.Context, c *config.Config, r *jobRegistry, in sc
 		d.mu.Lock()
 		d.summary = &sum
 		d.mu.Unlock()
-		return err
+		return explainRefusal(in.mode, sum, err)
 	})
 }
 

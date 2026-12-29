@@ -95,8 +95,9 @@ type scrapeOpts struct {
 	machine                                bool
 	progress                               bool
 	yes                                    bool
-	limit                                  *int             // nil: --limit absent
-	now                                    func() time.Time // progress rate limiter's clock; nil is time.Now
+	limit                                  *int              // nil: --limit absent
+	saved                                  *savedMarketplace // the listing to use for a marketplace's main page
+	now                                    func() time.Time  // progress rate limiter's clock; nil is time.Now
 	stderr                                 io.Writer
 	emit                                   func(typ string, ok bool, result any, je *jsonError)
 	// cancelIn, when set, is watched for EOF or a "stop" line, which cancel

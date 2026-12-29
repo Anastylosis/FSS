@@ -36,7 +36,7 @@ type changeRig struct {
 type toolArgs = map[string]any
 
 func allowAll(c *config.Config) {
-	c.MCP.Allow = []string{config.MCPAllowApply, config.MCPAllowForget}
+	c.MCP.Allow = slices.Clone(config.MCPAllowGroups)
 }
 
 func newChangeRig(t *testing.T, c *config.Config) *changeRig {
@@ -96,7 +96,7 @@ func (r *changeRig) previewID(tool string, args toolArgs) string {
 }
 
 // act calls a tool that acts and returns its finished job.
-func (r *changeRig) act(tool string, args toolArgs) *changeJobStatus {
+func (r *changeRig) act(tool string, args toolArgs) *jobStatus {
 	r.t.Helper()
 	out := answer[changeOutput](r, tool, args)
 	if out.Job == nil || out.Job.State != jobDone || out.Job.Kind != tool || out.Job.Change == nil {
@@ -105,7 +105,7 @@ func (r *changeRig) act(tool string, args toolArgs) *changeJobStatus {
 	return out.Job
 }
 
-func statusesByID(j *changeJobStatus) map[string]string {
+func statusesByID(j *jobStatus) map[string]string {
 	out := map[string]string{}
 	for _, e := range j.Change.Entries {
 		out[e.ID] = e.Status
@@ -328,7 +328,7 @@ func TestMCPPreviewSurvivesACallThatDidNotStart(t *testing.T) {
 			t.Fatalf("%+v", waiting)
 		}
 		r.refused(apply, toolArgs{"preview_id": id}, "no preview")
-		if got := answer[changeStopResult](r.changeRig, stopJobTool, toolArgs{"id": waiting.ID}).Job; got.State != jobStopped {
+		if got := answer[stopJobResult](r.changeRig, stopJobTool, toolArgs{"id": waiting.ID}).Job; got.State != jobStopped {
 			t.Fatalf("%+v", got)
 		}
 		still("it was stopped while it waited")
@@ -342,6 +342,7 @@ func TestMCPPreviewSurvivesACallThatDidNotStart(t *testing.T) {
 			t.Error("something was written")
 		}
 		close(release)
+		r.jobs.wg.Wait() // until they are over, they count as waiting
 		r.act(apply, toolArgs{"preview_id": id})
 	})
 }
@@ -349,7 +350,7 @@ func TestMCPPreviewSurvivesACallThatDidNotStart(t *testing.T) {
 func TestMCPImportStoppedInTheMiddle(t *testing.T) {
 	onBothImportRigs(t, "", func(t *testing.T, r *importRig) {
 		id := r.previewID(r.tool("import_preview"), r.all())
-		var job atomic.Pointer[changeJobStatus]
+		var job atomic.Pointer[jobStatus]
 		known := make(chan struct{})
 		var once sync.Once
 		r.tr.hook(func(string, string) bool {
@@ -371,7 +372,7 @@ func TestMCPImportStoppedInTheMiddle(t *testing.T) {
 		close(known)
 		r.awaitEnd(started.ID)
 		r.tr.hook(nil)
-		got := answer[changeStatusResult](r.changeRig, jobStatusTool, toolArgs{"id": started.ID})
+		got := answer[jobStatusResult](r.changeRig, jobStatusTool, toolArgs{"id": started.ID})
 		if got.Job.State != jobStopped || got.Job.Change.Done >= 3 || got.Job.Change.Entries[0].Status != "updated" || got.Total != len(got.Job.Change.Entries) {
 			t.Errorf("%+v %+v", got.Job, got.Job.Change)
 		}
@@ -379,7 +380,7 @@ func TestMCPImportStoppedInTheMiddle(t *testing.T) {
 			t.Error("it went on after the stop")
 		}
 		r.refused(r.tool("import_apply"), toolArgs{"preview_id": id}, "no preview")
-		if n := len(answer[changeStatusResult](r.changeRig, jobStatusTool, nil).Jobs); n != 1 {
+		if n := len(answer[jobStatusResult](r.changeRig, jobStatusTool, nil).Jobs); n != 1 {
 			t.Errorf("%d jobs listed", n)
 		}
 	})
@@ -952,7 +953,8 @@ func TestMCPChangeToolsFollowTheirGroups(t *testing.T) {
 	}
 	same(t, "apply", names(allow(config.MCPAllowApply)), with(of(config.MCPAllowApply)...))
 	same(t, "forget", names(allow(config.MCPAllowForget)), with(of(config.MCPAllowForget)...))
-	same(t, "other groups", names(allow(config.MCPAllowFullScrape, config.MCPAllowMarketplace)), base)
+	same(t, "marketplace", names(allow(config.MCPAllowMarketplace)), with(of(config.MCPAllowMarketplace)...))
+	same(t, "full_scrape", names(allow(config.MCPAllowFullScrape)), base)
 	same(t, "all disabled", names(func(c *config.Config) {
 		c.MCP.DisabledTools = slices.Collect(maps.Keys(changeToolGroups))
 		allowAll(c)
@@ -999,6 +1001,9 @@ func TestMCPChangeToolAnnotationsAndArguments(t *testing.T) {
 		identifyApplyTool: true, stashApplyTool: true, coveApplyTool: true, stashRevertTool: true, coveRevertTool: true, forgetTool: true, restoreTool: false,
 	}
 	for _, tool := range toolsOf(t, connectMCP(t, c)) {
+		if changeToolGroups[tool.Name] == config.MCPAllowMarketplace {
+			continue // see TestMCPAllowGroupsChangeOnlyTheirTools
+		}
 		if changeToolGroups[tool.Name] == "" && !slices.Contains(slices.Collect(maps.Values(previewOf)), tool.Name) {
 			continue
 		}

@@ -68,8 +68,9 @@ type discoverOpts struct {
 	db         *string
 	delayMS    *int
 	siteDelays []string
-	machine    bool      // --format json: also counts what is due, since the warning shows it
-	progress   io.Writer // where a listing in progress says so; nil for none
+	machine    bool        // --format json: also counts what is due, since the warning shows it
+	progress   io.Writer   // where a listing in progress says so; nil for none
+	onCreator  func(n int) // marketplace.onCreator
 }
 
 // discoverResult carries the numbers of the scrape warning; field names match
@@ -97,7 +98,8 @@ type discoverResult struct {
 	// that an empty list stays "[]" and --count leaves it out.
 	Creators *[]string `json:"creators,omitempty"`
 
-	listed []string // the creators to print, whatever --count says
+	listed []string       // the creators to print, whatever --count says
+	pacer  *scraper.Pacer // the schedule the listing kept
 }
 
 func discoverOptsFrom(cmd *cobra.Command, args []string) discoverOpts {
@@ -146,7 +148,7 @@ func discoverCore(ctx context.Context, c *config.Config, o discoverOpts) (discov
 	if needDB && o.db != nil && *o.db == "" {
 		return res, withCode(codeInvalidArgs, errors.New(`--db="" names no database; a marketplace's due creators are read from one`))
 	}
-	m := &marketplace{root: root, dir: dir, window: defaultMarketWindow, progress: o.progress}
+	m := &marketplace{root: root, dir: dir, window: defaultMarketWindow, progress: o.progress, onCreator: o.onCreator}
 	if o.stale != "" {
 		if m.window, err = parseStaleDuration(o.stale); err != nil {
 			return res, withCode(codeInvalidArgs, err)
@@ -172,6 +174,7 @@ func discoverCore(ctx context.Context, c *config.Config, o discoverOpts) (discov
 	res.SiteID, res.CreatorsFound, res.Empty = dir.ID(), len(creators)+empty, empty
 	res.SuggestedDelayMs, res.YourDelayMs, res.DelayMs = m.suggested.Milliseconds(), m.resolved.Milliseconds(), m.delay.Milliseconds()
 	res.DelaySetBy, res.Database, res.DatabaseDefaulted = m.explicitBy, m.dbPath, m.dbDefaulted
+	res.pacer = m.pacer
 
 	queue := creators
 	if needDB {

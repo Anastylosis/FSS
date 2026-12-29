@@ -37,6 +37,7 @@ var mcpToolNames = []string{
 	"scrape", jobStatusTool, stopJobTool, testScraperTool,
 	identifyPreviewTool,
 	// Only with their group in mcp.allow: see changeToolGroups.
+	marketplacePreviewTool, marketplaceScrapeTool,
 	identifyApplyTool, stashApplyTool, coveApplyTool,
 	stashRevertPreviewTool, stashRevertTool, coveRevertPreviewTool, coveRevertTool,
 	forgetPreviewTool, forgetTool, listForgottenTool, restoreTool,

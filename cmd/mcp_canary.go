@@ -66,9 +66,13 @@ func testScraperHandler(c *config.Config, gate *writeGate) func(context.Context,
 		if in.Scenes < 0 || in.Scenes > testScraperMaxScenes {
 			return nil, checkResult{}, mcpToolError(withCode(codeInvalidArgs, fmt.Errorf("scenes must be between 1 and %d, got %d", testScraperMaxScenes, in.Scenes)))
 		}
-		if refuseMarketplaceRoots([]string{in.URL}) != nil {
+		if refuseMarketplaceRoots(c, []string{in.URL}) != nil {
+			hint := ""
+			if offersMarketplace(c) {
+				hint = "; marketplace_preview lists them"
+			}
 			return nil, checkResult{}, mcpToolError(withReason(codeUnsupportedURL, "marketplace_root", fmt.Errorf(
-				"%s is a whole marketplace, not one studio: give the page of one creator on it", normalizeInputURL(in.URL))))
+				"%s is a whole marketplace, not one studio: give the page of one creator on it%s", normalizeInputURL(in.URL), hint)))
 		}
 		turn := gate.join()
 		defer turn.leave()

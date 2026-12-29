@@ -23,6 +23,8 @@ type scrapeInput struct {
 	Language      string   `json:"content_language,omitempty" jsonschema:"language to scrape content in, for sites that offer several (default: the configured value)"`
 	SiteLanguages []string `json:"site_languages,omitempty" jsonschema:"per-scraper content language as SITE_ID=LANG, overriding content_language"`
 	Background    bool     `json:"background,omitempty" jsonschema:"answer at once with a job and scrape in the background; follow it with job_status, end it with stop_job"`
+
+	mode string // set by fullScrapeInput; "" is incremental
 }
 
 // scrapeOutput holds the summary and targets of an ordinary call, or the job of
@@ -52,11 +54,15 @@ func (e *scrapeToolError) Error() string {
 	return string(b)
 }
 
-const scrapeDescription = `Scrape studio or store URLs, or every storefront of named creators from creators.d, and save the scenes to the operator's configured output directory (and database, if one is configured).
-This is incremental only: it adds new scenes and updates existing ones, and never deletes anything. The first run for a studio fetches its whole catalogue, which can take many minutes; later runs only fetch what is new.
+const (
+	scrapeIntro = `Scrape studio or store URLs, or every storefront of named creators from creators.d, and save the scenes to the operator's configured output directory (and database, if one is configured).
+`
+	scrapeIncrementalOnly = `This is incremental only: it adds new scenes and updates existing ones, and never deletes anything.`
+	scrapeUsage           = ` The first run for a studio fetches its whole catalogue, which can take many minutes; later runs only fetch what is new.
 Use background: true for a first run, for several studios, or whenever the client may give up on a long call: the call then answers at once with a job, job_status shows how it goes and stop_job ends it. Background jobs end when the client closes the server.
 Only one scrape runs at a time per server; a second one waits for the first, in the background or not. Use check_url first to see whether a URL is supported.
 Without background it returns a summary and one result per target (status saved, partial, failed, refused, interrupted or skipped, scenesSaved, files written). If the call is cancelled, the running target is saved as far as it got and the call fails with code "interrupted"; the error text still lists the per-target results.`
+)
 
 const maxScrapeWorkers = 16
 
@@ -64,17 +70,26 @@ const maxScrapeWorkers = 16
 func clampWorkers(n int) int { return min(max(n, 0), maxScrapeWorkers) }
 
 func registerScrapeTool(s *mcp.Server, c *config.Config, jobs *jobRegistry) {
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "scrape",
-		Description: scrapeDescription,
+	full := c.MCP.Allows(config.MCPAllowFullScrape)
+	t := &mcp.Tool{
+		Name:         "scrape",
+		Description:  scrapeIntro + scrapeIncrementalOnly + scrapeUsage,
+		OutputSchema: jobSchema[scrapeOutput](c),
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Scrape studios",
-			DestructiveHint: boolPtr(false),
+			DestructiveHint: boolPtr(full),
 			IdempotentHint:  false,
 			OpenWorldHint:   boolPtr(true),
 		},
-	}, guard("scrape", scrapeHandler(c, jobs)))
-	registerJobTools(s, jobs)
+	}
+	h := scrapeHandler(c, jobs)
+	if full {
+		t.Description = scrapeIntro + scrapeModes + scrapeUsage
+		mcp.AddTool(s, t, guard("scrape", withScrapeMode(h)))
+	} else {
+		mcp.AddTool(s, t, guard("scrape", h))
+	}
+	registerJobTools(s, c, jobs)
 }
 
 // requireScrapeDestination refuses a scrape that would write relative to
@@ -93,6 +108,8 @@ func scrapeToolOpts(in scrapeInput) scrapeOpts {
 		creators:      in.Creators,
 		workers:       clampWorkers(in.Workers),
 		siteLanguages: in.SiteLanguages,
+		full:          in.mode == modeFull,
+		refresh:       in.mode == modeRefresh,
 		machine:       true,
 		stderr:        os.Stderr,
 	}
@@ -104,15 +121,15 @@ func scrapeToolOpts(in scrapeInput) scrapeOpts {
 
 func scrapeHandler(c *config.Config, jobs *jobRegistry) func(context.Context, *mcp.CallToolRequest, scrapeInput) (*mcp.CallToolResult, scrapeOutput, error) {
 	return func(ctx context.Context, req *mcp.CallToolRequest, in scrapeInput) (*mcp.CallToolResult, scrapeOutput, error) {
-		if err := refuseMarketplaceRoots(in.URLs); err != nil {
+		if err := refuseMarketplaceRoots(c, in.URLs); err != nil {
 			return nil, scrapeOutput{}, mcpToolError(err)
 		}
 		if err := requireScrapeDestination(c); err != nil {
 			return nil, scrapeOutput{}, mcpToolError(err)
 		}
 		if in.Background {
-			if slices.Contains(c.MCP.DisabledTools, jobStatusTool) {
-				return nil, scrapeOutput{}, mcpToolError(withCode(codeInvalidArgs, errors.New("background needs the job_status tool, which mcp.disabled_tools switches off")))
+			if err := requireJobStatus(c); err != nil {
+				return nil, scrapeOutput{}, mcpToolError(err)
 			}
 			job, err := startScrapeJob(ctx, c, jobs, in)
 			if err != nil {
@@ -159,7 +176,7 @@ func scrapeHandler(c *config.Config, jobs *jobRegistry) func(context.Context, *m
 		}
 		sum, err := scrapeCore(ctx, c, o)
 		out.Summary = &sum
-		if err != nil {
+		if err = explainRefusal(in.mode, sum, err); err != nil {
 			var te *toolError
 			errors.As(mcpToolError(err), &te)
 			if len(out.Targets) > 0 {
@@ -171,12 +188,24 @@ func scrapeHandler(c *config.Config, jobs *jobRegistry) func(context.Context, *m
 	}
 }
 
-// refuseMarketplaceRoots keeps whole-marketplace runs out of MCP: they need a
-// person to read the warning and answer it. It makes no request.
-func refuseMarketplaceRoots(urls []string) error {
+func requireJobStatus(c *config.Config) error {
+	if slices.Contains(c.MCP.DisabledTools, jobStatusTool) {
+		return withCode(codeInvalidArgs, errors.New("background needs the job_status tool, which mcp.disabled_tools switches off"))
+	}
+	return nil
+}
+
+// refuseMarketplaceRoots keeps whole-marketplace runs out of the tools that
+// take one studio: they need a person to see the size of the run and agree to
+// it. It makes no request.
+func refuseMarketplaceRoots(c *config.Config, urls []string) error {
 	for _, u := range urls {
 		u = normalizeInputURL(u)
 		if _, err := scraper.DirectoryForURL(u); err == nil {
+			if offersMarketplace(c) {
+				return withReason(codeUnsupportedURL, "marketplace_root", fmt.Errorf(
+					"%s is a whole marketplace, not one studio. Use marketplace_preview, which shows the size of the run, and then marketplace_scrape if the user agrees", u))
+			}
 			return withReason(codeUnsupportedURL, "marketplace_root", fmt.Errorf(
 				"%s is a whole marketplace, not one studio; the scrape tool does not scrape every creator of a marketplace. Run `fss scrape %s` in a terminal, which shows the size of the run and asks first", u, u))
 		}

@@ -33,8 +33,11 @@ Cove is exposed.
 The group apply adds identify_apply, stash_import_apply, cove_import_apply,
 stash_revert_preview, stash_revert, cove_revert_preview and cove_revert. The
 group forget adds forget_preview, forget_studios, list_forgotten and
-restore_studio. What changes or removes existing data does only what a preview
-listed before, once.
+restore_studio. These change or remove existing data only as a preview listed it
+before, and once. The group full_scrape lets scrape run full and refresh scrapes,
+which can delete stored scenes or mark them as removed. The group marketplace
+adds marketplace_preview and marketplace_scrape for every creator of a
+marketplace.
 
 A scrape can run in the background: job_status shows how it goes and stop_job
 ends it, and so can the tools of these groups. When the client closes the
@@ -131,9 +134,12 @@ func newMCPServerJobs(c *config.Config, sceneDB string, jobs *jobRegistry) *mcp.
 	if len(c.MCP.IdentifyDirs) > 0 {
 		registerIdentifyTool(s, c, sceneDB)
 	}
+	if offersMarketplace(c) {
+		registerMarketplaceTools(s, c, jobs)
+	}
 	registerChangeTools(s, c, sceneDB, jobs)
 	s.RemoveTools(c.MCP.DisabledTools...)
-	if slices.Contains(c.MCP.DisabledTools, "scrape") && !changesAnything(c) {
+	if slices.Contains(c.MCP.DisabledTools, "scrape") && !offersMarketplace(c) && !changesAnything(c) {
 		s.RemoveTools(jobStatusTool, stopJobTool)
 	}
 	s.AddReceivingMiddleware(jobs.endCalls)

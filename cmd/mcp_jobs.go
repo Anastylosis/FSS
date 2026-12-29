@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/Anastylosis/FSS/internal/config"
 )
 
 // Work that outlives the call that started it. Nothing here knows what a job
@@ -120,11 +122,11 @@ type jobRegistry struct {
 	ctx    context.Context // ends with the server, and every job with it
 	cancel context.CancelFunc
 	gate   writeGate
-	prefix string
-	after  func(time.Duration) <-chan time.Time
-	wg     sync.WaitGroup
-	// previews lives as long as the jobs that use them.
+	// previews is here because a job can make one and use one up.
 	previews *previewStore
+	prefix   string
+	after    func(time.Duration) <-chan time.Time
+	wg       sync.WaitGroup
 
 	mu       sync.Mutex
 	last     int
@@ -300,7 +302,10 @@ type jobStatus struct {
 	Error          *jsonError       `json:"error,omitempty"`
 	Scrape         *scrapeJobResult `json:"scrape,omitempty"`
 
-	change *changeJobResult // see changeJobStatus
+	// Only on a server that has such jobs: see jobSchema.
+	MarketplacePreview *marketplacePreviewJobResult `json:"marketplacePreview,omitempty"`
+	MarketplaceScrape  *marketplaceScrapeJobResult  `json:"marketplaceScrape,omitempty"`
+	Change             *changeJobResult             `json:"change,omitempty" jsonschema:"the result of a job that applies, undoes, forgets or restores"`
 }
 
 func (r *jobRegistry) view(j *job, page *pageInput) (*jobStatus, pageJSON) {
@@ -382,17 +387,25 @@ const (
 )
 
 // registerJobTools adds the tools that follow and stop jobs.
-func registerJobTools(s *mcp.Server, r *jobRegistry) {
+func registerJobTools(s *mcp.Server, c *config.Config, r *jobRegistry) {
+	status := `Show how background jobs are going, such as a scrape started with background: true. With an id it reports that job and one page of its finished targets; without one it lists all jobs of this server, newest first.
+To follow a job, pass wait_seconds (at most 25) instead of calling again and again. A first scrape can take an hour, so tell the user it is running and look again later or when they ask.` + marketplaceJobsNote(c)
+	stop := `Stop a background job. A running scrape saves the target it is on as far as it got and skips the rest; a job that is still waiting never starts. It answers at once, while the job may still be stopping: job_status says when it has ended.
+Stopping a job that has already ended changes nothing.`
+	if changesAnything(c) {
+		status += "\nThe calls that apply, undo, forget and restore are jobs too, with one page of finished entries." + untrustedNote
+		stop += "\nA running import, undo, forget or restore ends after the entry it is on: what was done stays done, and job_status lists it."
+	}
 	mcp.AddTool(s, &mcp.Tool{
-		Name: jobStatusTool,
-		Description: `Show how background jobs are going, such as a scrape started with background: true. With an id it reports that job and one page of its finished targets; without one it lists all jobs of this server, newest first.
-To follow a job, pass wait_seconds (at most 25) instead of calling again and again. A first scrape can take an hour, so tell the user it is running and look again later or when they ask.`,
-		Annotations: readOnlyAnnotations("Show background jobs", false),
+		Name:         jobStatusTool,
+		Description:  status,
+		OutputSchema: jobSchema[jobStatusResult](c),
+		Annotations:  readOnlyAnnotations("Show background jobs", false),
 	}, guard(jobStatusTool, jobStatusHandler(r)))
 	mcp.AddTool(s, &mcp.Tool{
-		Name: stopJobTool,
-		Description: `Stop a background job. A running scrape saves the target it is on as far as it got and skips the rest; a job that is still waiting never starts. It answers at once, while the job may still be stopping: job_status says when it has ended.
-Stopping a job that has already ended changes nothing.`,
+		Name:         stopJobTool,
+		Description:  stop,
+		OutputSchema: jobSchema[stopJobResult](c),
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Stop a background job",
 			DestructiveHint: boolPtr(false),

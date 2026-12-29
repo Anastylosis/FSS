@@ -137,9 +137,10 @@ cove:
 # list_creators, find_scenes, compare_creator, doctor, version, stash_unmatched,
 # cove_unmatched, stash_import_preview, cove_import_preview, catalog_gaps,
 # catalog_date_check, find_stores, scrape, job_status, stop_job, test_scraper,
-# identify_preview, and with `allow`: identify_apply, stash_import_apply,
-# cove_import_apply, stash_revert_preview, stash_revert, cove_revert_preview,
-# cove_revert, forget_preview, forget_studios, list_forgotten, restore_studio.
+# identify_preview, and with `allow`: marketplace_preview, marketplace_scrape,
+# identify_apply, stash_import_apply, cove_import_apply, stash_revert_preview,
+# stash_revert, cove_revert_preview, cove_revert, forget_preview,
+# forget_studios, list_forgotten, restore_studio.
 mcp:
   # disabled_tools: [scrape, detect_platform]
   # Video libraries the identify_preview tool may scan (a dry run, nothing is
@@ -148,8 +149,13 @@ mcp:
   # Folders of .torrent files the preview tools may read (no tracker is
   # contacted): name -> ABSOLUTE directory.
   # torrent_dirs: {films: /srv/torrents/films}
-  # Groups of tools that change or delete things, always after a preview. None
-  # is offered unless listed. apply: import into Stash and Cove, undo that, and
-  # write .nfo files into identify_dirs. forget: remove studios from the store,
-  # with a copy in the trash. Keep your client's approval prompts on for them.
-  # allow: [apply, forget]
+  # What an assistant may do beyond reading and incremental scrapes. Nothing
+  # unless listed. Keep your client's approval prompts on for all of it.
+  # * apply: import into Stash and Cove, undo that, and write .nfo files into
+  #   identify_dirs, each after a preview.
+  # * forget: remove studios from the store after a preview, with a copy in the
+  #   trash, and restore them.
+  # * full_scrape: full and refresh scrapes, which can delete stored scenes or
+  #   mark them as removed.
+  # * marketplace: scrape every creator of a marketplace, after a preview.
+  # allow: [apply, forget, full_scrape, marketplace]

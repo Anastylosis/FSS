@@ -182,7 +182,7 @@ func TestMCPDisabledToolsAreNotRegistered(t *testing.T) {
 	}
 	// identify_preview is conditional and not configured here; the job tools
 	// go with scrape.
-	if names["scrape"] || names[jobStatusTool] || names[stopJobTool] || names["detect_platform"] || !names["check_url"] || len(names) != len(mcpToolNames)-len(changeToolGroups)-5 {
+	if names["scrape"] || names[jobStatusTool] || names[stopJobTool] || names["detect_platform"] || !names["check_url"] || len(names) != len(toolsWithoutAllow())-5 {
 		t.Errorf("tools = %v", names)
 	}
 	if err := checkMCPToolNames(c); err != nil {
@@ -203,7 +203,7 @@ func TestMCPToolNamesMatchRegisteredTools(t *testing.T) {
 	for _, tool := range res.Tools {
 		got = append(got, tool.Name)
 	}
-	want := slices.DeleteFunc(slices.Clone(mcpToolNames), func(n string) bool { return n == identifyPreviewTool || changeToolGroups[n] != "" })
+	want := slices.DeleteFunc(toolsWithoutAllow(), func(n string) bool { return n == identifyPreviewTool })
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

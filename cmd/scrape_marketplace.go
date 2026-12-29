@@ -46,6 +46,8 @@ type marketplace struct {
 	explicitBy                 string         // the setting that chose the delay for this site, "" when none did
 	pacer                      *scraper.Pacer // the listing and every creator share it
 	progress                   io.Writer      // text-mode stderr for listing progress; nil for none
+	onCreator                  func(n int)    // told how many creators are listed so far; may be nil
+	saved                      *savedMarketplace
 
 	repairs []scrapeTarget // queued creators an earlier run cut off; the queue's head
 	// chronic holds the queued creators whose last run already ended
@@ -54,6 +56,17 @@ type marketplace struct {
 }
 
 const maxRepairsListed = 10
+
+// savedMarketplace is the due part of an earlier listing. A run that has one
+// does not list the site again.
+type savedMarketplace struct {
+	due             []string
+	empty, upToDate int
+	// made is no later than the read that found what is due. A creator scraped
+	// completely since then is up to date, however short the window.
+	made  time.Time
+	pacer *scraper.Pacer // the listing's, so the run's first request waits for its last
+}
 
 // listProgressEvery is how often a listing in progress says how far it got;
 // tests shorten it.
@@ -206,7 +219,7 @@ func marketplaceFor(o scrapeOpts, targets []scrapeTarget) (*marketplace, error) 
 	case o.performers != nil || o.studio != nil:
 		return nil, withCode(codeInvalidArgs, errors.New("--performer and --studio would relabel every creator on the marketplace and cannot be used with its main page"))
 	}
-	m := &marketplace{root: targets[0].url, dir: targets[0].market, window: defaultMarketWindow, yes: o.yes, exportDBFlag: "--db"}
+	m := &marketplace{root: targets[0].url, dir: targets[0].market, window: defaultMarketWindow, yes: o.yes, exportDBFlag: "--db", saved: o.saved}
 	if o.limit != nil {
 		m.limit = *o.limit
 	}
@@ -256,6 +269,9 @@ func (m *marketplace) resolveDelay(cliDelay bool, sites siteSettings) {
 		m.delay = max(m.resolved, m.suggested)
 	}
 	m.pacer = scraper.NewPacer(m.delay)
+	if m.saved != nil {
+		m.pacer = m.saved.pacer
+	}
 }
 
 // listCreators drains the whole stream before anything else happens: a
@@ -301,6 +317,9 @@ func (m *marketplace) listCreators(ctx context.Context) (urls []string, empty in
 			empty++
 		default:
 			urls = append(urls, r.URL)
+		}
+		if m.onCreator != nil {
+			m.onCreator(len(urls) + empty)
 		}
 	}
 	if ctx.Err() != nil {
@@ -460,6 +479,13 @@ func marketQueue(creators []scrapeTarget, q queueState, window time.Duration, no
 // targets lists the creators as ordinary targets, in the listing's order,
 // each normalised and de-duplicated as `fss scrape` adds them.
 func (m *marketplace) targets(ctx context.Context) (creators []scrapeTarget, empty int, err error) {
+	if m.saved != nil {
+		creators = make([]scrapeTarget, len(m.saved.due))
+		for i, u := range m.saved.due {
+			creators[i].url = u
+		}
+		return creators, m.saved.empty, nil
+	}
 	urls, empty, err := m.listCreators(ctx)
 	if err != nil {
 		return nil, 0, err
@@ -504,7 +530,12 @@ func (m *marketplace) dueFrom(_ context.Context, creators []scrapeTarget) (dueQu
 		creators = adoptStoredSpellings(creators, idf, storedSpellings(q.studios, idf))
 	}
 	now := time.Now().UTC()
-	dq.due, dq.upToDate, dq.repairs = marketQueue(creators, q, m.window, now)
+	window := m.window
+	if m.saved != nil {
+		// Stored times are cut to the second.
+		window = max(window, now.Sub(m.saved.made.Truncate(time.Second))+1)
+	}
+	dq.due, dq.upToDate, dq.repairs = marketQueue(creators, q, window, now)
 	m.chronic = map[string]bool{}
 	for _, t := range dq.due {
 		if _, _, _, run := q.creator(t.url); endedIncomplete(run.Status) {
@@ -526,12 +557,17 @@ func (m *marketplace) expand(ctx context.Context, rep *scrapeReporter) ([]scrape
 		return nil, err
 	}
 	due, upToDate, repairs := dq.due, dq.upToDate, dq.repairs
+	found := len(creators) + empty
+	if m.saved != nil {
+		found += m.saved.upToDate
+		upToDate += m.saved.upToDate
+	}
 	queue := due
 	if m.limit > 0 && len(queue) > m.limit {
 		queue = queue[:m.limit]
 	}
 	repairs = min(repairs, len(queue))
-	res := &marketplaceResult{URL: m.root, SiteID: m.dir.ID(), CreatorsFound: len(creators) + empty, Empty: empty,
+	res := &marketplaceResult{URL: m.root, SiteID: m.dir.ID(), CreatorsFound: found, Empty: empty,
 		UpToDate: upToDate, Due: len(due), Limit: m.limit, Queued: len(queue),
 		SuggestedDelayMs: m.suggested.Milliseconds(), DelayMs: m.delay.Milliseconds(), Database: m.dbPath,
 		Repairs: repairs}
@@ -549,7 +585,9 @@ func (m *marketplace) expand(ctx context.Context, rep *scrapeReporter) ([]scrape
 	if m.outputFlag != "" {
 		rep.warn("output_ignored", fmt.Sprintf("[notice] -o/--output %s is ignored: a marketplace run writes only to the database; `fss export` writes the files afterwards\n", m.outputFlag))
 	}
-	if m.yes {
+	if m.saved != nil {
+		_, _ = fmt.Fprintln(rep.stderr, "       confirmed from a preview, starting.")
+	} else if m.yes {
 		_, _ = fmt.Fprintln(rep.stderr, "       --yes given, starting.")
 	} else if err := m.ask(ctx, rep.stderr, m.question(res)); err != nil {
 		return nil, err

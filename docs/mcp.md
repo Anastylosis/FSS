@@ -95,9 +95,11 @@ and by version. Check the client's own documentation.
 | `find_stores` | Lists the store pages the library knows for performers with many videos without metadata. Fetches none of them | yes | yes |
 | `identify_preview` | Dry run of `fss identify` over a library named in `mcp.identify_dirs`. Writes nothing. Offered only when a library is configured | yes | no; yes when it takes [torrents](#torrents) |
 | `scrape` | Scrapes URLs or creators and saves new and changed scenes, if asked [in the background](#background-scrapes) | no | yes |
-| `job_status` | Shows how background jobs are going. Offered only with `scrape` or a tool that changes things | yes | no |
-| `stop_job` | Stops a background job; what it did is kept. Offered with `job_status` | no | no |
+| `job_status` | Shows how background jobs are going. Offered only with a tool that starts them | yes | no |
+| `stop_job` | Stops a background job; what it did is kept. Offered only with a tool that starts them | no | no |
 | `test_scraper` | Runs a scraper for a few scenes and reports which fields came back filled. Saves nothing | no | yes |
+| `marketplace_preview` | Lists the creators of a [whole marketplace](#whole-marketplaces) and says what scraping them would take. Saves nothing. Offered only with `mcp.allow: [marketplace]` | no | yes |
+| `marketplace_scrape` | Scrapes the creators of a preview, as a background job. Offered only with `mcp.allow: [marketplace]` | no | yes |
 
 These exist only when the operator [allows them](#letting-the-assistant-change-things):
 
@@ -117,7 +119,8 @@ These exist only when the operator [allows them](#letting-the-assistant-change-t
 
 `scrape` takes `urls`, `creators`, `workers` (0 to 16; higher values are
 reduced to 16), `content_language` and `site_languages`, which match the flags of
-`fss scrape`, and `background` (see [Background scrapes](#background-scrapes)).
+`fss scrape`, and `background` (see [Background scrapes](#background-scrapes)). It also takes
+`mode` when the config allows [full scrapes](#full-scrapes).
 The other tools take the same filters as their commands, for
 example `find_scenes` takes `title`, `tags`, `site`, `since`, `until`, `sort`
 and `limit`. `compare_creator` lists a default number of titles per section
@@ -200,8 +203,9 @@ annotated `openWorld` when it has the torrent arguments, and not otherwise.
 The tools that list things return one page at a time, so that an answer stays
 small: `find_scenes`, `list_studios`, `list_creators`, `stash_unmatched`,
 `cove_unmatched`, `catalog_gaps`, `catalog_date_check`, `find_stores`,
-`stash_import_preview`, `cove_import_preview` and `identify_preview`. `job_status`
-does the same with the finished targets of a job, or with the jobs. They take:
+`stash_import_preview`, `cove_import_preview`, `identify_preview` and
+`marketplace_preview`. `job_status` does the same with the finished targets of a
+job, or with the jobs. They take:
 
 - `limit`: the page size, 1 to 500. Without it, or with 0, it is 50.
 - `offset`: how many entries to skip. For the next page, add `count` to it.
@@ -300,12 +304,34 @@ mcp:
   disabled_tools: [scrape, detect_platform]
 ```
 
-Leaving out `scrape` also leaves out `job_status` and `stop_job`, unless a tool that changes things
-needs them. With only `job_status` left out, `background` is refused, because nothing could show
-the result.
+Leaving out `scrape` also leaves out `job_status` and `stop_job`, unless the marketplace
+tools or a tool that changes things need them. With only `job_status` left out, `background` is
+refused, and `marketplace_scrape` is not offered, because nothing could show the result. It is not
+offered without `marketplace_preview` either.
 
 A name that is not a tool makes `fss mcp` refuse to start, so a typo cannot leave
 a tool on that you meant to switch off.
+
+### Allowing more
+
+Out of the box, the server changes nothing but what an incremental `scrape` adds to the store. The
+operator can switch on more, in groups:
+
+```yaml
+mcp:
+  allow: [apply, forget, full_scrape, marketplace]   # any of these
+```
+
+| Group | What the assistant can then do |
+|---|---|
+| `apply` | Import into Stash and Cove, undo those imports, and write `.nfo` files: [Letting the assistant change things](#letting-the-assistant-change-things) |
+| `forget` | Remove studios from the store and bring them back: the same section |
+| `full_scrape` | Run [full and refresh scrapes](#full-scrapes), which can delete stored scenes or mark them as removed |
+| `marketplace` | Scrape [whole marketplaces](#whole-marketplaces) |
+
+Without a group, the server has no tool, argument or answer that mentions it. A name that is not a
+group makes `fss mcp` refuse to start. Single tools can still be left out with `disabled_tools`; a
+tool that acts on a preview is also left out when its preview is.
 
 ### Offering `identify_preview`
 
@@ -344,8 +370,7 @@ of the call that names it.
 
 ### Letting the assistant change things
 
-Out of the box, the server changes nothing but what `scrape` adds to the store. The operator can
-switch on more, in groups, under `mcp:`:
+The groups `apply` and `forget` of [`mcp.allow`](#allowing-more) add tools that change and delete:
 
 ```yaml
 mcp:
@@ -356,10 +381,6 @@ mcp:
 |---|---|---|
 | `apply` | Import into Stash and Cove, undo those imports, and write `.nfo` files into the libraries of `identify_dirs` | `stash_import_apply`, `cove_import_apply`, `identify_apply`, `stash_revert_preview`, `stash_revert`, `cove_revert_preview`, `cove_revert` |
 | `forget` | Remove studios from the store, and bring them back | `forget_preview`, `forget_studios`, `list_forgotten`, `restore_studio` |
-
-Without a group its tools do not exist, and the other tools are exactly as described above. A
-name that is not a group makes `fss mcp` refuse to start. Single tools can still be left out with
-`disabled_tools`; a tool that acts is also left out when its preview is.
 
 **First a preview, then the act.** Every tool that changes existing data takes the `preview_id` of
 a preview and does what that preview lists, or less:
@@ -457,9 +478,14 @@ Tool results carry text scraped from third-party sites: titles, descriptions,
 performer names, tags and error messages from remote servers. Treat it as
 untrusted input. A hostile site can put instructions in a title, and a client that
 acts on tool output without asking can be steered by it. The text in a torrent is such text
-too. Keep `scrape`, `test_scraper` and `detect_platform` behind approval prompts, or disable them as above, when the
-client auto-approves tools. This matters most with the
-[tools that change things](#letting-the-assistant-change-things): never auto-approve those.
+too. Keep `scrape`, `marketplace_preview`, `marketplace_scrape`, `test_scraper` and `detect_platform`
+behind approval prompts, or disable them as above, when the client auto-approves tools.
+This matters most with the [tools that change things](#letting-the-assistant-change-things): never
+auto-approve those.
+
+A steered client still cannot start a marketplace run without a preview, start two from one preview,
+or change the site, the delay or the database of a run. It cannot get past a save guard. It can
+ask for a full scrape of any studio, if `full_scrape` is on.
 
 ### Network access of `detect_platform`
 
@@ -476,22 +502,21 @@ that the config sets for the site.
 
 ### What it will not do
 
-- No `--full`, `--refresh`, `--prune` or `--update`. Unless the operator
-  [allows more](#letting-the-assistant-change-things), also no `--apply`, `--poster` or `--force`: no
-  tool then deletes data, overwrites a stored studio or writes to Stash or Cove.
-- With `mcp.allow`, still nothing without a preview of it, no `--force` for undoing, no
-  `forget --all` or `--files`, and no access to private addresses for covers and posters.
-- `scrape` is incremental only. It adds new scenes and updates existing ones.
-  Use the CLI for a full or refresh scrape.
+- No `--prune`, `--update`, `--files` or `forget --all`, and no `--force` for a scrape or an undo.
+- Unless the config [allows it](#allowing-more), also no `--apply` or `--poster`, and no tool deletes
+  data, marks scenes as removed or writes to Stash or Cove. `scrape` is then incremental only: it
+  adds new scenes and updates existing ones.
+- With `mcp.allow`, still no import, undo, forgetting or marketplace run without a preview of it, and
+  no access to private addresses for covers and posters.
 - `scrape` refuses a marketplace's main page (such as `https://yourvids.com`),
   which on the CLI scrapes every creator on the site after a warning and a
-  yes. The tool has no way to say yes: it fails with `unsupported_url`, reason
-  `marketplace_root`, before any request, and the message points at
-  `fss scrape <url>` in a terminal. Creator pages on the same site are scraped
+  yes. It fails with `unsupported_url`, reason `marketplace_root`, before any request. The
+  message points at `fss scrape <url>` in a terminal, or at `marketplace_preview` when the
+  config allows [whole marketplaces](#whole-marketplaces). Creator pages on the same site are scraped
   as usual. `test_scraper` refuses a main page in the same way. `check_url` and `detect_platform` treat the main page as they
   always have: no scraper handles it.
-- It runs one scrape at a time per server, in the background or not. A second
-  `scrape` waits for the first. Cancelling the waiting call is fine; it returns an `interrupted` error
+- It runs one scrape at a time per server, in the background or not. A marketplace preview counts
+  as one. A second `scrape` waits for the first. Cancelling the waiting call is fine; it returns an `interrupted` error
   and starts nothing. `test_scraper` also runs once at a time, independent of `scrape`.
 - `test_scraper` opens no store: no file is written and no run is recorded.
 
@@ -538,6 +563,8 @@ Each tool returns the `result` object that the matching command prints with
 On a server that allows the `apply` group, the results of `stash_import_preview`, `cove_import_preview`
 and `identify_preview` also have `previewId` and `plan`, whose `entries` is the number of entries
 that can be applied.
+| `marketplace_preview` | `preview`: [discover](json-output.md#discover) with one [page](#pages) of the due `creators`, the paging fields, `previewId` and `expiresAt`. With `background`, only `job` |
+| `marketplace_scrape` | `job` (see [Whole marketplaces](#whole-marketplaces)) |
 
 ### Errors
 
@@ -584,7 +611,7 @@ failed target, and the other stores are scraped.
 | `state` | Meaning |
 |---|---|
 | `waiting` | Another scrape is running, in a job or in an ordinary call |
-| `running` | It is scraping |
+| `running` | It is scraping, or listing a marketplace |
 | `stopping` | It was told to stop and is saving what it has |
 | `done` | Every target was saved, though some may be `partial` |
 | `failed` | At least one target failed or was refused, or the job could not run. `error` has `code`, `message` and, when there is one, `reason`. The other targets were saved: see `summary` |
@@ -620,6 +647,107 @@ is enough to get the rest: see [interrupted scrapes](usage.md#interrupted-scrape
 
 The last 20 finished jobs are kept. An `id` that is older, or from an earlier server,
 is an `invalid_args` error.
+
+## Full scrapes
+
+An ordinary `scrape` is incremental. The other two modes of the command line are off until the
+config allows them:
+
+```yaml
+mcp:
+  allow: [full_scrape]
+```
+
+`scrape` then takes `mode`:
+
+| `mode` | On the command line | What happens to the stored scenes |
+|---|---|---|
+| `incremental` (default) | no flag | New scenes are added and existing ones updated. Nothing is removed |
+| `full` | `--full` | The whole catalogue is fetched again. Stored scenes that the site no longer lists are **deleted**, with their price history. There is no undo |
+| `refresh` | `--refresh` | The whole catalogue is fetched again. Stored scenes that the site no longer lists are kept and marked as removed (`deletedAt`) |
+
+- Both modes replace stored values by what the site shows now. A field that comes back empty keeps
+  its stored value.
+- A run that was stopped or that lost pages removes and marks nothing.
+- The guards of the command line apply: a studio that comes back empty (`zero_scenes`), with far
+  fewer scenes (`coverage_collapse`), with only new ones (`all_new`) or with one text everywhere
+  (`field_churn`) is not saved, and its stored scenes stay as they were. The command line would ask
+  a question there; the tool fails with `refused`, and the message says that only a person can
+  override it, with `--force` in a terminal. No argument of the tool does that, and none blanks
+  stored fields.
+- A smaller loss than the guard looks for is not refused. A full scrape of a site that dropped a
+  few scenes deletes those scenes.
+- With the group on, `scrape` is annotated as destructive, whatever the mode, so that clients can
+  ask before each call.
+- These scrapes fetch everything again. Use `background: true`.
+
+Without `full_scrape` the tool has no `mode`, and a call that sends one is rejected.
+
+## Whole marketplaces
+
+A marketplace is a site where many creators sell from pages of their own. `fss scrape` with its main
+page scrapes every creator on it, after a warning and a yes (see
+[usage.md](usage.md#whole-marketplace-scrapes)). Two tools do that in two steps, when the config
+allows it:
+
+```yaml
+mcp:
+  allow: [marketplace]
+```
+
+**1. `marketplace_preview`** lists the creators, as `fss discover --due` does, and saves nothing. It
+takes:
+
+- `url`: the main page. The tool's description names the marketplaces that work. `check_url` calls
+  these pages unsupported, because they are not one studio.
+- `stale`: a creator scraped completely within this time is up to date, for example `12h`, `7d` or
+  `2w`. The default is 30 days.
+- `background`: answer at once with a job. Listing can take thousands of requests and many
+  minutes, so this is the safer way. An ordinary call sends the number of creators listed so
+  far as progress.
+- `limit` and `offset`: the [page](#pages) of the creators that are due.
+- `preview_id` in place of `url`: another page of a preview made before. This makes no request.
+
+The result has the numbers of the command's warning (`creatorsFound`, `due`, `upToDate`, `repairs`,
+`delayMs`, `estimateSeconds`, `database`), one page of `creators` in the order they would be scraped,
+and a `previewId` with the time it expires (`expiresAt`). There is no `previewId` when nothing is due.
+
+**2. `marketplace_scrape`** takes that `preview_id`, and `limit` to scrape only the first creators of
+the preview. It always answers with a [job](#background-scrapes).
+
+- It scrapes the creators that the preview found due and does not list the site again. One that was
+  scraped completely in the meantime is skipped as up to date.
+- It is the run of the command line: incremental, one creator at a time, only into the database, with
+  the same order and delay, and it stops when three creators in a row are refused with HTTP 403 or 429.
+- A preview works once, for an hour, until the site is previewed again and until the server ends.
+  Pages of a used preview are gone too. If the job is refused because too many are waiting, the
+  preview stays usable.
+- The site, the delay and the database come from the preview and the configuration. No argument
+  changes them.
+- To continue after a stop, or with the next creators after a `limit`, make a new preview. A creator
+  that was cut off comes first.
+
+fss cannot see whether a person has read the numbers. The description tells the assistant to show
+them and wait for a yes, but a client that approves every tool by itself makes that yes worthless. Such a run
+can take days, so keep `marketplace_scrape` behind an approval prompt.
+
+`marketplacePreview` in a job holds `url`, `creatorsListed` and, at the end, `preview`: the same as in
+an ordinary call. `job_status` pages its creators while the preview can still be used; after that
+only the numbers are left. `marketplaceScrape` holds:
+
+| Field | Meaning |
+|---|---|
+| `url`, `siteId`, `delayMs`, `estimateSeconds`, `database` | What is scraped, how and into what. The estimate is one request per creator and so far too low |
+| `targetsTotal`, `targetsDone` | Creators to scrape, and creators finished so far |
+| `byStatus` | How many of the finished creators have each status |
+| `scenesSaved` | Scenes stored for the finished creators, older ones included |
+| `currentTarget` | The creator being scraped, as in a `scrape` job |
+| `problems` | The last 10 creators that were not saved completely, newest first. Only with an `id` |
+| `summary` | The [scrape](json-output.md#scrape) summary, once the run has returned. `marketplace.stopped` says why a run ended early |
+| `targets` | One [page](#pages) of the finished creators: `url`, `status`, `scenesSaved` and `error`. Only with an `id` |
+
+A job in which some creators failed ends as `failed`, like the command; the others were saved. When the
+site blocks the run, `error` has code `transport` and reason `blocked`.
 
 ## Progress
 
