@@ -7,10 +7,12 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/Anastylosis/FSS/internal/videoprobe"
 )
 
 // TestIdentifyDocProbeTimeout fails when docs/identify.md quotes an ffprobe
-// timeout that differs from probeTimeout.
+// timeout that differs from videoprobe.Timeout.
 func TestIdentifyDocProbeTimeout(t *testing.T) {
 	b, err := os.ReadFile("../docs/identify.md")
 	if err != nil {
@@ -20,8 +22,8 @@ func TestIdentifyDocProbeTimeout(t *testing.T) {
 	if m == nil {
 		t.Fatal(`docs/identify.md no longer contains "giving up after <N> seconds"; update this test with the doc`)
 	}
-	if n, _ := strconv.Atoi(m[1]); time.Duration(n)*time.Second != probeTimeout {
-		t.Errorf("docs/identify.md says ffprobe gives up after %d seconds; probeTimeout is %v. Update the number in docs/identify.md", n, probeTimeout)
+	if n, _ := strconv.Atoi(m[1]); time.Duration(n)*time.Second != videoprobe.Timeout {
+		t.Errorf("docs/identify.md says ffprobe gives up after %d seconds; videoprobe.Timeout is %v. Update the number in docs/identify.md", n, videoprobe.Timeout)
 	}
 }
 

@@ -10,21 +10,18 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
 	"github.com/Anastylosis/FSS/internal/mediafetch"
 	"github.com/Anastylosis/FSS/internal/videoext"
+	"github.com/Anastylosis/FSS/internal/videoprobe"
 	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/nfo"
 )
-
-const probeTimeout = 30 * time.Second
 
 // Result holds the outcome of matching a single video file against the scene
 // index, or of asking Options.Lookup about it.
@@ -209,7 +206,7 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 			}
 			r.setFound(found, err)
 		} else {
-			mr := idx.Match(basename, probeDuration(ctx, vpath))
+			mr := idx.Match(basename, videoprobe.Duration(ctx, vpath))
 			r.Confidence = mr.Confidence
 			if mr.Confidence != match.MatchNone && mr.Confidence != match.MatchAmbiguous {
 				merged := match.MergeScenes(mr.Scenes, time.Time{})
@@ -480,27 +477,4 @@ func savePoster(ctx context.Context, client *http.Client, videoPath, thumbURL st
 		return "", fmt.Errorf("writing poster: %w", err)
 	}
 	return name, nil
-}
-
-// probeDuration returns the file's duration in seconds via ffprobe, or 0 if
-// ffprobe is not installed or fails. Best-effort: matching still works without
-// duration, it just can't disambiguate same-title scenes. The timeout keeps a
-// hung network share from stalling the run.
-func probeDuration(ctx context.Context, path string) float64 {
-	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "ffprobe",
-		"-v", "error",
-		"-show_entries", "format=duration",
-		"-of", "default=noprint_wrappers=1:nokey=1",
-		"--", path,
-	).Output()
-	if err != nil {
-		return 0
-	}
-	dur, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
-	if err != nil {
-		return 0
-	}
-	return dur
 }

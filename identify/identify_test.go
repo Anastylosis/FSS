@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Anastylosis/FSS/internal/videoprobe"
 	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
 )
@@ -313,8 +314,8 @@ func TestWriteSharedIsWorldReadableAndLeavesNoTemp(t *testing.T) {
 func TestProbeDurationGivesUpWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if got := probeDuration(ctx, "/nonexistent.mp4"); got != 0 {
-		t.Errorf("probeDuration = %v, want 0", got)
+	if got := videoprobe.Duration(ctx, "/nonexistent.mp4"); got != 0 {
+		t.Errorf("Duration = %v, want 0", got)
 	}
 }
 
