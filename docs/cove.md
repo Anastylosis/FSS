@@ -1,6 +1,6 @@
 # Cove Integration
 
-FSS can push scraped metadata into a [Cove](https://yourcove.net/) server, matching videos by filename against FSS JSON output. `fss cove` mirrors `fss stash`: the same matching, merging and dry-run-first workflow, so read [stash.md](stash.md) for the parts not repeated here (matching strategy, cross-site merging, scene sources and filters, cover fetching rules, failure handling).
+FSS can push scraped metadata into a [Cove](https://yourcove.net/) server, matching videos by filename against FSS JSON output, or filling them in from the `.torrent` files they came from. `fss cove` mirrors `fss stash`: the same matching, merging and dry-run-first workflow, so read [stash.md](stash.md) for the parts not repeated here (matching strategy, cross-site merging, scene sources and filters, cover fetching rules, failure handling).
 
 Tested against Cove 1.9.0; upgrade an older Cove along with FSS. `fss doctor` warns when your server reports another version; that is only a warning.
 
@@ -52,6 +52,8 @@ The scene-source flags (`--dir`, `--json`, `--db`, `--from-studio`, `--include-d
 
 | Flag | Type | Default | Description |
 |------|------|---------|-------------|
+| `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. Cannot be combined with the scene-source flags (see [Importing from torrents](#importing-from-torrents)) |
+| `--torrent-new-tags` | bool | `false` | With `--torrents`, create the torrent tags Cove does not have. By default they are left out |
 | `--tag` | string | `fss_import` | Import marker tag applied to every matched video |
 | `--resolution-tags` | bool | from config | Add resolution tags (`4K Available`, `Full HD Available`, `HD Available`) |
 | `--organized` | bool | `false` | Set the organized flag on imported videos |
@@ -80,13 +82,38 @@ Undoes an import from the changelog. Dry-run by default.
 | `--delete-created` | bool | `false` | Also delete tags, performers and studios the import created, when unused and unedited |
 | `--fields` | []string | _(all revertible)_ | Restrict to `title`,`details`,`date`,`urls`,`tags`,`performers`,`studio`,`organized` |
 
+## Importing from torrents
+
+`--torrents` takes the metadata from `.torrent` files instead of scraped scenes:
+
+```bash
+fss cove import --torrents /path/to/torrents           # dry run
+fss cove import --torrents /path/to/torrents --apply
+```
+
+It works as for Stash, so read [stash.md](stash.md#importing-from-torrents) for the rules. In short:
+
+- Only empty fields are filled. Nothing already in Cove is replaced.
+- Tags Cove does not have are left out, unless you pass `--torrent-new-tags`.
+- A studio known only from a site tag is never created.
+- A renamed file is accepted if FSS can read it on this machine and its contents agree with the torrent, or if the size is unique and the length, or the performer and title in the file name, agree as well. A path from Cove is read only if a file of the same size exists there on the machine where `fss` runs.
+
+What differs:
+
+- **Clips are skipped.** A video that Cove cut from another one has the file of the whole video, so the torrent would describe the wrong thing.
+- **Performers.** Cove has no "Ignore Auto Tag" setting, so every performer can be recognised.
+- **Covers.** `--cover` adds one only where Cove has none, and `--cover-replace` cannot be used with `--torrents`.
+- **Linked videos.** The flag for videos with a remote ID is `--include-remote`. They also get only their empty fields filled.
+
+`fss cove revert` undoes the import, except for the cover: it does not remove one.
+
 ## How Cove differs from Stash
 
 **Remote IDs.** Cove calls the links to a metadata server (Stash's stash_ids) "remote IDs". A video with any remote ID is skipped unless you pass `--include-remote`; one changed anyway gets the `cove.remote_tag` tag (default `fss_remote_override`).
 
 **URL lists are not atomic.** Cove adds and removes tags and performers in one call, but a video's URL list can only be replaced whole. FSS re-reads the video immediately before writing, replaces the list, then reads it back. A URL you add in Cove in the gap between that read and the write is lost; the window is short but real.
 
-**Every applied video is journaled.** `fss-cove-changelog.json` (in the `--dir` directory or `out_dir`) records each video an `--apply` changes, not only those with a remote ID as on Stash, and stores the full previous `details`. So `fss cove revert` restores details, which `fss stash revert` cannot. The file format, batching and locking follow the Stash changelog (see [stash.md](stash.md#stashdb-override-tracking)); an entry is keyed by `cove_video_id`.
+**Every applied video is journaled.** `fss-cove-changelog.json` (in the `--dir` directory or `out_dir`) records each video an `--apply` changes, not only those with a remote ID as on Stash, and stores the full previous `details`. So `fss cove revert` always restores details, which `fss stash revert` can do only for an import with `--torrents`. The file format, batching and locking follow the Stash changelog (see [stash.md](stash.md#stashdb-override-tracking)); an entry is keyed by `cove_video_id`.
 
 **Covers are kept.** An uploaded cover is never replaced unless you pass `--cover-replace`, because Cove deletes the old one for good. A skipped cover counts as `coverKept` in the stats. Revert cannot restore a cover.
 

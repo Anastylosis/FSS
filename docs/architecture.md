@@ -474,10 +474,11 @@ it filters, sorts and pages stored scenes from either store.
 
 ## Torrent Metadata
 
-**Files:** `internal/torrent/`, `internal/torrentmeta/`, `internal/names/`, `internal/torrentscene/`, `cmd/identify_torrents.go`
+**Files:** `internal/torrent/`, `internal/torrentmeta/`, `internal/names/`, `internal/torrentscene/`, `cmd/torrents.go`, `cmd/identify_torrents.go`, `cmd/stash_import_torrents.go`, `cmd/known_performers.go`
 
-`fss identify --torrents` describes videos from `.torrent` files. For what it does,
-see [identify.md](identify.md#torrents). The work is split so that only one package
+`--torrents` describes videos from `.torrent` files, for `fss identify` and for both
+server imports. For what it does, see [identify.md](identify.md#torrents) and
+[stash.md](stash.md#importing-from-torrents). The work is split so that only one package
 reads files and only one decides:
 
 | Package | Job |
@@ -489,7 +490,12 @@ reads files and only one decides:
 | `internal/videoext` | The one list of video file extensions, shared with `identify` |
 
 `cmd` adapts the resolver to the public `identify.Lookup` interface, so `identify`
-does not import any of the torrent packages.
+does not import any of the torrent packages. The server imports call the resolver
+themselves and keep only the fields that are empty on the server.
+
+`knownPerformers` holds a server's performers. Its `settle` decides which names are
+written, for the imports and for `fss identify --performers-from` alike, so both give
+a video the same performers.
 
 Torrents are untrusted input, and they hold the user's tracker token. Three rules
 follow:
@@ -501,8 +507,9 @@ follow:
   the bytes that are left. A bad torrent is reported and the run goes on.
 - A file name from a torrent is only compared, never used to build a path.
 
-`TestIdentifyTorrentsLeakNothing` puts markers in the private parts of a torrent and
-checks every kind of output for them. The parser and the text rules have fuzz targets
+`TestIdentifyTorrentsLeakNothing` and `TestImportTorrentsLeakNothing` put markers in the
+private parts of a torrent and check every kind of output, and every request to a
+server, for them. The parser and the text rules have fuzz targets
 that run in CI.
 
 ## Operator-Supplied URLs

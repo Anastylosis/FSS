@@ -16,7 +16,7 @@ date on later runs.
   several storefronts they sell on.
 - **Feeds your library**: pushes metadata into [Stash](https://stashapp.cc/)
   or [Cove](https://yourcove.net/), or writes `.nfo` sidecars for Kodi and Jellyfin.
-  The sidecars can also be made from the `.torrent` files your videos came from.
+  The metadata can also come from the `.torrent` files your videos came from.
 - **Stores** JSON files by default, or a SQLite database; exports CSV.
 - **Scrapes whole marketplaces**: give `fss scrape` a marketplace's main page
   (YourVids, ManyVids, IWantClips, Clips4Sale, LoyalFans, fanseven) and it scrapes every

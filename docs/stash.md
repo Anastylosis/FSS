@@ -1,6 +1,6 @@
 # Stash Integration
 
-FSS can push scraped metadata into a local [Stash](https://stashapp.cc/) instance, matching scenes by filename against FSS JSON output.
+FSS can push scraped metadata into a local [Stash](https://stashapp.cc/) instance, matching scenes by filename against FSS JSON output. It can also take the metadata from the `.torrent` files the videos came from; see [Importing from torrents](#importing-from-torrents).
 
 Needs Stash 0.32 or newer; tested against 0.32.1. An older Stash rejects FSS's queries (`Cannot query field "production_date" on type "Scene"`), and `fss doctor` reports it as too old.
 
@@ -59,6 +59,8 @@ Pass `--format json` for a machine-readable result on stdout (matched scenes, pe
 | `--from-performer` | []string | _(none)_ | Only use scenes featuring these performers. Repeatable |
 | `--from-creator` | []string | _(none)_ | Only use scenes from this creator's storefronts, as defined in `creators.d`. Repeatable |
 | `--creators-dir` | string | _(from config)_ | Directory of creator YAML files |
+| `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. Cannot be combined with the scene-source flags (see [Importing from torrents](#importing-from-torrents)) |
+| `--torrent-new-tags` | bool | `false` | With `--torrents`, create the torrent tags Stash does not have. By default they are left out |
 | `--tag` | string | `fss_import` | Import marker tag applied to every matched scene |
 | `--resolution-tags` | bool | from config | Add resolution tags (`4K Available`, `Full HD Available`, `HD Available`) |
 | `--organized` | bool | `false` | Set the organized flag on imported scenes |
@@ -131,6 +133,76 @@ Would create on apply:
 
 Dry-run: 12 would match, 38 already up-to-date, 5 skipped, 0 ambiguous
 ```
+
+## Importing from torrents
+
+`--torrents` fills in scenes from the `.torrent` files the videos came from, instead of from scraped scenes.
+
+```bash
+# Dry run: what would be written
+fss stash import --torrents /path/to/torrents
+
+# Write it, with covers
+fss stash import --torrents /path/to/torrents --cover --apply
+
+# Also create the tags Stash does not have
+fss stash import --torrents /path/to/torrents --torrent-new-tags --apply
+```
+
+What is read from a torrent, how packs are handled and what is never stored or printed is described in [identify.md](identify.md#torrents). FSS does not contact a tracker. This section covers what is different on a server.
+
+### Only empty fields are filled
+
+Nothing that is already in Stash is replaced. Just before writing, FSS reads the scene again, so a field you filled in during the run is kept too.
+
+| Field | Filled when |
+|-------|-------------|
+| Title | It is empty, or is only the name of the scene's file |
+| Details, date, studio | It is empty |
+| Performers | The scene has none |
+| Tags | The scene has none, apart from the import marker and the StashDB override tag |
+| Cover | With `--cover` or `cover` in `--fields`, and Stash has no cover for the scene |
+
+**Covers Stash generated count as covers.** If Stash made a cover from the video, the torrent's cover is not used, and the output says `cover kept: there already is one`.
+
+**Short descriptions are left out.** A text of fewer than 12 words that does not stand under a heading such as "Description" is not used as details.
+
+The import marker (`--tag`) is added only to a scene that gets something else as well.
+
+### Tags, performers and studios
+
+- **Tags that Stash does not have are left out**, and the closing lines of the output list them. Aliases count as having the tag. `--torrent-new-tags` creates the missing ones instead. The import marker is created either way.
+- **Performers** are compared with the names and aliases in Stash. An alias links the existing performer. A name or alias that two performers share is listed as `ambiguous performers, not written`. A performer with "Ignore Auto Tag" set is only listed as possible. A certain name that Stash does not have is created.
+- **Studios** are found by name or alias, with case, spaces and punctuation ignored, so `QuillFeather` finds `Quill Feather`. A name that fits several studios is not written. A studio in the torrent's title that Stash does not have is created. **A studio known only from a site tag** (`quillfeather.com`) **is never created**; it is used only if Stash already has it.
+
+The dry run lists everything that `--apply` would create.
+
+### How a scene is matched
+
+Every file of a scene is compared, not only the primary one. If its files match torrents that disagree, the scene is `AMBIGUOUS`.
+
+| Method | Condition |
+|--------|-----------|
+| `EXACT` | A file in the torrent has the same name and the same size |
+| `PIECE` | The size is the same but the name is not. FSS can read the video on this machine, and a piece of it agrees with the checksum in the torrent |
+| `SIZE` | The size is the same but the name is not, and FSS cannot read the video here. Something else has to confirm it, as described below |
+
+So a renamed file is accepted in two cases. FSS opens a path that Stash reports only if a file of the same size exists at that path on the machine where `fss` runs; network addresses such as `\\server\share` are never opened. If it can open the file, only the checksum decides.
+
+If Stash runs elsewhere, for example in a container with other paths, FSS accepts the file by `SIZE` only when exactly one file in all the torrents has that size, and one of these holds:
+
+- The length in Stash agrees with the length in the torrent's description, within 2 seconds, or within 60 seconds if the description gives only minutes. If the two lengths differ, the file is refused.
+- One of them is unknown, and the file's name has a performer of the torrent and at least two words and half of the words of its title.
+
+A length such as `1:06` is not used, because it may mean hours or minutes. `45:10`, `1:06:00` and `66 min` are clear.
+
+Otherwise the scene is `UNVERIFIED`, and nothing is written.
+
+### Other flags
+
+`--torrents` cannot be combined with `--json`, `--dir`, `--db`, `--from-studio`, `--from-performer`, `--from-creator`, `--creators-dir` or `--include-deleted`. `--resolution-tags` has no effect. `--fields`, `--top`, `--studio`, `--performer`, `--filter` and `--include-stashbox` work as usual; with `--include-stashbox`, a scene that has StashDB data also gets only its empty fields filled.
+
+An `--apply` run records every scene it changes in the changelog, with or without StashDB data, so [`fss stash revert`](#reverting-an-import) can undo it. A cover is the exception: revert does not remove it.
 
 ## Scene sources and filters
 
@@ -296,6 +368,8 @@ Re-running the import after fixing the underlying issue (e.g. transient Stash hi
 
 By default, scenes with existing StashDB metadata are skipped entirely. Pass `--include-stashbox` to also process them.
 
+An import with `--torrents` records every scene it changes in the same changelog, also those without StashDB data, and with the full previous details (`from_full`).
+
 When `--include-stashbox` modifies a scene that has StashDB data:
 
 1. The scene is tagged with `fss_stashbox_override` (configurable via `--stashbox-tag`) so you can filter and revert in Stash's UI
@@ -336,7 +410,7 @@ Example entry:
 
 ## Reverting an import
 
-`fss stash revert <scene-id>` undoes a previous `--include-stashbox` import using the changelog. Like `import`, it's dry-run by default — pass `--apply` to actually write.
+`fss stash revert <scene-id>` undoes a previous `--include-stashbox` or `--torrents` import using the changelog. Like `import`, it's dry-run by default — pass `--apply` to actually write.
 
 ```bash
 # Show what would be reverted for scene 42
@@ -358,7 +432,7 @@ fss stash revert 42 --fields tags,urls --apply
 | `--apply` | bool | `false` | Actually write changes (default is dry-run) |
 | `--all` | bool | `false` | Revert every changelog entry for each scene; default reverts only the most recent |
 | `--force` | bool | `false` | Revert even if the scene's files no longer include the filename recorded in the changelog |
-| `--fields` | []string | _(all revertable)_ | Restrict to these fields: `title`, `date`, `urls`, `tags`, `performers`, `studio`, `organized` |
+| `--fields` | []string | _(all revertable)_ | Restrict to these fields: `title`, `details`, `date`, `urls`, `tags`, `performers`, `studio`, `organized` |
 
 **What can be reverted (and what can't):**
 
@@ -371,8 +445,8 @@ fss stash revert 42 --fields tags,urls --apply
 | `performers` | ✓ | Performers added by the import are removed by recorded ID, checked the same way (older changelogs without IDs: by name) |
 | `studio` | ✓ | The previous studio is restored by recorded ID, once the ID is checked to still name it. A scene that had no studio has its studio cleared |
 | `organized` | ✓ | Set back to unorganized |
-| `details` | ✗ | The changelog only records a shortened preview, so the full original can't be restored. Skipped with a warning. |
-| `cover` | ✗ | The original cover URL was never recorded. Skipped with a warning. |
+| `details` | `--torrents` only | An import with `--torrents` records the full previous details, and they are restored. Any other import records only a shortened preview, so the original can't be restored. Skipped with a warning. |
+| `cover` | ✗ | The original cover URL was never recorded. Skipped with a warning. A cover added by a `--torrents` import stays on the scene. |
 
 A list or field that the revert empties (the last URL, tag or performer; a title or date that was empty before) is genuinely emptied. If a recorded tag or performer was deleted in Stash since the import, there is nothing to remove. With `--all`, if re-reading the scene after one entry fails, the remaining older entries for that scene are not applied against stale state and the run exits non-zero. A revert never adds anything — only sets/restores values and removes additions.
 

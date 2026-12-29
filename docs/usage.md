@@ -428,7 +428,7 @@ These commands read previously-scraped scenes. They share one set of flags for c
 
 **JSON remains the default source**, even if you have `db:` set in your config. That setting says where `fss scrape` *writes*; it does not change where these commands *read*. Reading the database is always an explicit `--db`, so setting `db:` never changes what an existing workflow reads.
 
-`fss identify --torrents` reads `.torrent` files instead of stored scenes. It cannot be combined with any flag in this table. See [identify.md](identify.md#torrents).
+With `--torrents`, `fss identify`, `fss stash import` and `fss cove import` read `.torrent` files instead of stored scenes. It cannot be combined with any flag in this table. See [identify.md](identify.md#torrents) and [stash.md](stash.md#importing-from-torrents).
 
 **How `--from-studio` resolves**, most specific first:
 

@@ -46,14 +46,15 @@ Branch on `code`. The `message` is for people and its wording can change.
 
 | `code` | Meaning | Usual next step |
 |---|---|---|
-| `invalid_args` | Bad flag, argument or flag combination; also an input path that does not exist (`identify`'s video directory or `--torrents` path, or a scene source of `identify`, `compare`, `stash import`, `creators suggest` and `scenes`: a missing `--json` file, `--dir` or default `out_dir`; a missing `--db` file is `error`) | Fix the invocation |
-| `config` | The config file could not be loaded; for `creators`, also an unreadable `creators.d` | Check `fss config path`, or the files in `creators.d` |
+| `invalid_args` | Bad flag, argument or flag combination; also an input path that does not exist (`identify`'s video directory, a `--torrents` path, or a scene source of `identify`, `compare`, `stash import`, `creators suggest` and `scenes`: a missing `--json` file, `--dir` or default `out_dir`; a missing `--db` file is `error`) | Fix the invocation |
+| `config` | The config file could not be loaded; for `creators`, also an unreadable `creators.d`; for Cove, also a missing or rejected API token | Check `fss config path`, or the files in `creators.d` |
 | `unsupported_url` | No scraper handles the URL. From `fss discover`, a URL that is not a supported marketplace's main page. From the MCP `scrape` tool also a marketplace's main page, with `reason` `marketplace_root` | `fss check` / `fss detect`; for `marketplace_root`, the CLI |
 | `transport` | A page never arrived (network failure or any HTTP error status, 404 included). See `httpStatus`. On a whole-marketplace `scrape` stopped by its block breaker, `reason` is `blocked` | Retry later, raise `--delay` |
 | `parse` | A page arrived but could not be read; the site probably changed | Report it, retrying will not help |
 | `refused` | fss declined to save. `reason` is `zero_scenes`, `coverage_collapse`, `all_new` or `field_churn`; for a whole-marketplace `scrape` not confirmed, `not_confirmed`; for `forget`, `not_confirmed`, `insufficient_space` or `other_store` | Inspect, then `--force` if the site really changed (`forget`: see [forget](#forget)) |
 | `interrupted` | SIGINT/SIGTERM, or stdin under `scrape --cancel-on-stdin-eof`. On a target that was running, whatever it had collected was saved. On a `skipped` scrape target that never started, nothing was saved | Re-run: an incremental run of a studio that was cut off walks its whole listing (usage.md § Interrupted scrapes) |
-| `stash_unreachable` | Stash did not answer | Check `stash_url` / API key |
+| `stash_unreachable` | Stash did not answer | Check `stash.url` / API key |
+| `cove_unreachable` | Cove did not answer | Check `cove.url` |
 | `error` | Anything else | Read `message` |
 
 `httpStatus` is set when the failing request returned an HTTP status. FSS does
@@ -436,9 +437,61 @@ carries the same facts); warnings still go to stderr. It never prompts. Without
 
 Failures: an unreachable Stash is `error.code: "stash_unreachable"`; a bad
 `--fields` value or a `--performer`/`--studio` Stash does not have is
-`invalid_args`. When `--apply` finishes with failed or `partial` scenes (error
+`invalid_args`. So is `--torrents` with a flag that selects stored scenes or with a
+path that does not exist, and `--torrent-new-tags` without `--torrents`; a run in which
+no usable torrent with a video was found is `error`. When `--apply` finishes with failed or `partial` scenes (error
 code `error`), or is interrupted, the exit code is non-zero, `ok` is `false`,
 and `result` is still filled in; each scene keeps its own `status`.
+
+With `--torrents` ([stash.md](stash.md#importing-from-torrents)) the shape is the same,
+with these differences. The example is part of a dry run:
+
+```json
+{
+  "scenes": [
+    {
+      "stashSceneId": "2",
+      "filename": "renamed.mp4",
+      "matchedTo": "Walk in the Forest",
+      "status": "wouldUpdate",
+      "changes": {
+        "title": {"from": "", "to": "Walk in the Forest"},
+        "performers": {"added": ["Hester Prynne"]}
+      },
+      "method": "piece",
+      "reason": "same size and content, different name",
+      "ambiguousPerformers": ["Pearl Prynne"]
+    },
+    {
+      "stashSceneId": "4",
+      "filename": "0042.mp4",
+      "status": "skipped",
+      "method": "exact",
+      "reason": "in a pack, and the file name says too little"
+    }
+  ],
+  "droppedTags": ["letters"],
+  "droppedStudios": ["nosuchplace"],
+  "torrentProblems": [{"path": "/torrents/broken.torrent", "error": "truncated data"}]
+}
+```
+
+- `scenes` lists every scene except those no torrent has a file for, which are only
+  counted in `stats.skipped`. `status` can also be `upToDate` (nothing to fill),
+  `skipped`, and `unverified`: a torrent has a file of this size, but nothing else
+  confirms it. An `unverified` scene counts as `skipped` in `stats`.
+- `method` is `exact`, `piece` or `size`, and `reason` explains the match, or why
+  nothing is written.
+- `possiblePerformers` and `ambiguousPerformers` list names that were not written: the
+  first are not certain, the second belong to several performers on the server. Both
+  are absent for a scene that already has performers.
+- `droppedTags` lists the tags left out because the server does not have them, and
+  `droppedStudios` the studios that were not certain enough to write.
+- `torrentProblems` lists the torrent files and folders that could not be read, as for
+  [`identify`](#identify).
+- `matchedTo` is absent when the torrent gives no title. `conflicts` and `candidates`
+  are always absent.
+- `changelogPath` appears when `--apply` changed any scene, since each one is recorded.
 
 ## cove import
 
@@ -450,6 +503,7 @@ and `result` is still filled in; each scene keeps its own `status`.
   as strings.
 - `stats` adds `coverKept`: matched videos whose cover was left alone because
   Cove already had one and `--cover-replace` was not given.
+- The fields for `--torrents` are the same.
 - `changelogPath` names `fss-cove-changelog.json`, which records every applied
   video.
 - An unreachable Cove is `error.code: "cove_unreachable"`. A missing or
@@ -551,8 +605,11 @@ these differences. The example is one matched and one unmatched file of a dry ru
   `skipped` file has `skipReason` instead, which can also say that too little is
   known about the video or that it could not be read.
 - `possiblePerformers` lists names that may be performers and were not written.
-  `ambiguousPerformers` is for names that several known people share; `fss identify`
-  has no list of people to compare with, so it does not appear.
+  `ambiguousPerformers` lists names that several performers of the server share. It
+  appears only with `--performers-from`.
+- `result.performersFrom` appears with `--performers-from`: `server` is `stash` or
+  `cove`, and `count` is how many performers it has, e.g.
+  `{"server": "stash", "count": 412}`.
 - `sources` is absent: a torrent is not a stored scene.
 - `result.torrentProblems` lists the torrent files and folders that could not be
   read, each with `path` and `error`. It is absent when there are none. A name that
@@ -573,7 +630,14 @@ a video directory that does not exist and a scene source that does not exist
 directory, and a failed write of `fss-report.txt` are `error`. None of them is
 `transport`, which is for pages that never arrived. An interrupted run exits 3 with
 `error.code: "interrupted"`, `result.interrupted: true`, `processed` below
-`found`, and no report file. Interrupted while the torrents are loading, both are 0.
+`found`, and no report file. Interrupted while the torrents or the performers are
+loading, both are 0.
+
+`--performers-from` without `--torrents`, or with another value than `stash` or `cove`,
+is `invalid_args`. A server that does not answer is `stash_unreachable` or
+`cove_unreachable`; so is a Stash that refuses the API key, while a missing or rejected
+Cove token is `config`. A failure while the performers are read is `error`. All of them have `result: null`, and no `.nfo` is
+written.
 
 ## forget
 

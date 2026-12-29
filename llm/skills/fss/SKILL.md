@@ -91,8 +91,11 @@ touched, and `--top` limits how many scenes.
 run; `--apply` writes the files. `--format json` lists each file as `matched`,
 `unmatched`, `ambiguous` or `skipped` with the scene it matched. With
 `--torrents <dir>` it uses the metadata in `.torrent` files instead of scraped
-scenes; no tracker is contacted. Show the user any `possiblePerformers`: those
-names are not written.
+scenes; no tracker is contacted. Show the user any `possiblePerformers` and
+`ambiguousPerformers`: those names are not written. `--performers-from stash` (or
+`cove`) also recognises the performers that server has; it only reads them.
+`fss stash import` and `fss cove import` take `--torrents <dir>` too, and then
+only fill fields that are empty on the server.
 
 **Check the setup.** `fss doctor --format json` checks the config, database,
 output directory, Stash connection and network. Each check has a `status` of

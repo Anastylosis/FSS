@@ -52,6 +52,7 @@ fss identify /path/to/videos --torrents /path/to/torrents
 | `--creators-dir` | string | _(from config)_ | Directory of creator YAML files |
 | `--include-deleted` | bool | `false` | Also match scenes a `--refresh` marked as removed from the site (skipped by default) |
 | `--torrents` | []string | _(none)_ | Use the metadata in `.torrent` files instead of FSS scenes: a folder, searched recursively, or one file. Repeatable. Cannot be combined with the flags above (see [Torrents](#torrents)) |
+| `--performers-from` | string | _(none)_ | With `--torrents`, also recognise the performers and aliases of a server: `stash` or `cove`. The server is only read (see [Performers from Stash or Cove](#performers-from-stash-or-cove)) |
 | `--apply` | bool | `false` | Actually write `.nfo` files (default is dry-run) |
 | `--force` | bool | `false` | Overwrite existing `.nfo` files |
 | `--no-report` | bool | `false` | Do not write `fss-report.txt` |
@@ -103,7 +104,7 @@ When multiple JSON files are loaded, **cross-site merging** applies: if the same
 
 ## Torrents
 
-`--torrents` describes the videos from `.torrent` files instead of scraped scenes. It suits videos you downloaded with a torrent client and still have the `.torrent` files of.
+`--torrents` describes the videos from `.torrent` files instead of scraped scenes. It suits videos you downloaded with a torrent client and still have the `.torrent` files of. To send the same metadata straight to a server, see [stash.md](stash.md#importing-from-torrents) and [cove.md](cove.md#importing-from-torrents).
 
 ```bash
 # Dry run: what would be written
@@ -148,7 +149,7 @@ When a rule is not sure about a field, the field stays empty.
 | Performers | Names in the title that are also among the torrent's tags |
 | Date | A full date in the title: `2024-03-02`, `2024.03.02`, `24.03.02` or `March 2, 2024` |
 | Tags | The torrent's tags, with dots and underscores turned into spaces, minus those listed below |
-| Description | The text under a heading such as "Description", or else the longest passage of prose |
+| Description | The text under a heading such as "Description", or else the longest passage of prose with at least 12 words |
 | Cover | The cover link, if it is an `http` or `https` address that is not on the tracker's own site and has no passkey or user in it |
 
 Some results of these rules:
@@ -159,7 +160,7 @@ Some results of these rules:
 - **A year alone is not a date.** It is ignored, and stays in the title.
 - **Two different dates give no date.** So does an impossible date, or one more than a day after the torrent was made. A short date such as `24.03.02` is read as year, month, day, and is dropped when reading it day first or month first gives a later date that is also possible (`02.03.24`).
 - **Some tags are dropped:** performers, the studio, sites and stores, dates, and tags about the file, such as resolution, codec, container and frame rate. A tag of two or three words that FSS does not know is dropped too, because it is usually a performer the title does not name.
-- **The description is cleaned.** Markup, images, sentences with links, technical details and remarks about the upload are removed. It is cut at 5000 characters. If no prose is left, there is no description.
+- **The description is cleaned.** Markup, images, sentences with links, technical details and remarks about the upload are removed. It is cut at 5000 characters. If no prose is left, there is no description. A shorter text without a heading is left out too, because it is usually a remark about the file.
 
 ### Packs
 
@@ -175,7 +176,27 @@ FSS uses the file name in the torrent, so renaming the video does not change the
 
 ### Performers to check
 
-A name that may be a performer, but is not certain, is listed under the video as `possible performers, not written`. Examples are a place that is among the tags (`New York`), a name in the title that stands next to a known performer but is not among the tags, and a single first name when a tag has a longer name that starts with it. Such names never reach the `.nfo`; add them yourself if they are right.
+A name that may be a performer, but is not certain, is listed under the video as `possible performers, not written`. Examples are a place that is among the tags (`New York`), a name in the title that stands next to a known performer but is not among the tags, a surname that is also a category word (`Hester Bondage`), and a single first name when a tag has a longer name that starts with it. Such names never reach the `.nfo`; add them yourself if they are right, or let FSS look them up as described next.
+
+### Performers from Stash or Cove
+
+`--performers-from stash` or `--performers-from cove` loads the names and aliases of every performer on that server before the videos are matched:
+
+```bash
+fss identify /path/to/videos --torrents /path/to/torrents --performers-from stash
+```
+
+FSS then decides about performers as `fss stash import --torrents` and `fss cove import --torrents` do:
+
+- A performer the server has is recognised, also when the surname is a category word.
+- An alias is written as the server's main name.
+- A name or alias that two performers share is listed as `ambiguous performers, not written`.
+- A performer with "Ignore Auto Tag" set in Stash is only listed as possible. Cove has no such setting.
+- A name the server does not have is treated as without the flag.
+
+The address and the key come from the config file or the environment, as for `fss stash` and `fss cove`: `stash.url` with `stash.api_key` or `FSS_STASH_API_KEY`, and `cove.url` with `cove.api_token` or `FSS_COVE_API_TOKEN`. `fss identify` has no flags for them. The key is never printed.
+
+The server is only read, on a run with `--apply` too, and nothing about your torrents or videos is sent to it. If it does not answer, refuses the key or cannot list its performers, the command stops with an error before any `.nfo` is written.
 
 ### Example
 
@@ -204,7 +225,7 @@ After the title come the studio, the date and the performers. An unmatched video
 
 `--torrents` replaces the scraped scenes. It cannot be combined with `--json`, `--dir`, `--db`, `--from-studio`, `--from-performer`, `--from-creator`, `--creators-dir` or `--include-deleted`; using one of them is an error. The configured `out_dir` and database are not read.
 
-`--apply`, `--force`, `--no-report`, `--poster`, `--poster-allow-private` and `--format json` work as usual.
+`--apply`, `--force`, `--no-report`, `--poster`, `--poster-allow-private` and `--format json` work as usual. `--performers-from` needs `--torrents`; alone it is an error.
 
 **Be careful with `--force`.** It replaces every existing `.nfo` of a matched video, also a fuller one made from scraped scenes. A video from a pack may then keep only a title and a performer.
 
