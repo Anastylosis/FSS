@@ -31,6 +31,7 @@ type targetPerformer struct {
 	Disambiguation string
 	// Ignored is Stash's "ignore auto tag": never attach by name.
 	Ignored bool
+	URLs    []string
 }
 
 // loadKnownPerformers reads every performer of a server. It only reads.

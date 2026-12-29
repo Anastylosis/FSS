@@ -135,8 +135,8 @@ cove:
 # MCP server (`fss mcp`). Every tool is offered unless listed here.
 # Valid names: check_url, detect_platform, list_scrapers, list_studios,
 # list_creators, find_scenes, compare_creator, doctor, version, stash_unmatched,
-# cove_unmatched, stash_import_preview, cove_import_preview, scrape,
-# test_scraper, identify_preview.
+# cove_unmatched, stash_import_preview, cove_import_preview, catalog_gaps,
+# catalog_date_check, find_stores, scrape, test_scraper, identify_preview.
 mcp:
   # disabled_tools: [scrape, detect_platform]
   # Video libraries the identify_preview tool may scan (a dry run, nothing is

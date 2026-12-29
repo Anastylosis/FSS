@@ -1,0 +1,17 @@
+Reading scenes... 7 / 7
+Store                               Listings  Gone  Last scraped  State
+https://clips.example/profile/jane  2         0     2026-06-01    scraped
+
+Works        2
+  owned      1 (0 not linked to a metadata server)
+  missing    1
+  gone       0
+  uncertain  0
+Local only   not computed: the server does not know a store by its address
+
+OWNED
+  2018-07-08    10:04  You're My Garden HD
+      clips: https://clips.example/profile/jane/9001/old-slug
+      video: http://<HOST>/scenes/1  Youre my garden  (linked)
+
+Showing 2 to 2 of 2 entries (use --limit 0 for all)

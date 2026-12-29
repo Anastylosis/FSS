@@ -11,6 +11,7 @@ Full technical reference. Use the section links to jump to what you need.
 
 For grouping one person's several storefronts, see [creators.md](creators.md).
 For comparing a creator's catalogue across those storefronts, see [compare.md](compare.md).
+For what your Stash or Cove library lacks of it, see [catalog.md](catalog.md).
 For Stash integration, see [stash.md](stash.md).
 For NFO sidecar file generation, from scraped scenes or from `.torrent` files, see [identify.md](identify.md).
 For the metadata model and store contract, see [metadata.md](metadata.md).
@@ -315,7 +316,7 @@ fss scenes --db=/tmp/fss-copy.db --title "bohemia" --from-performer "Irene Adler
 
 ### `fss mcp`
 
-Runs a Model Context Protocol server over stdin and stdout, for AI clients that cannot run a shell. It exposes the read-only commands as tools, `fss stash unmatched` and `fss cove unmatched` among them, plus `scrape`, which only adds or updates scenes. See [mcp.md](mcp.md) for setup and the tool list.
+Runs a Model Context Protocol server over stdin and stdout, for AI clients that cannot run a shell. It exposes the read-only commands as tools, `fss stash unmatched`, `fss cove unmatched` and [`fss catalog`](#fss-catalog-gaps) among them, plus `scrape`, which only adds or updates scenes. See [mcp.md](mcp.md) for setup and the tool list.
 
 ### `fss compare`
 
@@ -329,6 +330,44 @@ Compares each creator's catalogue across the storefronts they sell it on: what e
 | `--format` | string | `text` | `json` for one JSON document on stdout. See [json-output.md](json-output.md#compare) |
 
 Plus the shared [scene-source flags](#scene-sources-fss-stash-import-fss-identify-fss-compare-fss-creators-suggest).
+
+### `fss catalog gaps`
+
+Lists what a studio, performer or creator published that a Stash or Cove library lacks. It only reads. Matching, buckets and limits are described in [catalog.md](catalog.md).
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--in` | string | _(the one in the config)_ | Which library: `stash` or `cove`. Needed when the config file sets both or neither |
+| `--bucket` | []string | _(all)_ | List only `missing`, `gone`, `uncertain`, `local_only` or `owned`. The counts stay complete |
+| `--not-linked` | bool | false | List only owned works whose videos have no metadata server entry |
+| `--whole-library` | bool | false | Read every video, not only those of the chosen performer or studio |
+| `--limit` | int | 50 | How many entries to list, 0 for all |
+| `--offset` | int | 0 | Entries to skip |
+| `--format` | string | `text` | `json` for one JSON document on stdout. See [json-output.md](json-output.md#catalog-gaps) |
+
+One of `--from-studio`, `--from-performer` and `--from-creator` is required. The other shared [scene-source flags](#scene-sources-fss-stash-import-fss-identify-fss-compare-fss-creators-suggest) work too, except `--include-deleted`: removed listings are always read.
+
+### `fss catalog dates`
+
+Lists library videos dated later than the earliest date a store gives for the same work, and videos without a date where a store has one. It changes nothing. See [catalog.md](catalog.md#dates).
+
+It takes `--in`, `--whole-library`, `--limit`, `--offset`, `--format` and the scene-source flags as `fss catalog gaps` does, and:
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--status` | []string | _(all)_ | List only `later` or `no_date`. The counts stay complete |
+| `--one-day` | bool | false | Also list a date that is one day late |
+
+### `fss catalog stores`
+
+Lists the store pages the server knows for performers with many videos without metadata, each as `scraped`, `supported` or `unsupported`. It fetches none of them. See [catalog.md](catalog.md#stores).
+
+It takes `--in`, `--limit`, `--offset`, `--format`, `--json`, `--dir` and `--db`, and:
+
+| Flag | Type | Default | Description |
+|------|------|---------|-------------|
+| `--min-videos` | int | 10 | Only performers with at least this many videos without metadata |
+| `--performer` | string | _(none)_ | Only this performer, however few videos |
 
 ### `fss import <file-or-dir> ...`
 

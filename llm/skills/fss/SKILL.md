@@ -1,6 +1,6 @@
 ---
 name: fss
-description: Drive the fss (FullStudioScraper) command-line tool, which scrapes adult studio and clip-store catalogues (2,000+ sites) into JSON or SQLite and pushes the metadata into Stash or .nfo sidecars. Use this whenever the user wants to check whether a site is supported, scrape or update a studio's scene list, find what is new or removed, compare a creator's prices across storefronts, match video files to scene metadata, or import scene metadata into Stash, even if they do not name fss.
+description: Drive the fss (FullStudioScraper) command-line tool, which scrapes adult studio and clip-store catalogues (2,000+ sites) into JSON or SQLite and pushes the metadata into Stash or .nfo sidecars. Use this whenever the user wants to check whether a site is supported, scrape or update a studio's scene list, find what is new or removed, compare a creator's prices across storefronts, match video files to scene metadata, find what a Stash or Cove library lacks of a creator's work, or import scene metadata into Stash, even if they do not name fss.
 ---
 
 # fss
@@ -90,6 +90,16 @@ per shared title and the widest price gaps. Creator groupings live in
 **Find what still lacks metadata.** `fss stash unmatched --format json` lists the Stash
 scenes with no StashDB metadata, 10 at a time (`--top`, `--offset`); `fss cove unmatched`
 does the same for a Cove server. Both only read.
+
+**What is missing from the library?** `fss catalog gaps --from-creator "<name>" --format json`
+(also `--from-performer`, `--from-studio`; the MCP tool `catalog_gaps`) compares what the stores
+published with the Stash or Cove library: `missing`, `gone`, `uncertain`, `local_only` and
+`owned`. `--not-linked` lists owned works without metadata. Read `stores` and `notices` first: a
+store that was never scraped or was cut off makes the list incomplete, so offer to scrape it.
+Present `uncertain` as uncertain, with its candidates. `fss catalog dates` lists videos dated
+later than a store dates the same work, and `fss catalog stores` the store pages the library
+knows for performers whose videos lack metadata, with those worth scraping as `supported`. Add
+`--in stash` or `--in cove` when both are configured. All three only read.
 
 **Push metadata into Stash.** Always run the dry run first:
 `fss stash import --format json`. It changes nothing and lists, per scene,

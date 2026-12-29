@@ -25,6 +25,14 @@ func (s sceneSource) String() string { return s.desc }
 
 // addSceneSourceFlags registers the flags every scene-consuming command shares.
 func addSceneSourceFlags(cmd *cobra.Command) {
+	addSceneScopeFlags(cmd)
+	cmd.Flags().Bool("include-deleted", false,
+		"also use scenes a --refresh marked as removed from the site (skipped by default)")
+}
+
+// addSceneScopeFlags is addSceneSourceFlags for a command that reads deleted
+// scenes always.
+func addSceneScopeFlags(cmd *cobra.Command) {
 	cmd.Flags().StringSlice("json", nil, "specific JSON files to load")
 	cmd.Flags().String("dir", "", "directory containing FSS JSON files (default: config out_dir)")
 	cmd.Flags().String("db", "", "load scenes from the SQLite store instead of JSON (no value = the configured db, or the default location)")
@@ -37,8 +45,6 @@ func addSceneSourceFlags(cmd *cobra.Command) {
 		"only use scenes from this creator's storefronts, as defined in creators.d (repeatable: any match)")
 	cmd.Flags().String("creators-dir", "",
 		"directory of creator YAML files (default: config creators_dir, else ~/.config/fss/creators.d)")
-	cmd.Flags().Bool("include-deleted", false,
-		"also use scenes a --refresh marked as removed from the site (skipped by default)")
 }
 
 // dropDeleted removes soft-deleted scenes: the site no longer lists them, so

@@ -1,0 +1,53 @@
+Reading videos... 5 / 5
+Store                                     Listings  Gone  Last scraped  State
+https://clips.example/profile/jane        2         0     2026-06-01    scraped
+https://never.example/jane                0         0     -             never scraped
+https://www.shop.test/studio/77/jane-roe  9         2     2026-06-01    scraped
+
+[notice] https://never.example/jane was never scraped, so nothing it sells is counted
+[notice] only the 5 videos of performer "Jane Roe" were looked at: a work can also be there without that name (--whole-library or whole_library looks at all)
+
+Works        8
+  owned      3 (2 not linked to a metadata server)
+  missing    2
+  gone       1
+  uncertain  2
+Local only   1
+1 listing without a picture left out
+
+MISSING
+  2021-01-01    11:42  Winter Walk Part 1
+      shop: https://www.shop.test/studio/77/jane-roe/1002/old-slug  EUR 9.99
+  2020-06-01    10:07  Half Gone Story
+      clips: https://clips.example/profile/jane/9006/old-slug
+      shop: https://www.shop.test/studio/77/jane-roe/1006/old-slug  (gone)
+
+GONE
+  2019-01-01     8:25  Lost Forever
+      shop: https://www.shop.test/studio/77/jane-roe/1005/old-slug  (gone)
+
+UNCERTAIN
+  2023-02-01    16:48  ******* Night
+      why: hidden title
+      shop: https://www.shop.test/studio/77/jane-roe/1008/old-slug
+      candidate: http://<HOST>/video/4  Holiday at Home
+  2023-01-01    15:07  Two Lengths
+      why: duration differs
+      shop: https://www.shop.test/studio/77/jane-roe/1007/old-slug
+      candidate: http://<HOST>/video/3  Two Lengths
+
+LOCAL ONLY
+  2024-01-01    16:50  Holiday at Home
+      video: http://<HOST>/video/4  Holiday at Home
+
+OWNED
+  2022-02-02    13:24  Renamed by the Store
+      shop: https://www.shop.test/studio/77/jane-roe/1004/old-slug
+      video: http://<HOST>/video/2  Old Name
+  2021-02-01    11:43  Winter Walk Part 2
+      shop: https://www.shop.test/studio/77/jane-roe/1003/old-slug
+      video: http://<HOST>/video/5  2021-02-01_Jane.Roe-Winter.Walk.Part.2_720p_25.mp4
+  2018-07-08    10:04  You're My Garden HD
+      clips: https://clips.example/profile/jane/9001/old-slug
+      shop: https://www.shop.test/studio/77/jane-roe/1001/old-slug
+      video: http://<HOST>/video/1  Youre my garden  (linked)

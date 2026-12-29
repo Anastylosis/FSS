@@ -181,7 +181,7 @@ func (t stashTarget) ListPerformers(ctx context.Context, progress func(fetched, 
 	}
 	out := make([]targetPerformer, len(list))
 	for i, p := range list {
-		out[i] = targetPerformer{ID: p.ID, Name: p.Name, Disambiguation: p.Disambiguation, Aliases: p.Aliases, Ignored: p.IgnoreAutoTag}
+		out[i] = targetPerformer{ID: p.ID, Name: p.Name, Disambiguation: p.Disambiguation, Aliases: p.Aliases, Ignored: p.IgnoreAutoTag, URLs: p.URLs}
 	}
 	return out, nil
 }

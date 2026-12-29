@@ -1,0 +1,17 @@
+Reading scenes... 7 / 7
+4 videos compared of 7 read: 2 dated too late, 1 without a date
+1 video one day late (listed with --one-day)
+2 videos not compared, as the match is uncertain
+
+2020-03-04 -> 2018-07-08  (605 days late)  Youre my garden
+  http://<HOST>/scenes/1
+  2018-07-08  clips: https://clips.example/profile/jane/9001/old-slug
+  2020-03-04  shop: https://www.shop.test/studio/77/jane-roe/1001/old-slug
+
+2021-01-02 -> 2021-01-01  (1 day late)  Winter Walk Part 1
+  http://<HOST>/scenes/7
+  2021-01-01  shop: https://www.shop.test/studio/77/jane-roe/1002/old-slug
+
+no date -> 2021-02-01  2021-02-01_Jane.Roe-Winter.Walk.Part.2_720p_25.mp4
+  http://<HOST>/scenes/5
+  2021-02-01  shop: https://www.shop.test/studio/77/jane-roe/1003/old-slug

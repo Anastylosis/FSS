@@ -90,6 +90,9 @@ and by version. Check the client's own documentation.
 | `cove_unmatched` | Lists the Cove videos that have no link to a metadata server. Only reads from Cove | yes | yes |
 | `stash_import_preview` | Dry run of a Stash import. Reads from Stash and writes nothing | yes | yes |
 | `cove_import_preview` | Dry run of a Cove import. Reads from Cove and writes nothing | yes | yes |
+| `catalog_gaps` | Compares what a studio, performer or creator published with the library: owned, missing, gone, uncertain and local only. Only reads | yes | yes |
+| `catalog_date_check` | Lists library videos dated later than a store dates the same work, or not dated. Only reads | yes | yes |
+| `find_stores` | Lists the store pages the library knows for performers with many videos without metadata. Fetches none of them | yes | yes |
 | `identify_preview` | Dry run of `fss identify` over a library named in `mcp.identify_dirs`. Writes nothing. Offered only when a library is configured | yes | no; yes when it takes [torrents](#torrents) |
 | `scrape` | Scrapes URLs or creators and saves new and changed scenes | no | yes |
 | `test_scraper` | Runs a scraper for a few scenes and reports which fields came back filled. Saves nothing | no | yes |
@@ -105,6 +108,14 @@ it connects.
 `list_studios` takes `filter`, `sort` (`added`, `name` or `scraped`) and `asc`,
 `list_creators` takes `name`, and `stash_unmatched` and `cove_unmatched` take
 `performer`, `studio` and `filter` (part of the file path).
+
+`catalog_gaps`, `catalog_date_check` and `find_stores` are the commands of
+[`fss catalog`](catalog.md). All take `in` (`stash` or `cove`; it may be left out when the
+config file sets only one). `catalog_gaps` and `catalog_date_check` take `from_studio`,
+`from_performer`, `from_creator` and `whole_library`; the first needs one of the three
+names. `catalog_gaps` also takes `bucket` and `not_linked`, `catalog_date_check` takes `status` and
+`one_day`, and `find_stores` takes `performer` and `min_videos`. A gap list is only as good as
+what was scraped: read `stores` and `notices` before acting on it.
 
 `identify_preview` takes `library` (a name from `mcp.identify_dirs`; it may be
 left out when exactly one is configured), the arguments of
@@ -169,8 +180,8 @@ annotated `openWorld` when it has the torrent arguments, and not otherwise.
 
 The tools that list things return one page at a time, so that an answer stays
 small: `find_scenes`, `list_studios`, `list_creators`, `stash_unmatched`,
-`cove_unmatched`, `stash_import_preview`, `cove_import_preview` and
-`identify_preview`. They take:
+`cove_unmatched`, `catalog_gaps`, `catalog_date_check`, `find_stores`,
+`stash_import_preview`, `cove_import_preview` and `identify_preview`. They take:
 
 - `limit`: the page size, 1 to 500. Without it, or with 0, it is 50.
 - `offset`: how many entries to skip. For the next page, add `count` to it.
@@ -180,6 +191,9 @@ The result says where the page is: `total` (all entries that match), `offset`,
 gives an empty page. Any other `limit` or a negative `offset` is an `invalid_args`
 error. The order is the same on every call, so pages do not overlap as long as
 nothing changes between two calls.
+
+The three `fss catalog` tools read the library again for every page, and their `counts` cover
+everything. Their `stores` list stops at 100, with its full length in `truncated`.
 
 The three previews have more to them:
 
@@ -226,8 +240,8 @@ The operator's configuration decides all of them:
   compare a checksum. That happens only if Stash or Cove reports a local path and a file of the
   same size is there.
 
-- `find_scenes`, `compare_creator`, `stash_import_preview` and
-  `cove_import_preview` read the JSON
+- `find_scenes`, `compare_creator`, `stash_import_preview`, `cove_import_preview`,
+  `catalog_gaps`, `catalog_date_check` and `find_stores` read the JSON
   files in `out_dir`, as the CLI does without `--db`, or the database when the
   operator started the server with `fss mcp --db`. A configured `db:` only
   says where `scrape` writes. `list_studios` reads the configured database and
@@ -239,7 +253,8 @@ The operator's configuration decides all of them:
 - `stash_unmatched` and `stash_import_preview` talk only to the Stash in the
   config, with the API key from `FSS_STASH_API_KEY` or the config. A client cannot
   point them elsewhere. `cove_unmatched` and `cove_import_preview` do the same with
-  the Cove in the config and `FSS_COVE_API_TOKEN`.
+  the Cove in the config and `FSS_COVE_API_TOKEN`. The three `fss catalog` tools talk to one of these
+  two, which `in` names.
 - `scrape` writes to the configured output directory and database. It refuses to
   run when no database is configured and `out_dir` is relative or unset, because
   it would write wherever the client started the server. Set `out_dir` to an
@@ -356,6 +371,9 @@ Each tool returns the `result` object that the matching command prints with
 | `version` | [version](json-output.md#version) |
 | `stash_unmatched` | [stash unmatched](json-output.md#stash-unmatched) |
 | `cove_unmatched` | [cove unmatched](json-output.md#cove-unmatched) |
+| `catalog_gaps` | [catalog gaps](json-output.md#catalog-gaps), plus `truncated` |
+| `catalog_date_check` | [catalog dates](json-output.md#catalog-dates), plus `truncated` |
+| `find_stores` | [catalog stores](json-output.md#catalog-stores) |
 | `stash_import_preview` | [stash import](json-output.md#stash-import), one [page](#pages) of `scenes`, plus the paging fields and `truncated` |
 | `cove_import_preview` | [cove import](json-output.md#cove-import), one [page](#pages) of `scenes`, plus the paging fields and `truncated` |
 | `identify_preview` | [identify](json-output.md#identify), one [page](#pages) of `files`, plus the paging fields, `truncated`, `library` (the name used) and `omitted` |
@@ -388,7 +406,8 @@ out when creators are scraped because the number of storefronts is not known up
 front. Without a token there are no notifications, and none are sent once the
 call is cancelled or after a notification fails to send. The final result still
 lists every target. `test_scraper` sends one per scene, with the number of scenes asked for as
-`total`.
+`total`. `catalog_gaps`, `catalog_date_check` and `find_stores` send one per page read from the
+library; as they can read several lists, `total` can grow on the way.
 
 Cancelling a `scrape` call stops the site that is running. Its partial results
 are saved. The remaining sites are not started, and each one is reported with

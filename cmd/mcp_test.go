@@ -132,6 +132,7 @@ func TestMCPListsTools(t *testing.T) {
 		"check_url": false, "list_scrapers": false, "list_studios": false,
 		"find_scenes": false, "compare_creator": false, "doctor": true, "version": true, "stash_import_preview": true,
 		"cove_import_preview": true, "list_creators": false, "stash_unmatched": true, "cove_unmatched": true,
+		catalogGapsTool: true, catalogDatesTool: true, findStoresTool: true,
 	}
 	got := map[string]*mcp.Tool{}
 	for _, tool := range res.Tools {
@@ -362,11 +363,11 @@ func TestMCPNoClientChosenPathsOrStash(t *testing.T) {
 		}
 		switch tool.Name {
 		case "list_studios", "list_creators", "find_scenes", "compare_creator", "stash_import_preview", "cove_import_preview",
-			"stash_unmatched", "cove_unmatched":
+			"stash_unmatched", "cove_unmatched", catalogGapsTool, catalogDatesTool, findStoresTool:
 			checked++
 		}
 	}
-	if checked != 8 {
+	if checked != 11 {
 		t.Errorf("checked %d tools", checked)
 	}
 }
@@ -471,6 +472,12 @@ func TestMCPErrorsAreToolResultsWithCode(t *testing.T) {
 		{"cove_import_preview", map[string]any{}, codeCoveUnreachable},
 		{"stash_unmatched", map[string]any{}, codeStashUnreachable},
 		{"cove_unmatched", map[string]any{}, codeCoveUnreachable},
+		{catalogGapsTool, map[string]any{"in": "cove"}, codeInvalidArgs},
+		{catalogGapsTool, map[string]any{"in": "cove", "from_creator": []string{"Someone"}}, codeCoveUnreachable},
+		{catalogDatesTool, map[string]any{"in": "stash"}, codeStashUnreachable},
+		{catalogDatesTool, map[string]any{"in": "stash", "limit": 501}, codeInvalidArgs},
+		{findStoresTool, map[string]any{"in": "stash"}, codeStashUnreachable},
+		{findStoresTool, map[string]any{"in": "stash", "min_videos": -1}, codeInvalidArgs},
 	} {
 		res := f.call(t, tc.tool, tc.args)
 		if !res.IsError {

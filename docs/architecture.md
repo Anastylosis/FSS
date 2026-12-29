@@ -24,6 +24,8 @@ main.go                      ← blank-imports each scraper to trigger init()
   │     └── stash.Client.UpdateScene()
   │
   ├── cmd/stash_unmatched.go  ← queries Stash for unmatched scenes (shared with Cove: cmd/unmatched.go)
+  ├── cmd/catalog*.go         ← compares the scraped works with a library
+  │     └── internal/works    ← groups listings into works, links videos to them
   ├── cmd/stash_revert.go     ← undoes a previous stash import
   ├── cmd/identify.go         ← matches video files → NFO sidecars
   │     └── cmd/identify_torrents.go ← the same, from .torrent files

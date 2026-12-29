@@ -33,8 +33,8 @@ func readOnlyAnnotations(title string, openWorld bool) *mcp.ToolAnnotations {
 var mcpToolNames = []string{
 	"check_url", "detect_platform", "list_scrapers", "list_studios", "list_creators", "find_scenes",
 	"compare_creator", "doctor", "version", "stash_unmatched", "cove_unmatched",
-	"stash_import_preview", "cove_import_preview", "scrape", testScraperTool,
-	identifyPreviewTool,
+	"stash_import_preview", "cove_import_preview", catalogGapsTool, catalogDatesTool, findStoresTool,
+	"scrape", testScraperTool, identifyPreviewTool,
 }
 
 // identifyPreviewTool is registered only when mcp.identify_dirs has an entry.
@@ -361,6 +361,7 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 		}
 		return nil, res, nil
 	}))
+	registerCatalogTools(s, c, sceneDB)
 	registerImportPreviews(s, c, sceneDB)
 }
 

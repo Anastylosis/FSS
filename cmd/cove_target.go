@@ -227,7 +227,7 @@ func (t coveTarget) ListPerformers(ctx context.Context, progress func(fetched, t
 	}
 	out := make([]targetPerformer, len(list))
 	for i, p := range list {
-		out[i] = targetPerformer{ID: strconv.Itoa(p.ID), Name: p.Name, Disambiguation: deref(p.Disambiguation), Aliases: p.Aliases}
+		out[i] = targetPerformer{ID: strconv.Itoa(p.ID), Name: p.Name, Disambiguation: deref(p.Disambiguation), Aliases: p.Aliases, URLs: p.URLs}
 	}
 	return out, nil
 }

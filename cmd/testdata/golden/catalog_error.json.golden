@@ -1,0 +1,1 @@
+{"formatVersion":1,"command":"catalog gaps","ok":false,"result":null,"error":{"code":"invalid_args","message":"both Stash and Cove are configured: choose one with in (--in stash or --in cove)"}}

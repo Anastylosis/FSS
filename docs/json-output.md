@@ -11,7 +11,7 @@ to `scrape --output json`, which picks the format of the files a scrape writes.
 
 | Command | Shape |
 |---|---|
-| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `stash unmatched`, `cove import`, `cove unmatched`, `identify`, `creators`, `config path`, `config init`, `config get`, `config set`, `forget`, `discover` | one envelope |
+| `check`, `detect`, `list-scrapers`, `list-studios`, `scenes`, `doctor`, `version`, `compare`, `stash import`, `stash unmatched`, `cove import`, `cove unmatched`, `catalog gaps`, `catalog dates`, `catalog stores`, `identify`, `creators`, `config path`, `config init`, `config get`, `config set`, `forget`, `discover` | one envelope |
 | `scrape` | JSON Lines: one envelope per finished target, then a summary; `--progress` adds live lines |
 
 For the files a scrape writes, see [schema/studio-file.schema.json](schema/studio-file.schema.json)
@@ -579,6 +579,133 @@ Failures: an unreachable Stash is `stash_unreachable`. A negative `--offset`, or
 for the Cove videos without a link to a metadata server, oldest first. Each entry of
 `scenes` carries `coveVideoId` where Stash has `stashSceneId`. An unreachable Cove is
 `cove_unreachable`, and a missing or rejected API token is `config`.
+
+## catalog gaps
+
+`fss catalog gaps --format json` prints one envelope. See [catalog.md](catalog.md#gaps) for what
+the buckets and reasons mean. The example shows one entry of each kind of list:
+
+```json
+{
+  "library": "cove",
+  "source": {"kind": "json", "path": "/data/fss"},
+  "stores": [
+    {"url": "https://shop.example/studio/7", "status": "scraped", "lastScraped": "2026-06-01T10:00:00Z", "listings": 9, "gone": 2},
+    {"url": "https://clips.example/jane", "status": "never_scraped", "lastScraped": null, "listings": 0, "gone": 0}
+  ],
+  "counts": {
+    "works": 8, "owned": 3, "ownedNotLinked": 2, "missing": 2, "gone": 1, "uncertain": 2, "localOnly": 1,
+    "videosRead": 5, "uncertainVideos": 1, "notVideo": 0
+  },
+  "notices": ["https://clips.example/jane was never scraped, so nothing it sells is counted"],
+  "total": 9, "offset": 0, "limit": 2, "count": 2, "hasMore": true,
+  "entries": [
+    {
+      "bucket": "missing",
+      "title": "Winter Walk", "date": "2021-01-01", "duration": 702,
+      "listings": [
+        {"site": "shop", "store": "https://shop.example/studio/7", "url": "https://shop.example/studio/7/1002", "date": "2021-01-01", "price": 9.99, "currency": "EUR", "gone": false}
+      ]
+    },
+    {
+      "bucket": "uncertain", "reason": "duration_differs",
+      "title": "Two Lengths", "date": "2023-01-01", "duration": 907,
+      "listings": [{"site": "shop", "store": "https://shop.example/studio/7", "url": "https://shop.example/studio/7/1007", "gone": false}],
+      "candidates": [
+        {"id": "3", "title": "Two Lengths", "file": "a3.mp4", "url": "http://localhost:5073/video/3", "duration": 1500, "linked": false, "matchedBy": "title", "reason": "duration_differs"}
+      ]
+    }
+  ]
+}
+```
+
+- `stores[].status` is `scraped`, `never_scraped`, `cut_off`, `failed` or `unknown` (there are
+  scenes, but no record of when they were scraped).
+- `counts` always covers everything; `total` counts the entries that fit `--bucket` and
+  `--not-linked`. `counts.localOnly` is `null` when it was not computed, and `noLocalOnly` then
+  says why.
+- An `owned` or `local_only` entry has `videos`, with the same fields as `candidates`.
+  `matchedBy` is `url`, `title` or `file`. `linked` says whether the video has an entry on a
+  metadata server. An owned entry can have `candidates` as well: further videos that may be the
+  same work.
+- `videos` and `candidates` stop at 20 per entry; `moreVideos` and `moreCandidates` then count the
+  rest.
+- `date` and `price` are left out when no store gives them. `price` is the latest one, 0 when
+  free, and `currency` is left out when the store did not say.
+- Entries come by bucket (`missing`, `gone`, `uncertain`, `local_only`, `owned`), newest first.
+
+Failures: no scope, an unknown bucket, a negative `--limit` or `--offset`, and `--in` left out
+when the config file sets both servers or neither are `invalid_args`. A server that does not answer is
+`stash_unreachable` or `cove_unreachable`, a refused Cove token `config`. A creator that is not
+in `creators.d`, or a filter that no scene fits, is `error`. `Ctrl-C` is `interrupted`.
+
+## catalog dates
+
+`fss catalog dates --format json` has `library`, `source`, `stores`, `notices` and the paging
+fields of [`catalog gaps`](#catalog-gaps), and lists videos:
+
+```json
+{
+  "counts": {"videosRead": 7, "compared": 4, "later": 1, "noDate": 1, "oneDay": 1, "uncertain": 2, "unreadable": 0},
+  "videos": [
+    {
+      "status": "later",
+      "id": "1", "title": "Garden Walk", "file": "a1.mp4", "url": "http://localhost:9999/scenes/1",
+      "date": "2020-03-04", "duration": 602, "linked": true, "matchedBy": "title",
+      "work": "Garden Walk", "earliest": "2018-07-08", "daysLate": 605,
+      "dates": [
+        {"site": "clips", "url": "https://clips.example/jane/9001", "date": "2018-07-08", "gone": false},
+        {"site": "shop", "url": "https://shop.example/studio/7/1001", "date": "2020-03-04", "gone": false}
+      ]
+    }
+  ]
+}
+```
+
+- `status` is `later` or `no_date`; the latter has no `date` and no `daysLate`.
+- `date` is what the server holds, so it can be `YYYY` or `YYYY-MM`. `daysLate` then counts from
+  the first day it can mean.
+- `counts.later` leaves out dates one day late, which `oneDay` counts, unless `--one-day` is
+  given. `unreadable` counts videos whose date is none.
+- `later` entries come first, the latest on top.
+
+Failures are those of `catalog gaps`, except that the scope can be left out. An unknown
+`--status` is `invalid_args`.
+
+## catalog stores
+
+`fss catalog stores --format json` lists performers, with the paging fields:
+
+```json
+{
+  "library": "stash",
+  "source": {"kind": "db", "path": "/data/fss.db"},
+  "minVideos": 10,
+  "notices": [],
+  "total": 1, "offset": 0, "limit": 50, "count": 1, "hasMore": false,
+  "performers": [
+    {
+      "id": "12", "name": "Jane Roe", "videosNotLinked": 48,
+      "pages": [
+        {"url": "https://clips.example/jane", "status": "supported", "scraper": "clips", "onPerformer": true, "onVideos": 0},
+        {"url": "https://shop.example/studio/007", "status": "scraped", "scraper": "shop", "storedAs": "https://shop.example/studio/7", "lastScraped": "2026-06-01T10:00:00Z", "onPerformer": false, "onVideos": 3}
+      ],
+      "singleVideos": 31, "mainPages": 1
+    }
+  ]
+}
+```
+
+- `status` is `scraped`, `supported` or `unsupported`. `storedAs` is the address the store was
+  scraped under.
+- `onPerformer` and `onVideos` say where the server has the address: on the performer, and on how
+  many of the videos read.
+- `singleVideos` and `mainPages` count the addresses that were left out. `pages` stops at 100;
+  `morePages` counts the rest.
+- `minVideos` is 0 with `--performer`.
+
+Failures: a `--performer` the server does not have, or has twice, and a `--min-videos` below 1
+are `invalid_args`; the rest is as for `catalog gaps`.
 
 ## identify
 
