@@ -758,6 +758,11 @@ results := identify.RunContext(ctx, videos, nil, identify.Options{Lookup: byFold
   are only reported, never written to the `.nfo`.
 - Every match has the confidence `MatchExact`, and `Result.Matched` is empty.
 
+- `Found.KeepName` makes a later video with the same `.nfo` name count as skipped even
+  if this one has no scene, as a run without a `Lookup` does. `Found.ScrapedCover` says
+  that the cover link comes from a scraped studio: an expired one is then reported with
+  the advice to scrape again. Otherwise errors do not show the link.
+
 **Key types:** `Result`, `Options`, `Stats`, `Lookup`, `Found`, `FoundStatus`.
 
 ## Stash Client

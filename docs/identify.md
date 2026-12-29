@@ -306,12 +306,9 @@ The scraped scenes in the database still decide:
 
 If the database has no torrent data, nothing changes. If it has, the output has the line `Loaded the torrent data of … video file(s)`. The `--from-*` filters choose among the scraped scenes only.
 
-The differences from using the `.torrent` files themselves:
+The result is the one the `.torrent` files would give, `--performers-from` included, with one difference: there are no checksums to compare, so no `PIECE` match. A renamed video is accepted by `SIZE`: no other torrent file may have that size, and the length must agree, or the file name must have a performer and most of the title. The length needs `ffprobe`.
 
-- There are no checksums to compare, so no `PIECE` match. A renamed video is accepted by `SIZE`: no other stored file may have that size, and the length must agree, or the file name must have a performer and most of the title. The length needs `ffprobe`.
-- Titles were read when the torrents were imported. `--performers-from` still replaces an alias by the performer's name, but it does not find more names in the titles.
-
-With `--torrents` and `--db` together, the files are asked first, and the stored torrent data covers the videos they do not have.
+With `--torrents` and `--db` together, the files and the stored torrents count as one collection. A torrent that is in both is used once.
 
 ### Other flags
 

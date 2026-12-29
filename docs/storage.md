@@ -307,40 +307,46 @@ reported as not removed, and the command exits 1.
 `fss import --torrents` keeps what `.torrent` files say about videos (see
 [usage.md](usage.md#keeping-the-metadata-of-torrents)). Only SQLite can hold it.
 
-A video that a torrent describes is an ordinary row in `scenes`, under the reserved
-studio URL `https://torrents.invalid`, with the site ID `torrent` and an empty `url`.
-Its ID is a hash of the file's name and size. What a scene has no field for is in the table `torrent_files`,
-which is created on first use, like `run_acks`:
+Each torrent is one row of the table `torrents`, which is created on first use, like
+`run_acks`:
 
 | Column | Holds |
 |---|---|
-| `scene_id` | the ID of the scene |
-| `name`, `size` | the file, as the torrent names it |
-| `status` | `matched`, or `pack` (the file name says too little) or `ambiguous` (several torrents disagree). Only `matched` files have a scene |
-| `details` | JSON: whether only a pack has the file, whether its size is shared, how exact the length is, names that are only possible, whether the studio is just a site tag, and a short hash for each torrent |
+| `id` | a hash of the torrent's name and of the names and sizes of its files |
+| `data` | JSON: the names and sizes of its videos, whether it is a pack (more than one video), its creation date, and its metadata: title, tags, description, cover link and length. For a pack, only its name, title and tags |
 
-So nothing uncertain becomes certain by being stored. The hash only tells two torrents
-apart. It is made from the names, sizes and title, and is not the infohash. The
-database holds no tracker address, page link, comment, infohash or name of a
-`.torrent` file.
+Two torrents with the same `id` are copies of one torrent and share a row. The copy with
+metadata wins, then the one created last, then a fixed order of their texts, so the
+order of the imports does not matter.
 
-No schema version is added (the schema stays 13), so an fss that does not know the
-table still opens the database.
+The text is stored after links, keys, hashes and markup were removed from it, and is
+read again on every use. So performers that a server knows, and later rules, apply to
+torrents stored before. Nothing uncertain is decided when it is stored.
 
-The reserved URL is not a studio, and has no row in `studios`:
+The `id` is not the infohash and cannot be used to find the torrent. The database holds
+no tracker address, page link, comment, infohash or name of a `.torrent` file. The name
+of a torrent with one video is not stored either, only that of the video. A name that is
+not valid UTF-8 is stored, and compared, with `\ufffd` for the invalid parts.
+
+No schema version is added (the schema stays 13). An fss that does not know the
+table still opens the database, and neither reads nor deletes the torrent data.
+
+To lock, forget and restore the data, FSS uses the reserved URL
+`https://torrents.invalid`. It is not a studio, and has no row in `studios`:
 
 | Command | What it does with torrent data |
 |---|---|
 | `list-studios`, `scenes`, `compare`, `creators suggest`, `scrape --stale` | Leave it out |
 | `scrape` | Has no scraper for the URL, so nothing is fetched. A scrape of a studio, or `import --replace` of its file, does not touch the torrent data |
-| `export` | Leaves it out, and refuses the URL when it is named: a studio file cannot hold the table's part. Copy the database to move it |
+| `export` | Leaves it out, and refuses the URL when it is named: a studio file cannot hold it. Copy the database to move it |
 | `import <file>` | Refuses a studio file with this URL |
-| `doctor` | Leaves it out of the comparison with the JSON files and of the search for duplicates. `--prune` keeps the names it uses |
-| `forget https://torrents.invalid`, `forget --all` | Remove it, from both tables |
-| `forget --restore` | Brings back both parts, if no torrent data is stored by then |
+| `doctor` | Leaves it out of the comparison with the JSON files and of the search for duplicates. `--prune` does not touch it |
+| `forget https://torrents.invalid`, `forget --all` | Remove it, after a copy went to the trash |
+| `forget --restore` | Brings it back, if no torrent data is stored by then |
 
-If an fss older than this table forgets the URL, it removes only the scenes. The rows
-left in `torrent_files` are then ignored, and importing the torrents again repairs them.
+An fss older than this table can restore a trash folder that holds torrent data, but
+brings back only an empty studio with the reserved URL. A newer one ignores that studio,
+so it can still restore the data from the same folder.
 
 ### Migration 11 adds `price_history.currency`
 
@@ -627,7 +633,7 @@ What a forget deletes, per store:
 
 | Store | Removed | Kept |
 |---|---|---|
-| SQLite | `scenes`, `scene_performers`, `scene_tags`, `scene_categories`, `scene_external_ids`, `price_history` and `scrape_runs` rows for the studio, its `run_acks` and `scrapes_in_flight` rows if those tables exist, `torrent_files` for [torrent data](#data-from-torrents), and its `studios` row, in one transaction; then names no studio uses any more (`PruneVocabulary`) | the database file, other studios, shared names |
+| SQLite | `scenes`, `scene_performers`, `scene_tags`, `scene_categories`, `scene_external_ids`, `price_history` and `scrape_runs` rows for the studio, its `run_acks` and `scrapes_in_flight` rows if those tables exist, `torrents` for [torrent data](#data-from-torrents), and its `studios` row, in one transaction; then names no studio uses any more (`PruneVocabulary`) | the database file, other studios, shared names |
 | Flat | every `*.json` whose `studioUrl` is the studio (all spellings), its `fss-runs.jsonl` lines, its `fss-run-acks.jsonl` line and its `fss-in-flight.jsonl` line (a missing file is not created) | CSVs (unless `--files`), files that name no studio |
 
 No foreign key reaches the `studios` row, and `price_history` and `scrape_runs`

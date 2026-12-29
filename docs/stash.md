@@ -238,7 +238,7 @@ The run then follows the rules of this section: scraped scenes in the database a
 
 **An import with `--db` alone ignores the stored torrent data.** Such an import replaces titles and earlier dates, while torrent data may only fill gaps, so FSS uses it only when you ask.
 
-The data has no checksums, so a renamed file is never matched by `PIECE`, only by `SIZE` with the evidence above. With `--torrents` as well, the files are asked first.
+The data has no checksums, so a renamed file is never matched by `PIECE`, only by `SIZE` with the evidence above. With `--torrents` as well, the files and the stored torrents count as one collection.
 
 ### Other flags
 
@@ -369,7 +369,7 @@ If you legitimately host cover images on your own LAN (e.g. a media server at `1
 
 Every matched scene receives:
 
-1. **Import marker tag** — `fss_import` by default (configurable via `--tag`). Applied to all imported scenes. FSS creates it when the first scene needs it, so a run that changes nothing leaves no new tag in Stash. If it cannot be created, the run stops before any scene is changed.
+1. **Import marker tag** — `fss_import` by default (configurable via `--tag`). Applied to all imported scenes. FSS creates it when the first scene needs it, so a run that changes nothing leaves no new tag in Stash. If every update fails, FSS deletes the tag it created, unless something else uses or changed it by then, or Stash does not say. If it cannot be created, the run stops before any scene is changed.
 2. **FSS scene tags** — all tags and categories from the merged FSS scene, created in Stash if they don't exist.
 3. **Resolution tag** (when `--resolution-tags` is set) — only the single highest applicable tag is added:
    - `4K Available` if width >= 3840

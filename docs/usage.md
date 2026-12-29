@@ -353,14 +353,17 @@ fss import --db --torrents ./torrents       # the metadata of .torrent files
 ```console
 $ fss import --db --torrents ./torrents
 Loading torrents... from ./torrents
-Torrents: imported 8 video file(s): 8 new, 0 changed, 0 already stored
-The database holds torrent data of 8 video file(s): 5 described, 3 with too little text or several descriptions
+Torrents: imported 8: 8 new, 0 changed, 0 already stored
+Their 8 video file(s): 5 described, 3 with too little text or several descriptions
+The database holds torrent data of 8 video file(s)
 ```
 
 - `fss identify --db` then uses it for the videos it belongs to. See [identify.md](identify.md#torrent-data-in-the-database).
 - `fss stash import` and `fss cove import` use it with `--db --db-torrents`. See [stash.md](stash.md#torrent-data-in-the-database).
 
-Importing the same torrents again changes nothing, and new ones are added to what is stored. If a different torrent with one video describes the same file, FSS cannot tell which one is right: that video is no longer described, and the output names it. Importing one of the two again does not decide it. To start over, run `fss forget https://torrents.invalid --apply` and import only the torrents you want. That address is a placeholder for all stored torrent data; it does not exist and is never contacted.
+Importing the same torrents again changes nothing, and new ones are added to what is stored. The order does not matter: the result is that of one import with all of them.
+
+Two torrents with the same name, file names and sizes count as one, for example a copy with metadata and one without, or one whose title was edited. FSS uses the copy with metadata, and of several the one created last. If a different torrent with one video has the same file, FSS cannot tell which one is right: that video is no longer described, and the output names it. Importing one of the two again does not decide it. To start over, run `fss forget https://torrents.invalid --apply` and import only the torrents you want. That address is a placeholder for all stored torrent data; it does not exist and is never contacted.
 
 Before you delete the `.torrent` files, note what is lost with them. A video that you renamed can be recognised by its contents only from the `.torrent` file. From the database it needs its original name, or a size no other stored file has together with a length or a file name that agrees. The tracker addresses, page links, comments and infohashes are not stored either, so the database cannot give you the torrents back. What is stored, and where, is described in [storage.md](storage.md#data-from-torrents).
 

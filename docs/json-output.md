@@ -727,6 +727,8 @@ not removed. `mode` is `forget` or `restore`.
   (`ok: false`, exit 1, error code `error`) once every other mark is cleared.
 - `files` lists a flat store's studio files; `exports` the files `--files`
   removes (also listed in a dry run). `input` is absent for `--all`.
+- `torrents`, on a studio and in `totals`, counts the torrents removed with
+  [torrent data](storage.md#data-from-torrents). It is absent when there are none.
 - `trash` is set only when something was removed. `swept` names trash folders
   older than 30 days that this run deleted.
 - `database` appears with `--all` on a database: `{path, bytes, freeBytes,
@@ -767,7 +769,8 @@ With `--restore` the studio list moves under `restore`:
 }
 ```
 
-`available` is newest first; `complete: false` marks a folder whose write was
+`torrents` counts the stored torrents, in `available` and in `studios`; it is absent
+when there are none. `available` is newest first; `complete: false` marks a folder whose write was
 cut short, for which nothing was removed. Without `--apply` the statuses are
 `would_restore` (`runs` is the run count the trash holds, as in the apply run, for an `--all` trash too); with nothing in the trash, the dry run succeeds with an empty
 `available` and no `chosen`. A studio that fails is `failed` with an `error`,

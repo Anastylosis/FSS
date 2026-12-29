@@ -504,14 +504,20 @@ description or an earlier date.
 written, for the imports and for `fss identify --performers-from` alike, so both give
 a video the same performers.
 
-`fss import --torrents` keeps one `torrentscene.Record` per video in the database (see
-[storage.md](storage.md#data-from-torrents)). `Records` makes them without the names a
-server knows, which can change later, and `Record.Update` merges two imports so that the
-result is that of one import with all the torrents. `Resolver.WithSaved` asks the records
-when no `.torrent` file has the video. They hold no piece hashes, so a renamed video
-needs the same evidence as one that cannot be opened. `internal/store` knows
-nothing about torrents beyond two tables: `cmd/saved_torrents.go` converts between them
-and records.
+`fss import --torrents` keeps the torrents themselves in the database (see
+[storage.md](storage.md#data-from-torrents)), not the fields read from them: which names
+a title holds depends on the performers a server knows. `torrentscene.Keep` reduces a
+torrent to the names and sizes of its videos and its text, which `torrentmeta.Clean` rid
+of links, keys and markup. `FromTorrent` works on the cleaned text for files too, so both
+give the same. `NewWithStored` puts files and stored torrents into one `torrent.Set`, and
+no later step asks where a torrent came from, except for the piece check, which a stored
+torrent cannot do. `TestSplitAnswersLikeAllFiles` compares every split between files and
+database with all as files, and lists the differences that this check allows.
+
+`torrent.Merge` makes copies of one torrent count once. A copy is known by
+`Torrent.ID`, a hash of names and sizes, because the infohash must not be stored.
+`internal/store` keeps one opaque JSON value per torrent; `torrentscene.Encode` and
+`Decode` define it.
 
 `store.TorrentKey` is a key without a `studios` row, and `ListStudios`, `SceneCounts` and
 `LiveSceneRefs` leave it out. New code that lists studios or scenes in SQL must do the
