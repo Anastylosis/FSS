@@ -440,7 +440,7 @@ Failures: an unreachable Stash is `error.code: "stash_unreachable"`; a bad
 `invalid_args`. So is `--torrents` with a path that does not exist, or with a `--from-*`
 flag but no `--json`, `--dir` or `--db`, and `--torrent-new-tags` without `--torrents`; a run in which
 no usable torrent with a video was found is `error`. When `--apply` finishes with failed or `partial` scenes (error
-code `error`), or is interrupted, the exit code is non-zero, `ok` is `false`,
+code `error`) the exit code is 1, and 3 when it is interrupted (error code `interrupted`); `ok` is `false`,
 and `result` is still filled in; each scene keeps its own `status`.
 
 With `--torrents` ([stash.md](stash.md#importing-from-torrents)) the shape is the same,
@@ -523,7 +523,8 @@ With `--torrents` and stored scenes (`--json`, `--dir` or `--db`,
   absent when none was used.
 - `fromStored` and `fromTorrent` sort the keys of `changes` by where the value came
   from. `organized` is in neither, nor is `tags` when only the import marker is added.
-- `storedNote` says why a stored scene that seemed to fit was left out.
+- `storedNote` says why a stored scene that seemed to fit was left out, for example
+  `it does not fit the video: another length, other performers`. The torrent is then used alone.
 - `method` is absent when only a stored scene describes the scene.
 - `candidates` counts the stored scenes that fit an `ambiguous` scene, and is absent
   when the torrents are what is ambiguous. `conflicts` is as without `--torrents`, for

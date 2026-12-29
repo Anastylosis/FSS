@@ -123,7 +123,7 @@ What differs:
 
 **Revert behaviour.** The same-video filename check, per-ID verification and the `reverted_at` stamp work as for Stash; see [stash.md](stash.md#reverting-an-import). Title, date, details and studio are cleared with Cove's clear-field call when they had no value before the import.
 
-**What an import created.** Each changelog entry lists the tags, performers and studios FSS created since the entry before it, under `created`. If the last videos of a run have no entry of their own, for example because they got only a cover, an entry without changes is added for what was created. Revert takes them off the video but leaves them in Cove. With `--delete-created` it also deletes them, and the dry run lists each one as `delete` or `keep` with the reason. One is deleted only when all of these hold:
+**What an import created.** Each changelog entry lists the tags, performers and studios FSS created since the entry before it, under `created`. If the last videos of a run have no entry of their own, for example because they got only a cover, or because the run was interrupted and the outcome of an update is unknown, an entry without changes is added for what was created. Revert takes them off the video but leaves them in Cove. With `--delete-created` it also deletes them, and the dry run lists each one as `delete` or `keep` with the reason. One is deleted only when all of these hold:
 
 - the changelog says FSS created it, and it still has the recorded name;
 - nothing in Cove uses it: no video, image, gallery, group, audio, text, performer, studio or segment;

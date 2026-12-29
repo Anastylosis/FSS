@@ -639,7 +639,7 @@ fss completion fish | source            # fish
 | 0 | Success. A traversal that merely came back incomplete (some pages failed but scenes were saved) still exits 0. A problem reported beside a complete scene, such as a release date the scraper could not read, does not make a traversal incomplete. |
 | 1 | Failure: an error, any `scrape` target failing, `stash import --apply` with failed scenes, `fss import` with unreadable or unsaveable files, or a `fss doctor` check failing. |
 | 2 | A save was refused or declined and nothing was written: the 0-scene guard, or a coverage-collapse, field-churn or all-new prompt answered no or skipped because stdin is not a terminal (`--force` overrides all of them). Also a whole-marketplace scrape not confirmed (answered no, or no terminal and no `--yes`), `fss forget --all --apply` not confirmed, too little free space for its database copy, and `fss forget --restore` into a store the trash did not come from. |
-| 3 | Interrupted by SIGINT/SIGTERM, or through stdin under `scrape --cancel-on-stdin-eof`. Partial results may have been saved; later targets did not run. |
+| 3 | Interrupted by SIGINT/SIGTERM, or through stdin under `scrape --cancel-on-stdin-eof`. Partial results may have been saved; later targets did not run. `stash import --apply` and `cove import --apply` also exit 3 then, even if a scene failed before the interrupt, and what they changed so far is in the changelog. With `--torrents` a dry run does too. |
 
 With several `scrape` targets the most severe code wins (3, then 1, then 2). Errors print once, without the flag list.
 

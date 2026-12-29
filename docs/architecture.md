@@ -495,6 +495,7 @@ does not import any of the torrent packages. The server imports call the resolve
 themselves and keep only the fields that are empty on the server.
 
 With a source of stored scenes, `Resolver.Join` finds the one that belongs to a video,
+drops those that contradict the video or the torrent,
 merges its sites with `match.MergeScenes`, and only then lets the torrent fill the empty
 fields. Torrent data never goes through `MergeScenes`, which would prefer a longer
 description or an earlier date.

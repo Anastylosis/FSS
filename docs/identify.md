@@ -202,10 +202,10 @@ FSS then decides about performers as `fss stash import --torrents` and `fss cove
 
 Names and aliases can be ordinary phrases. So a performer that only the server knows is certain in these cases, and otherwise only possible:
 
-- **A name of two or more words** is one of the torrent's tags, or stands in the title. It does not count when it is the whole title, or the part after the performers ("Hester Prynne - Scarlet Thread"), when it follows "the" or "a", or when the words are a category ("Red Hair Adventure").
+- **A name of two or more words** is one of the torrent's tags, or stands in the title while no other part of the title lists the performers. In "Hester Prynne - My Lucky Star Tonight", a performer called Lucky Star is only possible. It does not count when it is the whole title, or the part after the performers ("Hester Prynne - Scarlet Thread"), when it follows "the" or "a", or when the words are a category ("Red Hair Adventure").
 - **A name of one word** stands where the performers are listed, before the title: "Angel - Some Long Title" or "Hester Prynne, Angel - Some Long Title". As a tag, or elsewhere in the title, it is only possible.
 
-An alias that is a whole part of the title counts only at the front ("Scarlet Thread - Some Long Title"), and never when its words are a category. If two parts of a title are each the main name of a performer, both are only possible.
+An alias in the middle of the title is only possible, too, unless it is one of the tags. One that is a whole part of the title counts only at the front ("Scarlet Thread - Some Long Title"), and never when its words are a category. If two parts of a title are each the main name of a performer, both are only possible.
 
 The address and the key come from the config file or the environment, as for `fss stash` and `fss cove`: `stash.url` with `stash.api_key` or `FSS_STASH_API_KEY`, and `cove.url` with `cove.api_token` or `FSS_COVE_API_TOKEN`. `fss identify` has no flags for them. The key is never printed.
 
@@ -245,17 +245,22 @@ fss identify /path/to/videos --torrents /path/to/torrents --db --from-studio "Qu
 
 Only a source you name with `--json`, `--dir` or `--db` is read. The configured `out_dir` and database are not, and `--from-studio`, `--from-performer`, `--from-creator`, `--creators-dir` and `--include-deleted` need one of the three. They choose among the scraped scenes and do not affect the torrents.
 
-**A scraped value always wins**, field by field, also when the torrent has a longer description or an earlier date. The torrent only fills fields the scraped scene leaves empty. Lists are not mixed: the torrent's performers or tags are used only if the scraped scene has none. Its categories count as tags.
+**A scraped value wins**, field by field (one date is an exception, see below), also when the torrent has a longer description or an earlier date. The torrent only fills fields the scraped scene leaves empty. Lists are not mixed: the torrent's performers or tags are used only if the scraped scene has none. Its categories count as tags.
 
-FSS looks for the scraped scene in this order:
+FSS looks for the scraped scene by the video's file name, as without `--torrents` (see [Matching](#matching)), and by the title from the torrent, which must be the same. It then compares each scene it finds with the video:
 
-1. **By the video's file name**, as without `--torrents` (see [Matching](#matching)). A scene is left out if both its date and its performers differ from the torrent's.
-2. **By the title from the torrent.** The titles must be the same, and one of these has to agree as well:
-   - the length, within 2 seconds, or within 60 seconds if one of the two is in whole minutes. The video's length is used if `ffprobe` is installed, otherwise the one in the torrent's description
-   - the date, give or take a day
-   - a performer, unless the two dates are known and differ, or the title is nothing but the performer's name
+1. **A scene that contradicts what is known is never used**, whatever else agrees. That is so if one of these is known on both sides and differs:
+   - the length, by more than 2 seconds, or 60 seconds if one of the two is in whole minutes. The video's length is used if `ffprobe` is installed, otherwise the one in the torrent's description
+   - the date, by more than a day
+   - the performers, if both sides name some and not one is the same. Known aliases count
+2. **If a remaining scene has something that agrees, only such scenes are used.** That can be the length, or, if the whole title is the same, the date or a performer. A performer does not count when the title is nothing but the performer's name.
+3. **Otherwise a scene found by the file name is used only if its title is the whole title** of the torrent or of the file name. If its title is only a part, it may be another part or a sequel. A title that is only a performer's name does not count, and neither does a scene found only by the torrent's title.
 
-A title alone is not enough. The scraped scene is then left out, and the output says so.
+Shops release a scene again under a new date. So a different date alone is accepted if a performer is the same and the lengths are within 2 seconds, neither in whole minutes. The date then comes from the torrent.
+
+If no scene is left, the torrent is used alone, and the output says why the scraped scene was left out. If the scenes that are left are not one scene on several sites, the video is `AMBIGUOUS`.
+
+These rules are for a video whose torrent is certain. Without one, or with an `UNVERIFIED` one, the file name decides alone, as without `--torrents`.
 
 What happens to a video depends on what was found:
 
@@ -273,7 +278,7 @@ If several scraped scenes are the same scene on different sites, they are merged
 Under each video the output says where the fields came from:
 
 ```
-  EXACT      exact.mp4                                           →  "The Scarlet Thread" (Quill Shop, 2024-03-03, Pearl Prynne)
+  EXACT      exact.mp4                                           →  "The Scarlet Thread" (Quill Shop, 2024-03-03, Hester Prynne, Pearl Prynne)
              from the stored scene (quillshop, found by the torrent's title): title, details, date, urls, performers, studio
              from the torrent: tags, cover
   STORED     Market Day.mp4                                      →  "Market Day" (Quill Shop, 2024-03-03, Pearl Prynne)
