@@ -43,7 +43,7 @@ type level int
 
 const (
 	levelHint  level = iota // never more than possible
-	levelWhole              // certain as a whole tag or position
+	levelWhole              // certain as a whole position, and as a whole tag unless it is one word
 	levelText               // certain anywhere
 )
 
@@ -58,6 +58,8 @@ type entry struct {
 	shared  bool // more than one person has it
 	blocked bool // someone else's longer name starts or ends with it
 	tiny    bool
+	oneWord bool // often an ordinary word too, so a tag proves nothing
+	exact   bool // written out like this, not run together from several words
 	level   level
 	label   string
 }
@@ -139,7 +141,7 @@ func (m *Matcher) addName(name string, owner int) []spelling {
 	}
 	var out []spelling
 	for _, f := range forms {
-		m.add(f, owner, lvl, name)
+		m.add(f, owner, lvl, name, entry{oneWord: len(words) == 1, exact: true})
 		if len(f) > 1 {
 			out = append(out, spelling{f, owner})
 		}
@@ -149,12 +151,13 @@ func (m *Matcher) addName(name string, owner int) []spelling {
 		if weight(joined) < minJoined {
 			lvl = levelHint
 		}
-		m.add([]string{joined}, owner, lvl, name)
+		m.add([]string{joined}, owner, lvl, name, entry{})
 	}
 	return out
 }
 
-func (m *Matcher) add(words []string, owner int, lvl level, label string) {
+// add records one spelling. kind gives its oneWord and exact.
+func (m *Matcher) add(words []string, owner int, lvl level, label string, kind entry) {
 	n := &m.root
 	for _, w := range words {
 		child := n.next[w]
@@ -172,12 +175,17 @@ func (m *Matcher) add(words []string, owner int, lvl level, label string) {
 	if tiny {
 		lvl = levelHint
 	}
-	if n.name == nil {
-		n.name = &entry{owner: owner, tiny: tiny, level: lvl, label: label}
-		return
+	e := &entry{owner: owner, tiny: tiny, level: lvl, label: label, oneWord: kind.oneWord, exact: kind.exact}
+	switch old := n.name; {
+	case old == nil || e.exact && !old.exact && old.owner != owner:
+		n.name = e // "JaneDoe" is the one of that name, not "Jane Doe"
+	case old.exact && !e.exact && old.owner != owner:
+	default:
+		old.shared = old.shared || old.owner != owner
+		old.level = max(old.level, lvl)
+		old.oneWord = old.oneWord && e.oneWord
+		old.exact = old.exact || e.exact
 	}
-	n.name.shared = n.name.shared || n.name.owner != owner
-	n.name.level = max(n.name.level, lvl)
 }
 
 // block marks the other people's names that s starts or ends with.

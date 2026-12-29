@@ -550,8 +550,12 @@ func (p parser) takePerformers(r *parsed, segs []segment, extra []string, ordere
 			hits = append(hits, i)
 		}
 	}
+	hits, titles := p.titleNames(all, hits, texts)
 	if slices.ContainsFunc(hits, func(i int) bool { return all[i].known }) {
 		hits = slices.DeleteFunc(hits, func(i int) bool { return !all[i].known })
+	}
+	for _, i := range titles {
+		r.possible = append(r.possible, all[i].sure...)
 	}
 	var positions []string
 	taken := map[int]bool{}
@@ -576,7 +580,7 @@ func (p parser) takePerformers(r *parsed, segs []segment, extra []string, ordere
 			r.possible = append(r.possible, all[i].sure...)
 			r.possible = append(r.possible, all[i].unsure...)
 		}
-	case len(texts) > 1:
+	case len(texts) > 1 && !slices.Contains(titles, texts[0]):
 		if name := p.tags.maybePerson(segs[texts[0]].text); name != "" {
 			r.possible = append(r.possible, name)
 		}
@@ -587,7 +591,7 @@ func (p parser) takePerformers(r *parsed, segs []segment, extra []string, ordere
 	r.performers = append(r.performers, extra...)
 
 	var title strings.Builder
-	var scan []string
+	var scan, scanSure []string
 	dash := false
 	for i, g := range segs {
 		dash = dash || g.dash
@@ -596,12 +600,15 @@ func (p parser) takePerformers(r *parsed, segs []segment, extra []string, ordere
 			continue
 		}
 		scan = append(scan, g.text)
+		if !slices.Contains(titles, i) {
+			scanSure = append(scanSure, cutPhrases(g.text))
+		}
 		if taken[i] {
 			dash = true
 			continue
 		}
 		text := g.text
-		if len(hits) == 0 && (ordered || r.studio != "") && afterDate {
+		if len(hits)+len(titles) == 0 && (ordered || r.studio != "") && afterDate {
 			text = p.leadingNames(r, text)
 		}
 		if title.Len() > 0 {
@@ -615,10 +622,71 @@ func (p parser) takePerformers(r *parsed, segs []segment, extra []string, ordere
 	}
 	r.title = tidy(title.String())
 
-	h := p.known.Find(strings.Join(scan, " | "), p.wholeTags(), positions)
+	h := p.known.FindInTitle(strings.Join(scan, " | "), p.wholeTags(), positions)
+	if len(h.Certain) > 0 {
+		sure := p.known.FindInTitle(strings.Join(scanSure, " | "), p.wholeTags(), positions).Certain
+		h.Possible = append(h.Possible, unique(h.Certain, sure)...)
+		h.Certain = sure
+	}
 	r.performers = unique(append(r.performers, h.Certain...), nil)
 	r.possible = unique(append(r.possible, h.Possible...), r.performers)
 	r.ambiguous = unique(append(r.ambiguous, h.Ambiguous...), nil)
+}
+
+// cutPhrases takes ordinary phrases out of a title: "Red Hair Adventure" does
+// not name the performer with the alias "Red Hair".
+func cutPhrases(s string) string {
+	ordinary := func(w string) bool { return inVocabulary(w) || thingWords[w] }
+	words := strings.Fields(s)
+	for i := 0; i < len(words); i++ {
+		for n := min(3, len(words)-i); n > 1; n-- {
+			if k := key(strings.Join(words[i:i+n], " ")); doubtful(k) || !slices.ContainsFunc(strings.Fields(k), func(w string) bool { return !ordinary(w) }) {
+				words = slices.Replace(words, i, i+n, "|")
+				break
+			}
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// titleNames takes out of hits the segments that are more likely the title: a
+// name that only the server knows, and that is the whole title or stands beside
+// a better performer segment. An alias is often an ordinary phrase, so alone it
+// counts only at the front.
+func (p parser) titleNames(all map[int]qualified, hits, texts []int) (rest, titles []int) {
+	tagged := p.known.Find("", p.wholeTags(), nil).Certain
+	weak := func(i int) bool {
+		q := all[i]
+		if !q.known || len(q.parts) != 1 || slices.Contains(tagged, q.sure[0]) {
+			return false
+		}
+		_, person := p.tags.person(q.parts[0])
+		return !person
+	}
+	alias := func(i int) bool { return squash(all[i].parts[0]) != squash(all[i].sure[0]) }
+	better := slices.ContainsFunc(hits, func(i int) bool { return len(all[i].sure) > 0 && !all[i].single && !weak(i) })
+	mains := map[string]bool{}
+	for _, i := range hits {
+		if weak(i) && !alias(i) {
+			mains[all[i].sure[0]] = true
+		}
+	}
+	for _, i := range hits {
+		var title bool
+		switch {
+		case !weak(i):
+		case better || len(texts) == 1 || len(mains) > 1:
+			title = true
+		case alias(i):
+			title = len(mains) > 0 || i != texts[0] || cutPhrases(all[i].parts[0]) != all[i].parts[0]
+		}
+		if title {
+			titles = append(titles, i)
+		} else {
+			rest = append(rest, i)
+		}
+	}
+	return rest, titles
 }
 
 // sameNames reports whether every segment repeats a name of the first:

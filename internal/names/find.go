@@ -81,12 +81,16 @@ func separates(gap []rune) bool {
 	return dots > 1 || hyphens > 0 && len(gap) > 1
 }
 
+var articles = map[string]bool{"the": true, "a": true, "an": true}
+
 // found is a known name at a place in the text.
 type found struct {
 	start, end int
 	weight     int
 	words      int
 	inside     bool // starts or ends within a camelCase word
+	exact      bool // a whole name read as it is written
+	article    bool // after "the" or "a", so more likely a thing
 	clash      bool
 	name       *entry
 }
@@ -95,6 +99,7 @@ type found struct {
 func (m *Matcher) scan(tokens []token) (hits []found, lookups int) {
 	for i, first := range tokens {
 		n, size := &m.root, 0
+		article := i > 0 && !first.apart && articles[tokens[i-1].text]
 		for j := i; j < len(tokens); j++ {
 			t := tokens[j]
 			if j > i && t.apart {
@@ -108,7 +113,7 @@ func (m *Matcher) scan(tokens []token) (hits []found, lookups int) {
 			if n.name != nil && !n.name.tiny {
 				hits = append(hits, found{
 					start: first.start, end: t.end, weight: size, words: j - i + 1,
-					inside: !first.first || !t.last, name: n.name,
+					inside: !first.first || !t.last, article: article, name: n.name,
 				})
 			}
 		}
@@ -130,6 +135,7 @@ func pick(hits []found, size int) []found {
 			cmp.Compare(b.weight, a.weight),
 			cmp.Compare(a.start, b.start),
 			cmp.Compare(a.end, b.end),
+			trueFirst(a.exact, b.exact),
 			cmp.Compare(b.words, a.words),
 		)
 	})
@@ -172,46 +178,71 @@ func pick(hits []found, size int) []found {
 	return out
 }
 
-// whole returns the name that s consists of, or nil.
+func trueFirst(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	}
+	return 1
+}
+
+// whole returns the name that s consists of, or nil. A name written exactly so
+// goes before one that s gives when its camelCase words are cut up.
 func (m *Matcher) whole(s string) *entry {
 	words, parts := tokenize(s)
-	for _, tokens := range [][]token{parts, words} {
-		if len(tokens) == 0 {
-			continue
-		}
+	read := func(tokens []token) *entry {
 		n := &m.root
 		for _, t := range tokens {
 			if n = n.next[t.text]; n == nil {
-				break
+				return nil
 			}
 		}
-		if n != nil && n.name != nil {
-			return n.name
-		}
+		return n.name
 	}
-	return nil
+	e := read(words)
+	if e != nil && e.exact {
+		return e
+	}
+	if cut := read(parts); cut != nil {
+		return cut
+	}
+	return e
 }
 
 // Find looks for known names in text, a title or file name. wholeTags are the
 // complete tags of a torrent with one video; leave them out for a pack.
 // positions are the segments of text that fill a whole performer position.
 //
-// A one-word name is certain only as a whole tag or position. Results follow
-// the order of text, then positions, then wholeTags.
+// A one-word name is certain only as a whole position. A name in Ambiguous is
+// never in Certain as well. Results follow the order of text, then positions,
+// then wholeTags.
 func (m *Matcher) Find(text string, wholeTags, positions []string) Hits {
+	return m.find(text, wholeTags, positions, false)
+}
+
+// FindInTitle is Find for a title of unknown meaning: "The Scarlet Thread" is
+// about a thread, so a name after an article is only possible.
+func (m *Matcher) FindInTitle(text string, wholeTags, positions []string) Hits {
+	return m.find(text, wholeTags, positions, true)
+}
+
+func (m *Matcher) find(text string, wholeTags, positions []string, title bool) Hits {
 	if m == nil || len(m.mains) == 0 {
 		return Hits{}
 	}
 	var whole []*entry
 	sure := map[int]bool{}
-	for _, list := range [][]string{positions, wholeTags} {
+	for i, list := range [][]string{positions, wholeTags} {
+		tag := i == 1
 		for _, s := range list {
 			e := m.whole(s)
 			if e == nil {
 				continue
 			}
 			whole = append(whole, e)
-			if !e.shared && (e.level == levelText || e.level == levelWhole && !e.blocked) {
+			if !e.shared && (!tag || !e.oneWord) && (e.level == levelText || e.level == levelWhole && !e.blocked) {
 				sure[e.owner] = true
 			}
 		}
@@ -219,6 +250,9 @@ func (m *Matcher) Find(text string, wholeTags, positions []string) Hits {
 
 	words, parts := tokenize(text)
 	hits, _ := m.scan(words)
+	for i := range hits {
+		hits[i].exact = hits[i].name.exact
+	}
 	size := len(words)
 	if parts != nil {
 		more, _ := m.scan(parts)
@@ -227,7 +261,7 @@ func (m *Matcher) Find(text string, wholeTags, positions []string) Hits {
 	}
 	picked := pick(hits, size)
 	for _, h := range picked {
-		if !h.name.shared && h.name.level == levelText && !h.inside && !h.clash {
+		if !h.name.shared && h.name.level == levelText && !h.inside && !h.clash && (!title || !h.article) {
 			sure[h.name.owner] = true
 		}
 	}
@@ -256,6 +290,12 @@ func (m *Matcher) Find(text string, wholeTags, positions []string) Hits {
 	}
 	for _, e := range whole {
 		report(e)
+	}
+	out.Certain = slices.DeleteFunc(out.Certain, func(name string) bool {
+		return slices.ContainsFunc(out.Ambiguous, func(s string) bool { return match.NormalizeName(s) == match.NormalizeName(name) })
+	})
+	if len(out.Certain) == 0 {
+		out.Certain = nil
 	}
 	return out
 }

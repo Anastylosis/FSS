@@ -186,6 +186,7 @@ func TestKnownNames(t *testing.T) {
 		{Name: "Anna Bell", Aliases: []string{"Shared Alias"}},
 		{Name: "Anna Lee", Aliases: []string{"Shared Alias"}},
 		{Name: "Dimmes Bondage"},
+		{Name: "Una Roe", Aliases: []string{"Scarlet Thread", "Angel", "Nurse", "Red Hair"}},
 	})
 	tests := []struct {
 		name, title, tags               string
@@ -200,6 +201,28 @@ func TestKnownNames(t *testing.T) {
 		{"shared", "[Quillfeather] Shared Alias - Some Long Title", "shared.alias", "", "", "Shared Alias"},
 		{"only a tag", "[Quillfeather] Some Long Title", "hester.prynne", "Hester Prynne", "", ""},
 		{"category word in a known name", "Dimmes Bondage - Some Long Title", "dimmes.bondage", "Dimmes Bondage", "", ""},
+
+		{"title with an article", "[Quillfeather] Hester Prynne - The Scarlet Thread", "", "Hester Prynne", "Una Roe", ""},
+		{"title segment", "[Quillfeather] Hester Prynne - Scarlet Thread", "", "Hester Prynne", "Una Roe", ""},
+		{"title segment after a performer the server lacks", "[Quillfeather] Ada Vale - Scarlet Thread", "ada.vale", "Ada Vale", "Una Roe", ""},
+		{"title segment before the tagged performer", "[Quillfeather] Scarlet Thread - Hester Prynne", "hester.prynne", "Hester Prynne", "Una Roe", ""},
+		{"whole title", "[Quillfeather] Scarlet Thread", "", "", "Una Roe", ""},
+		{"whole title with an article", "[Quillfeather] The Scarlet Thread", "", "", "Una Roe", ""},
+		{"whole title and a tag", "[Quillfeather] Scarlet Thread", "scarlet.thread", "Una Roe", "", ""},
+		{"whole release title", "Quillfeather.26.04.15.Scarlet.Thread.XXX.1080p", "", "", "Una Roe", ""},
+		{"list as the whole title", "[Quillfeather] Hester Prynne & Scarlet Thread", "", "Hester Prynne, Una Roe", "", ""},
+		{"performer after the title", "[Quillfeather] Some Long Title - Hester Prynne", "", "Hester Prynne", "", ""},
+		{"repeated name", "Hester Prynne - Some Long Title - Hester Prynne", "", "Hester Prynne", "", ""},
+		{"category in the title", "[Quillfeather] Hester Prynne - Red Hair Adventure", "red.hair", "Hester Prynne", "Una Roe", ""},
+		{"word as a tag", "[Quillfeather] Hester Prynne - Some Long Title", "angel nurse", "Hester Prynne", "Una Roe", ""},
+		{"word in performer position", "[Quillfeather] Hester Prynne, Angel - Some Long Title", "", "Hester Prynne, Una Roe", "", ""},
+		{"word before the performer", "[Quillfeather] Nurse - Hester Prynne", "", "Hester Prynne", "Una Roe", ""},
+		{"phrase before the performer", "[Quillfeather] Scarlet Thread - Hester Prynne", "", "Hester Prynne", "Una Roe", ""},
+		{"phrase after someone unknown", "[Quillfeather] Ada Vale - Scarlet Thread", "", "", "Una Roe", ""},
+		{"category in performer position", "[Quillfeather] Red Hair - Some Long Title", "", "", "Una Roe", ""},
+		{"alias in performer position", "[Quillfeather] Scarlet Thread - Some Long Title", "", "Una Roe", "", ""},
+		{"two that only the server knows", "[Quillfeather] Hester Prynne - Una Roe", "", "", "Hester Prynne, Una Roe", ""},
+		{"word after the performer", "[Quillfeather] Hester Prynne - Angel", "", "Hester Prynne", "Una Roe", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

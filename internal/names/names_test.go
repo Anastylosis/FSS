@@ -39,12 +39,14 @@ func TestFind(t *testing.T) {
 			Hits{Possible: list("Hester")}},
 		{"longer name blocks a position", both, "Hester - At Sea", nil, list("Hester"), Hits{Possible: list("Hester")}},
 		{"longer name merely contains it", people("Hester", "Ada Hester Prynne"), "", list("hester"), nil,
+			Hits{Possible: list("Hester")}},
+		{"longer name merely contains the position", people("Hester", "Ada Hester Prynne"), "", nil, list("hester"),
 			Hits{Certain: list("Hester")}},
 		{"own longer alias does not block", []Person{{Name: "Hester", Aliases: []string{"Hester Prynne"}}},
-			"At Sea", list("hester"), nil, Hits{Certain: list("Hester")}},
+			"At Sea", nil, list("hester"), Hits{Certain: list("Hester")}},
 
 		{"one word in a title", people("Hester"), "Hester at Sea", nil, nil, Hits{Possible: list("Hester")}},
-		{"one word as a tag", people("Hester"), "Hester at Sea", list("hester"), nil, Hits{Certain: list("Hester")}},
+		{"one word as a tag", people("Hester"), "Hester at Sea", list("hester"), nil, Hits{Possible: list("Hester")}},
 		{"one word as a position", people("Hester"), "Hester - At Sea", nil, list(" Hester "), Hits{Certain: list("Hester")}},
 		{"part of a tag", people("Hester"), "At Sea", list("hester.fans"), nil, Hits{}},
 		{"part of a word", people("Hester", "Ada Vale"), "Chesterfield Ada Valent", nil, nil, Hits{}},
@@ -63,6 +65,12 @@ func TestFind(t *testing.T) {
 			Hits{Certain: list("Annabele Versley")}},
 		{"camelCase tells them apart", people("Annabel Eversley", "Annabele Versley"), "AnnabeleVersley", nil, nil,
 			Hits{Certain: list("Annabele Versley")}},
+		{"joined name is another person's", people("Jane Doe", "JaneDoe"), "JaneDoe at Sea", list("janedoe"), list("JaneDoe"),
+			Hits{Certain: list("JaneDoe")}},
+		{"joined name listed first", people("JaneDoe", "Jane Doe"), "JaneDoe at Sea", nil, list("JaneDoe"),
+			Hits{Certain: list("JaneDoe")}},
+		{"spaced name beside a joined one", people("Jane Doe", "JaneDoe"), "Jane Doe at Sea", list("jane.doe"), nil,
+			Hits{Certain: list("Jane Doe")}},
 		{"camelCase title", people("Hester Prynne"), "HesterPrynneAtSea", nil, nil, Hits{Possible: list("Hester Prynne")}},
 		{"camelCase surname", people("Ada Mac"), "Ada MacVale", nil, nil, Hits{Possible: list("Ada Mac")}},
 		{"whole word before camelCase part", people("Ada Mac", "Ada MacVale"), "ada.macvale Ada MacVale", nil, nil,
@@ -197,5 +205,28 @@ func BenchmarkNew(b *testing.B) {
 	p := many(10_000)
 	for b.Loop() {
 		New(p)
+	}
+}
+
+func TestFindInTitle(t *testing.T) {
+	m := New(people("Scarlet Thread", "Hester Prynne"))
+	tests := []struct {
+		text string
+		tags []string
+		want Hits
+	}{
+		{"The Scarlet Thread", nil, Hits{Possible: list("Scarlet Thread")}},
+		{"Lost in a Scarlet Thread", nil, Hits{Possible: list("Scarlet Thread")}},
+		{"The Scarlet Thread", list("scarlet.thread"), Hits{Certain: list("Scarlet Thread")}},
+		{"An Evening With Hester Prynne", nil, Hits{Certain: list("Hester Prynne")}},
+		{"Vitamin A - Hester Prynne", nil, Hits{Certain: list("Hester Prynne")}},
+	}
+	for _, tt := range tests {
+		if got := m.FindInTitle(tt.text, tt.tags, nil); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%q %q = %q, want %q", tt.text, tt.tags, got, tt.want)
+		}
+	}
+	if got := m.Find("The Hester Prynne Story", nil, nil).Certain; !reflect.DeepEqual(got, list("Hester Prynne")) {
+		t.Errorf("Find = %q", got)
 	}
 }
