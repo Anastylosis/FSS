@@ -565,6 +565,7 @@ const sceneDateTolerance = 36 * time.Hour
 // single conflicting pair makes the whole set ambiguous — conservative, but it
 // prevents unrelated same-title scenes from being merged.
 func exactScenesAgree(scenes []models.Scene) bool {
+	scenes = distinctScenes(scenes)
 	for i := 0; i < len(scenes); i++ {
 		for j := i + 1; j < len(scenes); j++ {
 			if !scenesCompatible(scenes[i], scenes[j]) {
@@ -573,6 +574,34 @@ func exactScenesAgree(scenes []models.Scene) bool {
 		}
 	}
 	return true
+}
+
+// distinctScenes drops scenes that scenesCompatible cannot tell from an earlier
+// one, as thousands of scenes may share a title.
+func distinctScenes(scenes []models.Scene) []models.Scene {
+	const few = 16
+	if len(scenes) <= few {
+		return scenes
+	}
+	type facts struct {
+		sec            int64
+		nsec, duration int
+		ids            string
+	}
+	var out []models.Scene
+	seen := map[facts]bool{}
+	for i := range scenes {
+		s := &scenes[i]
+		key := facts{s.Date.Unix(), s.Date.Nanosecond(), max(s.Duration, 0), ""}
+		if len(s.ExternalIDs) > 0 {
+			key.ids = fmt.Sprint(s.ExternalIDs) // in key order
+		}
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, *s)
+		}
+	}
+	return out
 }
 
 // scenesCompatible reports whether two scenes could be the same underlying

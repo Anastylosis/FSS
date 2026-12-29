@@ -753,3 +753,37 @@ func TestMatchReorderedWordsNeedRuntime(t *testing.T) {
 		}
 	}
 }
+
+// distinctScenes must not change what exactScenesAgree says.
+func TestExactScenesAgreeManyScenes(t *testing.T) {
+	day := time.Date(2024, 3, 2, 0, 0, 0, 0, time.UTC)
+	agreeing := func() []models.Scene {
+		var scenes []models.Scene
+		for i := range 40 {
+			sc := models.Scene{Title: "Market Day", Duration: 600 + i%5, Date: day.Add(time.Duration(i%3) * time.Hour)}
+			if i%2 == 0 {
+				sc.Duration, sc.Date = 0, time.Time{}
+			}
+			if i%4 == 0 {
+				sc.ExternalIDs = map[string]string{"one": "1", "two": "2"}
+			}
+			scenes = append(scenes, sc)
+		}
+		return scenes
+	}
+	if !exactScenesAgree(agreeing()) {
+		t.Error("scenes that agree are reported as different")
+	}
+	for name, change := range map[string]func(*models.Scene){
+		"length": func(s *models.Scene) { s.Duration = 900 },
+		"date":   func(s *models.Scene) { s.Date = day.AddDate(1, 0, 0) },
+		"id":     func(s *models.Scene) { s.ExternalIDs = map[string]string{"one": "3"} },
+	} {
+		scenes := agreeing()
+		scenes[39].ExternalIDs = nil
+		change(&scenes[39])
+		if exactScenesAgree(scenes) {
+			t.Errorf("another %s is not noticed", name)
+		}
+	}
+}

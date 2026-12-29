@@ -84,8 +84,14 @@ func (a titleNumbers) conflicts(b titleNumbers) bool {
 
 func filterByNumbers(scenes []models.Scene, file titleNumbers) []models.Scene {
 	var out []models.Scene
+	conflicts := map[string]bool{}
 	for _, s := range scenes {
-		if !file.conflicts(numbersIn(strings.Fields(Normalize(s.Title)))) {
+		conflict, known := conflicts[s.Title]
+		if !known {
+			conflict = file.conflicts(numbersIn(strings.Fields(Normalize(s.Title))))
+			conflicts[s.Title] = conflict
+		}
+		if !conflict {
 			out = append(out, s)
 		}
 	}
