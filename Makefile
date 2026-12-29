@@ -179,7 +179,7 @@ ci: lint test-offline min-go api-compat ## Every CI gate that can run locally. R
 	  [ "$$want" = "$$got" ] || { echo "Dockerfile GO_VERSION=$$got, go.mod builds with $$want"; exit 1; }
 	@if command -v govulncheck >/dev/null 2>&1; then govulncheck ./...; \
 	  else echo "ci: govulncheck not installed, skipping (go install golang.org/x/vuln/cmd/govulncheck@latest)"; fi
-	$(GO) test -count=1 -run Fuzz ./match/... ./parseutil/... ./output/... ./nfo/...
+	$(GO) test -count=1 -run Fuzz ./match/... ./parseutil/... ./output/... ./nfo/... ./internal/torrent/... ./internal/torrentmeta/...
 	@echo "ci: all local gates passed"
 
 .PHONY: tidy
