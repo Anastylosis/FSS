@@ -6,6 +6,8 @@
     /** Numbers and dates read better end-aligned. */
     align?: 'start' | 'end';
     width?: string;
+    /** Keeps short values, such as dates, on one line. */
+    nowrap?: boolean;
   }
   export type SortDir = 'asc' | 'desc';
   export interface Sort { key: string; dir: SortDir }
@@ -128,7 +130,7 @@
               </td>
             {/if}
             {#each columns as c (c.key)}
-              <td class:end={c.align === 'end'} class:num={c.align === 'end'}>
+              <td class:end={c.align === 'end'} class:num={c.align === 'end'} class:nowrap={c.nowrap}>
                 {#if cell}{@render cell(row, c)}{:else}{(row as Record<string, unknown>)[c.key] ?? ''}{/if}
               </td>
             {/each}
@@ -154,6 +156,7 @@
   td { height: var(--row-height); padding: 0 var(--space-3); border-bottom: 1px solid var(--border); vertical-align: middle; overflow-wrap: break-word; }
   tbody tr:last-child td { border-bottom: 0; }
   .end { text-align: end; }
+  .nowrap { white-space: nowrap; }
   .sel { width: 3rem; padding-inline: var(--space-4) 0; }
   th:first-child:not(.sel), td:first-child:not(.sel) { padding-inline-start: var(--space-4); }
   th:last-child, td:last-child { padding-inline-end: var(--space-4); }

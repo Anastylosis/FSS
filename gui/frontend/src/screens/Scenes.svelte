@@ -17,7 +17,7 @@
   const PAGE_SIZES = [25, 50, 100];
   const columns: Column[] = [
     { key: 'title', label: 'Title', sortable: true },
-    { key: 'date', label: 'Released', sortable: true, width: '8.5rem' },
+    { key: 'date', label: 'Released', sortable: true, width: '8.5rem', nowrap: true },
     { key: 'performers', label: 'Performers', width: '11rem' },
     { key: 'duration', label: 'Length', align: 'end', width: '5rem' },
     { key: 'price', label: 'Price', align: 'end', width: '5.5rem' }
