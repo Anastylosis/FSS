@@ -275,3 +275,65 @@ func TestSetLen(t *testing.T) {
 		t.Errorf("got %d, want 1: empty files and other types do not count", s.Len())
 	}
 }
+
+func TestPackWithOtherContent(t *testing.T) {
+	small, big := content(1, 100), content(2, 300)
+	tests := []struct {
+		name  string
+		other testFile
+		pack  bool
+	}{
+		{"a video type fss does not handle", testFile{path: "disc1.m2ts", content: small}, true},
+		{"a disc image", testFile{path: "DISC.ISO", content: small}, true},
+		{"a larger archive", testFile{path: "scenes.zip", content: big}, true},
+		{"a smaller archive", testFile{path: "pictures.zip", content: small[:50]}, false},
+		{"a text file", testFile{path: "readme.txt", content: big}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := loadSet(t, multi("n", 16, testFile{path: "a.mp4", content: small}, tt.other))
+			hits, err := set.Find(t.Context(), Query{Name: "a.mp4", Size: 100})
+			if err != nil || len(hits) != 1 {
+				t.Fatalf("Find = %v, %v", hits, err)
+			}
+			if hits[0].Pack != tt.pack {
+				t.Errorf("Pack = %v, want %v", hits[0].Pack, tt.pack)
+			}
+		})
+	}
+}
+
+func TestReadsOfOneVideoAreBounded(t *testing.T) {
+	// Files of one size behind paddings that shift each one's piece.
+	const size, pieceLength = 200, 64
+	var files []testFile
+	for i := range 60 {
+		files = append(files,
+			testFile{path: fmt.Sprintf("p%d", i), content: make([]byte, 1), attr: "p"},
+			testFile{path: fmt.Sprintf("%d.mp4", i), content: content(int64(i), size)})
+	}
+	set := loadSet(t, multi("n", pieceLength, files...))
+	v := newVideo(content(1000, size))
+	reads := &countingReads{}
+	hits, err := set.Find(t.Context(), Query{Name: "x.mp4", Size: size, Open: func() (io.ReadSeekCloser, error) {
+		f, err := v.open()
+		reads.ReadSeekCloser = f
+		return reads, err
+	}})
+	if err != nil || len(hits) != 0 {
+		t.Fatalf("Find = %v, %v", hits, err)
+	}
+	if reads.seeks == 0 || reads.seeks > maxReads {
+		t.Errorf("%d pieces read, want 1 to %d", reads.seeks, maxReads)
+	}
+}
+
+type countingReads struct {
+	io.ReadSeekCloser
+	seeks int
+}
+
+func (c *countingReads) Seek(offset int64, whence int) (int64, error) {
+	c.seeks++
+	return c.ReadSeekCloser.Seek(offset, whence)
+}

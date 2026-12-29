@@ -184,13 +184,13 @@ func withoutPath(err error) error {
 func newSet(torrents []*Torrent) *Set {
 	s := &Set{byName: map[nameKey][]*entry{}, bySize: map[int64][]*entry{}}
 	for _, t := range torrents {
-		videos := t.Videos()
-		for _, f := range videos {
+		pack := t.isPack()
+		for _, f := range t.Videos() {
 			// An empty file says nothing about which video it is.
 			if f.Size == 0 {
 				continue
 			}
-			e := &entry{torrent: t, file: f, name: norm.NFC.String(f.Name), pack: len(videos) > 1}
+			e := &entry{torrent: t, file: f, name: norm.NFC.String(f.Name), pack: pack}
 			key := nameKey{e.name, f.Size}
 			s.byName[key] = append(s.byName[key], e)
 			s.bySize[f.Size] = append(s.bySize[f.Size], e)
@@ -219,7 +219,7 @@ const (
 )
 
 // Hit is a torrent file that may be the video. Pack is set when its torrent
-// holds more than one video.
+// holds more than that video, so that its text is not about the video alone.
 type Hit struct {
 	Torrent *Torrent
 	File    File
@@ -304,6 +304,10 @@ func toHits(entries []*entry, method Method) []Hit {
 	return hits
 }
 
+// maxReads bounds the pieces read of one video: a hostile torrent can list
+// thousands of files of one size, each with its own piece.
+const maxReads = 16
+
 type span struct{ offset, length int64 }
 
 // verifier hashes pieces of one video, opening it only when needed and reading
@@ -328,7 +332,11 @@ func (v *verifier) filter(entries []*entry) ([]*entry, error) {
 		if p == nil {
 			continue
 		}
-		sum, err := v.sum(span{p.offset, p.length})
+		s := span{p.offset, p.length}
+		if _, done := v.sums[s]; !done && len(v.sums) >= maxReads {
+			continue
+		}
+		sum, err := v.sum(s)
 		if errors.Is(err, io.EOF) {
 			continue // shorter than the caller said, so not this file
 		}

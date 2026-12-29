@@ -22,6 +22,9 @@ const (
 	maxFileSize    = 16 << 20
 	maxPieceLength = 512 << 20
 	maxUnixTime    = 253402300799 // end of year 9999
+	maxFiles       = 100_000
+	maxTags        = 1000
+	maxText        = 256 << 10 // of one text in the metadata
 )
 
 var (
@@ -31,6 +34,7 @@ var (
 	errNoName      = errors.New("no name")
 	errNoLength    = errors.New("a file without a length")
 	errNoFiles     = errors.New("no files")
+	errManyFiles   = errors.New("too many files")
 	errBothLayouts = errors.New("both a single file and a file list")
 	errPieceLength = errors.New("invalid piece length")
 	errPieceCount  = errors.New("piece hashes do not fit the file sizes")
@@ -77,6 +81,36 @@ func (t *Torrent) Videos() []File {
 		}
 	}
 	return videos
+}
+
+// otherVideos are videos that fss does not handle itself, and disc images. They
+// still make a torrent a pack.
+var otherVideos = map[string]bool{
+	".3g2": true, ".3gp": true, ".asf": true, ".divx": true, ".f4v": true, ".iso": true, ".m2ts": true, ".m2v": true,
+	".mts": true, ".mxf": true, ".ogm": true, ".ogv": true, ".qt": true, ".rm": true, ".rmvb": true, ".vob": true,
+}
+
+var archives = map[string]bool{".7z": true, ".rar": true, ".tar": true, ".zip": true}
+
+// isPack reports whether the text of the torrent describes more than one video.
+// An archive larger than the video is taken for the main content.
+func (t *Torrent) isPack() bool {
+	videos := 0
+	var size, archive int64
+	for _, f := range t.Files {
+		ext := strings.ToLower(path.Ext(f.Name))
+		switch {
+		case f.aux:
+		case videoext.Is(ext):
+			videos++
+			size = f.Size
+		case otherVideos[ext]:
+			videos++
+		case archives[ext]:
+			archive = max(archive, f.Size)
+		}
+	}
+	return videos > 1 || archive > size
 }
 
 func (f File) isVideo() bool {
@@ -165,7 +199,7 @@ func readMeta(d *decoder) (*Meta, error) {
 			return d.skip()
 		}
 		b, err := d.str()
-		*dst = strings.ToValidUTF8(string(b), "\uFFFD")
+		*dst = strings.ToValidUTF8(string(b[:min(len(b), maxText)]), "\uFFFD")
 		return err
 	}
 	err := d.fields([]string{"title", "description", "cover url", "taglist"}, func(key string) error {
@@ -181,6 +215,9 @@ func readMeta(d *decoder) (*Meta, error) {
 			return d.skip()
 		}
 		return d.list(func() error {
+			if len(m.Tags) >= maxTags {
+				return d.skip()
+			}
 			var tag string
 			err := text(&tag)
 			if tag != "" {
@@ -340,6 +377,9 @@ func readFiles(d *decoder) ([]File, error) {
 		if !hasSize && !f.aux {
 			return errNoLength
 		}
+		if len(files) >= maxFiles {
+			return errManyFiles
+		}
 		files = append(files, f)
 		return nil
 	})
@@ -393,6 +433,9 @@ func readTree(d *decoder, files []File, name string) ([]File, error) {
 		f := newFile(name, size, attr)
 		if !hasSize && !f.aux {
 			return errNoLength
+		}
+		if len(files) >= maxFiles {
+			return errManyFiles
 		}
 		files = append(files, f)
 		return nil

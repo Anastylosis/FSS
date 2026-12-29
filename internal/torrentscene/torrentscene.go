@@ -64,7 +64,7 @@ type Video struct {
 type Outcome struct {
 	Status Status
 	Method torrent.Method // empty for StatusNone
-	Pack   bool           // the torrent holds several videos
+	Pack   bool           // the torrent holds more than this video
 	Reason string
 
 	// Scene has no URL, site or duration: a torrent is not a store page, and

@@ -347,3 +347,27 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+func TestMetadataIsCapped(t *testing.T) {
+	tags := list{}
+	for i := range maxTags + 50 {
+		tags = append(tags, fmt.Sprintf("tag.%d", i))
+	}
+	m := mustParse(t, with(single("a.mp4", content(1, 40), 16), "metadata", dict{
+		"title": "A Title", "description": strings.Repeat("ä", maxText), "taglist": tags,
+	})).Meta
+	if len(m.Tags) != maxTags {
+		t.Errorf("%d tags", len(m.Tags))
+	}
+	if n := len(m.Description); n > maxText+3 || n < maxText {
+		t.Errorf("%d bytes of description", n)
+	}
+}
+
+func TestParseRefusesTooManyFiles(t *testing.T) {
+	one := encode(dict{"length": 1, "path": list{"a"}})
+	in := "d4:infod5:filesl" + strings.Repeat(one, maxFiles+1) + "e4:name1:nee"
+	if _, err := Parse([]byte(in)); !errors.Is(err, errManyFiles) {
+		t.Errorf("got %v", err)
+	}
+}
