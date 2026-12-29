@@ -14,8 +14,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/Anastylosis/FSS/internal/scaletest"
 	"github.com/Anastylosis/FSS/internal/store"
 	"github.com/Anastylosis/FSS/models"
 	"github.com/Anastylosis/FSS/scraper"
@@ -546,24 +546,21 @@ func TestForgetKeepsStrayScenes(t *testing.T) {
 	}
 }
 
-// A pack is read once, not once per video. The limit is far above what it takes.
+// A pack is read once, not once per video.
 func TestImportLargePack(t *testing.T) {
 	isolateXDG(t)
-	const n = 10_000
-	files := make([]bdict, 0, n)
-	for i := range n {
-		files = append(files, bdict{"length": 1000 + i, "path": []string{fmt.Sprintf("Quillfeather - Hester Prynne - The Letter Number %d.mp4", i)}})
-	}
-	dir, db := t.TempDir(), newDB(t)
-	putTorrent(t, dir, "a.torrent", bdict{"metadata": torrentMeta("Everything of Quillfeather", "", "hester.prynne"), "info": bdict{"name": "a", "files": files}})
-	start := time.Now()
-	wantIn(t, keep(t, db, dir), "1 new", fmt.Sprintf("Their %d video file(s): %d described", n, n))
-	wantIn(t, keep(t, db, dir), "0 new, 0 changed, 1 already stored")
-	took := time.Since(start)
-	t.Logf("two imports took %v", took)
-	if took > 90*time.Second {
-		t.Errorf("two imports took %v", took)
-	}
+	scaletest.Linear(t, "two imports", 250, func(n int) func() {
+		files := make([]bdict, 0, n)
+		for i := range n {
+			files = append(files, bdict{"length": 1000 + i, "path": []string{fmt.Sprintf("Quillfeather - Hester Prynne - The Letter Number %d.mp4", i)}})
+		}
+		dir, db := t.TempDir(), newDB(t)
+		putTorrent(t, dir, "a.torrent", bdict{"metadata": torrentMeta("Everything of Quillfeather", "", "hester.prynne"), "info": bdict{"name": "a", "files": files}})
+		return func() {
+			wantIn(t, keep(t, db, dir), "1 new", fmt.Sprintf("Their %d video file(s): %d described", n, n))
+			wantIn(t, keep(t, db, dir), "0 new, 0 changed, 1 already stored")
+		}
+	})
 }
 
 // Nothing that walks the studios may take the torrent data for one: it would

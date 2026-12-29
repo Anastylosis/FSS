@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/names"
+	"github.com/Anastylosis/FSS/internal/scaletest"
 	"github.com/Anastylosis/FSS/internal/torrent"
 	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
@@ -419,15 +420,13 @@ func TestLargePack(t *testing.T) {
 	if first := r.keep(one); r.keep(one) != first {
 		t.Error("a torrent is reduced for every question")
 	}
-	run := func(n int) time.Duration {
+	scaletest.Linear(t, "files", 200, func(n int) func() {
 		files := make([]file, 0, n)
 		for i := range n {
 			files = append(files, file{dir: "d", name: fmt.Sprintf("Quillfeather - Hester Prynne - The Letter Number %d.mp4", i), size: int64(100_000 + i)})
 		}
 		set := load(t, tor{name: "p", files: files, meta: packMeta()})
-		best := time.Duration(1 << 62)
-		for range 2 {
-			start := time.Now()
+		return func() {
 			for _, r := range []*Resolver{New(set, nil), NewWithStored(nil, Merge(nil, set.Torrents()), nil)} {
 				for _, v := range set.Videos() {
 					if out := resolve(t, r, Video{Name: v.Name, Size: v.Size}); out.Status != StatusMatched {
@@ -435,15 +434,8 @@ func TestLargePack(t *testing.T) {
 					}
 				}
 			}
-			best = min(best, time.Since(start))
 		}
-		return best
-	}
-	small, large := run(200), run(2000)
-	t.Logf("200 files %v, 2000 files %v", small, large)
-	if large > 40*small {
-		t.Errorf("200 files take %v and 2000 take %v", small, large)
-	}
+	})
 }
 
 func complete(t *testing.T, r *Resolver, v Video, scenes ...models.Scene) Outcome {

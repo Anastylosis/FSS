@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/names"
+	"github.com/Anastylosis/FSS/internal/scaletest"
 	"github.com/Anastylosis/FSS/internal/torrent"
 	"github.com/Anastylosis/FSS/match"
 	"github.com/Anastylosis/FSS/models"
@@ -471,28 +472,20 @@ func TestJoinManyScenesOfOneTitle(t *testing.T) {
 		"other lengths":     func(i int, sc *models.Scene) { sc.Duration = 1700 + i%300 },
 		"length and person": func(i int, sc *models.Scene) { sc.Duration, sc.Performers = 1700+i%300, []string{"Hester Prynne"} },
 	} {
-		var scenes []models.Scene
-		for i := range 5000 {
-			sc := bare(fmt.Sprint(i), title)
-			change(i, &sc)
-			scenes = append(scenes, sc)
-		}
-		stored := NewStored(scenes)
 		for _, file := range []string{singleName, title + ".mp4"} {
 			r, v := single(t, file, harbour())
 			v.DurationSec = 1801
 			out := resolve(t, r, v)
-			best := time.Hour
-			for range 5 {
-				start := time.Now()
-				r.Join(stored, v, out)
-				best = min(best, time.Since(start))
-			}
-			t.Logf("%s, %s: %v", name, file, best)
-			// Quadratic work takes seconds. The race detector is slow too.
-			if best > 500*time.Millisecond {
-				t.Errorf("%s, %s: %v for one video", name, file, best)
-			}
+			scaletest.Linear(t, name+", "+file, 600, func(n int) func() {
+				var scenes []models.Scene
+				for i := range n {
+					sc := bare(fmt.Sprint(i), title)
+					change(i, &sc)
+					scenes = append(scenes, sc)
+				}
+				stored := NewStored(scenes)
+				return func() { r.Join(stored, v, out) }
+			})
 		}
 	}
 }

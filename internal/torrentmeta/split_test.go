@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/scaletest"
 	"github.com/Anastylosis/FSS/internal/torrent"
 )
 
@@ -117,11 +118,10 @@ func TestSplitHashProperty(t *testing.T) {
 
 func TestSplitRunsIsLinear(t *testing.T) {
 	for _, unit := range []string{"0123 ", "0a\n", "ab12cd34\n", "0123456789abcdef\n", "passkey\n", "a1b2c3d4 \n"} {
-		start := time.Now()
-		joinSplit(strings.Repeat(unit, 8<<20/len(unit)))
-		if d := time.Since(start); d > 10*time.Second {
-			t.Errorf("%q took %v", unit, d)
-		}
+		scaletest.Linear(t, fmt.Sprintf("%q", unit), 32<<10, func(n int) func() {
+			s := strings.Repeat(unit, n/len(unit))
+			return func() { joinSplit(s) }
+		})
 	}
 }
 

@@ -1,6 +1,7 @@
 package torrentmeta
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Anastylosis/FSS/internal/names"
+	"github.com/Anastylosis/FSS/internal/scaletest"
 	"github.com/Anastylosis/FSS/internal/torrent"
 )
 
@@ -505,20 +507,23 @@ func TestDescriptionIsCapped(t *testing.T) {
 	}
 }
 
-// A scan that starts over at every byte would take minutes on the first, and
-// seconds on the second, which also runs all the patterns.
+// A scan that starts over at every byte would show in the first, and in the
+// second, which also runs all the patterns.
 func TestHostileInputIsFast(t *testing.T) {
 	units := []string{"[", "[[b]", "[img]", "[img]x", "[url=", "[url= a", "[/", "[b", "<a ", "<", "&", "a.", "a,", "Duration ",
 		"Duration: ", ":", "A ", "\n", "[b]Plot[/b]", "&#91;", "\u0301", "%25", "&amp;", "passkey ", "a@", "[url=[1]", "a/ ", "//", "ab1", "a . ", "0a1b ", "0a1b2c3d\n", "passkey\n"}
 	for _, unit := range units {
-		start := time.Now()
-		stripMarkup(strings.Repeat(unit, 4*maxDescription/len(unit)))
-		s := strings.Repeat(unit, 4<<10/len(unit))
-		FromTorrent(torrent.Meta{Title: s, Description: s, CoverURL: s, Tags: []string{s, s}}, time.Time{}, nil)
-		FromFileName(s, []string{s}, nil)
-		if d := time.Since(start); d > 20*time.Second {
-			t.Errorf("%q took %v", unit, d)
-		}
+		scaletest.Linear(t, fmt.Sprintf("markup %q", unit), maxDescription/8, func(n int) func() {
+			s := strings.Repeat(unit, n/len(unit))
+			return func() { stripMarkup(s) }
+		})
+		scaletest.Linear(t, fmt.Sprintf("fields %q", unit), 512, func(n int) func() {
+			s := strings.Repeat(unit, n/len(unit))
+			return func() {
+				FromTorrent(torrent.Meta{Title: s, Description: s, CoverURL: s, Tags: []string{s, s}}, time.Time{}, nil)
+				FromFileName(s, []string{s}, nil)
+			}
+		})
 	}
 }
 
