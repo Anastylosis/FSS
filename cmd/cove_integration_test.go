@@ -120,7 +120,7 @@ func TestLiveCoveGetSceneMatchesList(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("GetScene: %v %v", found, err)
 	}
-	if got.ID != scenes[0].ID || stashFilename(got) != stashFilename(scenes[0]) || !reflect.DeepEqual(got.TagIDs(), scenes[0].TagIDs()) {
+	if got.ID != scenes[0].ID || stashFilename(got) != stashFilename(scenes[0]) || !slices.Equal(slices.Sorted(slices.Values(got.TagIDs())), slices.Sorted(slices.Values(scenes[0].TagIDs()))) {
 		t.Errorf("get = %+v\nlist = %+v", got, scenes[0])
 	}
 }
