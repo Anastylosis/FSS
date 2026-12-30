@@ -5,6 +5,7 @@ const FoundScene FoundStatus = "matched"
 const FoundUnusable FoundStatus = "skipped"
 field Found.AmbiguousPerformers []string
 field Found.KeepName bool
+field Found.KeepPoster bool
 field Found.Method string
 field Found.PossiblePerformers []string
 field Found.Reason string
@@ -38,6 +39,7 @@ field Stats.Matched int
 field Stats.Skipped int
 field Stats.Total int
 field Stats.Unmatched int
+func ExistingPoster(string) string
 func FindVideos(string) ([]string, error)
 func Run([]string, *match.SceneIndex, Options) []Result
 func RunContext(context.Context, []string, *match.SceneIndex, Options) []Result
