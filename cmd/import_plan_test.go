@@ -824,3 +824,52 @@ func TestPlanServer(t *testing.T) {
 		}
 	}
 }
+
+// A cover that could not be fetched is set by the next run of the plan.
+func TestImportPlanTriesAFailedCoverAgain(t *testing.T) {
+	var broken atomic.Bool
+	images := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if broken.Load() {
+			http.NotFound(w, nil)
+			return
+		}
+		_, _ = w.Write([]byte("\xff\xd8\xffjpegdata"))
+	}))
+	defer images.Close()
+	onBothServers(t, func(t *testing.T, r *torrentRig) {
+		broken.Store(true)
+		dir, plan := planShop(t, r, images.URL), planPath(t)
+		r.mustImport("--dir", dir, "--cover", "--cover-allow-private", "--save-plan", plan)
+		apply := []string{"--apply-plan", plan, "--apply", "--cover-allow-private"}
+		out, stderr, err := r.command("import", apply...)
+		if exitCodeOf(err) != ExitFailure || r.srv.get(3).Title != "Letter Home" || r.srv.get(3).Cover {
+			t.Fatalf("err = %v, scene = %+v\n%s%s", err, r.srv.get(3), out, stderr)
+		}
+		broken.Store(false)
+		res, _ := r.importJSON(apply...)
+		if res.Stats["updated"] != 2 || !r.srv.get(1).Cover || !r.srv.get(3).Cover {
+			t.Errorf("second run: %v, %+v", res.Stats, r.srv.get(3))
+		}
+		writes := r.tr.writes()
+		res, _ = r.importJSON(apply...)
+		if res.Stats["alreadyApplied"] != 2 || r.tr.writes() != writes {
+			t.Errorf("third run: %v", res.Stats)
+		}
+	})
+}
+
+// Stash cannot tell a new cover from the one that was there.
+func TestImportPlanSaysWhenACoverCannotBeChecked(t *testing.T) {
+	cover := coverServer(t)
+	onBothServers(t, func(t *testing.T, r *torrentRig) {
+		if r.srv.name() == "cove" {
+			t.Skip("Cove keeps the cover it has")
+		}
+		dir, plan := planShop(t, r, cover.URL), planPath(t)
+		r.change(3, []srvFile{far("Letter Home.mp4")}, func(s *srvScene) { s.Cover = true })
+		r.mustImport("--dir", dir, "--cover", "--cover-allow-private", "--save-plan", plan)
+		apply := []string{"--apply-plan", plan, "--apply", "--only", "3", "--cover-allow-private"}
+		r.mustImport(apply...)
+		wantIn(t, r.mustImport(apply...), "APPLIED", "if it was not, make a new plan")
+	})
+}

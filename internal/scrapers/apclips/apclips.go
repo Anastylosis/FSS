@@ -51,6 +51,15 @@ func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
 }
 
+// StoreOfProfile implements scraper.ProfileRecognizer: the videos tab is the
+// creator's page too.
+func (s *Scraper) StoreOfProfile(u string) (identity, storeURL string) {
+	if !s.MatchesURL(u) {
+		return "", ""
+	}
+	return "apclips/" + slugFromURL(u), u
+}
+
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	slug := slugFromURL(studioURL)
 	if slug == "" {

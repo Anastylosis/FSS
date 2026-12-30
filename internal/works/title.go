@@ -48,7 +48,7 @@ func parseTitle(s string) title {
 
 	var b strings.Builder
 	b.Grow(len(s))
-	latin := false
+	latin, letter := false, false
 	for _, r := range s {
 		if isApostrophe(r) {
 			continue // before NFKD, which turns some of them into a space
@@ -60,16 +60,22 @@ func parseTitle(s string) title {
 		for _, d := range folded {
 			d = unicode.ToLower(d)
 			switch {
-			case unicode.Is(unicode.Mn, d) && latin, unicode.Is(unicode.Cf, d), isApostrophe(d):
-			case unicode.IsLetter(d), unicode.IsDigit(d), unicode.IsMark(d):
-				latin = unicode.Is(unicode.Latin, d)
+			case unicode.Is(unicode.Cf, d), isApostrophe(d):
+			case unicode.IsMark(d):
+				// One without a letter belongs to an emoji. An accent goes, but
+				// in many scripts a mark is a vowel or makes another letter.
+				if letter && !latin && !unicode.Is(unicode.Me, d) && !unicode.Is(unicode.Variation_Selector, d) {
+					b.WriteRune(d)
+				}
+			case unicode.IsLetter(d), unicode.IsDigit(d):
+				latin, letter = unicode.Is(unicode.Latin, d), unicode.IsLetter(d)
 				b.WriteRune(d)
 			case d == '&', d == '+':
 				b.WriteString(" and ")
-				latin = false
+				latin, letter = false, false
 			default:
 				b.WriteByte(' ')
-				latin = false
+				latin, letter = false, false
 			}
 		}
 	}
@@ -176,10 +182,21 @@ func (t title) key() string {
 }
 
 // distinctive reports whether words say enough to name one work by themselves.
+// Chinese and Japanese put no spaces, and say more with each character.
 func distinctive(w []string) bool {
 	n := 0
 	for _, s := range w {
-		n += utf8.RuneCountInString(s)
+		for _, r := range s {
+			switch {
+			case unicode.IsMark(r):
+			case unicode.Is(unicode.Han, r):
+				n += 3
+			case r >= 0x3040 && r <= 0x30ff: // kana
+				n += 2
+			default: // a Korean syllable is two or three of these by now
+				n++
+			}
+		}
 	}
 	return n >= 14 || len(w) >= 2 && n >= 8
 }
@@ -206,6 +223,50 @@ func withoutStep(w []string) []string {
 		out = append(out, s)
 	}
 	return out
+}
+
+var (
+	accentedScripts = []*unicode.RangeTable{unicode.Cyrillic, unicode.Greek, unicode.Arabic, unicode.Hebrew}
+	numbered        = map[string]bool{"part": true, "episode": true, "volume": true, "chapter": true}
+)
+
+// looseKey is a title without the word before a part number, how many parts
+// there are, and all accents. Two works can have the same, so it only ever
+// raises a doubt.
+func looseKey(w []string) string {
+	var out []string
+	for i := 0; i < len(w); i++ {
+		s, next := looseWord(w[i]), ""
+		if i+1 < len(w) {
+			next = w[i+1]
+		}
+		_, counts := ordinal[next]
+		switch {
+		case numbered[s] && (counts || allDigits(next)):
+			continue
+		case i > 0 && (i == len(w)-1 || next == "of" || numbered[w[i-1]]) && ordinal[s] != "":
+			s = ordinal[s]
+		}
+		out = append(out, s)
+		if allDigits(s) && next == "of" && i+2 < len(w) && (allDigits(w[i+2]) || ordinal[w[i+2]] != "") {
+			i += 2
+		}
+	}
+	return joinWords(out)
+}
+
+func looseWord(s string) string {
+	accented := false
+	return strings.Map(func(r rune) rune {
+		if unicode.IsMark(r) {
+			if accented {
+				return -1
+			}
+			return r
+		}
+		accented = unicode.In(r, accentedScripts...)
+		return r
+	}, s)
 }
 
 // nameKey compares people and studios.

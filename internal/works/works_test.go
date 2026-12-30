@@ -57,6 +57,12 @@ func TestTitlesThatAreTheSame(t *testing.T) {
 		{"Café Olé", "Cafe Ole"},
 		{"Ｆｕｌｌ Width", "Full Width"},
 		{"“Quoted” Title", `"Quoted" Title`},
+		{"Garden Party ❤️", "Garden Party"},
+		{"Winter Walk ☀️ with Friends", "Winter Walk ☀ with Friends"},
+		{"Winter ☀️ Walk", "Winter Walk"},
+		{"Garden Party 👍🏽👩‍❤️‍👩", "Garden Party"},
+		{"Garden Party Part 1️⃣", "Garden Party Part 1"},
+		{"ガーデン", "\u30ab\u3099ー\u30c6\u3099ン"},
 		{"مرحبا بالعالم", "\u202bمرحبا بالعالم\u202c"},
 	} {
 		a, b := parseTitle(tc[0]).key(), parseTitle(tc[1]).key()
@@ -79,6 +85,11 @@ func TestTitlesThatAreNotTheSame(t *testing.T) {
 		{"The Garden Party 25", "The Garden Party"},
 		{"Step-Mom Bakes a Cake", "Mom Bakes a Cake"},
 		{"Behind", "Behind Me"},
+		{"パパ", "ハハ"},
+		{"ガラス", "カラス"},
+		{"किताब", "कताब"},
+		{"น้ำ", "นำ"},
+		{"Сад Ёлка", "Сад Елка"},
 	} {
 		if a, b := parseTitle(tc[0]).key(), parseTitle(tc[1]).key(); a == b {
 			t.Errorf("%q and %q are both %q", tc[0], tc[1], a)
@@ -127,6 +138,15 @@ func TestGroup(t *testing.T) {
 		{"another intro", []models.Scene{scene(storeA, "a01", "Garden Party", 1200), scene(storeB, "b01", "Garden Party", 1260)}, []string{"a01+b01"}},
 		{"no duration on one side", []models.Scene{scene(storeA, "a01", "Garden Party", 1200), scene(storeB, "b01", "Garden Party", 0)}, []string{"a01+b01"}},
 		{"no duration and a short title", []models.Scene{scene(storeA, "a01", "Preview", 1200), scene(storeB, "b01", "Preview", 0)}, []string{"a01", "b01"}},
+		{"no duration, two ids in one store", []models.Scene{scene(storeA, "a01", "Garden Party", 0), scene(storeA, "a02", "Garden Party", 0)}, []string{"a01", "a02"}},
+		{"near durations, two ids in one store", []models.Scene{scene(storeA, "a01", "Garden Party", 1200), scene(storeA, "a02", "Garden Party", 1300)}, []string{"a01", "a02"}},
+		{"one duration, two ids in one store", []models.Scene{scene(storeA, "a01", "Garden Party", 1200), scene(storeA, "a02", "Garden Party", 0)}, []string{"a01", "a02"}},
+		{"two formats in one store", []models.Scene{scene(storeA, "a01", "Garden Party (.wmv)", 1200), scene(storeA, "a02", "Garden Party (.mp4)", 1201)}, []string{"a01+a02"}},
+		{"no duration, one here and two there", []models.Scene{scene(storeA, "a01", "Garden Party", 0), scene(storeB, "b01", "Garden Party", 0), scene(storeB, "b02", "Garden Party", 0)}, []string{"a01", "b01", "b02"}},
+		{"one duration, one here and two there", []models.Scene{scene(storeA, "a01", "Garden Party", 1200), scene(storeB, "b01", "Garden Party", 0), scene(storeB, "b02", "Garden Party", 0)}, []string{"a01", "b01", "b02"}},
+		{"the closest of two there", []models.Scene{scene(storeB, "b01", "Garden Party", 1240), scene(storeA, "a01", "Garden Party", 1200), scene(storeB, "b02", "Garden Party", 1203)}, []string{"b01", "a01+b02"}},
+		{"both as close there", []models.Scene{scene(storeA, "a01", "Garden Party", 1200), scene(storeB, "b01", "Garden Party", 1190), scene(storeB, "b02", "Garden Party", 1210)}, []string{"a01", "b01", "b02"}},
+		{"two here and two there", []models.Scene{scene(storeA, "a01", "Garden Party", 1200), scene(storeA, "a02", "Garden Party", 1240), scene(storeB, "b01", "Garden Party", 1241), scene(storeB, "b02", "Garden Party", 1201)}, []string{"a01+b02", "a02+b01"}},
 		{"no duration and two works", []models.Scene{scene(storeA, "a01", "Garden Party", 600), scene(storeA, "a02", "Garden Party", 1200), scene(storeB, "b01", "Garden Party", 0)}, []string{"a01", "a02", "b01"}},
 		{"one listing twice", []models.Scene{scene(storeA, "a01", "Garden Party", 600), with(scene(storeA, "a01", "Another Name", 700), func(s *models.Scene) { s.URL = "" })}, []string{"a01"}},
 		{"one id on two sites of a network", []models.Scene{
@@ -163,12 +183,117 @@ func TestGroup(t *testing.T) {
 
 func TestGroupNeverSpansAClearDifference(t *testing.T) {
 	// Each is near the next, but not the first near the last.
-	c := one(scene(storeA, "a01", "Garden Party", 1000), scene(storeB, "b01", "Garden Party", 1090), scene(storeA, "a02", "Garden Party", 1180))
+	c := one(scene(storeA, "a01", "Garden Party", 1000), scene(storeB, "b01", "Garden Party", 1085), scene(storeA, "a02", "Garden Party", 1180))
 	if got := worksOf(c); !slices.Equal(got, []string{"a01+b01", "a02"}) {
 		t.Errorf("works %q", got)
 	}
 	if got := c.Unsure(1); !slices.Equal(got, []int{0}) {
 		t.Errorf("the last one may be the first: %v", got)
+	}
+}
+
+// What cannot be told apart is in doubt, and each address owns its listing only.
+func TestOneStoreSellsTwo(t *testing.T) {
+	c := one(scene(storeA, "1001", "Custom Video", 0), scene(storeA, "1002", "Custom Video", 0), scene(storeB, "2001", "Custom Video", 0))
+	if got := worksOf(c); !slices.Equal(got, []string{"1001", "1002", "2001"}) {
+		t.Fatalf("works %q", got)
+	}
+	if l := c.Link(video("x", 600, storeA+"/1002/renamed")); l.Status != Linked || !slices.Equal(l.Works, []int{1}) {
+		t.Errorf("address: %+v", l)
+	}
+	if got := c.Unsure(1); !slices.Equal(got, []int{0, 2}) {
+		t.Errorf("unsure %v", got)
+	}
+	far := one(scene(storeA, "1", "Garden Party", 600), scene(storeA, "2", "Garden Party", 630), scene(storeA, "3", "Garden Party", 1800))
+	if a, b := far.Unsure(0), far.Unsure(2); !slices.Equal(a, []int{1}) || b != nil {
+		t.Errorf("lengths far apart: %v %v", a, b)
+	}
+}
+
+func TestDatedBy(t *testing.T) {
+	first, second, other := scene(storeA, "1001", "Garden Party", 600), scene(storeA, "1002", "Garden Party", 600), scene(storeB, "2001", "Garden Party", 600)
+	first.Date, second.Date, other.Date = at("2020-01-01"), at("2022-01-01"), at("2021-01-01")
+	w := &one(first, second, other).Works[0]
+	for _, tc := range []struct{ url, want string }{
+		{"", "2020-01-01"}, {storeA + "/1001/x", "2020-01-01"}, {storeA + "/1002/x", "2021-01-01"}, {storeB + "/2001/x", "2020-01-01"}, {storeA, "2020-01-01"},
+	} {
+		if _, got := w.DatedBy([]string{tc.url}); !got.Equal(at(tc.want)) {
+			t.Errorf("%q: %v, want %s", tc.url, got, tc.want)
+		}
+	}
+}
+
+func TestLooseTitlesOnlyRaiseADoubt(t *testing.T) {
+	for _, tc := range [][2]string{
+		{"Garden Party 2", "Garden Party Part 2"},
+		{"Garden Party (Part 1 of 2)", "Garden Party Part 1"},
+		{"Garden Party II", "Garden Party 2"},
+		{"Garden Party Chapter One", "Garden Party Chapter 1"},
+		{"Сад Ёлка", "Сад Елка"},
+	} {
+		for _, p := range [][2]string{tc, {tc[1], tc[0]}} {
+			c := one(scene(storeA, "1", p[0], 600))
+			if l := c.Link(video(p[1], 601)); l.Status != Uncertain || l.Reason != SimilarTitle {
+				t.Errorf("%q and %q: %+v", p[0], p[1], l)
+			}
+			if l := c.Link(video(p[1], 900)); l.Status != None {
+				t.Errorf("%q and %q, another length: %+v", p[0], p[1], l)
+			}
+			two := one(scene(storeA, "1", p[0], 600), scene(storeB, "2", p[1], 600))
+			if len(two.Works) != 2 || !slices.Equal(two.Alike(0), []int{1}) {
+				t.Errorf("%q and %q: %d works, alike %v", p[0], p[1], len(two.Works), two.Alike(0))
+			}
+		}
+	}
+	c := one(scene(storeA, "1", "Garden Party Part 1", 600))
+	for _, s := range []string{"Garden Party Part 2", "Garden Party", "Garden Party 2 of 1"} {
+		if l := c.Link(video(s, 600)); l.Status != None {
+			t.Errorf("%q: %+v", s, l)
+		}
+	}
+}
+
+func TestShortFileNames(t *testing.T) {
+	jane := func(sc models.Scene) models.Scene { sc.Performers = []string{"Jane Roe"}; return sc }
+	c := Group([]models.Scene{
+		jane(scene(storeA, "1", "庭のパーティー", 600)), jane(scene(storeA, "2", "Halloween", 700)), jane(scene(storeA, "3", "海", 800)),
+		jane(scene(storeA, "4", "Easter", 900)), jane(scene(storeA, "5", "Easter", 1500)), jane(scene(storeA, "6", "12", 950)),
+	}, Options{})
+	nobody := func(v Video) Video { v.Names = nil; return v }
+	for _, tc := range []struct {
+		name string
+		v    Video
+		want string
+	}{
+		{"Japanese", nobody(file("庭のパーティー.mp4", 601)), "1 file  [0]"},
+		{"short", file("Halloween.mp4", 700), "1 file  [1]"},
+		{"one character", file("海.mp4", 800), "1 file  [2]"},
+		{"short, nobody named", nobody(file("Halloween.mp4", 700)), "2 file short_name [1]"},
+		{"short, wrong length", file("Halloween.mp4", 900), "0   []"},
+		{"short, no length", file("Halloween.mp4", 0), "0   []"},
+		{"short, two works", file("Easter.mp4", 900), "2 file short_name [3]"},
+		{"a number", file("12.mp4", 950), "2 file short_name [5]"},
+		{"against a title", Video{Title: "Something Else", Names: []string{"Jane Roe"}, Files: []File{{"Halloween.mp4", 700}}}, "2 file other_title [1]"},
+	} {
+		l := c.Link(tc.v)
+		if got := fmt.Sprintf("%d %s %s %v", l.Status, l.By, l.Reason, l.Works); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestCommonCountsListings(t *testing.T) {
+	var scenes []models.Scene
+	for i := range commonTitle + 1 {
+		scenes = append(scenes, scene([]string{storeA, storeB}[i%2], fmt.Sprint(1000+i), "Bonus Clip", 60))
+	}
+	c := one(scenes...)
+	if len(c.Works) != len(scenes) || !c.Works[0].Common {
+		t.Fatalf("%d works, common %v", len(c.Works), c.Works[0].Common)
+	}
+	c = one(scenes[1:]...)
+	if len(c.Works) != 1 || c.Works[0].Common {
+		t.Errorf("%d works, common %v", len(c.Works), c.Works[0].Common)
 	}
 }
 
@@ -260,15 +385,17 @@ func TestLink(t *testing.T) {
 		{"step, wrong length", video("Mom Bakes a Cake", 100), "0   []"},
 		{"other people", Video{Title: "You're My Garden", Names: []string{"Mary Major"}, Files: []File{{Duration: 611}}}, "2 title other_people [0]"},
 		{"other people and length", Video{Title: "You're My Garden", Names: []string{"Mary Major"}, Files: []File{{Duration: 99}}}, "0   []"},
+		{"other people, no length", Video{Title: "No Length Given", Names: []string{"Mary Major"}, Files: []File{{Duration: 99}}}, "2 title other_people [3]"},
+		{"other people, no length and a short title", Video{Title: "Milf", Names: []string{"Mary Major"}, Files: []File{{Duration: 0}}}, "0   []"},
 		{"nobody named", Video{Title: "You're My Garden", Files: []File{{Duration: 611}}}, "1 title  [0]"},
 		{"same length only", video("Another Story", 611), "0   []"},
 		{"file", file("Youre.My.Garden.720p_25.mp4", 611), "1 file  [0]"},
 		{"dated file with a name", file("2014-07-05_Jane.Roe-You're.My.Garden_480p.mp4", 611), "1 file  [0]"},
-		{"file without spaces", file(`C:\media\youremygarden.mp4`, 611), "0   []"},
+		{"file without spaces", file(`C:\media\youremygarden.mp4`, 611), "1 file  [0]"},
 		{"long file without spaces", file("teacherbringsthelessonhome.mp4", 1500), "1 file  [4]"},
 		{"file, wrong length", file("Youre My Garden.mp4", 11), "2 file duration_differs [0]"},
 		{"file, no length", file("Youre My Garden.mp4", 0), "2 file duration_unknown [0]"},
-		{"file, short word left", file("Jane Roe Milf HD.mp4", 907), "0   []"},
+		{"file, short word left", file("Jane Roe Milf HD.mp4", 907), "2 file short_name [8]"},
 		{"file, part number", file("Jane Roe Countdown 2.mp4", 333), "0   []"},
 		{"file against a title", Video{Title: "Something Else", Files: []File{{"Youre My Garden.mp4", 611}}}, "2 file other_title [0]"},
 		{"clip", Video{Title: "", Clip: true, Files: []File{{"Youre My Garden.mp4", 611}}}, "0   []"},

@@ -553,7 +553,7 @@ fss stash import --apply-plan plan.json --only 42,87 --apply
 
 An entry that differs is listed as `CHANGED` with the reason, and the others go on. Make a new plan for it. This does not affect the exit code.
 
-**Applying a plan twice is harmless.** What is already done is listed as `APPLIED`. After an interrupted or partly failed run, apply the same plan again to do the rest.
+**Applying a plan twice is harmless.** What is already done is listed as `APPLIED`. After an interrupted or partly failed run, apply the same plan again to do the rest. One thing may need a new plan: a failed cover, if the scene had another before ([Stash](stash.md#saved-plans), [Cove](cove.md#saved-plans)).
 
 With `identify --force --poster`, a poster that is not the one the plan saw stays, and the `.nfo` points at it.
 

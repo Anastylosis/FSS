@@ -74,6 +74,23 @@ func (s *Scraper) StudioIdentity(u string) string {
 	return "manyvids/" + id
 }
 
+// anyProfileRe takes every page of a creator: the profile itself, About, and
+// the shelves of the store.
+var anyProfileRe = lazyre.New(`(?i)^https?://(?:www\.)?manyvids\.com/Profile/(\d+)(?:/([^/?#]+))?(?:[/?#]|$)`)
+
+// StoreOfProfile implements scraper.ProfileRecognizer. The scraper reads one
+// address of a creator, and libraries mostly hold the profile.
+func (s *Scraper) StoreOfProfile(u string) (identity, storeURL string) {
+	m := anyProfileRe.FindStringSubmatch(u)
+	if m == nil {
+		return "", ""
+	}
+	if m[2] != "" {
+		storeURL = defaultSiteBase + "/Profile/" + m[1] + "/" + m[2] + "/Store/Videos"
+	}
+	return s.StudioIdentity(defaultSiteBase + "/Profile/" + m[1] + "/x/Store/Videos"), storeURL
+}
+
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	cid, err := creatorID(studioURL)
 	if err != nil {

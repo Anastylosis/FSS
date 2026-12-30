@@ -64,6 +64,30 @@ func ForURL(url string) (StudioScraper, error) {
 	return chosen, nil
 }
 
+// ProfileRecognizer is implemented by a scraper whose site gives a creator
+// other pages than the one it scrapes, such as a profile beside the store. It
+// is optional, and changes nothing about which URLs MatchesURL accepts.
+type ProfileRecognizer interface {
+	// StoreOfProfile returns a name for the creator's store that is the same
+	// for every address of it, those MatchesURL accepts included, and the URL
+	// to scrape it by. identity is empty when rawURL is no page of a creator,
+	// and storeURL when the address does not hold enough to build one.
+	StoreOfProfile(rawURL string) (identity, storeURL string)
+}
+
+// StoreOfProfile asks every ProfileRecognizer whose store rawURL belongs to. It
+// returns nil when none knows. It makes no request.
+func StoreOfProfile(rawURL string) (s StudioScraper, identity, storeURL string) {
+	for _, s := range All() {
+		if p, ok := s.(ProfileRecognizer); ok {
+			if identity, storeURL := p.StoreOfProfile(rawURL); identity != "" {
+				return s, identity, storeURL
+			}
+		}
+	}
+	return nil, "", ""
+}
+
 // StudioURLCanonicalizer is implemented by a scraper whose site serves one
 // studio at more than one URL. It is optional: a scraper that does not
 // implement it keeps the operator's URL verbatim.

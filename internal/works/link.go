@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // Video is a library video as a server describes it.
@@ -47,6 +48,8 @@ const (
 	OtherPeople     = "other_people"
 	StepPrefix      = "step_prefix"
 	OtherTitle      = "other_title"
+	SimilarTitle    = "similar_title"
+	ShortName       = "short_name"
 )
 
 // Link is what a video has to do with the works. Works holds the one work of a
@@ -172,7 +175,25 @@ func (c *Catalogue) linkTitle(v Video, names []string, lengths []float64) Link {
 	if l := c.judge(ByTitle, c.candidates(t.words, names), names, lengths); l.Status != None {
 		return l
 	}
-	return c.linkStep(ByTitle, t.words, names, lengths)
+	if l := c.linkStep(ByTitle, t.words, names, lengths); l.Status != None {
+		return l
+	}
+	return c.linkLoose(ByTitle, t.words, names, lengths)
+}
+
+// linkLoose compares by looseKey, which proves nothing either.
+func (c *Catalogue) linkLoose(by string, words, names []string, lengths []float64) Link {
+	hits := mergeInts(nil, c.byLoose[looseKey(words)])
+	if rest := peelNames(words, append(slices.Clone(names), c.scope...)); rest != nil && len(hits) == 0 {
+		hits = mergeInts(hits, c.byLoose[looseKey(rest)])
+	}
+	if len(hits) > commonTitle {
+		return Link{}
+	}
+	if l := c.judge(by, hits, names, lengths); l.Status == Linked || l.Reason == SeveralWorks {
+		return uncertain(by, SimilarTitle, l.Works)
+	}
+	return Link{}
 }
 
 // candidates are the works with this title, with and without the names of the
@@ -203,7 +224,7 @@ func (c *Catalogue) judge(by string, hits []int, names []string, lengths []float
 		known, ok, _ := c.Works[w].compare(lengths)
 		switch {
 		case !c.SamePeople(w, names):
-			if ok {
+			if ok || !known && len(c.Works[w].within) > 0 { // a title that says enough
 				strangers = append(strangers, w)
 			}
 		case ok:
@@ -215,9 +236,9 @@ func (c *Catalogue) judge(by string, hits []int, names []string, lengths []float
 		}
 	}
 	switch {
-	case len(exact) == 1:
+	case len(exact) == 1 && !c.Works[exact[0]].Common:
 		return Link{Status: Linked, By: by, Works: exact}
-	case len(exact) > 1:
+	case len(exact) > 0:
 		return uncertain(by, SeveralWorks, exact)
 	case len(unknown) > 0:
 		return uncertain(by, DurationUnknown, unknown)
@@ -247,9 +268,7 @@ func (c *Catalogue) SamePeople(w int, names []string) bool {
 	if len(names) == 0 || len(theirs)+len(c.scope) == 0 {
 		return true
 	}
-	return slices.ContainsFunc(names, func(n string) bool {
-		return slices.Contains(c.scope, n) || slices.Contains(theirs, n)
-	})
+	return c.namesBoth(w, names)
 }
 
 // linkStep compares without the "step" that some stores add before family
@@ -282,8 +301,7 @@ func fileTitles(name string) [][]string {
 	return out
 }
 
-// linkFile is the weakest evidence. It never speaks against a title, and a
-// short word names nothing.
+// linkFile is the weakest evidence. It never speaks against a title.
 func (c *Catalogue) linkFile(v Video, names []string) Link {
 	var linked, doubt Link
 	for _, f := range v.Files {
@@ -300,8 +318,14 @@ func (c *Catalogue) linkFile(v Video, names []string) Link {
 		}
 		l := c.judge(ByFile, hits, names, lengths)
 		for _, words := range titles {
-			if l.Status == None && distinctive(words) {
-				l = c.linkStep(ByFile, words, names, lengths)
+			if l.Status != None {
+				break
+			}
+			if l = c.linkShort(words, names, lengths); l.Status != None || !distinctive(words) {
+				continue
+			}
+			if l = c.linkStep(ByFile, words, names, lengths); l.Status == None {
+				l = c.linkLoose(ByFile, words, names, lengths)
 			}
 		}
 		switch {
@@ -320,6 +344,34 @@ func (c *Catalogue) linkFile(v Video, names []string) Link {
 		return uncertain(ByFile, OtherTitle, linked.Works)
 	}
 	return linked
+}
+
+// linkShort takes a file name too short to name one work. It is one only if
+// nothing else has that title and somebody is on both sides.
+func (c *Catalogue) linkShort(words, names []string, lengths []float64) Link {
+	key := joinWords(words)
+	hits := mergeInts(nil, c.byTitle[key])
+	whole := len(hits) == 1 && strings.ContainsFunc(key, unicode.IsLetter) && c.namesBoth(hits[0], names)
+	if len(hits) == 0 {
+		if rest := peelNames(words, append(slices.Clone(names), c.scope...)); rest != nil {
+			hits = mergeInts(hits, c.byTitle[joinWords(rest)])
+		}
+	}
+	l := c.judge(ByFile, hits, names, lengths)
+	switch {
+	case l.Status == Linked && whole, l.Reason == SeveralWorks:
+		return l
+	case l.Status == Linked:
+		return uncertain(ByFile, ShortName, l.Works)
+	}
+	return Link{}
+}
+
+// namesBoth reports a person or studio that the work and names share.
+func (c *Catalogue) namesBoth(w int, names []string) bool {
+	return slices.ContainsFunc(names, func(n string) bool {
+		return slices.Contains(c.scope, n) || slices.Contains(c.Works[w].names, n)
+	})
 }
 
 // MayBe reports whether a video of this length can be the work: no length

@@ -60,6 +60,15 @@ func modelFromURL(u string) string {
 	return m[1]
 }
 
+// StoreOfProfile implements scraper.ProfileRecognizer: the languages and the
+// videos tab are one model.
+func (s *Scraper) StoreOfProfile(u string) (identity, storeURL string) {
+	if !s.MatchesURL(u) {
+		return "", ""
+	}
+	return "visitx/" + modelFromURL(u), u
+}
+
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
 	go s.run(ctx, studioURL, opts, out)

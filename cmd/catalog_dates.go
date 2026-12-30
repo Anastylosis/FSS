@@ -158,11 +158,12 @@ func catalogDatesCore(ctx context.Context, c *config.Config, o catalogDatesOpts)
 // partial date counts as the first day it can mean, so it is late only when
 // every day it can mean is.
 func checkDate(v targetScene, w *works.Work, oneDay bool, n *dateCounts) (dateEntry, bool) {
-	if w.Date.IsZero() {
+	listings, first := w.DatedBy(v.URLs)
+	if first.IsZero() {
 		return dateEntry{}, false
 	}
 	n.Compared++
-	first := w.Date.UTC().Truncate(24 * time.Hour)
+	first = first.UTC().Truncate(24 * time.Hour)
 	e := dateEntry{Work: w.Title, Earliest: dayOf(first), Dates: []storeDate{}}
 	stored := strings.TrimSpace(v.Date)
 	if stored == "" {
@@ -184,7 +185,7 @@ func checkDate(v targetScene, w *works.Work, oneDay bool, n *dateCounts) (dateEn
 		n.Later++
 		e.Status = dateLater
 	}
-	for _, sc := range w.Listings {
+	for _, sc := range listings {
 		if d := dayOf(sc.Date); d != "" {
 			e.Dates = append(e.Dates, storeDate{Site: sc.SiteID, URL: sc.URL, Date: d, Gone: sc.DeletedAt != nil})
 		}

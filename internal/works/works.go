@@ -43,7 +43,7 @@ type Work struct {
 	// Hidden is true when no listing has a title that can be compared: starred
 	// out, or without a letter or digit.
 	Hidden bool
-	// Common is true when so many works have this title that it names none.
+	// Common is true when so many listings have this title that it names none.
 	Common bool
 
 	names   []string
@@ -75,9 +75,11 @@ type Catalogue struct {
 	byTitle map[string][]int
 	byPeel  map[string][]int // titles without the names in front
 	byStep  map[string][]int // titles without "step" before a family word
+	byLoose map[string][]int // titles as looseKey compares them
 }
 
-// commonTitle is how many works may share a title before it names none of them.
+// commonTitle is how many listings may share a title before it names none of
+// them.
 const commonTitle = 50
 
 // The tolerances, in seconds. A store that rounds to the minute rounds either
@@ -143,23 +145,23 @@ type builder struct {
 	low     []int // per root: the durations known in its set
 	high    []int
 	minutes map[string]bool
-	unsure  map[int][]int // scene to groups
-	groups  [][]int       // of scenes
-	common  map[int]bool
+	unsure  map[int][]int   // scene to groups
+	groups  [][]int         // of scenes
+	common  map[string]bool // title keys
 }
 
 // Group finds the works in scenes.
 func Group(scenes []models.Scene, o Options) *Catalogue {
 	c := &Catalogue{
 		byURL: map[string][]int{}, byID: map[string][]int{}, byTitle: map[string][]int{},
-		byPeel: map[string][]int{}, byStep: map[string][]int{},
+		byPeel: map[string][]int{}, byStep: map[string][]int{}, byLoose: map[string][]int{},
 	}
 	for _, n := range o.Names {
 		if k := nameKey(n); k != "" {
 			c.scope = append(c.scope, k)
 		}
 	}
-	b := &builder{o: o, minutes: o.WholeMinutes, unsure: map[int][]int{}, common: map[int]bool{}}
+	b := &builder{o: o, minutes: o.WholeMinutes, unsure: map[int][]int{}, common: map[string]bool{}}
 	if b.minutes == nil {
 		b.minutes = WholeMinuteStores(scenes)
 	}
@@ -203,23 +205,6 @@ func (b *builder) join(i, j int) {
 	if b.low[i] == 0 || b.low[j] > 0 && b.low[j] < b.low[i] {
 		b.low[i] = b.low[j]
 	}
-}
-
-// joinByTitle joins two scenes unless what is already known of either
-// contradicts it.
-func (b *builder) joinByTitle(i, j int) bool {
-	ri, rj := b.find(i), b.find(j)
-	if ri == rj {
-		return true
-	}
-	if b.low[ri] > 0 && b.low[rj] > 0 {
-		low, high := min(b.low[ri], b.low[rj]), max(b.high[ri], b.high[rj])
-		if !near(float64(low), float64(high), b.whole(i) || b.whole(j)) {
-			return false
-		}
-	}
-	b.join(i, j)
-	return true
 }
 
 func (b *builder) whole(i int) bool { return b.minutes[b.stores[i]] }
@@ -280,6 +265,9 @@ func (b *builder) joinTitles() {
 			order = append(order, k)
 		}
 		buckets[k] = append(buckets[k], i)
+	}
+	for _, k := range order {
+		b.common[k] = len(b.products(buckets[k])) > commonTitle
 	}
 	for _, k := range order {
 		if len(buckets[k]) < 2 {
@@ -356,64 +344,190 @@ func sceneNames(sc *models.Scene) []string {
 	return out
 }
 
-// joinByDuration joins scenes of one title and owner whose durations fit. Where
-// it cannot tell, it keeps them apart and notes that they may be one work.
-func (b *builder) joinByDuration(list []int) {
-	var known, unknown []int
-	for _, i := range list {
-		if b.low[b.find(i)] > 0 {
-			known = append(known, i)
-		} else {
-			unknown = append(unknown, i)
-		}
-	}
-	dur := func(i int) int {
-		if d := b.scenes[i].Duration; d > 0 {
-			return d
-		}
-		return b.low[b.find(i)]
-	}
-	slices.SortStableFunc(known, func(i, j int) int { return cmp.Compare(dur(i), dur(j)) })
+// product is what one or more stores sell as one thing: scenes joined so far.
+type product struct {
+	scene     int      // one of its scenes
+	stores    []string // that list it
+	low, high float64  // the durations known, or 0
+	whole     bool     // one of the stores rounds to minutes
+}
 
-	var clusters []int // the first scene of each
-	var doubt []int
-	for n, i := range known {
-		if n > 0 {
-			start, prev := clusters[len(clusters)-1], known[n-1]
-			whole := b.whole(i) || b.whole(start)
-			if near(float64(dur(start)), float64(dur(i)), whole) && b.joinByTitle(start, i) {
+func (p product) sharesStore(q product) bool {
+	return slices.ContainsFunc(p.stores, func(s string) bool { return slices.Contains(q.stores, s) })
+}
+
+// products returns what the scenes of list are joined to by now, in order.
+func (b *builder) products(list []int) []product {
+	at := map[int]int{}
+	var out []product
+	for _, i := range list {
+		r := b.find(i)
+		n, ok := at[r]
+		if !ok {
+			n = len(out)
+			at[r] = n
+			out = append(out, product{scene: i, low: float64(b.low[r]), high: float64(b.high[r])})
+		}
+		p := &out[n]
+		p.whole = p.whole || b.whole(i)
+		if !slices.Contains(p.stores, b.stores[i]) {
+			p.stores = append(p.stores, b.stores[i])
+		}
+	}
+	return out
+}
+
+// joinByDuration joins scenes of one title and owner whose durations fit. Two
+// ids in one store are two things for sale, unless their lengths are the same.
+// Where it cannot tell, it keeps them apart and notes that they may be one work.
+func (b *builder) joinByDuration(list []int) {
+	if len(b.products(list)) > commonTitle {
+		return // the title says nothing
+	}
+	b.joinWithinStores(list)
+	b.joinAcrossStores(list)
+
+	var known, unknown []product
+	inStore := map[string]int{}
+	for _, p := range b.products(list) {
+		if p.low > 0 {
+			known = append(known, p)
+		} else {
+			unknown = append(unknown, p)
+		}
+		for _, s := range p.stores {
+			inStore[s]++
+		}
+	}
+	slices.SortStableFunc(known, func(p, q product) int { return cmp.Compare(p.low, q.low) })
+
+	several := len(known) > 1
+	for _, n := range inStore {
+		several = several || n > 1
+	}
+	if len(unknown) == 0 {
+		for n := 1; n < len(known); n++ {
+			from := n - 1
+			for n < len(known) && near(known[n-1].high, known[n].low, known[n-1].whole || known[n].whole) {
+				n++
+			}
+			b.doubt(known[from:n])
+		}
+		return
+	}
+	if distinctive(b.titles[list[0]].words) {
+		first := -1
+		if !several && len(known) == 1 {
+			first = known[0].scene
+		}
+		for _, p := range unknown {
+			switch {
+			case slices.ContainsFunc(p.stores, func(s string) bool { return inStore[s] > 1 }):
+			case first < 0:
+				first = p.scene
+			default:
+				b.join(first, p.scene)
+			}
+		}
+	}
+	b.doubt(append(known, unknown...))
+}
+
+func (b *builder) doubt(list []product) {
+	if len(list) < 2 {
+		return
+	}
+	var group []int
+	for _, p := range list {
+		b.unsure[p.scene] = append(b.unsure[p.scene], len(b.groups))
+		group = append(group, p.scene)
+	}
+	b.groups = append(b.groups, group)
+}
+
+func (b *builder) joinWithinStores(list []int) {
+	known := b.products(list)
+	slices.SortStableFunc(known, func(p, q product) int { return cmp.Compare(p.low, q.low) })
+	last := map[string]product{} // the shortest of those joined
+	for _, p := range known {
+		for _, s := range p.stores {
+			if q, ok := last[s]; ok && q.low > 0 && agree(q.low, p.high, false) {
+				b.join(q.scene, p.scene)
 				continue
 			}
-			if b.find(prev) != b.find(i) && near(float64(dur(prev)), float64(dur(i)), b.whole(i) || b.whole(prev)) {
-				doubt = append(doubt, prev, i)
-			}
+			last[s] = p
 		}
-		clusters = append(clusters, i)
 	}
+}
 
-	plain := distinctive(b.titles[list[0]].words)
-	for n, i := range unknown {
-		switch {
-		case plain && len(clusters) == 1:
-			b.joinByTitle(clusters[0], i)
-		case plain && len(clusters) == 0:
-			b.joinByTitle(unknown[0], i)
-		default:
-			if n == 0 {
-				doubt = append(doubt, clusters...)
+// joinAcrossStores joins what different stores sell, the closest lengths first.
+// If two in one store fit equally well, neither is taken.
+func (b *builder) joinAcrossStores(list []int) {
+	products := b.products(list)
+	type pair struct {
+		p, q   int
+		agrees bool
+		diff   float64
+	}
+	fit := func(p, q product) (agrees bool, diff float64, ok bool) {
+		if p.low == 0 || q.low == 0 || p.sharesStore(q) {
+			return false, 0, false
+		}
+		low, high, whole := min(p.low, q.low), max(p.high, q.high), p.whole || q.whole
+		return agree(low, high, whole), high - low, near(low, high, whole)
+	}
+	// rival reports another product, in a store of q, that fits p as well.
+	rival := func(p, q int) bool {
+		agrees, diff, _ := fit(products[p], products[q])
+		return slices.ContainsFunc(products, func(o product) bool {
+			if o.scene == products[q].scene || !o.sharesStore(products[q]) {
+				return false
 			}
-			if plain {
-				b.joinByTitle(unknown[0], i)
+			a, d, ok := fit(products[p], o)
+			rounded := a && agrees && (products[p].whole || o.whole || products[q].whole)
+			return ok && a == agrees && (d == diff || rounded)
+		})
+	}
+	var pairs []pair
+	for p := range products {
+		for q := range p {
+			if agrees, diff, ok := fit(products[q], products[p]); ok && !rival(p, q) && !rival(q, p) {
+				pairs = append(pairs, pair{q, p, agrees, diff})
 			}
-			doubt = append(doubt, i)
 		}
 	}
-	if len(doubt) > 0 {
-		for _, i := range doubt {
-			b.unsure[i] = append(b.unsure[i], len(b.groups))
+	slices.SortStableFunc(pairs, func(x, y pair) int {
+		if x.agrees != y.agrees {
+			return btoi(y.agrees) - btoi(x.agrees)
 		}
-		b.groups = append(b.groups, doubt)
+		return cmp.Compare(x.diff, y.diff)
+	})
+	root := make([]int, len(products))
+	for i := range root {
+		root[i] = i
 	}
+	for _, x := range pairs {
+		p, q := root[x.p], root[x.q]
+		if _, _, ok := fit(products[p], products[q]); p == q || !ok {
+			continue
+		}
+		b.join(products[p].scene, products[q].scene)
+		a, z := &products[p], products[q]
+		a.low, a.high, a.whole = min(a.low, z.low), max(a.high, z.high), a.whole || z.whole
+		a.stores = append(a.stores, z.stores...)
+		for i := range root {
+			if root[i] == q {
+				root[i] = p
+			}
+		}
+	}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // fill turns the joined scenes into works and indexes them.
@@ -450,13 +564,6 @@ func (b *builder) fill(c *Catalogue) {
 			c.groups = append(c.groups, ws)
 		}
 	}
-	for _, ws := range c.byTitle {
-		if len(ws) > commonTitle {
-			for _, w := range ws {
-				c.Works[w].Common = true
-			}
-		}
-	}
 }
 
 func (b *builder) work(w *Work, members []int) {
@@ -468,6 +575,7 @@ func (b *builder) work(w *Work, members []int) {
 		if b.keys[i] != "" {
 			w.Hidden = false
 		}
+		w.Common = w.Common || b.common[b.keys[i]]
 		if realDate(sc.Date) && (w.Date.IsZero() || sc.Date.Before(w.Date)) {
 			w.Date = sc.Date
 		}
@@ -571,7 +679,9 @@ func (b *builder) index(c *Catalogue, w int, members []int) {
 		}
 		if rest := peelNames(words, names); rest != nil {
 			add(c.byPeel, joinWords(rest), w)
+			add(c.byLoose, looseKey(rest), w)
 		}
+		add(c.byLoose, looseKey(words), w)
 	}
 }
 
@@ -587,4 +697,74 @@ func (c *Catalogue) Unsure(w int) []int {
 		}
 	}
 	return out
+}
+
+// Alike returns the other works whose titles differ from w's only in what
+// looseKey leaves out, and whose durations agree.
+func (c *Catalogue) Alike(w int) []int {
+	var out []int
+	for _, sc := range c.Works[w].Listings {
+		hits := c.byLoose[looseKey(parseTitle(sc.Title).words)]
+		if len(hits) > commonTitle {
+			continue
+		}
+		for _, o := range hits {
+			if o == w || slices.Contains(out, o) || !c.SamePeople(o, c.Works[w].names) {
+				continue
+			}
+			var lengths []float64
+			for _, l := range c.Works[w].lengths {
+				lengths = append(lengths, l.seconds)
+			}
+			if _, exact, _ := c.Works[o].compare(lengths); exact {
+				out = append(out, o)
+			}
+		}
+	}
+	return out
+}
+
+// Carried returns the listings of w whose address is among urls.
+func (w *Work) Carried(urls []string) []models.Scene {
+	var keys []string
+	for _, u := range urls {
+		if p, ok := parseURL(u); ok {
+			keys = append(append(keys, p.key()), p.idKeys()...)
+		}
+	}
+	var out []models.Scene
+	for _, sc := range w.Listings {
+		p, ok := parseURL(sc.URL)
+		if !ok || len(p.segments) == 0 && p.query == "" || p.key() == URLKey(sc.StudioURL) {
+			continue
+		}
+		if id := p.idKey(sc.ID); slices.Contains(keys, p.key()) || id != "" && slices.Contains(keys, id) {
+			out = append(out, sc)
+		}
+	}
+	return out
+}
+
+// DatedBy returns the listings to compare a video's date with, given its
+// addresses, and the earliest date of those. A store whose listing the video
+// names says nothing more by the others it has.
+func (w *Work) DatedBy(urls []string) ([]models.Scene, time.Time) {
+	list := w.Listings
+	if own := w.Carried(urls); len(own) > 0 {
+		list = nil
+		for _, sc := range w.Listings {
+			store := output.CanonicalStudioURL(sc.StudioURL)
+			if !slices.ContainsFunc(own, func(o models.Scene) bool { return output.CanonicalStudioURL(o.StudioURL) == store }) ||
+				slices.ContainsFunc(own, func(o models.Scene) bool { return o.ID == sc.ID && o.URL == sc.URL }) {
+				list = append(list, sc)
+			}
+		}
+	}
+	var first time.Time
+	for _, sc := range list {
+		if realDate(sc.Date) && (first.IsZero() || sc.Date.Before(first)) {
+			first = sc.Date
+		}
+	}
+	return list, first
 }

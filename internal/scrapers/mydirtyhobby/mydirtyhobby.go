@@ -85,6 +85,19 @@ func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
 }
 
+// StoreOfProfile implements scraper.ProfileRecognizer: the user ID names the
+// profile, whatever the nickname and the tab.
+func (s *Scraper) StoreOfProfile(u string) (identity, storeURL string) {
+	if !s.MatchesURL(u) {
+		return "", ""
+	}
+	uid, _, err := profileParams(u)
+	if err != nil {
+		return "", ""
+	}
+	return "mydirtyhobby/" + strconv.Itoa(uid), u
+}
+
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	uid, nick, err := profileParams(studioURL)
 	if err != nil {

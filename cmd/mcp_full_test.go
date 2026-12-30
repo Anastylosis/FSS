@@ -79,17 +79,10 @@ func TestMCPIdentifyPreviewHidesNothing(t *testing.T) {
 				}
 			}
 		}
-		if found != force || p.ReplacesNFO != btoiTest(force) {
+		if found != force || p.ReplacesNFO != btoi(force) {
 			t.Errorf("force %v: found %v, %d replaced", force, found, p.ReplacesNFO)
 		}
 	}
-}
-
-func btoiTest(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 // A poster that was not there when the preview was made is somebody's own.

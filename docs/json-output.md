@@ -662,6 +662,8 @@ the buckets and reasons mean. The example shows one entry of each kind of list:
   `matchedBy` is `url`, `title` or `file`. `linked` says whether the video has an entry on a
   metadata server. An owned entry can have `candidates` as well: further videos that may be the
   same work.
+- The candidates of a work with the reason `same_title` or `similar_title` can be the videos of
+  another, owned work.
 - `videos` and `candidates` stop at 20 per entry; `moreVideos` and `moreCandidates` then count the
   rest.
 - `date` and `price` are left out when no store gives them. `price` is the latest one, 0 when
@@ -697,6 +699,8 @@ fields of [`catalog gaps`](#catalog-gaps), and lists videos:
 ```
 
 - `status` is `later` or `no_date`; the latter has no `date` and no `daysLate`.
+- `dates` leaves out the other listings of a store when the video carries the address of one, and
+  `earliest` is the earliest of `dates`.
 - `date` is what the server holds, so it can be `YYYY` or `YYYY-MM`. `daysLate` then counts from
   the first day it can mean.
 - `counts.later` leaves out dates one day late, which `oneDay` counts, unless `--one-day` is
@@ -722,7 +726,8 @@ Failures are those of `catalog gaps`, except that the scope can be left out. An 
       "id": "12", "name": "Jane Roe", "videosNotLinked": 48,
       "pages": [
         {"url": "https://clips.example/jane", "status": "supported", "scraper": "clips", "onPerformer": true, "onVideos": 0},
-        {"url": "https://shop.example/studio/007", "status": "scraped", "scraper": "shop", "storedAs": "https://shop.example/studio/7", "lastScraped": "2026-06-01T10:00:00Z", "onPerformer": false, "onVideos": 3}
+        {"url": "https://shop.example/studio/007", "status": "scraped", "scraper": "shop", "storedAs": "https://shop.example/studio/7", "lastScraped": "2026-06-01T10:00:00Z", "onPerformer": false, "onVideos": 3},
+        {"url": "https://films.example/profile/9/jane", "status": "supported", "scraper": "films", "scrapeUrl": "https://films.example/profile/9/jane/videos", "onPerformer": true, "onVideos": 0}
       ],
       "singleVideos": 31, "mainPages": 1
     }
@@ -731,7 +736,10 @@ Failures are those of `catalog gaps`, except that the scope can be left out. An 
 ```
 
 - `status` is `scraped`, `supported` or `unsupported`. `storedAs` is the address the store was
-  scraped under.
+  scraped under. `scrapeUrl` is there when a supported page is not itself what `fss scrape` takes:
+  pass this address instead.
+- `disambiguation` is what the server has to tell performers of one name apart, left out when it has
+  nothing.
 - `onPerformer` and `onVideos` say where the server has the address: on the performer, and on how
   many of the videos read.
 - `singleVideos` and `mainPages` count the addresses that were left out. `pages` stops at 100;

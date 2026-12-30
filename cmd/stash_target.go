@@ -171,6 +171,22 @@ func (t stashTarget) CoverStored(ctx context.Context, s targetScene) (bool, erro
 	return len(without) != 1 || without[0].ID != s.ID, nil
 }
 
+// WithoutCover lists the scenes with no stored cover, by the same filter.
+func (t stashTarget) WithoutCover(ctx context.Context) (map[string]bool, error) {
+	list, err := completeList(ctx, "scenes without a cover", func(s stash.Scene) string { return s.ID }, nil,
+		func(progress func(fetched, total int)) ([]stash.Scene, error) {
+			return t.c.FindAllScenesSelecting(ctx, stash.SceneFilter{Missing: "cover"}, " id", 1000, progress)
+		})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(list))
+	for _, s := range list {
+		out[s.ID] = true
+	}
+	return out, nil
+}
+
 func (t stashTarget) ListPerformers(ctx context.Context, progress func(fetched, total int)) ([]targetPerformer, error) {
 	list, err := completeList(ctx, "performers", func(p stash.Performer) string { return p.ID }, progress,
 		func(progress func(fetched, total int)) ([]stash.Performer, error) {

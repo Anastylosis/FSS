@@ -225,7 +225,7 @@ var mcpHide = map[string]hideSpec{
 		result: hidePaging + hideSource + `
 		: library minVideos ~notices[]
 		performers[]: -disambiguation id mainPages morePages -name singleVideos videosNotLinked
-		performers[].pages[]: -lastScraped onPerformer onVideos -scraper status -storedAs -url`,
+		performers[].pages[]: -lastScraped onPerformer onVideos -scrapeUrl -scraper status -storedAs -url`,
 	},
 	identifyPreviewTool: {
 		args:    hideScoped + " include_deleted library top status torrents with_stored_scenes performers_from force poster" + hidePreview,

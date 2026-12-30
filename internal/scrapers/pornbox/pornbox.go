@@ -59,6 +59,19 @@ func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
 }
 
+// StoreOfProfile implements scraper.ProfileRecognizer: www. and teen. serve
+// one catalogue.
+func (s *Scraper) StoreOfProfile(u string) (identity, storeURL string) {
+	if !s.MatchesURL(u) {
+		return "", ""
+	}
+	mode, id := classifyURL(u)
+	if mode == modeModel {
+		return "pornbox/model/" + id, u
+	}
+	return "pornbox/studio/" + id, u
+}
+
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
 	go s.run(ctx, studioURL, opts, out)

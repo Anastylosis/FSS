@@ -160,6 +160,10 @@ A URL no scraper claims, or one whose scraper expresses no preference, is
 returned unchanged. Scrapers opt in by implementing
 `scraper.StudioURLCanonicalizer`; most do not, and they need no change.
 
+`scraper.StoreOfProfile` goes further: it names the store that a creator's other pages belong to,
+also those no scraper takes, and the URL to scrape it by. Scrapers opt in with
+`scraper.ProfileRecognizer`. It only compares addresses and changes no key.
+
 This is a *path* rewrite the scraper vouches for, unlike
 `output.CanonicalStudioURL`, which normalises scheme and host generically and
 never touches the path. It stays out of `output` for that reason: a path rewrite is

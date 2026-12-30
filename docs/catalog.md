@@ -87,6 +87,8 @@ scope can be left out, which compares the whole library with everything scraped.
   days it can mean are.
 - A listing without a date is no evidence, and neither is a date in 1970 or before.
 - A video whose match is uncertain is counted and not compared.
+- One store can have several listings of a work, such as two formats. If the video carries the
+  address of one, only that one counts for this store. The other stores count as usual.
 
 A store's date is when the clip appeared there. The earliest one known to you can still be later
 than the real release, if an older store was never scraped.
@@ -105,8 +107,12 @@ server has on the performer and on those videos:
 | Status | Meaning |
 |---|---|
 | `scraped` | You have scraped this store, perhaps under another spelling of its address |
-| `supported` | `fss scrape` can read it, and it is not in your data |
+| `supported` | `fss scrape` can read it, and it is not in your data. For a creator's profile page the address to scrape is given with it |
 | `unsupported` | No scraper takes it |
+
+A profile page counts as the store it belongs to where fss knows the site's addresses, for example
+at ManyVids and iWantClips. When the address lacks a part that the store's address needs, it shows
+up as `unsupported` unless you have scraped that store.
 
 Links to a single video and to the main page of a marketplace are left out and counted. An
 address does not always say what it is. It counts as a single video when it is a listing you
@@ -130,7 +136,9 @@ Before titles are compared:
 - format, resolution and quality words at the end go, such as `(.wmv)`, `FULL HD`, `720p_25` or
   `4k60`;
 - part numbers are written one way, so `Pt. II` is `Part 2`. They are never dropped: part 1 and
-  part 2 are two works, and so are `Party` and `Party 2`.
+  part 2 are two works, and so are `Party` and `Party 2`;
+- emoji go, in whatever form a store writes them. In scripts where a mark is a vowel or makes
+  another letter, such as Hindi, Thai or Japanese, it stays.
 
 | Durations | |
 |---|---|
@@ -139,6 +147,12 @@ Before titles are compared:
 | Within 10%, and at most two minutes | They do not contradict each other: another intro, say |
 | Anything else | Two works with one title |
 | One is unknown | A title of several words is enough to join two listings, a short one is not |
+
+**Two ids in one store are two works**, as a store sells many clips called `Custom Video`. They are
+joined only when both durations are known and within 15 seconds, as with two formats of one clip.
+When a store has two that could be the listing of another store, the one with the closest duration
+is taken. If they fit equally well, or a duration is missing, all stay apart. Once one of them is
+owned, the others are `uncertain` with `same_title`. A title of more than 50 listings joins nothing.
 
 A duration never matches anything by itself. Without a single creator or studio as the scope, a
 title joins two stores only when both belong to one creator in `creators.d` or share a performer
@@ -151,7 +165,9 @@ and counted.
    changed does not matter;
 2. it has its title, with or without the performer's name in front, and an agreeing duration;
 3. it has no title, and its file name is the title, with or without a date and the performer's
-   name in front, with an agreeing duration.
+   name in front, with an agreeing duration. A short name, such as `Halloween.mp4`, needs more: it
+   must be all of the title, no other work may have that title, and a performer or the studio must
+   be the same. Chinese, Japanese and Korean characters count for more than a letter.
 
 Anything short of that is `uncertain`:
 
@@ -160,13 +176,15 @@ Anything short of that is `uncertain`:
 | `duration_differs` | The address, title or file name fits, the duration does not |
 | `duration_unknown` | The title or file name fits, and one side has no duration |
 | `several_works` | More than one work fits, or the video carries addresses of several |
-| `other_people` | Title and duration fit, but the video names other performers and another studio |
+| `other_people` | The title fits, and the duration does or is unknown, but the video names other performers and another studio |
 | `step_prefix` | The titles differ only in "step" before a family word, which some stores add |
+| `similar_title` | The durations agree, and the titles differ only in how a part is written (`Party 2` and `Party Part 2`, `Part 1 of 2` and `Part 1`, `II` and `2` at the end) or in accents of Cyrillic, Greek, Arabic or Hebrew. Also for a work when the video is another work's by such a title |
+| `short_name` | The file name is the title and the durations agree, but the name is too short to be sure |
 | `other_title` | The file name fits, but the video has another title |
 | `same_title` | Another listing of this title is owned, and durations do not tell whether it is the same work |
 | `title_inside` | The durations agree, and the title is a part of the video's title or file name |
 | `hidden_title` | The store starred out part of the title. The candidates only have a duration that fits, and no other performers |
-| `common_title` | More than 50 works have this title, so it names none |
+| `common_title` | More than 50 listings have this title, so it names no work |
 
 Stores that give no durations therefore end up with many `uncertain` works, unless your videos
 carry their addresses. `fss stash import` and `fss cove import` add those.

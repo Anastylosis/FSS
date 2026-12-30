@@ -53,6 +53,15 @@ func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
 }
 
+// StoreOfProfile implements scraper.ProfileRecognizer: a tab below the page is the same creator.
+func (s *Scraper) StoreOfProfile(u string) (identity, storeURL string) {
+	if !s.MatchesURL(u) {
+		return "", ""
+	}
+	m := matchRe.FindStringSubmatch(u)
+	return "faphouse/" + m[1] + "/" + m[2], u
+}
+
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	typePath, slug := parseStudioURL(studioURL)
 	if slug == "" {

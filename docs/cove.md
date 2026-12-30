@@ -97,7 +97,7 @@ fss cove import --save-plan plan.json
 fss cove import --apply-plan plan.json --only 42,87 --apply
 ```
 
-The IDs for `--only` are those of the Cove videos. A video that was changed since is skipped and listed as `CHANGED`. A cover is set only if the video still has none, or, with a plan saved with `--cover-replace`, if the video was not edited since. The rules are in [usage.md](usage.md#saved-plans).
+The IDs for `--only` are those of the Cove videos. A video that was changed since is skipped and listed as `CHANGED`. A cover is set only if the video still has none, or, with a plan saved with `--cover-replace`, if the video was not edited since. A cover that could not be fetched is tried again when you apply the plan again, except one that was to replace another cover: make a new plan then. The rules are in [usage.md](usage.md#saved-plans).
 
 ## Importing from torrents
 

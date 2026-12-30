@@ -153,7 +153,7 @@ fss stash import --apply-plan plan.json --only 42,87 --apply
 
 The IDs for `--only` are those of the Stash scenes. FSS reads each scene again before it writes. If someone changed a field that the plan is about, the scene is skipped and listed as `CHANGED`. `fss stash revert` works as after a direct import. The rules are in [usage.md](usage.md#saved-plans).
 
-Stash does not say whether a scene has a cover of its own. So a cover is set only if the scene was not edited since the plan was made.
+If a scene had no stored cover when the plan was saved, its cover is set as long as there is still none. So a cover that could not be fetched is tried again when you apply the plan again. If the scene had a cover, Stash cannot tell whether it is still the old one. The new one is then set only if the scene was not edited since the plan was made, and a failed one is not tried again: the scene is listed as `APPLIED` with a note, and you need a new plan.
 
 ## Importing from torrents
 

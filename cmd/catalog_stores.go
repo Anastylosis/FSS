@@ -75,7 +75,10 @@ type performerPage struct {
 	// StoredAs is the address the store was scraped under.
 	StoredAs    string     `json:"storedAs,omitempty"`
 	LastScraped *time.Time `json:"lastScraped,omitempty"`
-	OnPerformer bool       `json:"onPerformer"`
+	// ScrapeURL is the address of the store, when a supported page is not one
+	// that can be scraped itself.
+	ScrapeURL   string `json:"scrapeUrl,omitempty"`
+	OnPerformer bool   `json:"onPerformer"`
 	// OnVideos is how many of the videos read have this address.
 	OnVideos int `json:"onVideos"`
 }
@@ -258,14 +261,21 @@ func loadKnownStores(c *config.Config, o sourceOpts) (*knownStores, scenesSource
 	return k, from, "", nil
 }
 
-// storeIdentity is the site's own name for a store that has several addresses.
+// storeIdentity is the site's own name for a store that has several addresses,
+// or the one address its scraper prefers.
 func storeIdentity(u string) string {
+	if _, id, _ := scraper.StoreOfProfile(u); id != "" {
+		return id
+	}
 	s, err := scraper.ForURL(u)
 	if err != nil {
 		return ""
 	}
 	if idf, ok := s.(studioIdentifier); ok {
 		return idf.StudioIdentity(u)
+	}
+	if c, ok := s.(scraper.StudioURLCanonicalizer); ok {
+		return c.PreferredStudioURL(u)
 	}
 	return ""
 }
@@ -303,7 +313,7 @@ func (k *knownStores) pagesOf(p *performerStores, own []string, onVideos [][]str
 		}
 	}
 
-	stores := map[string]int{} // scraped stores already listed, under any address
+	stores := map[string]int{} // stores already listed, under any address
 	for _, key := range order {
 		page := at[key]
 		switch k.classify(page, key) {
@@ -314,13 +324,21 @@ func (k *knownStores) pagesOf(p *performerStores, own []string, onVideos [][]str
 			p.SingleVideos++
 			continue
 		}
-		if page.StoredAs != "" {
-			if n, ok := stores[page.StoredAs]; ok {
-				p.Pages[n].OnPerformer = p.Pages[n].OnPerformer || page.OnPerformer
-				p.Pages[n].OnVideos += page.OnVideos
+		store := page.StoredAs
+		if store == "" && page.Status == pageSupported {
+			store = storeIdentity(page.URL)
+		}
+		if store != "" {
+			if n, ok := stores[store]; ok {
+				old := &p.Pages[n]
+				old.OnPerformer = old.OnPerformer || page.OnPerformer
+				old.OnVideos += page.OnVideos
+				if old.ScrapeURL != "" && page.ScrapeURL == "" {
+					old.URL, old.ScrapeURL = page.URL, ""
+				}
 				continue
 			}
-			stores[page.StoredAs] = len(p.Pages)
+			stores[store] = len(p.Pages)
 		}
 		p.Pages = append(p.Pages, *page)
 	}
@@ -362,8 +380,16 @@ func (k *knownStores) classify(page *performerPage, key string) pageKind {
 			last = last.UTC()
 			page.LastScraped = &last
 		}
-		if s, err := scraper.ForURL(page.URL); err == nil {
+		if s, err := scraper.ForURL(stored); err == nil {
 			page.Scraper = s.ID()
+		}
+		return pageIsStore
+	}
+	profile, _, scrape := scraper.StoreOfProfile(page.URL)
+	if profile != nil && !profile.MatchesURL(page.URL) || profile != nil && scrape == "" {
+		page.Status, page.Scraper, page.ScrapeURL = pageUnsupported, profile.ID(), scrape
+		if scrape != "" {
+			page.Status = pageSupported
 		}
 		return pageIsStore
 	}
@@ -459,6 +485,9 @@ func renderPerformerStores(w io.Writer, res *catalogStoresResult) {
 			}
 			if g.Status == pageSupported {
 				note = "  (" + g.Scraper + ")"
+			}
+			if g.ScrapeURL != "" {
+				note = "  (" + g.Scraper + ", scrape " + oneLine(g.ScrapeURL) + ")"
 			}
 			_, _ = fmt.Fprintf(w, "  %-11s  %s%s\n", g.Status, oneLine(g.URL), note)
 		}

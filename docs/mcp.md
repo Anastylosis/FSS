@@ -154,7 +154,9 @@ config file sets only one). `catalog_gaps` and `catalog_date_check` take `from_s
 `from_performer`, `from_creator` and `whole_library`; the first needs one of the three
 names. `catalog_gaps` also takes `bucket` and `not_linked`, `catalog_date_check` takes `status` and
 `one_day`, and `find_stores` takes `performer` and `min_videos`. A gap list is only as good as
-what was scraped: read `stores` and `notices` before acting on it.
+what was scraped: read `stores` and `notices` before acting on it. When a page of `find_stores` has a
+`scrapeUrl`, that is the address to pass to `scrape`. The reasons of an `uncertain` work are explained in
+[catalog.md](catalog.md#how-works-are-matched).
 
 `identify_preview` takes `library` (a name from `mcp.identify_dirs`; it may be
 left out when exactly one is configured), the arguments of

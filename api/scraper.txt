@@ -79,6 +79,7 @@ func Scene(models.Scene) SceneResult
 func SceneWithoutDetail(models.Scene, error) SceneResult
 func SetVerbose(int)
 func StoppedEarly() SceneResult
+func StoreOfProfile(string) (StudioScraper, string, string)
 func TransportError(string, error) error
 func URLHasNonRootPath(string) bool
 func URLLooksUnhandled(StudioScraper, string) bool
@@ -91,6 +92,7 @@ imethod CreatorDirectory.ListCreators(context.Context, DirectoryOpts) (<-chan Cr
 imethod CreatorDirectory.MatchesRootURL(string) bool
 imethod CreatorDirectory.SuggestedDelay() time.Duration
 imethod MultiLingual.Languages() []string
+imethod ProfileRecognizer.StoreOfProfile(string) (string, string)
 imethod StudioScraper.ID() string
 imethod StudioScraper.ListScenes(context.Context, string, ListOpts) (<-chan SceneResult, error)
 imethod StudioScraper.MatchesURL(string) bool
@@ -115,6 +117,7 @@ type ListOpts struct
 type MultiLingual interface
 type Pacer struct
 type PageResult struct
+type ProfileRecognizer interface
 type ResultKind int
 type SceneKey struct
 type SceneResult struct

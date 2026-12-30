@@ -332,6 +332,11 @@ func doubt(cat *works.Catalogue, w int, owned [][]catalogVideo, loose []catalogV
 			return reasonSameTitle, owned[o][:min(len(owned[o]), entryVideos)]
 		}
 	}
+	for _, o := range cat.Alike(w) {
+		if len(owned[o]) > 0 {
+			return works.SimilarTitle, owned[o][:min(len(owned[o]), entryVideos)]
+		}
+	}
 	if fit := fitting(work, loose, func(v catalogVideo) bool { return work.NamedIn(v.nameKeys, v.Duration) }); len(fit) > 0 {
 		return reasonTitleInside, fit
 	}

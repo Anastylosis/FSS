@@ -86,6 +86,21 @@ func (s *Scraper) StudioIdentity(u string) string {
 	return "iwantclips/store/" + id
 }
 
+var anyStoreRe = lazyre.New(`^https?://(?:www\.)?iwantclips\.com/store/(\d+)(?:/([^/?#]+))?(?:[/?#]|$)`)
+
+// StoreOfProfile implements scraper.ProfileRecognizer: the site has the store
+// without its username as well, which ListScenes cannot read.
+func (s *Scraper) StoreOfProfile(u string) (identity, storeURL string) {
+	m := anyStoreRe.FindStringSubmatch(u)
+	if m == nil {
+		return "", ""
+	}
+	if m[2] != "" {
+		storeURL = defaultSiteBase + "/store/" + m[1] + "/" + m[2]
+	}
+	return s.StudioIdentity(defaultSiteBase + "/store/" + m[1] + "/x"), storeURL
+}
+
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	memberID, _, err := storeParams(studioURL)
 	if err != nil {

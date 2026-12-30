@@ -129,6 +129,31 @@ type planCover struct {
 // importPlanSaver collects the entries of a dry run.
 type importPlanSaver struct {
 	entries []importPlanEntry
+
+	asked   bool
+	without map[string]bool // scenes without a cover, nil when unknown
+}
+
+// coverLister is a server that has to be asked which scenes have no cover.
+type coverLister interface {
+	WithoutCover(ctx context.Context) (map[string]bool, error)
+}
+
+// coverStored says whether ss has a cover, or nil when that is not known. All
+// scenes are asked for at once, as a plan can have thousands.
+func (s *importPlanSaver) coverStored(r *importRun, ss targetScene) *bool {
+	if r.o.fromTorrents || r.o.coveKeys {
+		return &ss.HasCover
+	}
+	if t, ok := r.lookup.target.(coverLister); ok && !s.asked {
+		s.asked = true
+		s.without, _ = t.WithoutCover(r.lookup.ctx) // unknown is a valid answer
+	}
+	if s.without == nil {
+		return nil
+	}
+	stored := !s.without[ss.ID]
+	return &stored
 }
 
 // add records what push has shown for one scene. It returns the fields that a
@@ -149,11 +174,7 @@ func (s *importPlanSaver) add(r *importRun, p pushPlan) (left []string) {
 	}
 	if _, ok := changes["cover"]; ok {
 		if link, ok := planCoverLink(p.merged.Thumbnail, p.torrentCover); ok {
-			e.Cover = &planCover{URL: link, SceneUpdatedAt: p.ss.UpdatedAt}
-			if r.o.fromTorrents || r.o.coveKeys {
-				stored := p.ss.HasCover
-				e.Cover.Stored = &stored
-			}
+			e.Cover = &planCover{URL: link, SceneUpdatedAt: p.ss.UpdatedAt, Stored: s.coverStored(r, p.ss)}
 		} else {
 			left = append(left, "cover")
 			fmt.Fprintf(os.Stderr, "warning: the cover of %s %s is not in the plan: its link comes from a torrent and may be personal; an import with --apply and without a plan sets it\n", singular(l.target), p.ss.ID)
@@ -431,7 +452,9 @@ func (a *planApplier) one(ctx context.Context, e importPlanEntry) {
 		a.changed(e, []string{"it is no longer in " + t.Label()})
 		return
 	}
-	if e.Cover != nil && r.o.fromTorrents {
+	// Without torrents, a cover that was there at first does not keep the new
+	// one from being set.
+	if c := e.Cover; c != nil && (r.o.fromTorrents || c.Stored != nil && !*c.Stored) {
 		if ss.HasCover, err = t.CoverStored(ctx, ss); err != nil {
 			fail(fmt.Errorf("checking for a cover first: %w", err))
 			return
@@ -452,7 +475,7 @@ func (a *planApplier) one(ctx context.Context, e importPlanEntry) {
 	case len(pending.fields()) == 0:
 		note := ""
 		if e.Cover != nil && (e.Cover.Stored == nil || *e.Cover.Stored) {
-			note = "whether its cover was set cannot be told"
+			note = "whether its cover was set cannot be told; if it was not, make a new plan"
 		}
 		a.alreadyApplied(e, note)
 		return

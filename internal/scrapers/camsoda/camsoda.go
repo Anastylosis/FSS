@@ -115,6 +115,15 @@ func (s *Scraper) MatchesURL(u string) bool {
 	return mode != modeNone && (mode != modeModel || arg != "")
 }
 
+// StoreOfProfile implements scraper.ProfileRecognizer: the tabs of a profile
+// are one model.
+func (s *Scraper) StoreOfProfile(u string) (identity, storeURL string) {
+	if mode, model := parseURL(u); s.MatchesURL(u) && mode == modeModel {
+		return "camsoda/" + model, u
+	}
+	return "", ""
+}
+
 type mode int
 
 const (

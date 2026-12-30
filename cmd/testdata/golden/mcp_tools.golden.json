@@ -2377,6 +2377,9 @@
           "onVideos": {
            "type": "integer"
           },
+          "scrapeUrl": {
+           "type": "string"
+          },
           "scraper": {
            "type": "string"
           },

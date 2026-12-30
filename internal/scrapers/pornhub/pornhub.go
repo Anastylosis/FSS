@@ -59,6 +59,16 @@ func (s *Scraper) MatchesURL(u string) bool {
 	return matchRe.MatchString(u)
 }
 
+// StoreOfProfile implements scraper.ProfileRecognizer: the country hosts and the tabs below
+// a page are the same creator.
+func (s *Scraper) StoreOfProfile(u string) (identity, storeURL string) {
+	if !s.MatchesURL(u) {
+		return "", ""
+	}
+	m := listingRe.FindStringSubmatch(u)
+	return "pornhub/" + m[1] + "/" + m[2], u
+}
+
 func (s *Scraper) ListScenes(ctx context.Context, studioURL string, opts scraper.ListOpts) (<-chan scraper.SceneResult, error) {
 	out := make(chan scraper.SceneResult)
 	go s.run(ctx, studioURL, opts, out)
