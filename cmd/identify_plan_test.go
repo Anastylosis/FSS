@@ -374,7 +374,7 @@ func TestIdentifyPlanRefusals(t *testing.T) {
 		filepath.ToSlash(filepath.Join(outside, "Market Day.mp4")),
 	}
 	if runtime.GOOS == "windows" {
-		paths = append(paths, `..\x.mp4`, `C:\x.mp4`, `C:x.mp4`, `\\host.test\share\x.mp4`, `a\x.mp4`, "NUL.mp4")
+		paths = append(paths, `..\x.mp4`, `C:\x.mp4`, `C:x.mp4`, `\\host.test\share\x.mp4`, `a\x.mp4`, "NUL/x.mp4")
 	}
 	for _, file := range paths {
 		refused("path "+file, "damaged", videos, "--apply", "--apply-plan", set(func(e map[string]any) { e["file"], e["id"] = file, planFileID(file) }))
