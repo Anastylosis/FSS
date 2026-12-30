@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -137,14 +138,28 @@ func yesNo(b bool) string {
 // hiddenRunes change what a person sees without being seen: they turn the
 // direction of text around, take no space, or are tags that nothing shows.
 // Joiners stay, since some scripts and emoji need them.
-var hiddenRunes = regexp.MustCompile(`[\x{200B}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FEFF}\x{E0000}-\x{E007F}\x{80}-\x{9F}]`)
+var hiddenRunes = regexp.MustCompile(`[\x{00}-\x{08}\x{0B}\x{0C}\x{0E}-\x{1F}\x{7F}-\x{9F}\x{AD}\x{034F}\x{061C}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{206F}\x{2800}\x{3164}\x{FEFF}\x{FFA0}\x{FFF9}-\x{FFFB}\x{1D173}-\x{1D17A}\x{E0000}-\x{E0FFF}]`)
 
-// showHidden makes them visible in a JSON text.
+// jsonEscape is one escape in a JSON text. All kinds are matched, so that an
+// escaped backslash is never taken for the start of another.
+var jsonEscape = regexp.MustCompile(`\\(?:u[0-9a-fA-F]{4}|.)`)
+
+// showHidden makes them visible in a JSON text, also those written as escapes.
 func showHidden(raw string) string {
-	return hiddenRunes.ReplaceAllStringFunc(raw, func(s string) string {
-		return fmt.Sprintf("[U+%04X]", []rune(s)[0])
+	raw = hiddenRunes.ReplaceAllStringFunc(raw, spellRune)
+	if !json.Valid([]byte(raw)) {
+		return raw
+	}
+	return jsonEscape.ReplaceAllStringFunc(raw, func(esc string) string {
+		var s string
+		if json.Unmarshal([]byte(`"`+esc+`"`), &s) != nil || !hiddenRunes.MatchString(s) {
+			return esc
+		}
+		return spellRune(s)
 	})
 }
+
+func spellRune(s string) string { return fmt.Sprintf("[U+%04X]", []rune(s)[0]) }
 
 // showsPreview says that a tool's answer is what a person agrees to.
 func showsPreview(tool string) bool {

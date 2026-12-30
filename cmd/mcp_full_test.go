@@ -130,10 +130,15 @@ func TestIdentifyPlanKeepsANewPoster(t *testing.T) {
 
 func TestShowHidden(t *testing.T) {
 	for in, want := range map[string]string{
-		"a\u202eb":                "a[U+202E]b",
-		"zero\u200bwidth":         "zero[U+200B]width",
-		"tag\U000E0041":           "tag[U+E0041]",
-		"سلام\u200cدنیا 👩\u200d🎤": "سلام\u200cدنیا 👩\u200d🎤",
+		"a\u202eb":                   "a[U+202E]b",
+		"zero\u200bwidth":            "zero[U+200B]width",
+		"tag\U000E0041":              "tag[U+E0041]",
+		"a\u200fb\u2800c\u3164":      "a[U+200F]b[U+2800]c[U+3164]",
+		`{"t":"\u001b[2J\u2028\b"}`:  `{"t":"[U+001B][2J[U+2028][U+0008]"}`,
+		`{"p":"C:\\u001b\\b","n":1}`: `{"p":"C:\\u001b\\b","n":1}`,
+		`{"t":"a\n\t\"\u003c❤️"}`:    `{"t":"a\n\t\"\u003c❤️"}`,
+		`C:\files\u001b`:             `C:\files\u001b`,
+		"سلام\u200cدنیا 👩\u200d🎤":    "سلام\u200cدنیا 👩\u200d🎤",
 	} {
 		if got := showHidden(in); got != want {
 			t.Errorf("%q → %q", in, got)
