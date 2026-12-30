@@ -134,8 +134,10 @@ the field changes it would make (`scenes[].changes`) and the performers, tags
 and studios it would create (`wouldCreate`). Summarise that for the user. Run
 again with `--apply` only after they say yes. `--fields` limits what is
 touched, and `--top` limits how many scenes. An `ambiguous` scene has
-`candidateScenes`: show them, and if they are one work in several stores, offer to repeat it with
-`--from-studio <url>` for one store. `skippedReasons` says why others were skipped.
+`candidateScenes`: show them. One work in several stores is normally merged by itself, with the
+links of all stores and the earliest date. If it is still ambiguous, the listings lack a length
+or a performer in common, or their lengths differ. Only if the user says it is one work, offer
+`--from-studio <url>` for one store, and say that the other stores' links are then not added. `skippedReasons` says why others were skipped.
 
 **Undo an import.** `fss stash revert <scene-id>` and `fss cove revert <video-id>` are dry runs
 too; `--apply` undoes the latest import into that scene, `--all` every one. A field that was

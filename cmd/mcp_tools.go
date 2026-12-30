@@ -384,7 +384,7 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 }
 
 // undecidedNote says how to settle what the matcher could not.
-const undecidedNote = " For an ambiguous entry, candidateScenes names the scenes that fit; when they are one work in several stores, from_studio with the address of one of them settles it."
+const undecidedNote = " For an ambiguous entry, candidateScenes names the scenes that fit; one work in several stores is normally merged, with all links and the earliest date. If the user says that the candidates are one work all the same, from_studio with the address of one store settles it, without the links of the others."
 
 // runItYourself names the command that makes the changes a preview shows, for a
 // server that does not.

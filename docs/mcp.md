@@ -95,8 +95,9 @@ With more groups [allowed](#allowing-more):
   files. Add [`--db`](#reading-scenes-from-the-database).
 - **A tool is missing.** Tools that change things need their [group](#allowing-more), `identify_preview` needs
   [a library](#offering-identify_preview), and `disabled_tools` and `hide_names` take tools away.
-- **A video is "ambiguous".** Several scraped scenes fit it, and `candidateScenes` names them. When they are one work in
-  several stores, ask for the import from one of these stores only.
+- **A video is "ambiguous".** Several scraped scenes fit it, and `candidateScenes` names them. One work in
+  several stores is [normally merged](stash.md#matching-strategy). If it was not, ask for the import from one of
+  these stores only; the links of the others are then not added.
 - **You changed the config and nothing happened.** It is read when the server starts. Restart the app.
 - **A scrape seems to hang.** The first one of a studio fetches everything. Ask for it
   [in the background](#background-scrapes), and leave the app open: closing it ends the scrape, and what
