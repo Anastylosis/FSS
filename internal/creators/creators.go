@@ -317,7 +317,7 @@ func Find(list []Creator, query string) (Creator, error) {
 	case 1:
 		return prefix[0], nil
 	case 0:
-		return Creator{}, fmt.Errorf("no creator matches %q%s", query, availableHint(list))
+		return Creator{}, &NoMatchError{Query: query, available: availableHint(list)}
 	default:
 		names := make([]string, len(prefix))
 		for i, c := range prefix {
@@ -326,6 +326,17 @@ func Find(list []Creator, query string) (Creator, error) {
 		return Creator{}, fmt.Errorf("%q matches %d creators: %s — be more specific",
 			query, len(prefix), strings.Join(names, ", "))
 	}
+}
+
+// NoMatchError is the error of Find when no creator has the name.
+type NoMatchError struct {
+	Query     string
+	Advice    string // where else to look, shown before the names there are
+	available string
+}
+
+func (e *NoMatchError) Error() string {
+	return fmt.Sprintf("no creator matches %q%s%s", e.Query, e.Advice, e.available)
 }
 
 func availableHint(list []Creator) string {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -272,9 +273,19 @@ func printWouldCreateSummaryTo(w io.Writer, l *entityLookup) {
 func (l *entityLookup) wouldCreate(m map[string]bool) []string {
 	names := wouldCreateNames(m)
 	if l.foldNames {
-		names = dedupNames(names)
+		return dedupNames(names)
 	}
-	return names
+	// The servers find a name in any case, so the first spelling is made and
+	// the next one finds it.
+	seen := map[string]bool{}
+	return slices.DeleteFunc(names, func(n string) bool {
+		k := strings.ToLower(strings.TrimSpace(n))
+		if seen[k] {
+			return true
+		}
+		seen[k] = true
+		return false
+	})
 }
 
 func wouldCreateNames(m map[string]bool) []string {

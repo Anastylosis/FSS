@@ -190,6 +190,7 @@ type MatchResult struct {
 	Confidence MatchConfidence
 	Scenes     []models.Scene // all matching FSS scenes (possibly from multiple sites)
 	Candidates int            // for ambiguous: how many distinct titles matched
+	Undecided  []models.Scene // for ambiguous: the scenes that fit
 }
 
 var (
@@ -467,7 +468,7 @@ func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm s
 			if exactScenesAgree(filtered) {
 				return MatchResult{Confidence: MatchExact, Scenes: filtered}
 			}
-			return MatchResult{Confidence: MatchAmbiguous, Candidates: len(filtered)}
+			return MatchResult{Confidence: MatchAmbiguous, Candidates: len(filtered), Undecided: filtered}
 		}
 		// An exact title exists but no scene's duration and numbers fit the
 		// file. Don't declare NONE — fall through to the substring candidates, where a different
@@ -538,9 +539,14 @@ func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm s
 	}
 
 	if tied {
+		var all []models.Scene
+		for _, c := range candidates {
+			all = append(all, c.scenes...)
+		}
 		return MatchResult{
 			Confidence: MatchAmbiguous,
 			Candidates: len(distinctTitles),
+			Undecided:  all,
 		}
 	}
 	return accept(best.title, best.scenes)
@@ -550,7 +556,7 @@ func matchAgainst(titleMap map[string][]models.Scene, si *substringIndex, norm s
 // conflict on date or duration are different scenes, so the match is ambiguous.
 func substringResult(scenes []models.Scene) MatchResult {
 	if !exactScenesAgree(scenes) {
-		return MatchResult{Confidence: MatchAmbiguous, Candidates: len(scenes)}
+		return MatchResult{Confidence: MatchAmbiguous, Candidates: len(scenes), Undecided: scenes}
 	}
 	return MatchResult{Confidence: MatchSubstring, Scenes: scenes}
 }

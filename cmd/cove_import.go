@@ -130,14 +130,15 @@ func coveImportCoreOn(ctx context.Context, c *config.Config, target pushTarget, 
 // scene id under coveVideoId.
 
 type coveImportResultJSON struct {
-	Apply         bool                   `json:"apply"`
-	Stats         coveImportStatsJSON    `json:"stats"`
-	Scenes        []coveImportSceneJSON  `json:"scenes"`
-	WouldCreate   *importWouldCreateJSON `json:"wouldCreate,omitempty"`
-	Failures      []importFailureJSON    `json:"failures"`
-	ChangelogPath string                 `json:"changelogPath,omitempty"`
-	Plan          *planInfoJSON          `json:"plan,omitempty"`
-	madePlan      *importPlanFile
+	Apply          bool                   `json:"apply"`
+	Stats          coveImportStatsJSON    `json:"stats"`
+	Scenes         []coveImportSceneJSON  `json:"scenes"`
+	WouldCreate    *importWouldCreateJSON `json:"wouldCreate,omitempty"`
+	Failures       []importFailureJSON    `json:"failures"`
+	ChangelogPath  string                 `json:"changelogPath,omitempty"`
+	Plan           *planInfoJSON          `json:"plan,omitempty"`
+	madePlan       *importPlanFile
+	SkippedReasons map[string]int `json:"skippedReasons,omitempty"`
 	importTorrentsJSON
 }
 
@@ -147,15 +148,16 @@ type coveImportStatsJSON struct {
 }
 
 type coveImportSceneJSON struct {
-	CoveVideoID string                     `json:"coveVideoId"`
-	Filename    string                     `json:"filename"`
-	MatchedTo   string                     `json:"matchedTo,omitempty"`
-	Status      string                     `json:"status"`
-	Candidates  int                        `json:"candidates,omitempty"`
-	Changes     map[string]importFieldJSON `json:"changes,omitempty"`
-	Conflicts   []importConflictJSON       `json:"conflicts,omitempty"`
-	CoverKept   bool                       `json:"coverKept,omitempty"`
-	NotInPlan   []string                   `json:"notInPlan,omitempty"`
+	CoveVideoID     string                     `json:"coveVideoId"`
+	Filename        string                     `json:"filename"`
+	MatchedTo       string                     `json:"matchedTo,omitempty"`
+	Status          string                     `json:"status"`
+	Candidates      int                        `json:"candidates,omitempty"`
+	CandidateScenes []candidateSceneJSON       `json:"candidateScenes,omitempty"`
+	Changes         map[string]importFieldJSON `json:"changes,omitempty"`
+	Conflicts       []importConflictJSON       `json:"conflicts,omitempty"`
+	CoverKept       bool                       `json:"coverKept,omitempty"`
+	NotInPlan       []string                   `json:"notInPlan,omitempty"`
 
 	// Set only with --torrents; Reason also with --apply-plan.
 	Method              string   `json:"method,omitempty"`
@@ -171,13 +173,13 @@ func coveResult(r *importResultJSON) *coveImportResultJSON {
 	}
 	out := &coveImportResultJSON{
 		Apply: r.Apply, Stats: coveImportStatsJSON{r.Stats, r.CoverKept}, WouldCreate: r.WouldCreate,
-		Failures: r.Failures, ChangelogPath: r.ChangelogPath, Plan: r.Plan, madePlan: r.madePlan,
+		Failures: r.Failures, ChangelogPath: r.ChangelogPath, Plan: r.Plan, madePlan: r.madePlan, SkippedReasons: r.SkippedReasons,
 		Scenes: make([]coveImportSceneJSON, len(r.Scenes)), importTorrentsJSON: r.importTorrentsJSON,
 	}
 	for i, s := range r.Scenes {
 		out.Scenes[i] = coveImportSceneJSON{
 			CoveVideoID: s.StashSceneID, Filename: s.Filename, MatchedTo: s.MatchedTo, Status: s.Status,
-			Candidates: s.Candidates, Changes: s.Changes, Conflicts: s.Conflicts, CoverKept: s.CoverKept, NotInPlan: s.NotInPlan,
+			Candidates: s.Candidates, CandidateScenes: s.CandidateScenes, Changes: s.Changes, Conflicts: s.Conflicts, CoverKept: s.CoverKept, NotInPlan: s.NotInPlan,
 			Method: s.Method, Reason: s.Reason, PossiblePerformers: s.PossiblePerformers, AmbiguousPerformers: s.AmbiguousPerformers,
 			joinedJSON: s.joinedJSON,
 		}

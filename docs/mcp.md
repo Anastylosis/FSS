@@ -77,6 +77,8 @@ With `allow: [apply]`:
   the first one."
 - "Undo the last import into that video. Show me first what would change."
 
+Without it, the assistant can only preview, and names the command that you can run yourself.
+
 With more groups [allowed](#allowing-more):
 
 - `forget`: "Show me what forgetting `<url>` would remove."
@@ -93,6 +95,8 @@ With more groups [allowed](#allowing-more):
   files. Add [`--db`](#reading-scenes-from-the-database).
 - **A tool is missing.** Tools that change things need their [group](#allowing-more), `identify_preview` needs
   [a library](#offering-identify_preview), and `disabled_tools` and `hide_names` take tools away.
+- **A video is "ambiguous".** Several scraped scenes fit it, and `candidateScenes` names them. When they are one work in
+  several stores, ask for the import from one of these stores only.
 - **You changed the config and nothing happened.** It is read when the server starts. Restart the app.
 - **A scrape seems to hang.** The first one of a studio fetches everything. Ask for it
   [in the background](#background-scrapes), and leave the app open: closing it ends the scrape, and what

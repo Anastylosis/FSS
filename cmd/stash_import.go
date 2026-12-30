@@ -62,6 +62,20 @@ func init() {
 	stashImportCmd.Flags().StringSlice("fields", nil, "only update these fields (title,details,date,urls,tags,performers,studio,cover); default: all")
 }
 
+// Why an import skipped a scene without torrents; the others are skipReasons.
+const (
+	skipNoStoredScene = "noStoredScene"
+	skipNoFile        = "noFile"
+)
+
+func (s *importStats) skip(why string) {
+	s.skipped++
+	if s.skippedReasons == nil {
+		s.skippedReasons = map[string]int{}
+	}
+	s.skippedReasons[why]++
+}
+
 type importStats struct {
 	total     int
 	matched   int
@@ -72,6 +86,8 @@ type importStats struct {
 	partial   int // UpdateScene succeeded but one or more Ensure*/cover calls failed
 	failed    int // UpdateScene itself failed
 	coverKept int // an uploaded cover left alone; not a failure
+
+	skippedReasons map[string]int // by the skip constants
 
 	// Only with --apply-plan.
 	changed        int
@@ -1128,7 +1144,7 @@ func (r *importRun) one(ctx context.Context, ss targetScene) {
 	}
 	filename := stashFilename(ss)
 	if filename == "" {
-		r.stats.skipped++
+		r.stats.skip(skipNoFile)
 		return
 	}
 
@@ -1140,13 +1156,16 @@ func (r *importRun) one(ctx context.Context, ss targetScene) {
 
 	switch result.Confidence {
 	case match.MatchNone:
-		r.stats.skipped++
+		r.stats.skip(skipNoStoredScene)
 		return
 	case match.MatchAmbiguous:
 		r.stats.ambiguous++
-		_, _ = fmt.Fprintf(r.w, "  AMBIGUOUS  %-50s  →  %d candidates, skipped\n\n", truncate(filename, 50), result.Candidates)
+		_, _ = fmt.Fprintf(r.w, "  AMBIGUOUS  %-50s  →  %d candidates, skipped\n", truncate(filename, 50), result.Candidates)
+		printCandidates(r.w, result.Undecided)
+		_, _ = fmt.Fprintln(r.w)
 		r.records = append(r.records, importSceneJSON{
 			StashSceneID: ss.ID, Filename: filename, Status: "ambiguous", Candidates: result.Candidates,
+			CandidateScenes: candidateScenes(result.Undecided),
 		})
 		return
 	}

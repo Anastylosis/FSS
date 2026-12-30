@@ -54,6 +54,8 @@ Found 7 Stash scenes to process
 
   AMBIGUOUS  Twin Title.mp4                                      (several stored scenes fit the file name)
            http://<HOST>/scenes/5
+    ? "Twin Title" (quillshop, 2024-03-03)  https://shop.test/quill/5
+    ? "Twin Title" (quillshop, 2025-03-03)  https://shop.test/quill/6
   AMBIGUOUS  double.mp4                                          (several torrents have this file)
            http://<HOST>/scenes/7
 

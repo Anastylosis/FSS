@@ -77,6 +77,16 @@ func loadCreatorsFrom(c *config.Config, dir string) ([]creators.Creator, error) 
 	return creators.Load(dir)
 }
 
+// findCreator is creators.Find for a command that can also choose scenes by
+// performer and studio.
+func findCreator(list []creators.Creator, name string) (creators.Creator, error) {
+	cr, err := creators.Find(list, name)
+	if none := (*creators.NoMatchError)(nil); errors.As(err, &none) {
+		none.Advice = "; --from-performer or --from-studio may find it"
+	}
+	return cr, err
+}
+
 func creatorURLsFor(c *config.Config, names []string, dir string) ([]string, error) {
 	if len(names) == 0 {
 		return nil, nil
@@ -87,7 +97,7 @@ func creatorURLsFor(c *config.Config, names []string, dir string) ([]string, err
 	}
 	var urls []string
 	for _, n := range names {
-		cr, err := creators.Find(list, n)
+		cr, err := findCreator(list, n)
 		if err != nil {
 			return nil, err
 		}

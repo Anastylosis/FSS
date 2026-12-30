@@ -198,6 +198,7 @@ func (l *torrentLookup) found(videoPath string, out torrentscene.Outcome) identi
 		Reason:              out.Reason,
 		PossiblePerformers:  out.Possible,
 		AmbiguousPerformers: out.Ambiguous,
+		Undecided:           out.Undecided,
 	}
 	// Otherwise the run reports what one without torrents does.
 	byTorrent := !l.storedFirst || out.Method != ""

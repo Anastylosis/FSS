@@ -84,6 +84,8 @@ type identifyFileJSON struct {
 	PosterPath  string               `json:"posterPath,omitempty"`
 	PosterError string               `json:"posterError,omitempty"`
 	WriteError  string               `json:"writeError,omitempty"`
+	// CandidateScenes are the scenes that fit an ambiguous file, at most 20.
+	CandidateScenes []candidateSceneJSON `json:"candidateScenes,omitempty"`
 	// NotInPlan lists what --save-plan left out.
 	NotInPlan []string `json:"notInPlan,omitempty"`
 
@@ -130,7 +132,7 @@ func buildIdentifyResult(absDir string, src sceneSource, o identifyOpts, videos 
 		case r.Skipped:
 			f.Status, f.SkipReason = "skipped", r.SkipReason
 		case r.Confidence == match.MatchAmbiguous:
-			f.Status = "ambiguous"
+			f.Status, f.CandidateScenes = "ambiguous", candidateScenes(r.Undecided)
 		case r.Scene == nil:
 			f.Status = "unmatched"
 		default:

@@ -186,7 +186,7 @@ func loadCatalogScope(c *config.Config, o sourceOpts) (*catalogScope, error) {
 		}
 	}
 	for _, n := range o.creators {
-		cr, err := creators.Find(list, n)
+		cr, err := findCreator(list, n)
 		if err != nil {
 			return nil, codeSourceError(err)
 		}

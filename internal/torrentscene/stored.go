@@ -67,7 +67,7 @@ func (r *Resolver) Join(s *Stored, v Video, out Outcome) Outcome {
 	switch {
 	case found.ambiguous != "":
 		out.Scene, out.FromTorrent, out.SiteStudio = nil, nil, false
-		out.Candidates = found.candidates
+		out.Candidates, out.Undecided = found.candidates, found.undecided
 		return out.without(StatusAmbiguous, found.ambiguous)
 	case len(found.scenes) == 0:
 		if out.Status == StatusNone {
@@ -140,6 +140,7 @@ type storedHit struct {
 	note       string // why a scene was left out
 	ambiguous  string // the reason, when several scenes fit
 	candidates int
+	undecided  []models.Scene
 }
 
 // findStored looks by file name, as a run without torrents does. With a
@@ -156,7 +157,7 @@ func (r *Resolver) findStored(s *Stored, v Video, f torrentmeta.Fields, sure boo
 	named := s.index.Match(v.Name, length)
 	if !sure {
 		if named.Confidence == match.MatchAmbiguous {
-			return storedHit{ambiguous: reasonStoredNames, candidates: named.Candidates}
+			return storedHit{ambiguous: reasonStoredNames, candidates: named.Candidates, undecided: named.Undecided}
 		}
 		return storedHit{scenes: named.Scenes, by: StoredByFileName, confidence: named.Confidence}
 	}
@@ -222,19 +223,19 @@ func (r *Resolver) findStored(s *Stored, v Video, f torrentmeta.Fields, sure boo
 	}
 	switch {
 	case len(left) == 0 && unseen:
-		return storedHit{ambiguous: reasonStoredNames, candidates: named.Candidates}
+		return storedHit{ambiguous: reasonStoredNames, candidates: named.Candidates, undecided: named.Undecided}
 	case len(left) == 0:
 		return storedHit{note: note}
 	case len(left) > 1:
-		n := 0
+		var all []models.Scene
 		for _, g := range left {
-			n += len(g.scenes)
+			all = append(all, g.scenes...)
 		}
 		reason := reasonStoredNames
 		if left[len(left)-1].by == StoredByTitle {
 			reason = reasonStoredClash
 		}
-		return storedHit{ambiguous: reason, candidates: n}
+		return storedHit{ambiguous: reason, candidates: len(all), undecided: all}
 	}
 	g := left[0]
 	if !oneScene(g.scenes) {
@@ -242,7 +243,7 @@ func (r *Resolver) findStored(s *Stored, v Video, f torrentmeta.Fields, sure boo
 		if g.by == StoredByTitle {
 			reason = reasonStoredTitles
 		}
-		return storedHit{ambiguous: reason, candidates: len(g.scenes)}
+		return storedHit{ambiguous: reason, candidates: len(g.scenes), undecided: g.scenes}
 	}
 	return storedHit{scenes: g.scenes, by: g.by, confidence: g.confidence}
 }

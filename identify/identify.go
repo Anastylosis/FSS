@@ -33,7 +33,9 @@ type Result struct {
 	Scene      *match.MergedScene
 	// Matched holds the stored scenes merged into Scene, so a caller can name
 	// them by studio URL and ID. Empty unless a scene matched.
-	Matched    []models.Scene
+	Matched []models.Scene
+	// Undecided holds the stored scenes that fit an ambiguous file.
+	Undecided  []models.Scene
 	Skipped    bool
 	SkipReason string
 
@@ -111,6 +113,8 @@ type Found struct {
 	// PossiblePerformers may be in the video, and AmbiguousPerformers are names
 	// that several people share. They are reported and never written.
 	PossiblePerformers, AmbiguousPerformers []string
+	// Undecided are the stored scenes that fit, with FoundAmbiguous.
+	Undecided []models.Scene
 	// KeepName reserves the name of the .nfo for this video even when no scene
 	// is found, so that a later one with the same name is skipped, as in a run
 	// without a Lookup.
@@ -222,7 +226,7 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 			}
 		} else {
 			mr := idx.Match(basename, videoprobe.Duration(ctx, vpath))
-			r.Confidence = mr.Confidence
+			r.Confidence, r.Undecided = mr.Confidence, mr.Undecided
 			if mr.Confidence != match.MatchNone && mr.Confidence != match.MatchAmbiguous {
 				merged := match.MergeScenes(mr.Scenes, time.Time{})
 				r.Scene, r.Matched = &merged, mr.Scenes
@@ -286,7 +290,7 @@ func (r *Result) setFound(f Found, err error) {
 	r.PossiblePerformers, r.AmbiguousPerformers = f.PossiblePerformers, f.AmbiguousPerformers
 	switch {
 	case f.Status == FoundAmbiguous:
-		r.Confidence = match.MatchAmbiguous
+		r.Confidence, r.Undecided = match.MatchAmbiguous, f.Undecided
 	case f.Status == FoundUnusable:
 		r.Skipped, r.SkipReason, r.Reason = true, f.Reason, ""
 	case f.Status == FoundScene && f.Scene != nil:

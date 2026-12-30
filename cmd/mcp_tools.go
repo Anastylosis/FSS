@@ -383,6 +383,23 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 	registerImportPreviews(s, c, sceneDB)
 }
 
+// undecidedNote says how to settle what the matcher could not.
+const undecidedNote = " For an ambiguous entry, candidateScenes names the scenes that fit; when they are one work in several stores, from_studio with the address of one of them settles it."
+
+// runItYourself names the command that makes the changes a preview shows, for a
+// server that does not.
+func runItYourself(command string, c *config.Config, sceneDB string) string {
+	db, _ := c.DBSetting()
+	switch sceneDB {
+	case "":
+	case config.ResolveDBPath(db):
+		command += " --db"
+	default:
+		command += " --db=<database of this server>"
+	}
+	return " This server cannot make the changes. The user can, in a terminal: `" + command + " --apply`, with the arguments of the call as flags, so that from_studio is --from-studio (torrents is --torrents with the path of the folder)."
+}
+
 // registerImportPreviews adds the dry runs of the two server imports.
 func registerImportPreviews(s *mcp.Server, c *config.Config, sceneDB string) {
 	torrents, note := offersTorrents(c, sceneDB), ""
@@ -391,7 +408,7 @@ func registerImportPreviews(s *mcp.Server, c *config.Config, sceneDB string) {
 	}
 	addPreviewTool(s, &mcp.Tool{
 		Name:        "stash_import_preview",
-		Description: "Dry-run matching scraped scenes to files in a Stash server and show what an import would change. It only reads from Stash and writes nothing; use it before telling the user to run the import themselves." + note,
+		Description: "Dry-run matching scraped scenes to files in a Stash server and show what an import would change. It only reads from Stash and writes nothing; use it before telling the user to run the import themselves." + runItYourself("fss stash import", c, sceneDB) + undecidedNote + note,
 		Annotations: readOnlyAnnotations("Preview Stash import", true),
 	}, torrents, func(in stashPreviewInput) stashTorrentPreviewInput {
 		return stashTorrentPreviewInput{stashPreviewInput: in}
@@ -408,7 +425,7 @@ func registerImportPreviews(s *mcp.Server, c *config.Config, sceneDB string) {
 	})
 	addPreviewTool(s, &mcp.Tool{
 		Name:        "cove_import_preview",
-		Description: "Dry-run matching scraped scenes to files in a Cove server and show what an import would change. It only reads from Cove and writes nothing; use it before telling the user to run the import themselves." + note,
+		Description: "Dry-run matching scraped scenes to files in a Cove server and show what an import would change. It only reads from Cove and writes nothing; use it before telling the user to run the import themselves." + runItYourself("fss cove import", c, sceneDB) + undecidedNote + note,
 		Annotations: readOnlyAnnotations("Preview Cove import", true),
 	}, torrents, func(in covePreviewInput) coveTorrentPreviewInput {
 		return coveTorrentPreviewInput{covePreviewInput: in}
@@ -455,7 +472,7 @@ func registerIdentifyTool(s *mcp.Server, c *config.Config, sceneDB string) {
 	}
 	addPreviewTool(s, &mcp.Tool{
 		Name:        identifyPreviewTool,
-		Description: "Dry-run matching the video files in one of the operator's configured libraries against scraped scenes, and show which scene each file would be matched to. Use it to see what fss identify would do; it writes nothing, no .nfo files included. The result lists file names under the library." + note,
+		Description: "Dry-run matching the video files in one of the operator's configured libraries against scraped scenes, and show which scene each file would be matched to. Use it to see what fss identify would do; it writes nothing, no .nfo files included. The result lists file names under the library." + runItYourself("fss identify <folder of the library>", c, sceneDB) + undecidedNote + note,
 		// Only performers_from reaches a server, and it is one of the torrent
 		// arguments.
 		Annotations: readOnlyAnnotations("Preview video identification", torrents),

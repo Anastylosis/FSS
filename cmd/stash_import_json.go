@@ -1,9 +1,14 @@
 package cmd
 
 import (
+	"fmt"
+	"io"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/Anastylosis/FSS/match"
+	"github.com/Anastylosis/FSS/models"
 )
 
 // The --format json result of `fss stash import`; see docs/json-output.md.
@@ -20,6 +25,8 @@ type importResultJSON struct {
 	Plan *planInfoJSON `json:"plan,omitempty"`
 	// madePlan is the plan itself, with makePlan.
 	madePlan *importPlanFile
+	// SkippedReasons splits Stats.Skipped; see the skip constants.
+	SkippedReasons map[string]int `json:"skippedReasons,omitempty"`
 	importTorrentsJSON
 }
 
@@ -48,14 +55,16 @@ type importStatsJSON struct {
 }
 
 type importSceneJSON struct {
-	StashSceneID string                     `json:"stashSceneId"`
-	Filename     string                     `json:"filename"`
-	MatchedTo    string                     `json:"matchedTo,omitempty"`
-	Status       string                     `json:"status"`
-	Candidates   int                        `json:"candidates,omitempty"`
-	Changes      map[string]importFieldJSON `json:"changes,omitempty"`
-	Conflicts    []importConflictJSON       `json:"conflicts,omitempty"`
-	CoverKept    bool                       `json:"-"` // Cove JSON only
+	StashSceneID string `json:"stashSceneId"`
+	Filename     string `json:"filename"`
+	MatchedTo    string `json:"matchedTo,omitempty"`
+	Status       string `json:"status"`
+	Candidates   int    `json:"candidates,omitempty"`
+	// CandidateScenes are the first 20 of the scenes that fit an ambiguous one.
+	CandidateScenes []candidateSceneJSON       `json:"candidateScenes,omitempty"`
+	Changes         map[string]importFieldJSON `json:"changes,omitempty"`
+	Conflicts       []importConflictJSON       `json:"conflicts,omitempty"`
+	CoverKept       bool                       `json:"-"` // Cove JSON only
 	// NotInPlan lists the fields that --save-plan left out.
 	NotInPlan []string `json:"notInPlan,omitempty"`
 
@@ -65,6 +74,46 @@ type importSceneJSON struct {
 	PossiblePerformers  []string `json:"possiblePerformers,omitempty"`
 	AmbiguousPerformers []string `json:"ambiguousPerformers,omitempty"`
 	joinedJSON
+}
+
+type candidateSceneJSON struct {
+	Title    string `json:"title"`
+	SiteID   string `json:"siteId"`
+	URL      string `json:"url,omitempty"`
+	Date     string `json:"date,omitempty"`
+	Duration int    `json:"duration,omitempty"`
+}
+
+const maxCandidateScenes = 20
+
+func candidateScenes(scenes []models.Scene) []candidateSceneJSON {
+	var out []candidateSceneJSON
+	for _, s := range scenes[:min(len(scenes), maxCandidateScenes)] {
+		c := candidateSceneJSON{Title: s.Title, SiteID: s.SiteID, URL: s.URL, Duration: s.Duration}
+		if !s.Date.IsZero() {
+			c.Date = s.Date.Format(time.DateOnly)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// printCandidates names the first few scenes that fit an ambiguous file.
+func printCandidates(w io.Writer, scenes []models.Scene) {
+	const few = 5
+	for _, c := range candidateScenes(scenes[:min(len(scenes), few)]) {
+		facts := []string{c.SiteID}
+		if c.Date != "" {
+			facts = append(facts, c.Date)
+		}
+		if c.Duration > 0 {
+			facts = append(facts, (time.Duration(c.Duration) * time.Second).String())
+		}
+		_, _ = fmt.Fprintf(w, "    ? %q (%s)  %s\n", c.Title, strings.Join(facts, ", "), c.URL)
+	}
+	if n := len(scenes) - few; n > 0 {
+		_, _ = fmt.Fprintf(w, "    … and %d more\n", n)
+	}
 }
 
 type importFieldJSON struct {
@@ -137,10 +186,11 @@ func (r *importRun) result() *importResultJSON {
 			Partial: r.stats.partial, Failed: r.stats.failed,
 			Changed: r.stats.changed, AlreadyApplied: r.stats.alreadyApplied,
 		},
-		Plan:      r.planInfo,
-		Scenes:    r.records,
-		CoverKept: r.stats.coverKept,
-		Failures:  make([]importFailureJSON, 0, len(r.failures)),
+		Plan:           r.planInfo,
+		SkippedReasons: r.stats.skippedReasons,
+		Scenes:         r.records,
+		CoverKept:      r.stats.coverKept,
+		Failures:       make([]importFailureJSON, 0, len(r.failures)),
 	}
 	if res.Scenes == nil {
 		res.Scenes = []importSceneJSON{}

@@ -426,7 +426,12 @@ carries the same facts); warnings still go to stderr. It never prompts. Without
   dry run `status` is `wouldUpdate`; with `--apply` it is `updated`, `partial`
   (the update landed but a tag, performer, studio or cover call failed, or
   adding the tags, performers or URLs to the scene failed) or `failed`. An ambiguous scene has `status: "ambiguous"` and `candidates` (how
-  many distinct titles matched) and no `changes`.
+  many distinct titles matched) and no `changes`. Its `candidateScenes` are the scenes that fit, at most 20, each with
+  `title` and `siteId` and, when known, `url`, `date` and `duration` in seconds.
+- `skippedReasons` splits `stats.skipped`: `noStoredScene` (no stored scene fits the file name) and `noFile`; with
+  `--torrents` instead `noTorrent` (no torrent, nor a stored scene, fits), `tooLittleText`, `unverified` and `other`.
+  It is absent when nothing was skipped, and with `--apply-plan`.
+- `wouldCreate` lists names that differ only in upper and lower case once: the servers treat them as one.
 - `changes` is keyed by field (`title`, `details`, `date`, `urls`, `tags`,
   `performers`, `studio`, `cover`, `organized`). Scalars carry `from` and `to`
   (`details` and `cover` are shortened to a preview); list fields carry
@@ -801,6 +806,8 @@ empty files (shortened to three of its eight files):
   `--apply` wrote it.
 - A `skipped` file has `skipReason`: an existing `.nfo` (without `--force`) or a
   shared `.nfo` name.
+- An `ambiguous` file has `candidateScenes` when stored scenes are what cannot be told apart, as for
+  [`stash import`](#stash-import).
 - A `failed` file matched but its `.nfo` could not be written (a read-only
   directory, say). It carries `confidence`, `title`, `sources` and `nfoPath` like
   a matched file, `nfoWritten: false`, and `writeError` (string, present only on

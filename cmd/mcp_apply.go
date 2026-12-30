@@ -124,7 +124,7 @@ func newIdentifyKept(id string, k keptIdentify, page identifyPreviewResult) iden
 
 func previewThenApply(tool, act string) string {
 	return " The result has a previewId. Show the user what would change, and only when they clearly agree pass the id to " + tool + ", which " + act +
-		". For another page or other statuses, call this again with preview_id instead of the first arguments: that shows the same preview, and is quick." + fullNote + untrustedNote
+		"." + undecidedNote + " For another page or other statuses, call this again with preview_id instead of the first arguments: that shows the same preview, and is quick." + fullNote + untrustedNote
 }
 
 func (t *changeTools) registerStashImport(s *mcp.Server) {

@@ -89,7 +89,8 @@ type Outcome struct {
 	StoredConfidence match.MatchConfidence
 	StoredScenes     []models.Scene
 	StoredNote       string
-	Candidates       int // for StatusAmbiguous: how many stored scenes fit
+	Candidates       int            // for StatusAmbiguous: how many stored scenes fit
+	Undecided        []models.Scene // these scenes
 
 	text     torrentmeta.Fields // what the torrent says, also when that is too little
 	evidence string             // why the torrent has this file; empty when that is not certain

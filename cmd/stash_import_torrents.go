@@ -93,6 +93,11 @@ const (
 	skipOther
 )
 
+// skipReasons are the names of the kinds in the JSON.
+var skipReasons = map[skipKind]string{
+	skipNoTorrent: "noTorrent", skipTooLittle: "tooLittleText", skipUnverified: "unverified", skipOther: "other",
+}
+
 // loadTorrentImport reads the torrents and the names the server knows.
 func loadTorrentImport(ctx context.Context, c *config.Config, target pushTarget, o importOpts, in stashImportOpts, w io.Writer) (*torrentImport, error) {
 	var (
@@ -457,7 +462,7 @@ func (r *importRun) oneTorrent(ctx context.Context, ss targetScene) {
 		r.skipTorrent(ss, skipTooLittle, out)
 		return
 	default:
-		r.stats.skipped++
+		r.stats.skip(skipReasons[skipNoTorrent])
 		r.tor.skipped[skipNoTorrent]++
 		return
 	}
@@ -544,7 +549,7 @@ func (r *importRun) oneTorrent(ctx context.Context, ss targetScene) {
 }
 
 func (r *importRun) skipTorrent(ss targetScene, kind skipKind, out torrentscene.Outcome) {
-	r.stats.skipped++
+	r.stats.skip(skipReasons[kind])
 	r.tor.skipped[kind]++
 	if kind == skipUnverified {
 		r.reportUnused("UNVERIFIED", "unverified", ss, out)
@@ -563,11 +568,12 @@ func (r *importRun) reportUnused(label, status string, ss targetScene, out torre
 	}
 	joined := joinedJSON{StoredNote: out.StoredNote}
 	joined.render(r.w)
+	printCandidates(r.w, out.Undecided)
 	renderPerformersToCheck(r.w, out.Possible, out.Ambiguous)
 	r.records = append(r.records, importSceneJSON{
 		StashSceneID: ss.ID, Filename: filename, Status: status, Method: string(out.Method), Reason: out.Reason,
 		PossiblePerformers: out.Possible, AmbiguousPerformers: out.Ambiguous,
-		Candidates: out.Candidates, joinedJSON: joined,
+		Candidates: out.Candidates, CandidateScenes: candidateScenes(out.Undecided), joinedJSON: joined,
 	})
 }
 

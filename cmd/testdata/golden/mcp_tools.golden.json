@@ -1170,7 +1170,7 @@
    "readOnlyHint": true,
    "title": "Preview Cove import"
   },
-  "description": "Dry-run matching scraped scenes to files in a Cove server and show what an import would change. It only reads from Cove and writes nothing; use it before telling the user to run the import themselves.",
+  "description": "Dry-run matching scraped scenes to files in a Cove server and show what an import would change. It only reads from Cove and writes nothing; use it before telling the user to run the import themselves. This server cannot make the changes. The user can, in a terminal: `fss cove import --apply`, with the arguments of the call as flags, so that from_studio is --from-studio (torrents is --torrents with the path of the folder). For an ambiguous entry, candidateScenes names the scenes that fit; when they are one work in several stores, from_studio with the address of one of them settles it.",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
@@ -1359,6 +1359,37 @@
          "array"
         ]
        },
+       "candidateScenes": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "date": {
+           "type": "string"
+          },
+          "duration": {
+           "type": "integer"
+          },
+          "siteId": {
+           "type": "string"
+          },
+          "title": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "title",
+          "siteId"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
        "candidates": {
         "type": "integer"
        },
@@ -1489,6 +1520,12 @@
       "null",
       "array"
      ]
+    },
+    "skippedReasons": {
+     "additionalProperties": {
+      "type": "integer"
+     },
+     "type": "object"
     },
     "stats": {
      "additionalProperties": false,
@@ -4518,7 +4555,7 @@
    "readOnlyHint": true,
    "title": "Preview Stash import"
   },
-  "description": "Dry-run matching scraped scenes to files in a Stash server and show what an import would change. It only reads from Stash and writes nothing; use it before telling the user to run the import themselves.",
+  "description": "Dry-run matching scraped scenes to files in a Stash server and show what an import would change. It only reads from Stash and writes nothing; use it before telling the user to run the import themselves. This server cannot make the changes. The user can, in a terminal: `fss stash import --apply`, with the arguments of the call as flags, so that from_studio is --from-studio (torrents is --torrents with the path of the folder). For an ambiguous entry, candidateScenes names the scenes that fit; when they are one work in several stores, from_studio with the address of one of them settles it.",
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
@@ -4707,6 +4744,37 @@
          "array"
         ]
        },
+       "candidateScenes": {
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "date": {
+           "type": "string"
+          },
+          "duration": {
+           "type": "integer"
+          },
+          "siteId": {
+           "type": "string"
+          },
+          "title": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "title",
+          "siteId"
+         ],
+         "type": "object"
+        },
+        "type": [
+         "null",
+         "array"
+        ]
+       },
        "candidates": {
         "type": "integer"
        },
@@ -4834,6 +4902,12 @@
       "null",
       "array"
      ]
+    },
+    "skippedReasons": {
+     "additionalProperties": {
+      "type": "integer"
+     },
+     "type": "object"
     },
     "stats": {
      "additionalProperties": false,

@@ -319,7 +319,7 @@ Match confidence levels:
 |-------|---------|
 | **EXACT** | Normalized filename equals normalized title |
 | **SUBSTR** | All title words are present in the filename. When multiple titles match, the longest (most specific) wins |
-| **AMBIGUOUS** | Multiple distinct titles match with equal specificity — skipped |
+| **AMBIGUOUS** | Several scenes fit equally well — skipped. The first five are listed below it. If they are one work in several stores, limit the import to one store with `--from-studio <url>` |
 | **SKIP** | No match found |
 
 Dry-run output shows the confidence level for each match so you can verify before applying.

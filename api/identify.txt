@@ -12,6 +12,7 @@ field Found.Reason string
 field Found.Scene *match.MergedScene
 field Found.ScrapedCover bool
 field Found.Status FoundStatus
+field Found.Undecided []models.Scene
 field Options.Apply bool
 field Options.Force bool
 field Options.Lookup Lookup
@@ -31,6 +32,7 @@ field Result.Reason string
 field Result.Scene *match.MergedScene
 field Result.SkipReason string
 field Result.Skipped bool
+field Result.Undecided []models.Scene
 field Result.VideoPath string
 field Result.WriteError error
 field Stats.Ambiguous int

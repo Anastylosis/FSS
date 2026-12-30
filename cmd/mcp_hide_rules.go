@@ -62,9 +62,11 @@ const (
 		failures[]: -error -filename -name op sceneId
 		plan: createdAt entries fssVersion -path
 		scenes[]: -ambiguousPerformers[] candidates -filename fromStored[] fromTorrent[] -matchedTo method notInPlan[] -possiblePerformers[] ~reason status storedMatch ~storedNote
+		scenes[].candidateScenes[]: -date -duration -siteId -title -url
 		scenes[].changes.*: . -added[] -from -to
 		scenes[].conflicts[]: -dropped[] field -kept
 		stats: alreadyApplied ambiguous changed failed matched partial skipped total upToDate updated
+		skippedReasons: *
 		torrentProblems[]: . -error -path
 		truncated: *
 		wouldCreate: . -performers[] -studios[] -tags[]` + hideFull
@@ -232,6 +234,7 @@ var mcpHide = map[string]hideSpec{
 		library: true, result: hidePaging + hideSource + `
 		: apply -directory found interrupted library omitted previewId processed -reportPath
 		files[]: -ambiguousPerformers[] confidence -file fromStored[] fromTorrent[] id method -nfoPath nfoWritten notInPlan[] -possiblePerformers[] -posterError -posterPath ~reason ~skipReason status storedMatch ~storedNote -title -writeError
+		files[].candidateScenes[]: -date -duration -siteId -title -url
 		files[].sources[]: -sceneId -studioUrl -title -url
 		performersFrom: count server
 		plan: createdAt entries fssVersion -path

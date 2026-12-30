@@ -8,6 +8,7 @@ field FieldSource.Site string
 field MatchResult.Candidates int
 field MatchResult.Confidence MatchConfidence
 field MatchResult.Scenes []models.Scene
+field MatchResult.Undecided []models.Scene
 field MergedScene.Categories []string
 field MergedScene.Date time.Time
 field MergedScene.Description string
