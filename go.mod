@@ -8,7 +8,7 @@ require (
 	github.com/Anastylosis/cove-go v1.0.0
 	github.com/Anastylosis/stash-go v1.1.0
 	github.com/adrg/xdg v0.5.3
-	github.com/google/jsonschema-go v0.4.3
+	github.com/google/jsonschema-go v0.4.4
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/refraction-networking/utls v1.8.2
 	github.com/spf13/cobra v1.10.2
