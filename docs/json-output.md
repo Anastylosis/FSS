@@ -973,7 +973,8 @@ With `--restore` the studio list moves under `restore`:
 
 `torrents` counts the stored torrents, in `available` and in `studios`; it is absent
 when there are none. `available` is newest first; `complete: false` marks a folder whose write was
-cut short, for which nothing was removed. Without `--apply` the statuses are
+cut short, for which nothing was removed. An entry with `reason` `full_scrape` is a copy that a full scrape
+over MCP made before it dropped scenes ([mcp.md](mcp.md#getting-dropped-scenes-back)); `--restore` without a name never picks one. Without `--apply` the statuses are
 `would_restore` (`runs` is the run count the trash holds, as in the apply run, for an `--all` trash too); with nothing in the trash, the dry run succeeds with an empty
 `available` and no `chosen`. A studio that fails is `failed` with an `error`,
 and `scenes` and `runs` 0: nothing of it was restored. A restored studio may
@@ -1084,6 +1085,7 @@ Target result fields:
 | `elapsedSeconds` | Wall time for this target |
 | `refusalReason` | Present when `status` is `refused` |
 | `guardWarnings` | The save guards this run tripped, in the order `coverage_collapse`, `all_new`, `field_churn`; absent when none did. Present on an incremental run too, which only reports them |
+| `trashCopy` | Only from the MCP server's full scrapes: the trash folder with a copy of the studio as it was before `coverage.dropped` scenes were dropped ([mcp.md](mcp.md#getting-dropped-scenes-back)). Never present on the command line |
 | `repair` | `true` when the studio carried an in-flight mark (its last scrape was cut off), so this incremental run walked the whole listing with no early stop; stored scenes it did not see were kept. Absent otherwise, and never set on `--full` or `--refresh` |
 | `detailMissingScenes` | Live scenes stored for this studio after the save that were saved without their own detail page (`detailMissing` in the studio file). Absent when there are none. Each detail page that failed in this run is also counted in `failures`, and makes `complete` false and the status `partial` unless its error was `absent`. (A problem beside a scene that IS complete does not mark the scene and does not make `complete` false) |
 
@@ -1101,7 +1103,7 @@ Target result fields:
 `refusalReason` values, also repeated in `error.reason`:
 
 - `zero_scenes`: a `--full`/`--refresh` collected nothing for a studio that already holds scenes; `--force` overrides.
-- `coverage_collapse`: a completed traversal re-saw under half of at least 10 stored scenes (for `--full`/`--refresh` also fewer than 10 when it would lose at least 2 of them) and the save was declined. For `--full`/`--refresh` the save is declined without `--force`, since JSON mode never prompts; an incremental run only reports it on stderr.
+- `coverage_collapse`: a completed traversal re-saw under half of at least 10 stored scenes (for `--full`/`--refresh` also fewer than 10 when it would lose at least 2 of them, or when under half of the scenes already known at some earlier time came back and at least 10 of those are missing, which is 5% or more of all live scenes; `error.message` then says how many and since when, because `coverage` alone can look harmless) and the save was declined. For `--full`/`--refresh` the save is declined without `--force`, since JSON mode never prompts; an incremental run only reports it on stderr.
 - `all_new`: a completed traversal collected at least half as many scenes as the studio holds (at least 10) and none was already stored: the scraper probably changed how it derives IDs. It always fires together with `coverage_collapse`, which is then the reason; `guardWarnings` carries both.
 - `field_churn`: more than half of at least 10 re-collected scenes came back with a different title or performer list. Date churn is only reported: it appears in `guardWarnings` but never refuses a save.
 

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Anastylosis/FSS/internal/netguard"
 )
 
 func TestValidateURL_publicURLsAccepted(t *testing.T) {
@@ -310,19 +312,6 @@ func TestGuardedDialerBlocksLoopbackConnect(t *testing.T) {
 	}
 }
 
-func TestPublicAddressesNotBlocked(t *testing.T) {
-	for _, a := range []string{"8.8.8.8", "93.184.216.34", "1.1.1.1", "100.63.255.255", "100.128.0.1", "172.15.0.1", "172.32.0.1", "198.17.0.1", "198.20.0.1", "2606:4700:4700::1111", "2001:4860:4860::8888", "64:ff9b::808:808"} {
-		if isPrivateOrLocal(net.ParseIP(a)) {
-			t.Errorf("%s must not be blocked", a)
-		}
-	}
-	for _, a := range []string{"64:ff9b::7f00:1", "64:ff9b::a00:1", "64:ff9b:1::c0a8:1"} {
-		if !isPrivateOrLocal(net.ParseIP(a)) {
-			t.Errorf("%s must be blocked", a)
-		}
-	}
-}
-
 func TestContentTypeIsSniffedNotHeader(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
@@ -358,7 +347,7 @@ func hookPublic(t *testing.T, host, addr, allowAddr string) {
 	lookupIPs = func(context.Context, string) ([]net.IP, error) { return []net.IP{net.ParseIP("93.184.216.34")}, nil }
 	dialRewrite = func(string) string { return addr }
 	if allowAddr != "" {
-		dialBlocked = func(a string, ip net.IP) bool { return a != allowAddr && isPrivateOrLocal(ip) }
+		dialBlocked = func(a string, ip net.IP) bool { return a != allowAddr && netguard.NonPublic(ip) }
 	}
 }
 

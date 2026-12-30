@@ -81,7 +81,7 @@ const (
 		summary.marketplace.stopped: blocked cutOff finished reason remaining`
 
 	hideTargets = `
-		targets[]: complete creator detailMissingScenes elapsedSeconds guardWarnings[] language mode refusalReason repair scenesSaved siteId status stoppedEarly url -written[]
+		targets[]: complete creator detailMissingScenes elapsedSeconds guardWarnings[] language mode refusalReason repair scenesSaved siteId status stoppedEarly trashCopy url -written[]
 		targets[].coverage: dropped fresh seen stored
 		targets[].failures: absent parse transport unknown
 		targets[].filled: date description duration performers price tags thumbnail title`
@@ -271,7 +271,7 @@ var mcpHide = map[string]hideSpec{
 	listForgottenTool: {args: "filter limit offset", library: true, result: hidePaging + `
 		: ~unreadable[]
 		store: kind -path
-		studios[]: forgottenAt name ~reason scenes status torrents trash url`},
+		studios[]: forgottenAt name origin ~reason scenes status torrents trash url`},
 	restoreTool: {args: "trash studios background", library: true, result: hideActed.result, failed: hideActed.failed},
 
 	stashRevertPreviewTool: {args: "ids all_imports" + hidePreview, refused: "filter", library: true, result: hidePaging + hideRevert},
@@ -564,11 +564,18 @@ var mcpTexts = []string{
 	"save declined: every scene is new to {url}{explained}",
 	"save declined: re-collected scenes changed for {url}{explained}",
 	"save declined: coverage collapsed for {url}{explained}",
+	"save declined: {n} of the {n} stored scenes known since {id} or longer were not seen again for {url}{explained}",
+	"save declined: {n} of the {n} oldest stored scenes were not seen again for {url}{explained}",
+	"this scrape would drop {n} stored scenes, and copying the studio to the trash first failed, so nothing was saved: {...} => this scrape would drop {n} stored scenes, and copying the studio to the trash first failed, so nothing was saved",
+	"preview {id} expired while this waited for its turn, so nothing was done: a preview works for an hour; make a new one",
+	"only: \"{arg}\" is named twice",
+	"stopped while waiting for other previews to finish",
 	"canary collected no scenes",
 	"no studios tracked in {...} => nothing is stored in the database yet",
 	"name 1 to {n} studios by URL or creators by name",
 	"this needs an absolute out_dir or a configured db: in the fss config, which is where scrape stores studios",
-	"the database was last used by an older fss, and a preview does not change it: call list_studios once, which upgrades it, and try again",
+	"the database {...} was last used by an older fss, and this tool only reads it, so nothing was done: run `fss list-studios --db={...} => the database was last used by an older fss, and this tool only reads it, so nothing was done: run `fss list-studios --db=<path of the database>` once in a terminal, which upgrades it",
+	"the database was last used by an older fss, and a preview does not change it: run `fss list-studios` once in a terminal, which upgrades it, and try again",
 	"none of the studios named is in the library at {...}; nothing to forget => none of the studios named is in the store; nothing to forget",
 	"the store at {...} holds no studios; nothing to forget => the store holds no studios; nothing to forget",
 	"no database at {...}; nothing to forget => no database exists yet; nothing to forget",

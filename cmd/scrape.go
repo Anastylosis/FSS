@@ -106,6 +106,9 @@ type scrapeOpts struct {
 	// checkOnly, when set, ends the run once its options and targets are
 	// resolved, before anything is opened, written or fetched.
 	checkOnly func([]scrapeTarget, siteSettings) error
+	// trashDropped: a full run that would drop stored scenes first copies the
+	// studio to the trash, and saves nothing when it cannot.
+	trashDropped bool
 }
 
 func scrapeOptsFrom(cmd *cobra.Command, args []string) scrapeOpts {
@@ -441,7 +444,7 @@ func scrapeFlow(ctx context.Context, c *config.Config, o scrapeOpts, rep *scrape
 	}
 
 	run := scrapeRun{name: name, dbPath: dbPath, outDir: outDir, formats: formats, full: full, refresh: refresh,
-		force: force, preserve: !noPreserve, workers: workers, sites: sites, ov: overrides, skipExport: mk != nil,
+		force: force, preserve: !noPreserve, workers: workers, sites: sites, ov: overrides, skipExport: mk != nil, trashDropped: o.trashDropped,
 		pacers: map[string]*sitePacer{}}
 	if mk != nil {
 		// The listing used this pacer, so the first creator waits for it too.
@@ -557,9 +560,10 @@ type scrapeRun struct {
 	sites                siteSettings
 	ov                   sceneOverrides
 	// skipExport leaves the per-target export files out when a database is in use.
-	skipExport bool
-	market     *marketRun // nil unless the run came from a marketplace's main page
-	pos        string     // "[n / total] " before a marketplace target's header
+	skipExport   bool
+	trashDropped bool       // scrapeOpts.trashDropped
+	market       *marketRun // nil unless the run came from a marketplace's main page
+	pos          string     // "[n / total] " before a marketplace target's header
 	// pacers holds each host's schedule across the run's targets (paceKey);
 	// nil gives every target a fresh one.
 	pacers map[string]*sitePacer
@@ -773,7 +777,7 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		oc.guards = guards
 		if !proceedAfterGuards(ctx, cov, guards, studioURL, sc.ID(), full || refresh, force) {
 			oc.refusal = guards[0]
-			return &exitError{code: ExitRefused, err: guardDeclined(guards[0], studioURL), reported: true}
+			return &exitError{code: ExitRefused, err: guardDeclined(guards[0], studioURL, cov), reported: true}
 		}
 	}
 
@@ -786,6 +790,9 @@ func (r scrapeRun) one(ctx context.Context, st store.Store, tgt scrapeTarget, oc
 		scenes[i].StudioURL = studioURL
 	}
 
+	if oc.trashCopy, err = r.keepDropped(st, key, cov, marked); err != nil {
+		return err
+	}
 	if err := st.Save(key, scenes); err != nil {
 		return fmt.Errorf("saving results: %w", err)
 	}
@@ -1288,7 +1295,7 @@ var (
 // first one is the refusal reason when the save is declined.
 func guardsFired(cov coverage, destructive bool) []string {
 	var out []string
-	if (cov.fresh > 0 || !destructive) && (cov.collapsed() || destructive && cov.smallCollapsed()) {
+	if (cov.fresh > 0 || !destructive) && (cov.collapsed() || destructive && (cov.smallCollapsed() || cov.agedCollapsed())) {
 		out = append(out, refusalCoverageCollapse)
 	}
 	if cov.allNew() {
@@ -1311,8 +1318,12 @@ func guardsBlock(guards []string, cov coverage) bool {
 	return false
 }
 
-func guardDeclined(reason, studioURL string) error {
+func guardDeclined(reason, studioURL string, cov coverage) error {
 	switch reason {
+	case refusalCoverageCollapse:
+		if cov.onlyAgedCollapsed() {
+			return fmt.Errorf("save declined: %s were not seen again for %s", cov.aged, studioURL)
+		}
 	case refusalAllNew:
 		return fmt.Errorf("save declined: every scene is new to %s", studioURL)
 	case refusalFieldChurn:
@@ -1340,9 +1351,15 @@ func proceedAfterGuards(ctx context.Context, cov coverage, guards []string, stud
 		w := &b
 		switch g {
 		case refusalCoverageCollapse:
-			_, _ = fmt.Fprintf(w,
-				"\n[warn] %s: this scrape re-saw %d of %d stored scenes (%d%%) — the site or the scraper may have changed\n",
-				siteID, cov.seen, cov.stored, cov.percent())
+			if cov.onlyAgedCollapsed() {
+				_, _ = fmt.Fprintf(w,
+					"\n[warn] %s: %s were not seen again in this scrape: the site or the scraper may have changed\n",
+					siteID, cov.aged)
+			} else {
+				_, _ = fmt.Fprintf(w,
+					"\n[warn] %s: this scrape re-saw %d of %d stored scenes (%d%%) — the site or the scraper may have changed\n",
+					siteID, cov.seen, cov.stored, cov.percent())
+			}
 			switch {
 			case destructive:
 				_, _ = fmt.Fprintf(w, "       this is an authoritative save: --full would drop %d stored scene(s), --refresh would mark %d deleted\n", cov.dropped, cov.stored-cov.seen)

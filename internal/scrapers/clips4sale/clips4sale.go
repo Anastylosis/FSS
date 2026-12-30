@@ -128,8 +128,9 @@ func (s *Scraper) get(ctx context.Context, u string) (resp *http.Response, lande
 		return nil, "", err
 	}
 	cur := first
+	var from *http.Response
 	for hop := 0; ; hop++ {
-		resp, err = httpx.Do(ctx, &c, httpx.Request{URL: cur.String(), Headers: httpx.BrowserHeaders(httpx.UserAgentChrome)})
+		resp, err = httpx.Do(ctx, &c, httpx.Request{URL: cur.String(), Headers: httpx.BrowserHeaders(httpx.UserAgentChrome), RedirectedFrom: from})
 		if err != nil {
 			return nil, "", err
 		}
@@ -146,7 +147,7 @@ func (s *Scraper) get(ctx context.Context, u string) (resp *http.Response, lande
 		if err != nil {
 			return nil, "", fmt.Errorf("%s: redirect to %q: %w", u, loc, err)
 		}
-		cur = next
+		cur, from = next, resp
 		if !scraper.Pace(ctx, s.delay) {
 			return nil, "", ctx.Err()
 		}

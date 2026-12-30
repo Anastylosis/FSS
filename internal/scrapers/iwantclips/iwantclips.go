@@ -196,8 +196,9 @@ func (s *Scraper) getStore(ctx context.Context, u string) (*http.Response, error
 	if err != nil {
 		return nil, err
 	}
+	var from *http.Response
 	for hop := 0; ; hop++ {
-		resp, err := httpx.Do(ctx, &c, httpx.Request{URL: cur.String(), Headers: iwcDefaultHeaders()})
+		resp, err := httpx.Do(ctx, &c, httpx.Request{URL: cur.String(), Headers: iwcDefaultHeaders(), RedirectedFrom: from})
 		if err != nil {
 			return nil, err
 		}
@@ -212,6 +213,7 @@ func (s *Scraper) getStore(ctx context.Context, u string) (*http.Response, error
 		if cur, err = cur.Parse(loc); err != nil {
 			return nil, fmt.Errorf("%s: redirect to %q: %w", u, loc, err)
 		}
+		from = resp
 		if !scraper.Pace(ctx, s.delay) {
 			return nil, ctx.Err()
 		}

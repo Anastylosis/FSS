@@ -55,6 +55,14 @@ func jobSchema[Out any](c *config.Config) *jsonschema.Schema {
 	if list := s.Properties["jobs"]; list != nil {
 		jobs = append(jobs, list.Items)
 	}
+	if !c.MCP.Allows(config.MCPAllowFullScrape) {
+		if t := s.Properties["targets"]; t != nil {
+			delete(t.Items.Properties, "trashCopy")
+		}
+		for _, j := range jobs {
+			delete(j.Properties["scrape"].Properties["targets"].Items.Properties, "trashCopy")
+		}
+	}
 	market, change := offersMarketplace(c), changesAnything(c)
 	for _, j := range jobs {
 		if market || change {
@@ -126,6 +134,13 @@ func previewMarketplaceNow(ctx context.Context, c *config.Config, s *previewStor
 	if err != nil {
 		return "", nil, withCode(codeUnsupportedURL, err)
 	}
+	db := mcpDBPath(c)
+	if db == "" {
+		db = config.ResolveDBPath("default") // as discoverCore does
+	}
+	if err := refuseUpgrade(db); err != nil {
+		return "", nil, err
+	}
 	made := time.Now().UTC()
 	res, err := discoverCore(ctx, c, discoverOpts{url: root, stale: stale, due: true, count: true, machine: true, onCreator: onCreator})
 	if err != nil {
@@ -147,29 +162,21 @@ func previewMarketplaceNow(ctx context.Context, c *config.Config, s *previewStor
 	if len(k.due) == 0 {
 		return "", k, nil
 	}
-	dropPreviews(s, func(old *keptMarketplace) bool { return old.numbers.SiteID == res.SiteID })
+	site := res.SiteID
+	dropPreviews(s, func(old *keptMarketplace) bool { return old.numbers.SiteID == site })
 	return s.add(previewMarketplace, k), k, nil
 }
 
-// dropPreviews forgets the previews of one type that match.
-func dropPreviews[T any](s *previewStore, match func(T) bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.kept = slices.DeleteFunc(s.kept, func(p keptPreview) bool {
-		v, ok := p.value.(T)
-		return ok && match(v)
-	})
-}
-
 // usePreview takes a preview for use, and puts it back when use fails. While use
-// runs, nobody else can take it.
-func usePreview[T any](s *previewStore, kind, id string, use func(T) error) error {
-	v, back, err := claimPreview[T](s, kind, id)
+// runs, nobody else can take it. Work that use only queues asks the claim again
+// when it begins.
+func usePreview[T any](s *previewStore, kind, id string, use func(T, *previewClaim) error) error {
+	v, claim, err := claimPreview[T](s, kind, id)
 	if err != nil {
 		return err
 	}
-	if err := use(v); err != nil {
-		back()
+	if err := use(v, claim); err != nil {
+		claim.back()
 		return err
 	}
 	return nil
@@ -474,7 +481,7 @@ func startMarketplaceScrape(ctx context.Context, c *config.Config, r *jobRegistr
 		return nil, withCode(codeInvalidArgs, fmt.Errorf("limit must be at least 1, not %d", *in.Limit))
 	}
 	var job *jobStatus
-	err := usePreview(r.previews, previewMarketplace, in.PreviewID, func(k *keptMarketplace) error {
+	err := usePreview(r.previews, previewMarketplace, in.PreviewID, func(k *keptMarketplace, claim *previewClaim) error {
 		o := marketplaceRunOpts(k, in.Limit)
 		check := o
 		check.checkOnly = func([]scrapeTarget, siteSettings) error { return nil }
@@ -491,6 +498,9 @@ func startMarketplaceScrape(ctx context.Context, c *config.Config, r *jobRegistr
 		o.emit = d.emit
 		var err error
 		job, err = r.start(jobKindMarketplaceScrape, d, func(ctx context.Context) error {
+			if err := claim.expired(); err != nil {
+				return err
+			}
 			sum, err := scrapeCore(ctx, c, o)
 			d.finish(&sum)
 			return explainMarketplaceEnd(sum, err)

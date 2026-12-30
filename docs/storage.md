@@ -763,6 +763,11 @@ repair. A restore that fails and removes what it wrote clears the mark with its
 line, so it leaves no mark on an absent studio. A studio file with zero scenes
 comes back too.
 
+A full scrape over MCP that would drop scenes writes the same kind of folder under the studio's
+lock, just before its save, with `reason: full_scrape` in the manifest and the entry marked `removed`.
+The studio is still in the store, so restore skips it until it is forgotten. A build that does not
+know `reason` treats the folder like a forget, which is as safe: it never replaces a studio either.
+
 The manifest carries what restore needs to be safe. `removed.log` in the trash
 folder gets one line per studio, durably, just before its delete begins (a
 manifest rewrite per studio would be quadratic for `--all`), and a `done <url>`

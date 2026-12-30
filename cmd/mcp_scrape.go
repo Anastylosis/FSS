@@ -110,6 +110,7 @@ func scrapeToolOpts(in scrapeInput) scrapeOpts {
 		siteLanguages: in.SiteLanguages,
 		full:          in.mode == modeFull,
 		refresh:       in.mode == modeRefresh,
+		trashDropped:  in.mode == modeFull,
 		machine:       true,
 		stderr:        os.Stderr,
 	}

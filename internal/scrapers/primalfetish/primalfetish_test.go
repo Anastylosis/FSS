@@ -123,8 +123,15 @@ func TestMatchesURL(t *testing.T) {
 	if !cosplay.MatchesURL("https://primalfetishnetwork.com/paysite/cosplay/") {
 		t.Error("cosplay should match its own URL")
 	}
-	if cosplay.MatchesURL("https://example.com/paysite/cosplay/") {
-		t.Error("must not match non-primalfetish hosts")
+	for _, u := range []string{
+		"https://example.com/paysite/cosplay/",
+		"http://127.0.0.1/?primalfetishnetwork.com/paysite/cosplay/",
+		"https://other.example/#https://primalfetishnetwork.com/paysites/32/",
+		"https://otherprimalfetishnetwork.com/paysite/cosplay/",
+	} {
+		if cosplay.MatchesURL(u) {
+			t.Errorf("must not match %s, which is on another host", u)
+		}
 	}
 }
 

@@ -161,10 +161,17 @@ func pickOnly(only, known []string) ([]string, error) {
 	if len(only) == 0 {
 		return nil, withCode(codeInvalidArgs, errors.New("only is empty: name at least one entry, or leave it out for all of them"))
 	}
-	want := map[string]bool{}
+	can := make(map[string]bool, len(known))
+	for _, id := range known {
+		can[id] = true
+	}
+	want := make(map[string]bool, min(len(only), len(known)))
 	for _, id := range only {
-		if !slices.Contains(known, id) {
+		if !can[id] {
 			return nil, withCode(codeInvalidArgs, fmt.Errorf("only: the preview has no entry %.200q that can be acted on", id))
+		}
+		if want[id] {
+			return nil, withCode(codeInvalidArgs, fmt.Errorf("only: %.200q is named twice", id))
 		}
 		want[id] = true
 	}
@@ -208,7 +215,7 @@ type changeJobResult struct {
 
 // changeJob collects what such a job reports while it runs.
 type changeJob struct {
-	back   func()                        // gives the preview back; may be nil
+	back   *previewClaim                 // may be nil
 	notify func(e changeEntry, done int) // may be nil
 
 	mu  sync.Mutex
@@ -216,9 +223,7 @@ type changeJob struct {
 }
 
 func (d *changeJob) neverRan() {
-	if d.back != nil {
-		d.back()
-	}
+	d.back.back()
 }
 
 // add reports that one more thing was dealt with.
@@ -296,7 +301,7 @@ type change struct {
 	background bool
 	previewID  string
 	total      int
-	back       func() // gives the preview back
+	back       *previewClaim // nil without a preview
 	work       func(ctx context.Context, d *changeJob) error
 }
 
@@ -323,6 +328,9 @@ func (t *changeTools) run(ctx context.Context, req *mcp.CallToolRequest, ch chan
 		if ctx.Err() != nil {
 			d.neverRan()
 			return interruptedOr(ctx, nil)
+		}
+		if err := ch.back.expired(); err != nil {
+			return err
 		}
 		err := ch.work(ctx, d)
 		if nothing := (errNothingDone{}); errors.As(err, &nothing) && d.untouched() {

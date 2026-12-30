@@ -498,7 +498,7 @@ func TestNewLegacyTLSClient(t *testing.T) {
 	if !ok {
 		t.Fatalf("Transport is %T, want *funnel", c.Transport)
 	}
-	tr := f.next.(*http.Transport)
+	tr := f.next.(*redirectGuard).open.(*http.Transport)
 	if tr.TLSClientConfig == nil {
 		t.Fatal("TLSClientConfig is nil")
 	}
@@ -524,7 +524,7 @@ func TestNewLegacyTLSClient(t *testing.T) {
 	if !ok {
 		t.Fatalf("default transport is %T", NewClient(time.Second).Transport)
 	}
-	def := df.next.(*http.Transport)
+	def := df.next.(*redirectGuard).open.(*http.Transport)
 	if def.TLSClientConfig != nil {
 		t.Error("the default client must not inherit the widened cipher list")
 	}
@@ -792,7 +792,7 @@ func TestEmptyOKBodyIsStillMalformed(t *testing.T) {
 
 func TestTransportsHonourProxyEnvironment(t *testing.T) {
 	for name, rt := range map[string]http.RoundTripper{"shared": sharedTransport, "legacy": legacyTLSTransport} {
-		if tr := rt.(*funnel).next.(*http.Transport); tr.Proxy == nil {
+		if tr := rt.(*funnel).next.(*redirectGuard).open.(*http.Transport); tr.Proxy == nil {
 			t.Errorf("%s transport ignores HTTP(S)_PROXY", name)
 		}
 	}

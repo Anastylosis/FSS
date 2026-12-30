@@ -46,14 +46,14 @@ var browserHello = utls.HelloChrome_Auto
 var browserRootCAs atomic.Pointer[x509.CertPool]
 
 // dialBrowserTLS completes a handshake presenting a browser ClientHello.
-func dialBrowserTLS(ctx context.Context, network, addr string) (net.Conn, error) {
+func dialBrowserTLS(ctx context.Context, d *net.Dialer, network, addr string) (net.Conn, error) {
 	// Split before dialing: the host drives SNI and verification, and a
 	// malformed addr should fail without opening a connection first.
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, network, addr)
+	raw, err := d.DialContext(ctx, network, addr)
 	if err != nil {
 		return nil, err
 	}
@@ -98,14 +98,20 @@ func browserTransport() http.RoundTripper {
 	browserTLSOnce.Do(func() {
 		var protocols http.Protocols
 		protocols.SetUnencryptedHTTP2(true)
-		browserTLSTransport = &funnel{browserScheme{&http.Transport{
-			Protocols: &protocols,
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				return dialBrowserTLS(ctx, network, addr)
-			},
-			MaxIdleConnsPerHost: 4,
-			IdleConnTimeout:     90 * time.Second,
-		}}}
+		pool := func(d *net.Dialer) http.RoundTripper {
+			d.Timeout = 15 * time.Second
+			return browserScheme{&http.Transport{
+				Protocols: &protocols,
+				DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+					return dialBrowserTLS(ctx, d, network, addr)
+				},
+				MaxIdleConnsPerHost: 4,
+				IdleConnTimeout:     90 * time.Second,
+			}}
+		}
+		g := newRedirectGuard()
+		g.open, g.public = pool(&net.Dialer{KeepAlive: 30 * time.Second}), pool(g.publicDialer())
+		browserTLSTransport = &funnel{g}
 	})
 	return browserTLSTransport
 }

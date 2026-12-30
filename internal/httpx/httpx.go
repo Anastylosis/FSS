@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Anastylosis/FSS/internal/netguard"
 	"github.com/Anastylosis/FSS/scraper"
 )
 
@@ -281,15 +282,20 @@ func RequestID(ctx context.Context) uint64 {
 
 // sharedTransport is reused across all scrapers so TCP/TLS connections are
 // pooled per host instead of being re-established on every request.
-var sharedTransport http.RoundTripper = &funnel{&http.Transport{
-	Proxy:               http.ProxyFromEnvironment,
-	MaxIdleConns:        100,
-	MaxIdleConnsPerHost: 10,
-	IdleConnTimeout:     90 * time.Second,
-	ForceAttemptHTTP2:   true,
-}}
+var sharedTransport http.RoundTripper = &funnel{guardRedirects(newTransport)}
 
-// NewClient returns an http.Client backed by the shared transport.
+func newTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 10,
+		IdleConnTimeout:     90 * time.Second,
+		ForceAttemptHTTP2:   true,
+	}
+}
+
+// NewClient returns an http.Client backed by the shared transport. It does not
+// follow a redirect from a public site to a private address: see redirectGuard.
 func NewClient(timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout:   timeout,
@@ -299,13 +305,9 @@ func NewClient(timeout time.Duration) *http.Client {
 
 // legacyTLSTransport is a separate pool for hosts whose TLS stack predates
 // Go's default cipher list. See NewLegacyTLSClient.
-var legacyTLSTransport http.RoundTripper = &funnel{&http.Transport{
-	Proxy:               http.ProxyFromEnvironment,
-	MaxIdleConns:        100,
-	MaxIdleConnsPerHost: 10,
-	IdleConnTimeout:     90 * time.Second,
-	ForceAttemptHTTP2:   true,
-	TLSClientConfig: &tls.Config{
+var legacyTLSTransport http.RoundTripper = &funnel{guardRedirects(func() *http.Transport {
+	t := newTransport()
+	t.TLSClientConfig = &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		// Go's default suite list is ECDHE-only. A few old servers offer
 		// nothing Go will negotiate — DHE, which crypto/tls does not implement
@@ -318,8 +320,9 @@ var legacyTLSTransport http.RoundTripper = &funnel{&http.Transport{
 			tls.TLS_RSA_WITH_AES_128_GCM_SHA256,
 			tls.TLS_RSA_WITH_AES_256_GCM_SHA384,
 		},
-	},
-}}
+	}
+	return t
+})}
 
 // NewLegacyTLSClient returns a client for hosts that cannot complete a
 // handshake with Go's default cipher list. Certificates are still verified —
@@ -345,6 +348,9 @@ type Request struct {
 	// been processed. Without it such a request is retried only when nothing
 	// reached the server (dial failure, 429).
 	Idempotent bool
+	// RedirectedFrom is the response whose Location header URL came from, for a
+	// caller that follows redirects itself. Its body may be closed already.
+	RedirectedFrom *http.Response
 	// Note: there is deliberately no per-request body limit here. Do returns
 	// the response without reading the body, so it could not enforce one;
 	// bounding the read is the caller's job via ReadBody/ReadBodyN or
@@ -445,7 +451,8 @@ func redactErr(err error) error {
 }
 
 // permanentNetErr reports a failure no retry can fix: a certificate that does
-// not verify, a redirect loop, or a scheme the transport cannot speak.
+// not verify, a redirect loop, a refused address, or a scheme the transport
+// cannot speak.
 func permanentNetErr(err error) bool {
 	var (
 		verify  *tls.CertificateVerificationError
@@ -453,7 +460,7 @@ func permanentNetErr(err error) bool {
 		invalid x509.CertificateInvalidError
 		host    x509.HostnameError
 	)
-	if errors.As(err, &verify) || errors.As(err, &unknown) || errors.As(err, &invalid) || errors.As(err, &host) {
+	if errors.As(err, &verify) || errors.As(err, &unknown) || errors.As(err, &invalid) || errors.As(err, &host) || errors.Is(err, netguard.ErrBlocked) {
 		return true
 	}
 	msg := err.Error()
@@ -563,6 +570,7 @@ func doInner(ctx context.Context, client *http.Client, r Request, classifyStatus
 		if err != nil {
 			return nil, err
 		}
+		req.Response = r.RedirectedFrom
 		for k, v := range r.Headers {
 			req.Header.Set(k, v)
 		}

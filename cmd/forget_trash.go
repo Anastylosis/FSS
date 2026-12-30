@@ -59,7 +59,10 @@ type trashManifest struct {
 	Store     forgetStoreRef `json:"store"`
 	All       bool           `json:"all"`
 	Database  string         `json:"database,omitempty"`
-	Studios   []trashStudio  `json:"studios"`
+	// Reason is empty for a forget and trashFullScrape for a copy of a studio
+	// that lost only some of its scenes.
+	Reason  string        `json:"reason,omitempty"`
+	Studios []trashStudio `json:"studios"`
 }
 
 // trashStudio is one forgotten studio. Paths are relative to the folder.
@@ -1138,7 +1141,7 @@ func listTrash(root string) []forgetTrashEntry {
 		te := forgetTrashEntry{Name: e.Name(), Path: dir, CreatedAt: t}
 		if m, err := readManifest(dir); err == nil {
 			te.Complete = true
-			te.CreatedAt, te.Store, te.All, te.Studios = m.CreatedAt, m.Store, m.All, len(m.Studios)
+			te.CreatedAt, te.Store, te.All, te.Studios, te.Reason = m.CreatedAt, m.Store, m.All, len(m.Studios), m.Reason
 			for _, s := range m.Studios {
 				te.Scenes += s.Scenes
 				te.Torrents += s.TorrentCount

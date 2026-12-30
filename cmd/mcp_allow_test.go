@@ -109,7 +109,7 @@ func TestMCPAllowGroupsChangeOnlyTheirTools(t *testing.T) {
 		allow, disabled []string
 		want            []string
 	}{
-		{"full_scrape", full, nil, []string{"scrape"}},
+		{"full_scrape", full, nil, []string{jobStatusTool, "scrape", stopJobTool}},
 		{"marketplace", market, nil, []string{jobStatusTool, marketplacePreviewTool, marketplaceScrapeTool, "scrape", stopJobTool}},
 		{"names of tools that are off", nil, []string{marketplacePreviewTool, marketplaceScrapeTool}, nil},
 		{"no preview, no scrape of it", market, []string{marketplacePreviewTool}, nil},

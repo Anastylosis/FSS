@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -94,13 +95,13 @@ func TestBrowserTLSCompletesRequestOverHTTP2(t *testing.T) {
 // A dial that cannot connect must surface as an error rather than a nil conn.
 func TestDialBrowserTLSReportsDialFailure(t *testing.T) {
 	// Port 1 on the loopback interface: nothing listens, connection refused.
-	if _, err := dialBrowserTLS(context.Background(), "tcp", "127.0.0.1:1"); err == nil {
+	if _, err := dialBrowserTLS(context.Background(), &net.Dialer{}, "tcp", "127.0.0.1:1"); err == nil {
 		t.Error("dial to a closed port succeeded")
 	}
 }
 
 func TestDialBrowserTLSRejectsAnAddressWithNoPort(t *testing.T) {
-	if _, err := dialBrowserTLS(context.Background(), "tcp", "127.0.0.1"); err == nil {
+	if _, err := dialBrowserTLS(context.Background(), &net.Dialer{}, "tcp", "127.0.0.1"); err == nil {
 		t.Error("dial with a portless address succeeded")
 	}
 }

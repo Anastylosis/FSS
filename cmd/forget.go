@@ -223,6 +223,9 @@ type forgetTrashEntry struct {
 	Scenes    int            `json:"scenes"`
 	Torrents  int            `json:"torrents,omitempty"`
 	Complete  bool           `json:"complete"`
+	// Reason is "full_scrape" for a copy that a full scrape made before it
+	// dropped scenes, and absent for a forget.
+	Reason string `json:"reason,omitempty"`
 }
 
 type restoredStudio struct {

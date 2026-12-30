@@ -115,9 +115,10 @@ func TestMCPTestScraperCancelled(t *testing.T) {
 	gate := &writeGate{}
 	handler := testScraperHandler(&config.Config{}, gate)
 	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{}}
+	// The second scene may still be on its way when the call is cancelled.
 	_, _, err := handler(ctx, req, testScraperInput{URL: mcpsPrefix + "test-hold"})
 	var te *testScraperError
-	if !errors.As(err, &te) || te.je.Code != codeInterrupted || te.canary.Scenes != 2 {
+	if !errors.As(err, &te) || te.je.Code != codeInterrupted || te.canary.Scenes < 1 || te.canary.Scenes > 2 {
 		t.Fatalf("err = %v", err)
 	}
 	// A call that waits for its turn can be cancelled too, and starts nothing.

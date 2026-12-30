@@ -178,7 +178,7 @@ func newMCPServerJobs(c *config.Config, sceneDB string, jobs *jobRegistry) *mcp.
 	if slices.Contains(c.MCP.DisabledTools, "scrape") && !offersMarketplace(c) && !changesAnything(c) {
 		s.RemoveTools(jobStatusTool, stopJobTool)
 	}
-	s.AddReceivingMiddleware(jobs.endCalls)
+	s.AddReceivingMiddleware(jobs.endCalls, limitPreviews())
 	newMCPGate(c, sceneDB).install(s)
 	return s
 }

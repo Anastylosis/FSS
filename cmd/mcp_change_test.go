@@ -939,7 +939,7 @@ func TestMCPForgetNeedsTheCurrentSchema(t *testing.T) {
 	c.DB = &db
 	version := rawSchemaVersion(t, db)
 	r := newChangeRig(t, c)
-	r.refused(forgetPreviewTool, toolArgs{"studios": []string{fixtureStudio}}, "list_studios")
+	r.refused(forgetPreviewTool, toolArgs{"studios": []string{fixtureStudio}}, "fss list-studios", "terminal")
 	if got := rawSchemaVersion(t, db); got != version {
 		t.Errorf("schema %d became %d", version, got)
 	}
@@ -1133,14 +1133,14 @@ func TestMCPPreviewGivenBackKeepsItsAge(t *testing.T) {
 	s := newPreviewStore()
 	s.now = func() time.Time { return now }
 	id := s.add("import", 1)
-	_, back, err := claimPreview[int](s, "import", id)
+	_, claim, err := claimPreview[int](s, "import", id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(previewLife / 2)
 	s.add("import", 2)
-	back()
-	back()
+	claim.back()
+	claim.back()
 	if len(s.kept) != 2 || s.kept[0].id != id {
 		t.Fatalf("%+v", s.kept)
 	}

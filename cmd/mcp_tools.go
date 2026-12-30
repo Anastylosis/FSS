@@ -105,6 +105,9 @@ func (in sceneSourceInput) opts(c *config.Config, sceneDB string) (sourceOpts, e
 	}
 	switch {
 	case sceneDB != "":
+		if err := refuseUpgrade(sceneDB); err != nil {
+			return o, err
+		}
 		o.db = &sceneDB
 	case c != nil && c.OutDir != "" && !filepath.IsAbs(c.OutDir):
 		abs, err := filepath.Abs(c.OutDir)
@@ -253,6 +256,9 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 		if err := requireExistingDB(path); err != nil {
 			return nil, listStudiosResult{}, mcpToolError(err)
 		}
+		if err := refuseUpgrade(path); err != nil {
+			return nil, listStudiosResult{}, mcpToolError(err)
+		}
 		db := "default"
 		res, err := listStudiosCore(ctx, c, listStudiosOpts{
 			db: &db, paged: true, filter: in.Filter, sort: in.Sort, asc: in.Asc, limit: in.Limit, offset: in.Offset,
@@ -267,6 +273,9 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 		Description: "List the creators defined in creators.d, with the stores each one sells in and when each store was last scraped. Use it to find the names that from_creator and compare_creator take.",
 		Annotations: readOnlyAnnotations("List creators", false),
 	}, guard("list_creators", func(ctx context.Context, _ *mcp.CallToolRequest, in listCreatorsInput) (*mcp.CallToolResult, creatorsListResult, error) {
+		if err := refuseUpgrade(mcpDBPath(c)); err != nil {
+			return nil, creatorsListResult{}, mcpToolError(err)
+		}
 		res, err := creatorsCore(ctx, c, creatorsListOpts{paged: true, name: in.Name, limit: in.Limit, offset: in.Offset})
 		if err != nil {
 			return nil, creatorsListResult{}, mcpToolError(err)
@@ -328,6 +337,9 @@ func registerReadTools(s *mcp.Server, c *config.Config, sceneDB string) {
 		Description: "Run fss's self-checks: config file, scrapers, database consistency and network egress; each check is ok, warn or fail, and only fail is a problem. Use it to diagnose why something is not working; it repairs nothing.",
 		Annotations: readOnlyAnnotations("Run diagnostics", true),
 	}, guard("doctor", func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, doctorResult, error) {
+		if err := refuseUpgrade(mcpDBPath(c)); err != nil {
+			return nil, doctorResult{}, mcpToolError(err)
+		}
 		return nil, doctorCore(ctx, c, doctorOpts{w: io.Discard}), nil
 	}))
 	mcp.AddTool(s, &mcp.Tool{

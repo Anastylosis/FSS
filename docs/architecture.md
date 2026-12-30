@@ -361,6 +361,14 @@ All scrapers share a single HTTP transport (`MaxIdleConnsPerHost: 10`) for conne
 
 `httpx.NewClient(timeout)` creates a client using the shared transport.
 
+**Redirects.** `redirectguard.go` wraps the shared, legacy-TLS and browser-TLS transports. A redirect
+that a public address sent goes through a second connection pool, whose dialer refuses non-public
+addresses with `netguard.ErrBlocked`; every other request uses the ordinary pool. The address
+rules are in `internal/netguard`, shared with `internal/mediafetch`. A scraper that follows redirects
+by hand must pass the response on as `Request.RedirectedFrom`, or the guard takes the next hop for a
+URL the user named. `AllowPrivateRedirects(ctx)` switches it off for one request. Tests against
+`httptest` servers need nothing: loopback to loopback is allowed. See [SECURITY.md](../SECURITY.md#redirects-while-scraping).
+
 ### Choosing a client and headers
 
 - **`DoJSON` retries a body that is not JSON at all**, on the same attempt budget
@@ -500,7 +508,9 @@ The two reverts have cores as well (`stashRevertCore`, `coveRevertCore`). They r
 
 `registerChangeTools` adds them when their group is in `mcp.allow`, and replaces the three previews
 with versions that keep a plan. `jobSchema` leaves out of the job tools what the server does not have. Without a group nothing is replaced;
-`TestMCPToolsWithoutAGroupStayAsTheyWere` pins the whole tool list. The rules for a new one:
+`TestMCPToolsWithoutAGroupStayAsTheyWere` pins the whole tool list. A tool that only reads must call `refuseUpgrade` before it opens a database;
+`TestMCPReadToolsDoNotUpgrade` calls each of them. A preview that loads the whole store belongs in
+`heavyPreviews` (`cmd/mcp_turns.go`). The rules for a new one:
 
 - **It acts on a kept preview.** The preview puts a plan and its full result into the
   `previewStore`. The acting tool takes `changeInput` and nothing else, and `actOn` checks it, claims

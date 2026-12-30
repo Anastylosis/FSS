@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -22,6 +23,26 @@ func openDBForRead(path string) (*store.SQLite, error) {
 		return nil, err
 	}
 	return store.NewSQLite(path)
+}
+
+// refuseUpgrade is an error when openDBForRead would upgrade the database at
+// path. The MCP tools that only read ask it first, because they promise their
+// client to change nothing. What else is wrong with the file is left to the
+// reader.
+func refuseUpgrade(path string) error {
+	if path == "" || dbMissing(path) {
+		return nil
+	}
+	db, err := store.OpenSQLiteExisting(path)
+	if err == nil {
+		_ = db.Close()
+		return nil
+	}
+	if !schemaIsOlder(err) {
+		return nil
+	}
+	return withCode(codeError, fmt.Errorf(
+		"the database %s was last used by an older fss, and this tool only reads it, so nothing was done: run `fss list-studios --db=%s` once in a terminal, which upgrades it", path, path))
 }
 
 func schemaIsOlder(err error) bool { return errors.Is(err, store.ErrSchemaOlder) }

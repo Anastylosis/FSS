@@ -34,7 +34,8 @@ func restoreCore(ctx context.Context, c *config.Config, o forgetOpts) (forgetRes
 
 	var chosen *forgetTrashEntry
 	for i, e := range res.Restore.Available {
-		if (o.restoreName == "" && e.Complete) || e.Name == o.restoreName {
+		// The newest forget, not a copy that a full scrape made since.
+		if (o.restoreName == "" && e.Complete && e.Reason == "") || e.Name == o.restoreName {
 			chosen = &res.Restore.Available[i]
 			break
 		}
@@ -286,7 +287,14 @@ func (rs *restorer) skipReason(e trashStudio) (string, error) {
 			return "", err
 		}
 	}
-	return presentReason + rs.mergeHint(e), nil
+	return rs.presentReason() + rs.mergeHint(e), nil
+}
+
+func (rs *restorer) presentReason() string {
+	if rs.man.Reason == trashFullScrape {
+		return "a copy made before a full scrape dropped scenes, and the studio is still in the store; restore only brings back studios that are absent. "
+	}
+	return presentReason
 }
 
 const (
@@ -536,7 +544,7 @@ func (rs *restorer) restoreRows(key store.StudioKey, e trashStudio) (restoreOutc
 	})
 	switch {
 	case errors.Is(err, store.ErrStudioPresent):
-		return restoreOutcome{skip: presentReason + rs.mergeHint(e)}, nil
+		return restoreOutcome{skip: rs.presentReason() + rs.mergeHint(e)}, nil
 	case errors.Is(err, errNotProven):
 		return restoreOutcome{skip: notSureReason + rs.mergeHint(e)}, nil
 	case err != nil:
@@ -615,7 +623,7 @@ func (rs *restorer) restoreFiles(key store.StudioKey, e trashStudio) (restoreOut
 			_ = markRestored(rs.dir, e.URL)
 		}
 		if errors.Is(err, errFilePresent) {
-			return restoreOutcome{skip: presentReason + rs.mergeHint(e)}, nil
+			return restoreOutcome{skip: rs.presentReason() + rs.mergeHint(e)}, nil
 		}
 		return restoreOutcome{}, err
 	}
@@ -742,6 +750,9 @@ func renderRestore(w io.Writer, res forgetResult) {
 		}
 		if e.All {
 			what += ", whole store"
+		}
+		if e.Reason == trashFullScrape {
+			what += ", copied before a full scrape"
 		}
 		_, _ = fmt.Fprintf(w, "  %s  %s, from the %s store at %s\n", e.Name, what, e.Store.Kind, e.Store.Path)
 	}

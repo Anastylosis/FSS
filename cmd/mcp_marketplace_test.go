@@ -609,7 +609,7 @@ func TestUsePreviewPutsItBack(t *testing.T) {
 	s.now = func() time.Time { return now }
 	id := s.add("x", 1)
 	bad := errors.New("refused")
-	err := usePreview(s, "x", id, func(int) error {
+	err := usePreview(s, "x", id, func(int, *previewClaim) error {
 		if _, err := lookPreview[int](s, "x", id); err == nil {
 			t.Error("a preview in use can be taken again")
 		}
@@ -627,7 +627,7 @@ func TestUsePreviewPutsItBack(t *testing.T) {
 		t.Errorf("%d kept, %v", len(s.kept), err)
 	}
 	id = s.add("x", 3)
-	_ = usePreview(s, "x", id, func(int) error { return bad })
+	_ = usePreview(s, "x", id, func(int, *previewClaim) error { return bad })
 	now = now.Add(previewLife)
 	if _, err := lookPreview[int](s, "x", id); err == nil {
 		t.Error("putting a preview back made it younger")

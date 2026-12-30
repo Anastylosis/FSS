@@ -9,15 +9,14 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/Anastylosis/FSS/internal/httpx"
+	"github.com/Anastylosis/FSS/internal/netguard"
 )
 
 // MaxBytes caps how much of a response is read, so a hostile or misconfigured
@@ -38,6 +37,9 @@ func Fetch(ctx context.Context, client *http.Client, rawURL string, allowPrivate
 	}
 
 	client, refused := guardedClient(client, allowPrivate)
+	if allowPrivate {
+		ctx = httpx.AllowPrivateRedirects(ctx)
+	}
 
 	resp, err := httpx.Do(ctx, client, httpx.Request{
 		URL:     rawURL,
@@ -93,7 +95,7 @@ var allowedImageTypes = map[string]bool{
 }
 
 // ErrBlocked marks a request refused by the SSRF policy. It is never retried.
-var ErrBlocked = errors.New("blocked by SSRF policy")
+var ErrBlocked = netguard.ErrBlocked
 
 // DataURI fetches an image and encodes it as a data URI, the form Stash's
 // cover_image field takes.
@@ -147,7 +149,7 @@ func validateURL(ctx context.Context, rawURL string, allowPrivate bool) error {
 		return nil
 	}
 	if ip := net.ParseIP(host); ip != nil {
-		if isPrivateOrLocal(ip) {
+		if netguard.NonPublic(ip) {
 			return fmt.Errorf("%w: host %s is a private/loopback address", ErrBlocked, ip)
 		}
 		return nil
@@ -157,7 +159,7 @@ func validateURL(ctx context.Context, rawURL string, allowPrivate bool) error {
 		return fmt.Errorf("resolving host %q: %w", host, err)
 	}
 	for _, ip := range ips {
-		if isPrivateOrLocal(ip) {
+		if netguard.NonPublic(ip) {
 			return fmt.Errorf("%w: host %q resolves to private/loopback IP %s", ErrBlocked, host, ip)
 		}
 	}
@@ -206,7 +208,9 @@ func (f flagRefusals) RoundTrip(r *http.Request) (*http.Response, error) {
 
 var dialRewrite = func(addr string) string { return addr }
 
-var dialBlocked = func(_ string, ip net.IP) bool { return isPrivateOrLocal(ip) }
+var dialBlocked = func(_ string, ip net.IP) bool { return netguard.NonPublic(ip) }
+
+var dialControl = netguard.DialControl(func(address string, ip net.IP) bool { return dialBlocked(address, ip) })
 
 var baseDialer = &net.Dialer{Timeout: 15 * time.Second, Control: dialControl}
 
@@ -218,66 +222,6 @@ var publicTransport = &http.Transport{
 	ForceAttemptHTTP2:   true,
 	MaxIdleConns:        10,
 	IdleConnTimeout:     30 * time.Second,
-}
-
-func dialControl(_, address string, _ syscall.RawConn) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return err
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return fmt.Errorf("%w: dial address %q is not an IP", ErrBlocked, address)
-	}
-	if dialBlocked(address, ip) {
-		return fmt.Errorf("%w: refusing to connect to non-public address %s", ErrBlocked, ip)
-	}
-	return nil
-}
-
-var blockedPrefixes = parsePrefixes(
-	"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
-	"172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24",
-	"192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
-	"224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32",
-	"::/96", "::ffff:0:0:0/96", "100::/64", "2001::/32", "2001:2::/48",
-	"2001:10::/28", "2001:20::/28", "2001:db8::/32", "2002::/16", "3fff::/20",
-	"5f00::/16", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
-)
-
-// translationPrefixes embed an IPv4 address in their last 32 bits; DNS64
-// networks use them, so the embedded address is judged instead.
-var translationPrefixes = parsePrefixes("64:ff9b::/96", "64:ff9b:1::/48")
-
-func parsePrefixes(ss ...string) []netip.Prefix {
-	out := make([]netip.Prefix, len(ss))
-	for i, s := range ss {
-		out[i] = netip.MustParsePrefix(s)
-	}
-	return out
-}
-
-func isPrivateOrLocal(ip net.IP) bool {
-	addr, ok := netip.AddrFromSlice(ip)
-	if !ok {
-		return true
-	}
-	return blockedAddr(addr.Unmap().WithZone(""))
-}
-
-func blockedAddr(addr netip.Addr) bool {
-	for _, p := range translationPrefixes {
-		if p.Contains(addr) {
-			b := addr.As16()
-			return blockedAddr(netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}))
-		}
-	}
-	for _, p := range blockedPrefixes {
-		if p.Contains(addr) {
-			return true
-		}
-	}
-	return false
 }
 
 // plausible bounds for a signed-URL expiry, so a random numeric query parameter

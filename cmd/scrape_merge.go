@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -46,6 +47,8 @@ type coverage struct {
 	filled      store.FieldCounts // fresh scenes with each field filled, before carry-forward
 
 	detailMissing int // live scenes, after the merge, still stored without their detail page
+
+	aged agedLoss // set only by a run whose save can lose scenes
 	traversal
 }
 
@@ -107,6 +110,69 @@ func (c coverage) smallCollapsed() bool {
 		return false
 	}
 	return c.stored-c.seen >= minLostForSmallCollapse && 2*c.seen < c.stored
+}
+
+// agedLoss is what a run did not see again of the live scenes that were already
+// stored at some time. Zero when nothing is wrong.
+type agedLoss struct {
+	known, gone int
+	since       time.Time // the latest FirstSeenAt among them; zero on old data
+}
+
+// minAgedLossShare is the part of all live scenes that has to be missing for an
+// aged loss: a few of the first scenes of a large store are ordinary removals.
+const minAgedLossShare = 0.05
+
+// agedLossOf looks at the live scenes by when they entered the store. Junk that
+// a site added later counts towards collapsed()'s ratio and can hide that
+// everything stored before it is gone, so the ratio has to hold for the scenes
+// known at every earlier time as well. Of the times at which it does not, the
+// one with the most missing scenes is reported.
+func agedLossOf(existing map[sceneKey]models.Scene, seen map[sceneKey]bool) agedLoss {
+	type entry struct {
+		at   time.Time
+		seen bool
+	}
+	live := make([]entry, 0, len(existing))
+	for k, s := range existing {
+		if s.DeletedAt == nil {
+			live = append(live, entry{s.FirstSeenAt, seen[k]})
+		}
+	}
+	slices.SortFunc(live, func(a, b entry) int { return a.at.Compare(b.at) })
+	var worst agedLoss
+	gone := 0
+	for i, e := range live {
+		if !e.seen {
+			gone++
+		}
+		if i+1 < len(live) && live[i+1].at.Equal(e.at) {
+			continue
+		}
+		known := i + 1
+		if gone >= minStoredForCoverageCheck && float64(gone) >= minAgedLossShare*float64(len(live)) &&
+			float64(known-gone)/float64(known) < coverageCollapseRatio && gone > worst.gone {
+			worst = agedLoss{known: known, gone: gone, since: e.at}
+		}
+	}
+	return worst
+}
+
+// agedCollapsed is collapsed() for the scenes known at an earlier time.
+func (c coverage) agedCollapsed() bool {
+	return c.aged.gone > 0 && !c.incomplete && !c.stoppedEarly
+}
+
+// onlyAgedCollapsed reports a collapse that the ratio over all scenes hides.
+func (c coverage) onlyAgedCollapsed() bool {
+	return c.agedCollapsed() && !c.collapsed() && !c.smallCollapsed()
+}
+
+func (a agedLoss) String() string {
+	if a.since.IsZero() {
+		return fmt.Sprintf("%d of the %d oldest stored scenes", a.gone, a.known)
+	}
+	return fmt.Sprintf("%d of the %d stored scenes known since %s or longer", a.gone, a.known, a.since.UTC().Format(time.DateOnly))
 }
 
 // churnedFields names the fields that changed on more than fieldChurnRatio of
@@ -223,6 +289,9 @@ func mergeRun(existing, fresh []models.Scene, tr traversal, policy absentPolicy,
 	}
 
 	out.cov = coverageOf(existingByKey, seen, tr)
+	if policy != absentKeep {
+		out.cov.aged = agedLossOf(existingByKey, seen)
+	}
 	out.cov.newScenes = out.newCount
 	out.cov.churn = churn
 	out.cov.filled = filled

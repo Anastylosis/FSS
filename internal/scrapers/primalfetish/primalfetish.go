@@ -69,7 +69,7 @@ func New(cfg SiteConfig) *Scraper {
 		cfg: cfg,
 		// New-style /paysite/{slug}, or the retired /paysites/{id}/ form.
 		matchRe: regexp.MustCompile(fmt.Sprintf(
-			`primalfetishnetwork\.com/paysite/%s(?:/|$|\?)|primalfetishnetwork\.com/paysites/%d/`,
+			`^https?://(?:www\.)?primalfetishnetwork\.com/(?:paysite/%s(?:[/?#]|$)|paysites/%d/)`,
 			regexp.QuoteMeta(cfg.Slug), cfg.PaysiteID)),
 		Client: httpx.NewClient(30 * time.Second),
 	}

@@ -311,6 +311,9 @@ The operator's configuration decides all of them:
   yet, `list_studios` returns an `invalid_args` error naming the path,
   `list_creators` leaves out the scrape times, and `fss mcp --db` refuses to start.
   Scrape first, with the database configured.
+- They do not upgrade a database either. When one was last used by an older fss, the tools that read
+  it, `doctor` included, answer with an error that names the command to run once in a terminal:
+  `fss list-studios --db=<path>`. A `scrape` upgrades it as well.
 
 ### Choosing which tools are offered
 
@@ -468,7 +471,9 @@ The tool that acts takes nothing else but `only`, to pick some of the listed ent
 and `background`. So no argument can add an entry, or point it at another server, folder or value.
 What has changed since the preview is skipped and listed with the status `changed`. A preview works
 once, for an hour, and only until the server ends. The server keeps the last 10. A call that is
-refused, or that ends before anything was looked at, does not use it up.
+refused, or that ends before anything was looked at, does not use it up. The hour counts until the
+work begins: a job that waited in line for longer does nothing and ends with `invalid_args` and a
+message that the preview expired.
 
 The server cannot see whether you were asked. The descriptions tell the assistant to ask, but a
 model can be mistaken or misled, for example by a title that reads like an instruction. So keep the
@@ -540,6 +545,9 @@ showed it; the next `fss forget --apply` does.
 that list, and optionally `studios`, the URLs to bring back. A studio that is in the store now is
 skipped, never replaced, so there is no preview for it.
 
+The list also has the copies that [full scrapes](#full-scrapes) made before they dropped scenes. Their
+`origin` is `full_scrape`, that of a forgotten studio is `forget`.
+
 **Results.** These tools wait in one line with `scrape` and run as [jobs](#background-scrapes). An
 ordinary call answers when the job is over; with `background: true` it answers at once. Either way
 the answer is `job`, with the result in `change`:
@@ -574,8 +582,12 @@ This matters most with the [tools that change things](#letting-the-assistant-cha
 auto-approve those.
 
 A steered client still cannot start a marketplace run without a preview, start two from one preview,
-or change the site, the delay or the database of a run. It cannot get past a save guard. It can
-ask for a full scrape of any studio, if `full_scrape` is on.
+or change the site, the delay or the database of a run. If `full_scrape` is on, it can ask for a
+full scrape of any studio, as often as it likes. No argument switches a save guard off, but the
+guards only look at one run: a scrape that still finds half of the scenes passes them, so a site that
+lists fewer each time, or a client that scrapes again and again while it does, can shrink a store step
+by step. Each full scrape that drops scenes first leaves a [copy of the studio](#full-scrapes) in the
+trash. A refresh keeps every scene and only marks them.
 
 ### Network access of `detect_platform`
 
@@ -610,6 +622,10 @@ that the config sets for the site.
 - It runs one scrape at a time per server, in the background or not. A marketplace preview counts
   as one. A second `scrape` waits for the first. Cancelling the waiting call is fine; it returns an `interrupted` error
   and starts nothing. `test_scraper` also runs once at a time, independent of `scrape`.
+- It computes at most two previews at a time: the previews of imports, of `identify` and of undoing,
+  `stash_unmatched`, `cove_unmatched`, `catalog_gaps`, `catalog_date_check` and `find_stores` each
+  load the whole store. The others wait, and a cancelled wait returns an `interrupted` error. They do
+  not wait for a scrape or another job, and another page of a kept preview does not wait at all.
 - `test_scraper` opens no store: no file is written and no run is recorded.
 
 ## Results
@@ -652,7 +668,7 @@ Each tool returns the `result` object that the matching command prints with
 | `stash_revert_preview` | `changelogPath` and one page of `scenes` (what can be undone) or, with `ids`, `previewId` and one page of `entries` (what undoing would do) |
 | `cove_revert_preview` | the same, and `created` with `delete_created` |
 | `forget_preview` | `previewId`, `store`, `totals` and one page of `studios`, as in [forget](json-output.md#forget) |
-| `list_forgotten` | `store`, one page of `studios` (`trash`, `forgottenAt`, `url`, `name`, `scenes`, `status`, `reason`) and `unreadable` |
+| `list_forgotten` | `store`, one page of `studios` (`trash`, `forgottenAt`, `url`, `name`, `scenes`, `origin`, `status`, `reason`) and `unreadable` |
 
 On a server that allows the `apply` group, the results of `stash_import_preview`, `cove_import_preview`
 and `identify_preview` also have `previewId` and `plan`, whose `entries` is the number of entries
@@ -759,7 +775,7 @@ mcp:
 | `mode` | On the command line | What happens to the stored scenes |
 |---|---|---|
 | `incremental` (default) | no flag | New scenes are added and existing ones updated. Nothing is removed |
-| `full` | `--full` | The whole catalogue is fetched again. Stored scenes that the site no longer lists are **deleted**, with their price history. There is no undo |
+| `full` | `--full` | The whole catalogue is fetched again. Stored scenes that the site no longer lists are **deleted**, with their price history, after the studio was [copied to the trash](#getting-dropped-scenes-back) |
 | `refresh` | `--refresh` | The whole catalogue is fetched again. Stored scenes that the site no longer lists are kept and marked as removed (`deletedAt`) |
 
 - Both modes replace stored values by what the site shows now. A field that comes back empty keeps
@@ -772,10 +788,36 @@ mcp:
   override it, with `--force` in a terminal. No argument of the tool does that, and none blanks
   stored fields.
 - A smaller loss than the guard looks for is not refused. A full scrape of a site that dropped a
-  few scenes deletes those scenes.
+  few scenes deletes those scenes, and so can several scrapes in a row, each within the guard.
+- `coverage_collapse` also looks at the scenes that were stored at any earlier time, so scenes added
+  later cannot hide that the older ones are gone. The message then says how many of them were not seen,
+  and since when they are known (see [usage.md](usage.md#broken-scraper-detection)).
 - With the group on, `scrape` is annotated as destructive, whatever the mode, so that clients can
   ask before each call.
 - These scrapes fetch everything again. Use `background: true`.
+
+### Getting dropped scenes back
+
+Before a `full` scrape saves without some stored scenes, it writes the studio as it was into a new
+folder of the trash that `fss forget` uses (`forgotten/<timestamp>/` in fss's data directory). The
+result names the folder in `trashCopy`, and `coverage.dropped` counts the scenes. If the copy cannot
+be written, nothing is saved and the call fails. `fss scrape --full` on the command line makes no copy.
+
+Nothing puts the scenes back by itself. `restore_studio` and `fss forget --restore` never replace a
+studio that is in the store, so for such a copy they answer `skipped`. There are two ways:
+
+- **Merge the copy.** With a database, run
+  `fss import --db=<database> <trash folder>/studios/<studio>.json`. The missing scenes come back.
+  Scenes that are in both take the values of the copy again, with the price history of both.
+- **Go back to the copy.** Forget the studio (`fss forget <url> --apply`, or `forget_preview` and
+  `forget_studios`), then restore the copy by its folder name (`fss forget --restore <folder> --apply`,
+  or `restore_studio`). Without a database, copying the file from the trash's `studios/` folder over the
+  one in `out_dir` does the same.
+
+The next full scrape drops the scenes again if the site still does not list them; use `refresh` or
+the default mode to keep them. Without the `forget` group the copies are made all the same, and only
+the command line can list them, with `fss forget --restore`. Only `fss forget --apply` clears copies
+older than 30 days. Until then each full scrape that drops scenes adds one.
 
 Without `full_scrape` the tool has no `mode`, and a call that sends one is rejected.
 

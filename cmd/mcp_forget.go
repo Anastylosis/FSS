@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -58,6 +59,7 @@ type forgottenStudio struct {
 	Name        string    `json:"name,omitempty"`
 	Scenes      int       `json:"scenes"`
 	Torrents    int       `json:"torrents,omitempty"`
+	Origin      string    `json:"origin" jsonschema:"forget for a studio that was forgotten, full_scrape for a copy made before a full scrape dropped some of its scenes"`
 	Status      string    `json:"status" jsonschema:"would_restore, or skipped with the reason"`
 	Reason      string    `json:"reason,omitempty"`
 }
@@ -103,7 +105,7 @@ func (t *changeTools) registerForget(s *mcp.Server) {
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        listForgottenTool,
-		Description: "List the forgotten studios whose copy is still in the trash of this store, the latest first, and whether each can be restored. It only reads." + untrustedNote,
+		Description: "List the forgotten studios whose copy is still in the trash of this store, the latest first, and whether each can be restored. Copies that full scrapes made before they dropped scenes are listed too, with origin full_scrape. It only reads." + untrustedNote,
 		Annotations: readOnlyAnnotations("List forgotten studios", false),
 	}, guard(listForgottenTool, func(ctx context.Context, _ *mcp.CallToolRequest, in listForgottenInput) (*mcp.CallToolResult, listForgottenResult, error) {
 		out, err := t.listForgotten(ctx, in)
@@ -129,7 +131,7 @@ func (t *changeTools) requireForgetStore() error {
 // forgetToolError says in the tool's words what fss forget says in its own.
 func forgetToolError(err error) error {
 	if schemaIsOlder(err) {
-		return withCode(codeError, errors.New("the database was last used by an older fss, and a preview does not change it: call list_studios once, which upgrades it, and try again"))
+		return withCode(codeError, errors.New("the database was last used by an older fss, and a preview does not change it: run `fss list-studios` once in a terminal, which upgrades it, and try again"))
 	}
 	return codedForget(err)
 }
@@ -227,7 +229,7 @@ func (t *changeTools) listForgotten(ctx context.Context, in listForgottenInput) 
 		for _, r := range res.Restore.Studios {
 			if strings.Contains(strings.ToLower(r.URL), filter) || strings.Contains(strings.ToLower(r.Name), filter) {
 				all = append(all, forgottenStudio{
-					Trash: f.Name, ForgottenAt: f.CreatedAt, URL: r.URL, Name: r.Name, Status: r.Status, Reason: r.Reason,
+					Trash: f.Name, Origin: cmp.Or(f.Reason, "forget"), ForgottenAt: f.CreatedAt, URL: r.URL, Name: r.Name, Status: r.Status, Reason: r.Reason,
 					Scenes: counts[r.URL].Scenes, Torrents: counts[r.URL].TorrentCount,
 				})
 			}

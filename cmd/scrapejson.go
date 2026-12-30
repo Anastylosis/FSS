@@ -86,6 +86,7 @@ type targetOutcome struct {
 	status           string // set by the first statusOf, so record and target line agree
 	repair           bool   // the studio carried an in-flight mark, so the whole listing was walked
 	inFlight         bool   // the scrape left the studio marked in flight
+	trashCopy        string // the trash folder with the studio as it was
 }
 
 // statusOf computes the target's status once; the run record and the target
@@ -142,6 +143,8 @@ type scrapeTargetResult struct {
 	// Repair: the studio's last scrape was cut off, so this incremental run
 	// walked the whole listing. Absent otherwise.
 	Repair bool `json:"repair,omitempty"`
+	// TrashCopy is set only by the MCP server: scrapeOpts.trashDropped.
+	TrashCopy string `json:"trashCopy,omitempty" jsonschema:"the trash folder with a copy of the studio as it was before this full scrape dropped coverage.dropped scenes"`
 }
 
 type scrapeSummaryResult struct {
@@ -186,7 +189,7 @@ func buildTargetResult(r scrapeRun, tgt scrapeTarget, oc *targetOutcome, status 
 		URL: tgt.url, SiteID: oc.siteID, Creator: tgt.creator, Mode: r.mode(),
 		Language: oc.language, Status: status, ScenesSaved: oc.saved,
 		Written: oc.written, ElapsedSeconds: elapsed, RefusalReason: oc.refusal,
-		GuardWarnings: oc.guards, Repair: oc.repair,
+		GuardWarnings: oc.guards, Repair: oc.repair, TrashCopy: oc.trashCopy,
 	}
 	if res.Written == nil {
 		res.Written = []string{}
