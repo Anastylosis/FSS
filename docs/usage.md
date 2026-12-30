@@ -555,6 +555,8 @@ An entry that differs is listed as `CHANGED` with the reason, and the others go 
 
 **Applying a plan twice is harmless.** What is already done is listed as `APPLIED`. After an interrupted or partly failed run, apply the same plan again to do the rest.
 
+With `identify --force --poster`, a poster that is not the one the plan saw stays, and the `.nfo` points at it.
+
 Everything else is as with a direct `--apply`: the changelog and `revert`, the import tag, covers, exit codes. The changelog goes to the folder that the saving run would have used, so `revert` needs the same `--dir` as after a direct import. Cover and poster links from shops often expire, so do not keep such a plan for long.
 
 A plan is a JSON file. It names the server or folder it was made for and works only there. It holds no API key, and nothing about trackers. It does hold titles, file names and image links, so only you can read it (mode `0600`). A cover link from a torrent that has a query, which may be personal, is left out of the plan with a warning. An existing file is replaced only if it is a plan of the same command. FSS checks the whole plan before it writes anything, and refuses one that is damaged, was saved by a newer version of the format, or names files outside its folder.

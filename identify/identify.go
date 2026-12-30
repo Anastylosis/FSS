@@ -119,6 +119,8 @@ type Found struct {
 	// studio. Otherwise it is private: errors do not show it, and do not advise
 	// to scrape the studio again.
 	ScrapedCover bool
+	// KeepPoster leaves a poster that is there alone, also with Options.Force.
+	KeepPoster bool
 }
 
 // FindVideos recursively lists all video files under dir. An entry below dir
@@ -207,14 +209,14 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 		}
 
 		r := Result{VideoPath: vpath, NFOPath: nfoPath}
-		scrapedCover := opts.Lookup == nil
+		scrapedCover, keepPoster := opts.Lookup == nil, false
 		if opts.Lookup != nil {
 			found, err := opts.Lookup.Lookup(ctx, vpath)
 			if err != nil && ctx.Err() != nil {
 				break
 			}
 			r.setFound(found, err)
-			scrapedCover = found.ScrapedCover
+			scrapedCover, keepPoster = found.ScrapedCover, found.KeepPoster
 			if found.KeepName {
 				claimed[nfoPath] = vpath
 			}
@@ -236,9 +238,9 @@ func RunContext(ctx context.Context, videos []string, idx *match.SceneIndex, opt
 		if opts.Apply {
 			posterRef := ""
 			if opts.Poster && merged.Thumbnail != "" {
-				existing := existingPoster(vpath)
+				existing := ExistingPoster(vpath)
 				ref, err := existing, error(nil)
-				if existing == "" || opts.Force {
+				if existing == "" || opts.Force && !keepPoster {
 					link := merged.Thumbnail
 					if !scrapedCover {
 						link, _, _ = strings.Cut(link, "#") // never sent, but it would be logged
@@ -436,9 +438,9 @@ func writeNFO(path string, m match.MergedScene, posterRef string, posterWanted b
 	return writeShared(path, data)
 }
 
-// existingPoster returns the name of a `<basename>-poster.*` file already
+// ExistingPoster returns the name of a `<basename>-poster.*` file already
 // beside videoPath, or "".
-func existingPoster(videoPath string) string {
+func ExistingPoster(videoPath string) string {
 	base := filepath.Base(videoPath)
 	base = base[:len(base)-len(filepath.Ext(base))]
 	for _, ext := range []string{".jpg", ".png", ".webp", ".avif", ".gif"} {

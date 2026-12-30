@@ -50,6 +50,13 @@ const (
 		canary.failures: absent parse transport unknown
 		canary.fillRates: date description duration performers price tags thumbnail title`
 
+	// What a preview shortens is there only to be applied.
+	hideFull = `
+		full[]: -id
+		full[].details: -from -to
+		full[].cover: -replaces -url
+		full[].creates: -performers[] -studio -tags[]`
+
 	hideImport = `
 		: apply -changelogPath -droppedStudios[] -droppedTags[] previewId
 		failures[]: -error -filename -name op sceneId
@@ -60,13 +67,13 @@ const (
 		stats: alreadyApplied ambiguous changed failed matched partial skipped total upToDate updated
 		torrentProblems[]: . -error -path
 		truncated: *
-		wouldCreate: . -performers[] -studios[] -tags[]`
+		wouldCreate: . -performers[] -studios[] -tags[]` + hideFull
 
 	hideRevert = `
 		: -changelogPath previewId
 		created[]: id kind -name ~reason status
 		entries[]: ~changes[] -filename importedAt ~notReverted[] ~notes[] ~reason sceneId status
-		scenes[]: fields[] -filename importedAt imports -matchedTo needsAllImports sceneId`
+		scenes[]: fields[] -filename importedAt imports -matchedTo needsAllImports sceneId` + hideFull
 
 	hideSummary = `
 		summary: failed interrupted refused saved skipped targets
@@ -231,6 +238,10 @@ var mcpHide = map[string]hideSpec{
 		posters: saved unavailable
 		stats: alreadyApplied ambiguous changed failed matched skipped total unmatched
 		storedSource: kind -path
+		: -replacesNfo
+		full[]: -id -replacesNfo
+		full[].poster: -replaces -url
+		full[].nfo: -title -description -date -urls[] -tags[] -categories[] -performers[] -studio -thumbnail -sites[]
 		torrentProblems[]: . -error -path
 		truncated: *`,
 	},

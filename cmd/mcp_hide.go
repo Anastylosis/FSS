@@ -77,6 +77,16 @@ func (g *mcpGate) receive(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		texts := textsIn(args)
 		data := slices.Concat(texts, g.paths)
+		if showsPreview(tool) {
+			for _, c := range out.Content {
+				if t, ok := c.(*mcp.TextContent); ok {
+					t.Text = showHidden(t.Text)
+				}
+			}
+			if raw, ok := out.StructuredContent.(json.RawMessage); ok {
+				out.StructuredContent = json.RawMessage(showHidden(string(raw)))
+			}
+		}
 		for _, c := range out.Content {
 			t, ok := c.(*mcp.TextContent)
 			switch {

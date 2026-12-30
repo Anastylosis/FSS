@@ -476,6 +476,19 @@ tools that act behind your client's approval prompts. They are annotated `destru
 The ids for `only` are in the preview: `stashSceneId`, `coveVideoId`, `id` in `identify_preview`,
 `sceneId` when undoing, and `url` in `forget_preview`.
 
+**The preview shows all of it.** The entries shorten long texts, as on the command line. Beside them,
+`full` lists for each entry of the page:
+
+| Preview | In `full` |
+|---|---|
+| `stash_import_preview`, `cove_import_preview` | `details` with the whole description before and after, `cover` with its link and whether it `replaces` one (`yes`, `no` or `unknown`), and `creates` with the tags, performers and studio that are not on the server yet |
+| Video files: `identify_preview` | `nfo` with what the file will say, `replacesNfo` if there is one that would be lost, and `poster` with its link and whether it `replaces` one. `replacesNfo` beside `full` counts the whole preview |
+| `stash_revert_preview`, `cove_revert_preview` | `details` with the whole description now and after |
+
+A text of more than 10,000 characters is cut, and says so. In every preview, characters that change what
+you see without being seen, such as those that reverse the direction of text, are written out as
+`[U+202E]`.
+
 **More pages of a preview.** Call the preview again with `preview_id` and `limit`, `offset` or
 `status`. That shows another part of the same preview without computing it again, so prefer it to
 repeating the arguments. Any other argument beside `preview_id` is an `invalid_args` error.

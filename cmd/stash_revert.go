@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -152,6 +153,8 @@ type revertEntryJSON struct {
 	Changes     []string `json:"changes,omitempty"`
 	NotReverted []string `json:"notReverted,omitempty"`
 	Notes       []string `json:"notes,omitempty"`
+
+	details *planText // whole, where Changes shortens it
 }
 
 type revertCreatedJSON struct {
@@ -305,6 +308,12 @@ func (r *revertRun) scene(ctx context.Context, sceneID string, ordered []changel
 			_, _ = fmt.Fprintf(w, "  (skipped) %s\n", s)
 		}
 		rec.Status, rec.Changes, rec.NotReverted = "planned", plan, skipped
+		switch {
+		case input.scene.Details != nil:
+			rec.details = &planText{current.Details, *input.scene.Details}
+		case slices.Contains(input.clearFields, "details"):
+			rec.details = &planText{current.Details, ""}
+		}
 		if entry.Interrupted {
 			rec.Notes = append(rec.Notes, "this import was interrupted: the changelog holds what it was about to do")
 			_, _ = fmt.Fprintf(w, "  note: %s\n", rec.Notes[0])

@@ -59,6 +59,8 @@ type identifyPlanEntry struct {
 	Modified time.Time `json:"modified"`
 	// NFO is the .nfo that --force replaces, or null if there was none.
 	NFO *planNFO `json:"nfo"`
+	// Poster is the one that --force with --poster replaces.
+	Poster *planPoster `json:"poster,omitempty"`
 
 	Scene planScene `json:"scene"`
 	// TorrentThumbnail keeps the link out of error messages.
@@ -76,6 +78,11 @@ type identifyPlanEntry struct {
 
 type planNFO struct {
 	SHA256 string `json:"sha256"`
+}
+
+type planPoster struct {
+	Name string `json:"name"`
+	planNFO
 }
 
 // planScene is the content of the .nfo.
@@ -172,6 +179,8 @@ func (e identifyPlanEntry) validate() error {
 		return errors.New("size or modification time")
 	case e.NFO != nil && !sha256Re.MatchString(e.NFO.SHA256):
 		return errors.New("checksum of the .nfo")
+	case e.Poster != nil && !sha256Re.MatchString(e.Poster.SHA256):
+		return errors.New("checksum of the poster")
 	case strings.TrimSpace(e.Scene.Title) == "":
 		return errors.New("no title")
 	case e.Confidence != "exact" && e.Confidence != "substring":
@@ -249,10 +258,39 @@ func addIdentifyPlan(o identifyOpts, res *identifyResultJSON, torrentCover map[s
 			f.NotInPlan = []string{"cover"}
 			fmt.Fprintf(os.Stderr, "warning: the cover of %s is not in the plan: its link comes from a torrent and may be personal; a run with --apply and without a plan uses it\n", f.File)
 		}
+		if o.poster && o.force {
+			if e.Poster, err = readPoster(r.VideoPath); err != nil {
+				leave(f.File, fmt.Errorf("its poster cannot be read: %w", unwrapPath(err)))
+				continue
+			}
+		}
 		p.Entries = append(p.Entries, e)
 		f.ID = e.ID
 	}
 	res.madePlan, res.Plan = p, p.info(len(p.Entries))
+}
+
+// readPoster describes the poster beside a video, or nil if there is none.
+func readPoster(videoPath string) (*planPoster, error) {
+	name := identify.ExistingPoster(videoPath)
+	if name == "" {
+		return nil, nil
+	}
+	f, err := os.Open(filepath.Join(filepath.Dir(videoPath), name))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		return nil, err
+	}
+	return &planPoster{name, planNFO{hex.EncodeToString(sum.Sum(nil))}}, nil
+}
+
+func samePoster(videoPath string, was *planPoster) bool {
+	now, err := readPoster(videoPath)
+	return err == nil && (now == nil || was != nil && *now == *was)
 }
 
 // readNFO describes what is at the path of an .nfo: nil for nothing. The data
@@ -311,7 +349,7 @@ func (a *identifyPlanApplier) Lookup(_ context.Context, videoPath string) (ident
 	return identify.Found{
 		Status: identify.FoundScene, Scene: &merged, Method: e.Method, Reason: e.Reason,
 		PossiblePerformers: e.PossiblePerformers, AmbiguousPerformers: e.AmbiguousPerformers,
-		ScrapedCover: !e.TorrentThumbnail,
+		ScrapedCover: !e.TorrentThumbnail, KeepPoster: a.poster && !samePoster(videoPath, e.Poster),
 	}, nil
 }
 

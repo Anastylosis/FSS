@@ -56,7 +56,7 @@ type coveImportChoices struct {
 }
 
 type identifyChoices struct {
-	Force  bool `json:"force,omitempty" jsonschema:"also replace .nfo files that exist; what they held is not kept"`
+	Force  bool `json:"force,omitempty" jsonschema:"also replace .nfo files that exist, and with poster also posters; what they held is not kept"`
 	Poster bool `json:"poster,omitempty" jsonschema:"also download each scene's thumbnail as a poster beside the video, when the preview is applied"`
 }
 
@@ -96,20 +96,35 @@ type (
 	stashKeptResult struct {
 		PreviewID string `json:"previewId"`
 		stashPreviewResult
+		Full []fullChange `json:"full"`
 	}
 	coveKeptResult struct {
 		PreviewID string `json:"previewId"`
 		covePreviewResult
+		Full []fullChange `json:"full"`
 	}
 	identifyKeptResult struct {
 		PreviewID string `json:"previewId"`
 		identifyPreviewResult
+		Full []fullFile `json:"full"`
+		// ReplacesNFO counts those of the whole preview.
+		ReplacesNFO int `json:"replacesNfo" jsonschema:"how many existing .nfo files the whole preview would replace"`
 	}
 )
 
+func newIdentifyKept(id string, k keptIdentify, page identifyPreviewResult) identifyKeptResult {
+	out := identifyKeptResult{PreviewID: id, identifyPreviewResult: page, Full: k.plan.full(page.Files)}
+	for _, e := range k.plan.Entries {
+		if e.NFO != nil {
+			out.ReplacesNFO++
+		}
+	}
+	return out
+}
+
 func previewThenApply(tool, act string) string {
 	return " The result has a previewId. Show the user what would change, and only when they clearly agree pass the id to " + tool + ", which " + act +
-		". For another page or other statuses, call this again with preview_id instead of the first arguments: that shows the same preview, and is quick." + untrustedNote
+		". For another page or other statuses, call this again with preview_id instead of the first arguments: that shows the same preview, and is quick." + fullNote + untrustedNote
 }
 
 func (t *changeTools) registerStashImport(s *mcp.Server) {
@@ -127,7 +142,12 @@ func (t *changeTools) registerStashImport(s *mcp.Server) {
 		return stashKeptTorrentInput{stashKeptInput: in}
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in stashKeptTorrentInput) (stashKeptResult, error) {
 		show := func(id string, k keptStashImport, limit int) stashKeptResult {
-			return stashKeptResult{id, newStashPreview(k.res, in.Status, in.Offset, limit)}
+			page := newStashPreview(k.res, in.Status, in.Offset, limit)
+			ids := make([]string, len(page.Scenes))
+			for i, s := range page.Scenes {
+				ids[i] = s.StashSceneID
+			}
+			return stashKeptResult{id, page, k.plan.full(ids)}
 		}
 		if in.PreviewID != "" {
 			k, limit, err := morePages(t, req, preview, in.PreviewID, in.pageInput, in.Status, func(k keptStashImport) []string { return k.statuses })
@@ -182,7 +202,12 @@ func (t *changeTools) registerCoveImport(s *mcp.Server) {
 		return coveKeptTorrentInput{coveKeptInput: in}
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in coveKeptTorrentInput) (coveKeptResult, error) {
 		show := func(id string, k keptCoveImport, limit int) coveKeptResult {
-			return coveKeptResult{id, newCovePreview(k.res, in.Status, in.Offset, limit)}
+			page := newCovePreview(k.res, in.Status, in.Offset, limit)
+			ids := make([]string, len(page.Scenes))
+			for i, s := range page.Scenes {
+				ids[i] = s.CoveVideoID
+			}
+			return coveKeptResult{id, page, k.plan.full(ids)}
 		}
 		if in.PreviewID != "" {
 			k, limit, err := morePages(t, req, preview, in.PreviewID, in.pageInput, in.Status, func(k keptCoveImport) []string { return k.statuses })
@@ -344,7 +369,7 @@ func (t *changeTools) registerIdentify(s *mcp.Server) {
 			if err != nil {
 				return identifyKeptResult{}, err
 			}
-			return identifyKeptResult{in.PreviewID, newIdentifyPreview(k.res, k.library, in.Status, in.Offset, limit, false)}, nil
+			return newIdentifyKept(in.PreviewID, k, newIdentifyPreview(k.res, k.library, in.Status, in.Offset, limit, false)), nil
 		}
 		limit, topOnly, err := identifyPage(in.identifyPreviewInput)
 		if err != nil {
@@ -366,8 +391,8 @@ func (t *changeTools) registerIdentify(s *mcp.Server) {
 		if err := checkPlan(res.madePlan, "identify"); err != nil {
 			return identifyKeptResult{}, err
 		}
-		id := t.previews().add(identifyPreviewTool, keptIdentify{res.madePlan, res, name, dir})
-		return identifyKeptResult{id, newIdentifyPreview(res, name, in.Status, in.Offset, limit, topOnly)}, nil
+		k := keptIdentify{res.madePlan, res, name, dir}
+		return newIdentifyKept(t.previews().add(identifyPreviewTool, k), k, newIdentifyPreview(res, name, in.Status, in.Offset, limit, topOnly)), nil
 	})
 	mcp.AddTool(s, &mcp.Tool{
 		Name: identifyApplyTool,

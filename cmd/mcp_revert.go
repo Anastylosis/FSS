@@ -52,6 +52,7 @@ type revertPreviewResult struct {
 	ChangelogPath string              `json:"changelogPath"`
 	Scenes        []revertableScene   `json:"scenes,omitzero" jsonschema:"without ids: a page of what can be undone, the latest import first"`
 	Entries       []revertEntryJSON   `json:"entries,omitzero" jsonschema:"with ids: a page of what undoing would do; only entries with status planned would change anything"`
+	Full          []fullChange        `json:"full,omitempty" jsonschema:"for the entries of the page, the whole description before and after, which they shorten"`
 	Created       []revertCreatedJSON `json:"created,omitempty" jsonschema:"with delete_created: what the imports created; those with status delete would be deleted"`
 	pageJSON
 }
@@ -135,6 +136,7 @@ func (t *changeTools) previewRevert(ctx context.Context, req *mcp.CallToolReques
 	show := func(id string, k keptRevert, limit int) revertPreviewResult {
 		out := revertPreviewResult{PreviewID: id, ChangelogPath: k.res.ChangelogPath, Created: k.res.Created}
 		out.Entries, out.pageJSON = pageEntries(k.res.Entries, nil, nil, in.Offset, limit)
+		out.Full = fullReverts(out.Entries)
 		return out
 	}
 	if in.PreviewID != "" {
