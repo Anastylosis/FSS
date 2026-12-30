@@ -17,7 +17,7 @@ LM Studio) needs two things from you:
    stdout, stderr and the exit code.
 
 Before running a call, check the arguments yourself: refuse `--apply`,
-`--force`, `--full`, `--refresh`, `--prune` and `--update` unless you have
+`--force`, `--full`, `--refresh`, `--prune`, `--yes` and `--update` unless you have
 confirmed them with the person. Small models follow the skill's "ask first"
 rules less reliably than large ones.
 

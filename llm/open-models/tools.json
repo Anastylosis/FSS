@@ -3,14 +3,14 @@
     "type": "function",
     "function": {
       "name": "run_fss",
-      "description": "Run the fss command-line tool and return its stdout, stderr and exit code. Pass the arguments after 'fss' as a list, e.g. [\"check\", \"https://example.com\", \"--format\", \"json\"]. Add --format json to every command. Never pass --apply, --force, --full, --refresh, --prune or --update unless the user has just agreed to it.",
+      "description": "Run the fss command-line tool and return its stdout, stderr and exit code. Pass the arguments after 'fss' as a list, e.g. [\"check\", \"https://example.com\", \"--format\", \"json\"]. Add --format json to every command. Never pass --apply, --force, --full, --refresh, --prune, --yes or --update unless the user has just agreed to it.",
       "parameters": {
         "type": "object",
         "properties": {
           "args": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "Arguments after 'fss', one per element. The first is the command: check, detect, scrape, list-scrapers, list-studios, compare, doctor, version, identify, creators, config, stash."
+            "description": "Arguments after 'fss', one per element. The first is the command: check, detect, scrape, discover, list-scrapers, list-studios, scenes, compare, creators, catalog, identify, stash, cove, import, export, forget, doctor, config, version."
           }
         },
         "required": ["args"],

@@ -8,6 +8,101 @@ a shell should use the skill in [llm/](../llm/README.md) instead.
 - Configuration is read once, when the server starts, as for the other commands.
   Restart the client after changing the config file.
 
+## Quick start
+
+You need fss [installed](install.md) and an app that can start local MCP servers. These steps use the
+database. fss also works [without one](storage.md), but then leave out `db:` and `--db` everywhere below.
+
+**1. Write the config.** `fss config init` creates it and `fss config path` shows where it is. Change these
+settings in it, with your own folders. Leave out `stash` or `cove` if you do not have it:
+
+```yaml
+out_dir: "/srv/fss/export"      # an absolute path
+db: "default"
+stash:
+  url: "http://localhost:9999"
+  api_key: ""                   # when Stash asks for one
+cove:
+  url: "http://localhost:5073"
+  api_token: ""
+```
+
+**2. Scrape one studio in a terminal.** This creates the database, which the server needs when it starts:
+
+```bash
+fss scrape <url>
+fss doctor
+```
+
+Everything that `fss doctor` checks should be `ok` or `warn`.
+
+**3. Connect your app.** For Claude Code:
+
+```bash
+claude mcp add fss -- fss mcp --db
+```
+
+[Setup](#setup) has the other apps. A cloud assistant sends what it reads to its provider: add `--hide-names`
+if the [names in your library](#keeping-the-names-in-your-library-private) should not go there.
+
+**4. Restart the app and try it.** Ask "Which fss version is installed, and which studios do I have?" The
+assistant should call the tools `version` and `list_studios` and name the studio from step 2.
+
+**5. Allow changes, if you want them.** So far the assistant can read, and scrape what is new. To let it
+import into Stash and Cove and undo that, add this to the config and restart the app:
+
+```yaml
+mcp:
+  allow: [apply]
+```
+
+Keep the app's approval prompts on for these tools, and start with one or two videos. What it can and
+cannot do then is in [Letting the assistant change things](#letting-the-assistant-change-things).
+
+### Things to ask
+
+Ask in your own words. These need nothing but the steps above:
+
+- "Is `<url>` supported? If it is, scrape it in the background and tell me when it is done."
+- "What did my studios publish since last week?"
+- "Which works of Jane Eyre are missing from my library?" Works that are in doubt are listed apart, and
+  stores that were never scraped cannot count.
+- "Where is each of Jane Eyre's clips cheapest?" This needs her stores [grouped as one creator](creators.md).
+- "Which videos in Cove have no metadata, and what would an import from fss change?"
+- "Which videos have a later date than the store gives?"
+
+With `allow: [apply]`:
+
+- "Preview the import for Cove and show me the first two in full. Do not apply anything yet." Then: "Apply only
+  the first one."
+- "Undo the last import into that video. Show me first what would change."
+
+With more groups [allowed](#allowing-more):
+
+- `forget`: "Show me what forgetting `<url>` would remove."
+- `marketplace`: "How many creators are due on `<url>`, and how long would scraping them take?"
+
+### If something does not work
+
+- **The app says that the server failed to start.** Run the same command in a terminal, for example
+  `fss mcp --db`. A mistake in the config, a relative folder where an absolute one is needed or a missing
+  database is named there. If it starts and waits, it works; stop it with Ctrl+C.
+- **The app does not find `fss`.** Apps often do not see your shell's `PATH`. Give the full path as the command:
+  `command -v fss` prints it on Linux and macOS, `where.exe fss` on Windows.
+- **It finds no scenes, but you have scraped some.** They are in the database and the server reads the JSON
+  files. Add [`--db`](#reading-scenes-from-the-database).
+- **A tool is missing.** Tools that change things need their [group](#allowing-more), `identify_preview` needs
+  [a library](#offering-identify_preview), and `disabled_tools` and `hide_names` take tools away.
+- **You changed the config and nothing happened.** It is read when the server starts. Restart the app.
+- **A scrape seems to hang.** The first one of a studio fetches everything. Ask for it
+  [in the background](#background-scrapes), and leave the app open: closing it ends the scrape, and what
+  was collected is saved.
+- **"The database was last used by an older fss."** Run `fss list-studios --db` once in a terminal.
+- **"No preview" or "expired".** A preview works once, for an hour, and until the app closes. Ask for a new one.
+- **File names and titles are missing from the answers.** [`hide_names`](#hiding-the-names-in-your-library) is on.
+
+`fss doctor` in a terminal, or the tool `doctor`, checks the config, the database, Stash, Cove and the network.
+
 ## Setup
 
 Claude Code:

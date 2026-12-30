@@ -83,6 +83,23 @@ fss stash import --dir ./data          # dry run against Stash; add --apply to w
 fss identify /path/to/videos --apply   # write .nfo files next to matched videos
 ```
 
+## Ask an AI assistant
+
+`fss mcp` connects FSS to Claude, Cursor, Codex and other apps that support MCP. You ask in your own words, and
+the assistant uses FSS on your computer:
+
+```bash
+claude mcp add fss -- fss mcp          # Claude Code; see the docs for other apps
+```
+
+> "What is missing from my library of Jane Eyre?" · "Scrape this studio in the background." ·
+> "Show me what an import into Cove would change."
+
+By default it can read, and scrape what is new. Imports, undoing them and removing studios have to be
+switched on in the config, and work only from a preview that you can check first. An option keeps the names of your
+files, videos and people out of what the assistant sees. Start with the
+[quick start](docs/mcp.md#quick-start). Assistants that can run commands can use the [skill](llm/README.md) instead.
+
 ## Documentation
 
 | Using FSS | |
@@ -95,7 +112,7 @@ fss identify /path/to/videos --apply   # write .nfo files next to matched videos
 | [stash.md](docs/stash.md) · [cove.md](docs/cove.md) · [identify.md](docs/identify.md) | Stash and Cove import and revert; NFO sidecars |
 | [storage.md](docs/storage.md) · [metadata.md](docs/metadata.md) | JSON vs SQLite; what a scene records and how re-scrapes change it ([JSON Schema](docs/schema/studio-file.schema.json)) |
 | [json-output.md](docs/json-output.md) | `--format json` for scripts and LLM agents: result shapes, error codes |
-| [mcp.md](docs/mcp.md) | Use fss from Claude, Cursor or Codex through MCP |
+| [mcp.md](docs/mcp.md) | Use fss from Claude, Cursor or Codex through MCP: quick start, what to ask, every tool |
 | [llm/](llm/README.md) | A skill so Claude, Codex/ChatGPT, Grok or a local model can run fss for you |
 | [translations.md](docs/translations.md) | Help text in other languages |
 
