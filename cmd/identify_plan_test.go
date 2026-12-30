@@ -397,7 +397,7 @@ func TestIdentifyPlanLinks(t *testing.T) {
 	outside := t.TempDir()
 	link := func(t *testing.T, target, name string) {
 		t.Helper()
-		if err := os.Symlink(target, name); err != nil {
+		if err := makeSymlink(target, name); err != nil {
 			t.Skipf("no symbolic links here: %v", err)
 		}
 	}
@@ -522,4 +522,13 @@ func TestIdentifyPlanGrowth(t *testing.T) {
 			}
 		}
 	})
+}
+
+// makeSymlink is os.Symlink, which Wine lets succeed without making a link.
+func makeSymlink(target, name string) error {
+	if err := os.Symlink(target, name); err != nil {
+		return err
+	}
+	_, err := os.Lstat(name)
+	return err
 }

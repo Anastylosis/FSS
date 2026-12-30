@@ -42,6 +42,11 @@ func TestSanitizeWindowsPaths(t *testing.T) {
 			want: "out_dir: \"D:/data/fss\"\ndb: \"C:/Users/testuser/fss.db\"",
 		},
 		{
+			name: "escaped as YAML wants it",
+			in:   `db: "C:\\Users\\testuser\\fss.db"`,
+			want: `db: "C:/Users/testuser/fss.db"`,
+		},
+		{
 			name: "single-quoted path unchanged",
 			in:   `db: 'C:\Users\testuser\fss.db'`,
 			want: `db: 'C:\Users\testuser\fss.db'`,

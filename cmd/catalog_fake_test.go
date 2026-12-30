@@ -320,7 +320,7 @@ func newCatFixture(t *testing.T) *catFixture {
 // file writes the fixture's configuration, with the servers named.
 func (f *catFixture) file(t *testing.T, servers ...string) string {
 	t.Helper()
-	q := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	q := func(s string) string { return "'" + s + "'" } // keeps the backslashes of Windows
 	body := fmt.Sprintf("out_dir: %s\ncreators_dir: %s\n", q(f.dir), q(f.creators))
 	if slices.Contains(servers, "stash") {
 		body += fmt.Sprintf("stash:\n  url: %s\n  api_key: %s\n", q(f.stash.URL), catSecret)

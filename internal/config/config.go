@@ -279,14 +279,9 @@ var windowsPathRe = regexp.MustCompile(`"([A-Za-z]:\\[^"]*)"`)
 
 func sanitizeWindowsPaths(data []byte) []byte {
 	return windowsPathRe.ReplaceAllFunc(data, func(match []byte) []byte {
-		out := make([]byte, len(match))
-		copy(out, match)
-		for i, b := range out {
-			if b == '\\' {
-				out[i] = '/'
-			}
-		}
-		return out
+		// "C:\\Users" is escaped as YAML wants it: one separator, not two.
+		s := strings.ReplaceAll(string(match), `\\`, "/")
+		return []byte(strings.ReplaceAll(s, `\`, "/"))
 	})
 }
 

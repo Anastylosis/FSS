@@ -399,7 +399,7 @@ func TestMCPTorrentFoldersAndLinks(t *testing.T) {
 	r := newMCPTorrentRig(t, newStashDB(t))
 	dirs := r.mcp.cfg.MCP.TorrentDirs
 	inside, links, whole := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(r.dir, filepath.Join(inside, "sub")); err != nil {
+	if err := makeSymlink(r.dir, filepath.Join(inside, "sub")); err != nil {
 		t.Skipf("no symbolic links here: %v", err)
 	}
 	for link, target := range map[string]string{filepath.Join(links, "a.torrent"): filepath.Join(r.dir, "t1.torrent"), whole: r.dir} {
