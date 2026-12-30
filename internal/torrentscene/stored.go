@@ -295,7 +295,10 @@ func oneScene(scenes []models.Scene) bool {
 	seen := map[string]bool{}
 	for _, sc := range scenes {
 		b := models.Scene{Title: title, Date: sc.Date, Duration: sc.Duration, ExternalIDs: sc.ExternalIDs}
-		if key := fmt.Sprint(b.Date.Unix(), b.Date.Nanosecond(), b.Duration, b.ExternalIDs); !seen[key] {
+		if !sc.Date.IsZero() && sc.Duration > 0 { // else they decide nothing
+			b.SiteID, b.Performers = sc.SiteID, sc.Performers
+		}
+		if key := fmt.Sprint(b.Date.Unix(), b.Date.Nanosecond(), b.Duration, b.ExternalIDs, b.SiteID, b.Performers); !seen[key] {
 			seen[key] = true
 			bare = append(bare, b)
 		}

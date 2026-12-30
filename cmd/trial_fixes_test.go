@@ -121,3 +121,33 @@ func TestPreviewsNameTheCommandToRun(t *testing.T) {
 		}
 	}
 }
+
+// A clip that was put into other stores later gets the links of all of them and
+// the first date.
+func TestImportJoinsTheStoresOfOneWork(t *testing.T) {
+	onBothImportRigs(t, "", func(t *testing.T, r *importRig) {
+		var scenes []models.Scene
+		var links []string
+		for i, l := range []struct {
+			site, date string
+			sec        int
+		}{{"later", "2026-02-15", 600}, {"first", "2025-11-23", 599}, {"second", "2025-11-24", 600}} {
+			sc := shopScene(string(rune('1'+i)), "The Long Weekend")
+			sc.SiteID, sc.URL, sc.Duration = l.site, "https://"+l.site+".test/weekend", l.sec
+			sc.Date, _ = time.Parse(time.DateOnly, l.date)
+			sc.Performers = []string{"Hester Prynne"}
+			scenes, links = append(scenes, sc), append(links, sc.URL)
+		}
+		r.srv.add(srvScene{ID: 50, files: []srvFile{far("The Long Weekend.mp4")}, Date: "2026-01-01"})
+		c := r.config()
+		c.OutDir = filepath.Dir(putStudio(t, t.TempDir(), scenes...))
+		rig := newChangeRig(t, c)
+		rig.act(r.tool("import_apply"), toolArgs{"preview_id": rig.previewID(r.tool("import_preview"), nil)})
+		got := r.srv.get(50)
+		slices.Sort(got.URLs)
+		slices.Sort(links)
+		if !slices.Equal(got.URLs, links) || got.Date != "2025-11-23" {
+			t.Errorf("links %q, date %s", got.URLs, got.Date)
+		}
+	})
+}

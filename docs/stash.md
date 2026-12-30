@@ -309,6 +309,8 @@ FSS matches Stash scenes to FSS scenes by comparing each Stash scene's filename 
 
 **Disambiguation:** When multiple distinct titles match as substrings, the longest (most specific) title wins. If two titles tie in length, the match is flagged as ambiguous and skipped. The same holds when a substring hit yields several scenes that conflict on date (more than 36h) or duration: they are different scenes sharing a title, so the match is ambiguous rather than merged. Scenes carrying different IDs for the same `ExternalIDs` source (e.g. `stashdb`) are always different; equal IDs always agree.
 
+**The same work in a second store:** creators often put a clip into another store months later. Scenes with one title and dates further apart are therefore still merged when they come from different stores, have a performer in common and are equally long, to within 2 seconds. A store that gives whole minutes rounds up, so `16:00` also fits `15:53`, but then the dates may be at most 180 days apart. The scene gets the links of all stores and the earliest date. Two listings of one store are never merged this way.
+
 **Thumbnails:** when merging, the first thumbnail whose signed URL has not expired wins over an expired one from an earlier site.
 
 **Performance:** The index uses a rarest-word inverted lookup — each title is filed under its least-frequent word — so the subset check runs against a small bucket rather than scanning all titles on every match.

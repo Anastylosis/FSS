@@ -582,6 +582,31 @@ func exactScenesAgree(scenes []models.Scene) bool {
 	return true
 }
 
+// Stores round a length differently by a second or two, and some give whole
+// minutes, rounded up.
+const (
+	sameLengthSec       = 2
+	wholeMinuteDateSpan = 180 * 24 * time.Hour
+)
+
+// soldInTwoStores reports whether two scenes with one title and dates far apart
+// are one work that a creator put into a second store later. It takes two
+// stores, a performer in common and the same length. A length in whole minutes
+// says less, so the dates may then be at most half a year apart: a yearly
+// special can be as long as the last one.
+func soldInTwoStores(a, b models.Scene, gap time.Duration) bool {
+	if a.SiteID == "" || b.SiteID == "" || a.SiteID == b.SiteID || a.Duration <= 0 || b.Duration <= 0 {
+		return false
+	}
+	if !slices.ContainsFunc(a.Performers, func(p string) bool {
+		return normName(p) != "" && slices.ContainsFunc(b.Performers, func(q string) bool { return normName(p) == normName(q) })
+	}) {
+		return false
+	}
+	short, long := min(a.Duration, b.Duration), max(a.Duration, b.Duration)
+	return long-short <= sameLengthSec || long%60 == 0 && long-short < 60 && gap <= wholeMinuteDateSpan
+}
+
 // distinctScenes drops scenes that scenesCompatible cannot tell from an earlier
 // one, as thousands of scenes may share a title.
 func distinctScenes(scenes []models.Scene) []models.Scene {
@@ -593,12 +618,32 @@ func distinctScenes(scenes []models.Scene) []models.Scene {
 		sec            int64
 		nsec, duration int
 		ids            string
+		site, people   string
 	}
+	// Stores and performers count only between dates far apart.
+	var first, last time.Time
+	for i := range scenes {
+		d := scenes[i].Date
+		if d.IsZero() {
+			continue
+		}
+		if first.IsZero() || d.Before(first) {
+			first = d
+		}
+		if d.After(last) {
+			last = d
+		}
+	}
+	farApart := last.Sub(first) > sceneDateTolerance
+
 	var out []models.Scene
 	seen := map[facts]bool{}
 	for i := range scenes {
 		s := &scenes[i]
-		key := facts{s.Date.Unix(), s.Date.Nanosecond(), max(s.Duration, 0), ""}
+		key := facts{sec: s.Date.Unix(), nsec: s.Date.Nanosecond(), duration: max(s.Duration, 0)}
+		if farApart && !s.Date.IsZero() && s.Duration > 0 {
+			key.site, key.people = s.SiteID, strings.Join(s.Performers, "\x00")
+		}
 		if len(s.ExternalIDs) > 0 {
 			key.ids = fmt.Sprint(s.ExternalIDs) // in key order
 		}
@@ -612,8 +657,8 @@ func distinctScenes(scenes []models.Scene) []models.Scene {
 
 // scenesCompatible reports whether two scenes could be the same underlying
 // scene. Known durations that aren't close, or known dates more than
-// sceneDateTolerance apart, mark them as different. Missing data can't
-// disagree, so it never blocks a legitimate cross-site merge.
+// sceneDateTolerance apart (but see soldInTwoStores), mark them as different.
+// Missing data can't disagree, so it never blocks a legitimate cross-site merge.
 func scenesCompatible(a, b models.Scene) bool {
 	if same, known := externalIDsAgree(a, b); known {
 		return same
@@ -626,7 +671,7 @@ func scenesCompatible(a, b models.Scene) bool {
 		if gap < 0 {
 			gap = -gap
 		}
-		if gap > sceneDateTolerance {
+		if gap > sceneDateTolerance && !soldInTwoStores(a, b, gap) {
 			return false
 		}
 	}

@@ -465,11 +465,14 @@ func TestJoinWithoutATorrentKeepsTheMatcher(t *testing.T) {
 func TestJoinManyScenesOfOneTitle(t *testing.T) {
 	const title = "The Harbour Lantern Keeper"
 	for name, change := range map[string]func(i int, sc *models.Scene){
-		"bare":              func(int, *models.Scene) {},
-		"other performers":  func(i int, sc *models.Scene) { sc.Performers = []string{fmt.Sprintf("Pearl Prynne %d", i)} },
-		"shared performer":  func(_ int, sc *models.Scene) { sc.Performers = []string{"Hester Prynne"} },
-		"other dates":       func(i int, sc *models.Scene) { sc.Date = day("2000-01-01").AddDate(0, 0, i) },
-		"other lengths":     func(i int, sc *models.Scene) { sc.Duration = 1700 + i%300 },
+		"bare":             func(int, *models.Scene) {},
+		"other performers": func(i int, sc *models.Scene) { sc.Performers = []string{fmt.Sprintf("Pearl Prynne %d", i)} },
+		"shared performer": func(_ int, sc *models.Scene) { sc.Performers = []string{"Hester Prynne"} },
+		"other dates":      func(i int, sc *models.Scene) { sc.Date = day("2000-01-01").AddDate(0, 0, i) },
+		"other lengths":    func(i int, sc *models.Scene) { sc.Duration = 1700 + i%300 },
+		"one day, other performers": func(i int, sc *models.Scene) {
+			sc.Date, sc.Duration, sc.Performers = day("2024-03-02"), 1801, []string{fmt.Sprintf("Pearl Prynne %d", i)}
+		},
 		"length and person": func(i int, sc *models.Scene) { sc.Duration, sc.Performers = 1700+i%300, []string{"Hester Prynne"} },
 	} {
 		for _, file := range []string{singleName, title + ".mp4"} {
