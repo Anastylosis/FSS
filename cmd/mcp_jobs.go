@@ -393,8 +393,9 @@ To follow a job, pass wait_seconds (at most 25) instead of calling again and aga
 	stop := `Stop a background job. A running scrape saves the target it is on as far as it got and skips the rest; a job that is still waiting never starts. It answers at once, while the job may still be stopping: job_status says when it has ended.
 Stopping a job that has already ended changes nothing.`
 	if changesAnything(c) {
-		status += "\nThe calls that apply, undo, forget and restore are jobs too, with one page of finished entries." + untrustedNote
-		stop += "\nA running import, undo, forget or restore ends after the entry it is on: what was done stays done, and job_status lists it."
+		calls, work := changesOffered(c)
+		status += "\nThe calls that " + listOf(calls, "and") + " are jobs too, with one page of finished entries." + untrustedNote
+		stop += "\nA running " + listOf(work, "or") + " ends after the entry it is on: what was done stays done, and job_status lists it."
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         jobStatusTool,

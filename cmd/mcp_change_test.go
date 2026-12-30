@@ -1007,6 +1007,31 @@ func TestMCPChangeToolsFollowTheirGroups(t *testing.T) {
 	}
 }
 
+// The tools about jobs name only the jobs that this server can have.
+func TestMCPJobToolsNameTheJobsThereAre(t *testing.T) {
+	for _, tc := range []struct {
+		allow       []string
+		hide        bool
+		calls, work string
+	}{
+		{config.MCPAllowGroups, false, "The calls that apply, undo, forget and restore are", "A running import, undo, forget or restore ends"},
+		{[]string{"apply"}, false, "The calls that apply and undo are", "A running import or undo ends"},
+		{[]string{"forget"}, false, "The calls that forget and restore are", "A running forget or restore ends"},
+		{config.MCPAllowGroups, true, "The calls that forget and restore are", "A running forget or restore ends"},
+		{[]string{"apply"}, true, "", ""},
+		{[]string{"full_scrape", "marketplace"}, false, "", ""},
+	} {
+		c := &config.Config{}
+		c.MCP.Allow, c.MCP.HideNames = tc.allow, tc.hide
+		tools := offeredTools(t, connectMCP(t, c))
+		status, stop := tools[jobStatusTool].Description, tools[stopJobTool].Description
+		if !strings.Contains(status, tc.calls) || !strings.Contains(stop, tc.work) ||
+			(tc.calls == "") == strings.Contains(status, "The calls that") {
+			t.Errorf("%v, hidden %v:\n%s\n%s", tc.allow, tc.hide, status, stop)
+		}
+	}
+}
+
 func toolsOf(t *testing.T, cs *mcp.ClientSession) []*mcp.Tool {
 	t.Helper()
 	res, err := cs.ListTools(context.Background(), nil)

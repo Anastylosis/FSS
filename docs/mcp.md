@@ -66,6 +66,23 @@ already exist, or the server refuses to start; it never creates one. A
 configured `db:` on its own changes nothing, and the client cannot choose a
 source: the operator decides once, when registering the server.
 
+### Keeping the names in your library private
+
+A cloud assistant sends everything it reads to its provider. If the names of your files, videos and
+people should not go there, register the server with `--hide-names`:
+
+```bash
+claude mcp add fss -- fss mcp --hide-names
+```
+
+```json
+{"mcpServers": {"fss": {"command": "fss", "args": ["mcp", "--hide-names"]}}}
+```
+
+`hide_names: true` under `mcp:` in the config does the same for every client. The flag can only switch
+it on. What stays here and what does not is in
+[Hiding the names in your library](#hiding-the-names-in-your-library).
+
 Without `--db` and with a relative `out_dir`, `source.path` in the results is the
 absolute directory that was read, not the directory the client happened to launch
 the server from.
@@ -94,7 +111,7 @@ and by version. Check the client's own documentation.
 | `catalog_date_check` | Lists library videos dated later than a store dates the same work, or not dated. Only reads | yes | yes |
 | `find_stores` | Lists the store pages the library knows for performers with many videos without metadata. Fetches none of them | yes | yes |
 | `identify_preview` | Dry run of `fss identify` over a library named in `mcp.identify_dirs`. Writes nothing. Offered only when a library is configured | yes | no; yes when it takes [torrents](#torrents) |
-| `scrape` | Scrapes URLs or creators and saves new and changed scenes, if asked [in the background](#background-scrapes) | no | yes |
+| `scrape` | Scrapes URLs or creators and saves new and changed scenes, if asked [in the background](#background-scrapes). Removes stored scenes only when the config allows [full scrapes](#full-scrapes) | no | yes |
 | `job_status` | Shows how background jobs are going. Offered only with a tool that starts them | yes | no |
 | `stop_job` | Stops a background job; what it did is kept. Offered only with a tool that starts them | no | no |
 | `test_scraper` | Runs a scraper for a few scenes and reports which fields came back filled. Saves nothing | no | yes |
@@ -333,6 +350,61 @@ Without a group, the server has no tool, argument or answer that mentions it. A 
 group makes `fss mcp` refuse to start. Single tools can still be left out with `disabled_tools`; a
 tool that acts on a preview is also left out when its preview is.
 
+### Hiding the names in your library
+
+```yaml
+mcp:
+  hide_names: true
+```
+
+With this setting, or with `fss mcp --hide-names`, results, errors and progress leave out what tells a
+stranger what is in your library. The fields are absent, not masked. The server lets out only what
+it has a rule for, so anything new is hidden until someone decides about it.
+
+| | Hidden | Still there |
+|---|---|---|
+| Everywhere | Paths: `out_dir`, databases, libraries, torrent folders, the changelog, the report, the trash root, exported files | The names you gave the libraries and torrent folders in the config, which the assistant has to pass |
+| `stash_unmatched`, `cove_unmatched` | File names, titles, performers | The ids, and how many there are |
+| `stash_import_preview`, `cove_import_preview` | File names, what a scene was matched to, old and new values, tags, studios and performers, torrent names | Ids, statuses, counts, the reason, and the names of the fields that would change |
+| Video files: `identify_preview` | File names, titles, sources, performers, torrent names | An `id` for every file, statuses, counts, the reason |
+| `stash_revert_preview`, `cove_revert_preview` | File names, titles, the values that would be put back, the names of what was created | Ids, statuses, dates of the imports, the names of the fields |
+| Gaps: `catalog_gaps` | Everything about your videos but their ids. For works that are owned, uncertain or only in the library, also the title and the listings | The published title, date and listings of `missing` and `gone` works, the counts, the stores |
+| Dates: `catalog_date_check` | Titles, files, links, and the store pages that would name the work | The ids, the dates compared, how many days a video is late |
+| Store pages: `find_stores` | The performers' names and the addresses of their pages | The performers' ids, how many videos lack metadata, the status of each page |
+| Creators: `list_creators` | Your notes and the names of the files | Names, aliases and stores |
+| Self-checks: `doctor` | Paths, addresses of your servers, notes about files | Each check with its status, and the detail when it names nothing |
+
+What the stores publish is not hidden: `find_scenes`, `list_studios`, `compare_creator`, `scrape`, the
+marketplace tools and the tools around forgetting work as before, without paths. They say what you
+scraped, not what you own.
+
+**No searching for names.** An answer to "how many file names contain this" would tell the names one
+guess at a time. So these arguments are refused: `performer`, `studio` and `filter` of
+`stash_unmatched` and `cove_unmatched`, `filter` of the import and undo previews, and `performer` of
+`find_stores`.
+
+**No importing.** `identify_apply`, `stash_import_apply`, `cove_import_apply`, `stash_revert` and
+`cove_revert` are not offered, also when `mcp.allow` has `apply`. You could not agree to a preview that
+does not show what it changes. `fss mcp` says so on stderr when it starts. The previews stay, and
+you can run the import yourself on the command line. The groups `forget`, `full_scrape` and
+`marketplace` work as usual.
+
+**Errors.** A message that may hold a name is replaced by a general one. `code`, `reason` and
+`httpStatus` stay. The full message is in the log of the server, on stderr. The log stays on your
+machine, but do not paste it into the chat.
+
+**What can still be concluded.** Hidden names are not anonymity:
+
+- What you write in the chat, and what the assistant passes on for you, is known to its provider.
+- `catalog_gaps` answers how much of a chosen catalogue you own. The works of that catalogue which it
+  does not list as missing or gone are there, or may be. Leave the tool out with `disabled_tools` if
+  that is too much. The previews can be narrowed down with `from_studio`, `from_performer` and
+  `from_creator`, which choose among the scraped scenes, and their counts then say how many of those
+  scenes fit a file.
+- Ids are those of Stash and Cove, which mean nothing without access to your server. The `id` of
+  `identify_preview` is a short checksum of the file's path in the library. The path cannot be read
+  from it, but somebody who guesses the whole path exactly can check the guess.
+
 ### Offering `identify_preview`
 
 `identify_preview` exists only when you name at least one video library under
@@ -370,7 +442,8 @@ of the call that names it.
 
 ### Letting the assistant change things
 
-The groups `apply` and `forget` of [`mcp.allow`](#allowing-more) add tools that change and delete:
+The groups `apply` and `forget` of [`mcp.allow`](#allowing-more) add tools that change and delete.
+With [hidden names](#hiding-the-names-in-your-library), `apply` adds only the two undo previews.
 
 ```yaml
 mcp:
@@ -505,6 +578,8 @@ that the config sets for the site.
 ### What it will not do
 
 - No `--prune`, `--update`, `--files` or `forget --all`, and no `--force` for a scrape or an undo.
+- With [hidden names](#hiding-the-names-in-your-library), no import, undo or `.nfo` file, whatever
+  `mcp.allow` says.
 - Unless the config [allows it](#allowing-more), also no `--apply` or `--poster`, and no tool deletes
   data, marks scenes as removed or writes to Stash or Cove. `scrape` is then incremental only: it
   adds new scenes and updates existing ones.
@@ -550,6 +625,8 @@ Each tool returns the `result` object that the matching command prints with
 | `scrape` | `summary` and `targets`, the same fields as the [scrape](json-output.md#scrape) summary and target lines. With `background`, only `job` (see [Background scrapes](#background-scrapes)) |
 | `job_status` | with `id`, `job` and the paging fields of its finished targets; without, `jobs` and the paging fields of that list |
 | `stop_job` | `job` |
+| `marketplace_preview` | `preview`: [discover](json-output.md#discover) with one [page](#pages) of the due `creators`, the paging fields, `previewId` and `expiresAt`. With `background`, only `job` |
+| `marketplace_scrape` | `job` (see [Whole marketplaces](#whole-marketplaces)) |
 | `stash_import_apply` | `job` with `change`, and the paging fields of its entries: see [Results](#letting-the-assistant-change-things) |
 | `cove_import_apply` | the same |
 | `identify_apply` | the same |
@@ -565,8 +642,9 @@ Each tool returns the `result` object that the matching command prints with
 On a server that allows the `apply` group, the results of `stash_import_preview`, `cove_import_preview`
 and `identify_preview` also have `previewId` and `plan`, whose `entries` is the number of entries
 that can be applied.
-| `marketplace_preview` | `preview`: [discover](json-output.md#discover) with one [page](#pages) of the due `creators`, the paging fields, `previewId` and `expiresAt`. With `background`, only `job` |
-| `marketplace_scrape` | `job` (see [Whole marketplaces](#whole-marketplaces)) |
+
+With [hidden names](#hiding-the-names-in-your-library) many of these fields are absent. The input and
+output schemas that the client gets are then the shorter ones.
 
 ### Errors
 
@@ -574,7 +652,8 @@ A failed call, including a crash inside a tool (code `error`, with the tool's
 name in the message), returns a tool error (`isError`). Its text is a JSON object with
 `code`, `message` and, when the failure has them, `reason` and `httpStatus`.
 Branch on `code`. The codes are listed in the
-[error code table](json-output.md#error-codes).
+[error code table](json-output.md#error-codes). Where the message of a command names a flag, that of
+the tool names the argument: `from_studio` instead of `--from-studio`.
 
 A `scrape` that fails after at least one target has finished also carries the
 results so far. Its error text adds `summary` and `targets` to the object. This

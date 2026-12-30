@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -49,7 +50,14 @@ read once at start-up, exactly as for the other commands.
 The scene tools read the JSON files in out_dir. Pass --db to read the SQLite
 store instead: bare --db means the configured database, --db <file> that file.
 It is the operator's choice at registration time; a configured db: alone
-changes nothing, and the client cannot pick a source.`,
+changes nothing, and the client cannot pick a source.
+
+A cloud assistant sends what it sees to its provider. With --hide-names (or
+mcp.hide_names in the config) the names in your library stay here: answers have
+ids, statuses and counts, but no file names, paths, titles, people or studios of
+your videos, and no filters that search them. The tools that import, write .nfo
+files or undo imports are then not offered, even with the group apply, because
+their previews no longer show what would change.`,
 	Args: cobra.NoArgs,
 	RunE: runMCP,
 }
@@ -62,6 +70,32 @@ func init() {
 func addMCPFlags(cmd *cobra.Command) {
 	cmd.Flags().String("db", "", "serve the scene tools from the SQLite store instead of JSON in out_dir (no value = the configured db, or the default location; the file must already exist)")
 	cmd.Flags().Lookup("db").NoOptDefVal = "default"
+	cmd.Flags().Bool("hide-names", false, "leave the names in your library (file names, paths, titles, people, studios) out of every answer; also mcp.hide_names in the config")
+}
+
+// mcpConfig is c with what the flags of fss mcp switch on.
+func mcpConfig(cmd *cobra.Command, c *config.Config) *config.Config {
+	out := *c
+	if hide, _ := cmd.Flags().GetBool("hide-names"); hide {
+		out.MCP.HideNames = true
+	}
+	return &out
+}
+
+// hiddenApplyNotice says at start-up which tools two settings together leave
+// out, or is "".
+func hiddenApplyNotice(c *config.Config) string {
+	if !c.MCP.HideNames || !c.MCP.Allows(config.MCPAllowApply) {
+		return ""
+	}
+	var out []string
+	for _, tool := range mcpToolNames {
+		if r := hideRulesOf(tool); r != nil && r.notOffered {
+			out = append(out, tool)
+		}
+	}
+	return "notice: names are hidden (mcp.hide_names or --hide-names), so " + strings.Join(out, ", ") +
+		" are not offered, although mcp.allow has apply: nobody can agree to a preview that does not show what it changes\n"
 }
 
 // mcpSceneDB resolves --db once at start-up. "" keeps the JSON source; a path
@@ -82,16 +116,18 @@ func mcpSceneDB(cmd *cobra.Command, c *config.Config) (string, error) {
 }
 
 func runMCP(cmd *cobra.Command, _ []string) error {
-	if err := checkMCPToolNames(cfg); err != nil {
+	c := mcpConfig(cmd, cfg)
+	if err := checkMCPToolNames(c); err != nil {
 		return err
 	}
-	if err := checkMCPSettings(cfg); err != nil {
+	if err := checkMCPSettings(c); err != nil {
 		return err
 	}
-	sceneDB, err := mcpSceneDB(cmd, cfg)
+	sceneDB, err := mcpSceneDB(cmd, c)
 	if err != nil {
 		return err
 	}
+	_, _ = io.WriteString(cmd.ErrOrStderr(), hiddenApplyNotice(c))
 	// A client that died takes stdout and stderr with it. Writing to them must
 	// not kill the process before a running scrape is saved.
 	ignoreSIGPIPE()
@@ -102,7 +138,7 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	ctx, stop := signal.NotifyContext(cmdContext(cmd), sigs...)
 	defer stop()
 	jobs := newJobRegistry()
-	err = serveMCP(ctx, newMCPServerJobs(cfg, sceneDB, jobs), jobs, os.Stdin, os.Stdout, mcpStopWait)
+	err = serveMCP(ctx, newMCPServerJobs(c, sceneDB, jobs), jobs, os.Stdin, os.Stdout, mcpStopWait)
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, io.EOF) {
 		return nil
 	}
@@ -143,6 +179,7 @@ func newMCPServerJobs(c *config.Config, sceneDB string, jobs *jobRegistry) *mcp.
 		s.RemoveTools(jobStatusTool, stopJobTool)
 	}
 	s.AddReceivingMiddleware(jobs.endCalls)
+	newMCPGate(c, sceneDB).install(s)
 	return s
 }
 

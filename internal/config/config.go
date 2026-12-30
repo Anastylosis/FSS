@@ -92,6 +92,8 @@ type MCPConfig struct {
 	// TorrentDirs maps a short name to an absolute directory of .torrent files
 	// that the preview tools may read.
 	TorrentDirs map[string]string `yaml:"torrent_dirs"`
+	// HideNames keeps the names in the library out of every answer.
+	HideNames bool `yaml:"hide_names"`
 }
 
 // The groups of mcp.allow.

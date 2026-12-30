@@ -55,6 +55,9 @@ var previewOf = map[string]string{
 
 // offersChange reports whether the server has one of the tools above.
 func offersChange(c *config.Config, tool string) bool {
+	if c.MCP.HideNames && hideRulesOf(tool).notOffered {
+		return false
+	}
 	off := func(name string) bool { return name != "" && slices.Contains(c.MCP.DisabledTools, name) }
 	return c.MCP.Allows(changeToolGroups[tool]) && !off(tool) && !off(previewOf[tool]) &&
 		(tool != identifyApplyTool || len(c.MCP.IdentifyDirs) > 0)
@@ -65,6 +68,33 @@ func changesAnything(c *config.Config) bool {
 	return slices.ContainsFunc(slices.Collect(maps.Keys(changeToolGroups)), func(tool string) bool {
 		return (previewOf[tool] != "" || tool == restoreTool) && offersChange(c, tool)
 	})
+}
+
+// changesOffered says what the jobs of the tools above do: as verbs, and as
+// what is running.
+func changesOffered(c *config.Config) (calls, work []string) {
+	for _, k := range []struct {
+		call, work string
+		tools      []string
+	}{
+		{"apply", "import", []string{identifyApplyTool, stashApplyTool, coveApplyTool}},
+		{"undo", "undo", []string{stashRevertTool, coveRevertTool}},
+		{"forget", "forget", []string{forgetTool}},
+		{"restore", "restore", []string{restoreTool}},
+	} {
+		if slices.ContainsFunc(k.tools, func(tool string) bool { return offersChange(c, tool) }) {
+			calls, work = append(calls, k.call), append(work, k.work)
+		}
+	}
+	return calls, work
+}
+
+func listOf(words []string, last string) string {
+	n := len(words)
+	if n < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:n-1], ", ") + " " + last + " " + words[n-1]
 }
 
 // changeTools is what the tools above share.

@@ -513,6 +513,26 @@ with versions that keep a plan. `jobSchema` leaves out of the job tools what the
 - **It reports while it runs.** The cores call `onScene` or `onFile` after each entry, and `changeJob`
   collects them, so a stopped job still says what it did.
 
+### What passes between the MCP server and its client
+
+**Files:** `cmd/mcp_hide.go`, `cmd/mcp_hide_rules.go`, `cmd/mcp_words.go`
+
+Every call, result, error and progress notification passes `mcpGate`, a middleware of the server, so no
+handler has to think of it. It does two things:
+
+- **Argument names.** Cores report errors in the words of the command line. `mcpWords` replaces the
+  flags in a message by the arguments of the called tool. It leaves quoted text, addresses, commands
+  to type, configured paths and the client's own arguments alone. A message in which more than the
+  flag has to change goes into `mcpPhrases`.
+- **Hidden names** (`mcp.hide_names`). `mcpHide` has the decisions for each tool: which arguments may be
+  used, which fields may leave, and which of them only with a known text. `mcpTexts` lists these
+  texts. What is not listed stays inside. That includes a new tool, field, argument and message.
+
+When you add a tool or a field, `TestMCPHideDecisions` fails until `mcpHide` has a decision about it.
+The question is always: does this tell a stranger what is in the person's library? Without a
+rule in `mcpTexts`, a new error message is replaced by a general one in this mode, so add a rule when
+the message helps and holds no name. After ` => ` a rule says what leaves instead.
+
 ## Import Changelog
 
 **File:** `cmd/changelog_journal.go`

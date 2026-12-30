@@ -467,6 +467,11 @@ func registerIdentifyTool(s *mcp.Server, c *config.Config, sceneDB string) {
 		if err != nil {
 			return identifyPreviewResult{}, identifyPreviewError(err)
 		}
+		if c.MCP.HideNames {
+			for i := range res.Files { // without its name a file needs an id
+				res.Files[i].ID = planFileID(res.Files[i].File)
+			}
+		}
 		return newIdentifyPreview(res, name, in.Status, in.Offset, limit, topOnly), nil
 	})
 }

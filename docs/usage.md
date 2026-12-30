@@ -316,7 +316,12 @@ fss scenes --db=/tmp/fss-copy.db --title "bohemia" --from-performer "Irene Adler
 
 ### `fss mcp`
 
-Runs a Model Context Protocol server over stdin and stdout, for AI clients that cannot run a shell. It exposes the read-only commands as tools, `fss stash unmatched`, `fss cove unmatched` and [`fss catalog`](#fss-catalog-gaps) among them, plus `scrape`, which only adds or updates scenes. With `mcp.allow` in the config, an assistant can also import into Stash and Cove, undo that, write `.nfo` files, and forget and restore studios, always after a preview. See [mcp.md](mcp.md) for setup and the tool list.
+Runs a Model Context Protocol server over stdin and stdout, for AI clients that cannot run a shell. It exposes the read-only commands as tools, `fss stash unmatched`, `fss cove unmatched` and [`fss catalog`](#fss-catalog-gaps) among them, plus `scrape`, which only adds or updates scenes. With `mcp.allow` in the config, an assistant can do more: import into Stash and Cove, undo that, write `.nfo` files, forget studios and scrape whole marketplaces, each after a preview, restore forgotten studios, and run full and refresh scrapes, which can delete stored scenes or mark them as removed. See [mcp.md](mcp.md) for setup and the tool list.
+
+| Flag | Description |
+|---|---|
+| `--db[=path]` | Serve the scene tools from the SQLite store instead of the JSON files in `out_dir`. The file must exist |
+| `--hide-names` | Leave the names in your library (file names, paths, titles, people, studios) out of every answer, for assistants that send what they read to a provider. The importing tools are then not offered. Also `mcp.hide_names` in the config. See [mcp.md](mcp.md#hiding-the-names-in-your-library) |
 
 ### `fss compare`
 
@@ -1001,6 +1006,9 @@ mcp:              # `fss mcp` settings (see mcp.md)
                                                 #        with a copy in the trash. full_scrape: scrape may
                                                 #        delete stored scenes or mark them as removed.
                                                 #        marketplace: scrape every creator of a site
+  # hide_names: true                            # bool — leave file names, paths, titles, people and
+                                                #        studios of your library out of every answer;
+                                                #        same as fss mcp --hide-names; default false
 ```
 
 CLI flags take precedence over config values. Config values take precedence over built-in defaults.

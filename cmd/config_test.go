@@ -71,8 +71,9 @@ func TestConfigInitProducesALoadableConfig(t *testing.T) {
 	isolateXDG(t)
 
 	var logs bytes.Buffer
+	was := log.Writer()
 	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(nil) })
+	t.Cleanup(func() { log.SetOutput(was) })
 
 	initConfig(t)
 

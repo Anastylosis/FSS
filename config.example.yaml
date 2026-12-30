@@ -158,3 +158,8 @@ mcp:
   #   mark them as removed.
   # * marketplace: scrape every creator of a marketplace, after a preview.
   # allow: [apply, forget, full_scrape, marketplace]
+  # Leave the names in your library (file names, paths, titles, people and
+  # studios) out of every answer, for assistants that send what they read to a
+  # provider. The tools that import, undo or write .nfo files are then not
+  # offered. The same as fss mcp --hide-names. Default false.
+  # hide_names: true
